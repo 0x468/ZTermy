@@ -1,11 +1,13 @@
 #include "application/AppController.h"
 #include "application/sftp/SftpBrowsePane.h"
 #include "application/sftp/SftpSession.h"
+#include "application/workbench/LocalFileBrowserController.h"
 #include "application/workbench/RemoteShellHistoryReader.h"
 
 #include "core/security/SensitiveByteArray.h"
 
 #include <QByteArray>
+#include <QDir>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
@@ -330,10 +332,22 @@ void SftpSessionTests::workspaceTransfersUseThePaneAndDirectorySelectedAtEnqueue
     QTemporaryDir fixture;
     QVERIFY(fixture.isValid());
     ztermy::AppController controller(fixture.filePath(QStringLiteral("hosts.json")));
-    auto *local = qobject_cast<ztermy::workbench::LocalFileBrowserController *>(controller.localFiles());
-    QVERIFY(local != nullptr);
-    local->navigate(fixture.path());
-    QTRY_COMPARE(local->path(), fixture.path());
+    QObject owner;
+    auto *uploadFrom =
+        qobject_cast<ztermy::workbench::LocalFileBrowserController *>(controller.createSftpLocalPane(&owner));
+    auto *downloadTo =
+        qobject_cast<ztermy::workbench::LocalFileBrowserController *>(controller.createSftpLocalPane(&owner));
+    QVERIFY(uploadFrom && downloadTo && uploadFrom != downloadTo);
+    const QString localSource = fixture.filePath(QStringLiteral("source"));
+    const QString localDestination = fixture.filePath(QStringLiteral("destination"));
+    const QString uploadRoot = fixture.filePath(QStringLiteral("source/entry"));
+    QVERIFY(QDir().mkpath(uploadRoot));
+    QVERIFY(QDir().mkpath(localDestination));
+    uploadFrom->navigate(localSource);
+    downloadTo->navigate(localDestination);
+    QTRY_VERIFY(!uploadFrom->busy() && !downloadTo->busy());
+    QCOMPARE(uploadFrom->path(), localSource);
+    QCOMPARE(downloadTo->path(), localDestination);
     const auto terminalTabs = controller.terminalTabs();
 
     Pane pane(fakeFactory(std::make_shared<FakeState>()), &controller);
@@ -347,20 +361,24 @@ void SftpSessionTests::workspaceTransfersUseThePaneAndDirectorySelectedAtEnqueue
     QTRY_COMPARE(pane.state(), Pane::State::Ready);
     QCOMPARE(pane.directoryModel()->rowCount(), 2);
     QVERIFY(pane.directoryModel()->setSelected(1, true));
-    QVERIFY(controller.enqueueSftpWorkspaceTransfer(&pane, {}, fixture.path()));
-    QVERIFY(controller.enqueueSftpWorkspaceTransfer(&pane, {fixture.path()}, {}));
+    QVERIFY(!controller.enqueueSftpWorkspaceTransfer(&pane, downloadTo, {uploadRoot}));
+    QVERIFY(controller.enqueueSftpWorkspaceTransfer(&pane, downloadTo, {}));
+    QVERIFY(controller.enqueueSftpWorkspaceTransfer(&pane, uploadFrom, {uploadRoot}));
+    uploadFrom->navigate(fixture.path());
+    downloadTo->navigate(fixture.path());
     pane.navigate(QStringLiteral("/changed"));
     QTRY_COMPARE(pane.path(), QStringLiteral("/changed"));
     QTRY_COMPARE(controller.transferBatches().size(), 2);
 
     const QVariantMap download = controller.transferBatches().at(0).toMap();
     QCOMPARE(download.value(QStringLiteral("endpointId")).toString(), QStringLiteral("workspace-endpoint"));
-    QCOMPARE(download.value(QStringLiteral("destinationRoot")).toString(), fixture.path());
+    QCOMPARE(download.value(QStringLiteral("destinationRoot")).toString(), localDestination);
     QCOMPARE(download.value(QStringLiteral("sourceRoots")).toStringList(),
              QStringList{QStringLiteral("/initial/entry")});
     const QVariantMap upload = controller.transferBatches().at(1).toMap();
     QCOMPARE(upload.value(QStringLiteral("endpointId")).toString(), QStringLiteral("workspace-endpoint"));
     QCOMPARE(upload.value(QStringLiteral("destinationRoot")).toString(), QStringLiteral("/initial"));
+    QCOMPARE(upload.value(QStringLiteral("sourceRoots")).toStringList(), QStringList{uploadRoot});
     QCOMPARE(controller.terminalTabs(), terminalTabs);
 }
 
