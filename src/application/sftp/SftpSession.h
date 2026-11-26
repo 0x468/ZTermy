@@ -44,6 +44,12 @@ using FileReadBytesPtr = std::shared_ptr<const QByteArray>;
 using SftpTextSnapshotPtr = std::shared_ptr<const SftpTextSnapshot>;
 using SftpExternalResult = std::expected<SftpExternalSnapshot, SftpExternalEditError>;
 using SftpExternalCompletion = std::function<void(SftpExternalResult)>;
+struct SftpExternalDelivery final
+{
+    SftpExternalCompletion completion;
+    SftpExternalResult result;
+};
+using SftpExternalDeliveryPtr = std::shared_ptr<SftpExternalDelivery>;
 
 class SftpSession final : public QObject
 {
@@ -147,6 +153,8 @@ private slots:
                                 ztermy::ssh::SshTransportErrorKind error);
     void deliverTextLoad(quint64 id, ztermy::sftp::SftpTextSnapshotPtr snapshot, const QString &error);
     void deliverTextSave(quint64 id, const QString &error);
+    void deliverExternalFile(const ztermy::sftp::SftpExternalDeliveryPtr &delivery);
+    void deliverTarArchive(quint64 id, const QString &reason);
 
 private:
     struct ListDirectoryCommand final
@@ -303,4 +311,5 @@ private:
 Q_DECLARE_METATYPE(ztermy::sftp::DirectoryListingPtr)
 Q_DECLARE_METATYPE(ztermy::sftp::FileReadBytesPtr)
 Q_DECLARE_METATYPE(ztermy::sftp::SftpTextSnapshotPtr)
+Q_DECLARE_METATYPE(ztermy::sftp::SftpExternalDeliveryPtr)
 Q_DECLARE_METATYPE(ztermy::sftp::SftpOperationKind)

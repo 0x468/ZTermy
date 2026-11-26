@@ -85,15 +85,16 @@ void SftpSession::createTarOnWorker(SftpClient &client, const CreateTarCommand &
     const auto result =
         createRemoteSftpTar(client, command.sources, command.destination, command.cancellation->get_token());
     const QString reason = result ? QString{} : archiveError(result.error());
-    if (!QMetaObject::invokeMethod(
-            this,
-            [this, id = command.id, reason] {
-                if (m_tarRequestId != id)
-                    return;
-                clearTarArchive();
-                emit tarArchiveFinished(id, reason);
-            },
-            Qt::QueuedConnection))
+    if (!QMetaObject::invokeMethod(this, "deliverTarArchive", Qt::QueuedConnection, Q_ARG(quint64, command.id),
+                                   Q_ARG(QString, reason)))
         qWarning("SFTP TAR completion could not be queued to its owner thread");
+}
+
+void SftpSession::deliverTarArchive(const quint64 id, const QString &reason)
+{
+    if (m_tarRequestId != id)
+        return;
+    clearTarArchive();
+    emit tarArchiveFinished(id, reason);
 }
 } // namespace ztermy::sftp

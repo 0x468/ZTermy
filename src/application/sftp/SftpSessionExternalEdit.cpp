@@ -146,13 +146,15 @@ void SftpSession::externalFileOnWorker(SftpClient &client, ExternalFileCommand c
         return saveSftpExternalFile(client, std::get<SftpExternalSnapshot>(command.operation), command.localPath,
                                     token);
     }();
-    if (!QMetaObject::invokeMethod(
-            this,
-            [completion = std::move(command.completion), result = std::move(result)]() mutable {
-                completion(std::move(result));
-            },
-            Qt::QueuedConnection))
+    const auto delivery = std::make_shared<SftpExternalDelivery>(std::move(command.completion), std::move(result));
+    if (!QMetaObject::invokeMethod(this, "deliverExternalFile", Qt::QueuedConnection,
+                                   Q_ARG(ztermy::sftp::SftpExternalDeliveryPtr, delivery)))
         qWarning("SFTP external edit completion could not be queued to its owner thread");
+}
+
+void SftpSession::deliverExternalFile(const SftpExternalDeliveryPtr &delivery)
+{
+    delivery->completion(std::move(delivery->result));
 }
 
 } // namespace ztermy::sftp

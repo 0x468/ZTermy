@@ -16,6 +16,7 @@ namespace ztermy::sftp
 namespace
 {
 using Error = SftpExternalEditError;
+constexpr std::size_t transferChunkSize = std::size_t{64} * 1024;
 
 Error remoteError(const ssh::SshTransportError &error)
 {
@@ -55,7 +56,7 @@ std::expected<QByteArray, Error> readRemote(SftpClient &client, const std::strin
     auto close = qScopeGuard([&] {
         [[maybe_unused]] const auto closed = client.closeFile({});
     });
-    std::array<char, 64 * 1024> buffer{};
+    std::array<char, transferChunkSize> buffer{};
     QCryptographicHash hash(QCryptographicHash::Sha256);
     std::uint64_t copied{};
     for (;;)
@@ -146,7 +147,7 @@ std::expected<SftpExternalSnapshot, SftpExternalEditError> saveSftpExternalFile(
         [[maybe_unused]] const auto removed = client.removeEntry(*temporary, false, {});
     });
     QCryptographicHash hash(QCryptographicHash::Sha256);
-    std::array<char, 64 * 1024> buffer{};
+    std::array<char, transferChunkSize> buffer{};
     qint64 copied{};
     for (;;)
     {
@@ -177,7 +178,7 @@ std::expected<SftpExternalSnapshot, SftpExternalEditError> saveSftpExternalFile(
     auto staged = regularFile(client, *temporary, token);
     if (!staged)
         return std::unexpected(staged.error());
-    if (!samePermissions(metadata, *staged) || staged->size != static_cast<std::uint64_t>(copied))
+    if (!samePermissions(metadata, *staged) || std::cmp_not_equal(staged->size, copied))
         return std::unexpected(Error::UnsupportedFile);
     const auto current = regularFile(client, original.remotePath, token);
     if (!current)

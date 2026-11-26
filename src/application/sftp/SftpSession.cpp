@@ -43,6 +43,7 @@ std::optional<std::string> normalizedPath(const QString &path)
 SftpSession::SftpSession(SftpClientFactory clientFactory, QObject *parent)
     : QObject(parent), m_clientFactory(std::move(clientFactory))
 {
+    qRegisterMetaType<SftpExternalDeliveryPtr>();
     if (!m_clientFactory)
     {
         m_clientFactory = createSftpClient;

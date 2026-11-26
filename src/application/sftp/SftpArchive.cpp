@@ -16,6 +16,7 @@ namespace
 {
 using Error = SftpArchiveError;
 constexpr std::size_t tarRecordSize = 512;
+constexpr std::size_t archiveChunkSize = std::size_t{64} * 1024;
 constexpr std::uint64_t maxTarOctal = 077777777777ULL;
 constexpr std::array<char, 2 * tarRecordSize> zeroes{};
 
@@ -41,7 +42,7 @@ void setOctal(std::span<char> field, std::uint64_t value)
     const auto digits = QByteArray::number(static_cast<qulonglong>(value), 8);
     const auto width = field.size() - 1;
     std::fill_n(field.begin(), width, '0');
-    std::copy(digits.begin(), digits.end(), field.begin() + static_cast<std::ptrdiff_t>(width) - digits.size());
+    std::ranges::copy(digits, field.begin() + static_cast<std::ptrdiff_t>(width) - digits.size());
     field.back() = '\0';
 }
 
@@ -49,7 +50,7 @@ bool writeHeader(QIODevice &output, std::string_view name, const char type, std:
                  std::uint64_t modified)
 {
     std::array<char, tarRecordSize> header{};
-    std::copy(name.begin(), name.end(), header.begin());
+    std::ranges::copy(name, header.begin());
     auto fields = std::span(header);
     setOctal(fields.subspan(100, 8), mode);
     setOctal(fields.subspan(108, 8), 0);
@@ -87,7 +88,7 @@ bool writeMember(QIODevice &output, const TransferPlanEntry &entry, const Direct
                                   return static_cast<unsigned char>(byte) >= 128;
                               });
     const bool extendedSize = size > maxTarOctal;
-    const bool extendedTime = modified < 0 || static_cast<std::uint64_t>(modified) > maxTarOctal;
+    const bool extendedTime = modified < 0 || std::cmp_greater(modified, maxTarOctal);
     std::string attributes;
     if (extendedName)
         appendPax(attributes, "path=" + name);
@@ -112,7 +113,7 @@ std::expected<void, Error> streamMember(SftpClient &client, QIODevice &output, c
     auto close = qScopeGuard([&] {
         [[maybe_unused]] const auto ignored = client.closeFile({});
     });
-    std::array<char, 64 * 1024> buffer{};
+    std::array<char, archiveChunkSize> buffer{};
     std::uint64_t remaining = entry.totalBytes;
     for (;;)
     {
@@ -190,7 +191,7 @@ std::expected<void, Error> publish(SftpClient &client, QTemporaryFile &input, co
         }
         [[maybe_unused]] const auto removed = client.removeEntry(*staging, false, {});
     });
-    std::array<char, 64 * 1024> buffer{};
+    std::array<char, archiveChunkSize> buffer{};
     for (;;)
     {
         if (token.stop_requested())
