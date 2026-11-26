@@ -104,6 +104,7 @@ class AppController final : public QObject
     Q_PROPERTY(QStringList hostProfileGroups READ hostProfileGroups NOTIFY hostProfilesChanged)
     Q_PROPERTY(QStringList collapsedHostSections READ collapsedHostSections NOTIFY hostWorkspaceChanged)
     Q_PROPERTY(QVariantList terminalTabs READ terminalTabs NOTIFY terminalTabsChanged)
+    Q_PROPERTY(QVariantList sftpTerminalSources READ sftpTerminalSources NOTIFY terminalTabsChanged)
     Q_PROPERTY(bool canReopenClosedTerminalTab READ canReopenClosedTerminalTab NOTIFY terminalTabsChanged)
     Q_PROPERTY(QVariantList quickCommands READ quickCommands NOTIFY quickCommandsChanged)
     Q_PROPERTY(QString quickCommandOperationError READ quickCommandOperationError NOTIFY quickCommandsChanged)
@@ -284,6 +285,7 @@ public:
     [[nodiscard]] QStringList hostProfileGroups() const;
     [[nodiscard]] QStringList collapsedHostSections() const;
     [[nodiscard]] QVariantList terminalTabs() const;
+    [[nodiscard]] QVariantList sftpTerminalSources() const;
     [[nodiscard]] bool canReopenClosedTerminalTab() const noexcept;
     [[nodiscard]] QVariantList quickCommands() const;
     [[nodiscard]] QString quickCommandOperationError() const;

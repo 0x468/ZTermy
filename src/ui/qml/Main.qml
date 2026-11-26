@@ -2502,7 +2502,6 @@ Rectangle {
                 anchors.fill: parent
                 visible: root.currentPage === "sftp"
                 controller: root.controller
-                activeTab: root.activeTerminalTab
                 onBrowseHostsRequested: root.currentPage = "hosts"
                 onTerminalRequested: root.currentPage = "terminal"
             }

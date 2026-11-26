@@ -36,6 +36,12 @@ TestCase {
     MockConnection {
         id: handoff
     }
+    MockConnection {
+        id: terminalA
+    }
+    MockConnection {
+        id: terminalB
+    }
 
     component MockLocalBrowser: QtObject {
         property string path
@@ -73,8 +79,9 @@ TestCase {
                 host: "unavailable.invalid"
             }
         ]
-        property var terminalTabs: []
+        property var sftpTerminalSources: []
         property string activeTerminalTabId: ""
+        property int terminalActivations: 0
         property string credentialOperationError: ""
         property string lastOpened: ""
         property bool lastFromTerminal: false
@@ -93,7 +100,14 @@ TestCase {
         function openSftpBrowsePane(id, fromTerminal) {
             lastOpened = id;
             lastFromTerminal = fromTerminal;
-            return id === "a" ? hostA : id === "b" ? hostB : fromTerminal ? handoff : null;
+            if (fromTerminal)
+                return id === "session-a" ? terminalA : id === "session-b" ? terminalB : handoff;
+            return id === "a" ? hostA : id === "b" ? hostB : null;
+        }
+
+        function activateTerminalTab(id) {
+            ++terminalActivations;
+            activeTerminalTabId = id;
         }
 
         function enqueueSftpWorkspaceTransfer(connection, local, sources) {
@@ -164,7 +178,7 @@ TestCase {
         workspace.openFromTerminal("fixture-terminal", "Test terminal");
         compare(workspace.fileConnection, handoff);
         compare(backend.lastFromTerminal, true);
-        compare(right.valueAt(right.currentIndex), "@handoff");
+        compare(right.valueAt(right.currentIndex), "@terminal:fixture-terminal");
         compare(hostB.closeCount, 1);
         compare(hostA.closeCount, 0);
         choose(left, 0);
@@ -209,5 +223,46 @@ TestCase {
         compare(rightFiles.fileBrowser.path, "C:/right/next");
         choose(left, 0);
         choose(right, 0);
+    }
+
+    function test_sshSelectionDoesNotActivateTerminal() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const left = findChild(workspace, "sftpWorkspaceLeftEndpoint");
+        const right = findChild(workspace, "sftpSavedHostPicker");
+        const a = {
+            id: "tab-a",
+            sessionId: "session-a",
+            title: "A",
+            identity: "a.invalid"
+        };
+        const b = {
+            id: "tab-b",
+            sessionId: "session-b",
+            title: "B",
+            identity: "b.invalid"
+        };
+        backend.activeTerminalTabId = "other-tab";
+        backend.sftpTerminalSources = [a, b];
+        verify(left.indexOfValue("@terminal:session-a") >= 0);
+        choose(left, left.indexOfValue("@terminal:session-a"));
+        compare(backend.lastOpened, "session-a");
+        compare(backend.lastFromTerminal, true);
+        choose(right, right.indexOfValue("@terminal:session-b"));
+        compare(backend.lastOpened, "session-b");
+        compare(workspace.fileConnection, terminalB);
+        compare(terminalA.closeCount, 0);
+        compare(backend.activeTerminalTabId, "other-tab");
+        compare(backend.terminalActivations, 0);
+
+        backend.sftpTerminalSources = [a];
+        compare(right.valueAt(right.currentIndex), "@terminal:session-b");
+        compare(workspace.fileConnection, terminalB);
+        compare(terminalB.closeCount, 0);
+        choose(left, 0);
+        compare(terminalA.closeCount, 1);
+        compare(terminalB.closeCount, 0);
+        choose(right, 0);
+        compare(terminalB.closeCount, 1);
+        backend.sftpTerminalSources = [];
     }
 }

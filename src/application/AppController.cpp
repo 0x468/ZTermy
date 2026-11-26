@@ -9210,6 +9210,7 @@ QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool f
 {
     if (m_shutdownStarted)
         return nullptr;
+    setCredentialOperationError({});
     QString initialPath;
     QString profileId = sourceId;
     QString filenameEncoding = QStringLiteral("utf-8");
@@ -9218,7 +9219,7 @@ QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool f
     if (fromTerminal)
     {
         const TerminalTab *tab = findTab(sourceId);
-        if (tab == nullptr || tab->kind != TerminalTabKind::Ssh || tab->sftpState != QStringLiteral("ready"))
+        if (tab == nullptr || tab->kind != TerminalTabKind::Ssh || !tab->running)
             return nullptr;
         provider = terminalTransferRequestProvider(*tab);
         auto resolved = provider();
@@ -9231,7 +9232,8 @@ QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool f
             return nullptr;
         }
         request = std::move(*resolved);
-        initialPath = tab->sftpPath;
+        if (tab->sftpHasListing)
+            initialPath = tab->sftpPath;
         profileId = tab->sourceProfileId;
         filenameEncoding = tab->sftpFilenameEncoding;
     }
@@ -9255,7 +9257,6 @@ QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool f
     });
     if (!pane->open(std::move(*request), initialPath))
         return nullptr;
-    setCredentialOperationError({});
     return pane.release();
 }
 

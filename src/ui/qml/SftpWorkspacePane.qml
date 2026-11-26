@@ -8,21 +8,12 @@ Rectangle {
     id: pane
 
     required property var controller
-    property var activeTab: null
     signal browseHostsRequested
     signal terminalRequested
 
     property string connectionError: ""
     readonly property var fileConnection: rightEndpoint.connection
     readonly property var savedHosts: controller.hostProfiles
-    readonly property var connectedSshTabs: controller.terminalTabs.filter(tab => tab.kind === "ssh" && tab.running)
-    readonly property bool remoteAvailable: activeTab !== null && activeTab.kind === "ssh" && activeTab.running
-
-    function ensureRemoteBrowser() {
-        if (!visible || !remoteAvailable || fileConnection || rightEndpoint.showingLocal)
-            return;
-        controller.ensureSftpBrowser();
-    }
 
     function openFromTerminal(sessionId, label) {
         rightEndpoint.openEndpoint(sessionId, true, label);
@@ -54,52 +45,86 @@ Rectangle {
         property bool explicitLocal: false
         property var localBrowser: null
         property var connection: null
-        property string selectedProfileId: ""
-        property string terminalLabel: ""
+        property string selectedKey: ""
+        property string selectedLabel: ""
         property string error: ""
         readonly property Item focusItem: picker
         readonly property bool showingLocal: !connection && (defaultLocal || explicitLocal)
         readonly property bool localReady: showingLocal && !!localBrowser && !localBrowser.busy && !localBrowser.error && !!localBrowser.path
+        readonly property var options: {
+            const rows = [
+                {
+                    key: "",
+                    label: defaultLabel
+                }
+            ];
+            for (const host of workspace.savedHosts)
+                rows.push({
+                    key: host.id,
+                    label: host.name + " · " + host.host,
+                    sourceId: host.id
+                });
+            if (!defaultLocal)
+                rows.push({
+                    key: "@local",
+                    label: qsTr("Local files")
+                });
+            for (const tab of workspace.controller.sftpTerminalSources) {
+                const label = !tab.identity || tab.title === tab.identity ? tab.title : tab.title + " · " + tab.identity;
+                rows.push({
+                    key: "@terminal:" + tab.sessionId,
+                    label,
+                    sourceId: tab.sessionId,
+                    fromTerminal: true
+                });
+            }
+            if (connection && !rows.some(row => row.key === selectedKey))
+                rows.push({
+                    key: selectedKey,
+                    label: selectedLabel
+                });
+            return rows;
+        }
 
         function ensureLocalBrowser() {
             if (workspace && showingLocal && !localBrowser)
                 localBrowser = workspace.controller.createSftpLocalPane(endpoint);
         }
 
-        function selectionValue() {
-            if (terminalLabel)
-                return "@handoff";
-            return explicitLocal ? "@local" : selectedProfileId;
+        function syncSelection() {
+            picker.currentIndex = Qt.binding(() => Math.max(0, picker.indexOfValue(endpoint.selectedKey)));
         }
 
         function reset(useLocal) {
             explicitLocal = useLocal;
             const previous = connection;
             connection = null;
-            selectedProfileId = "";
-            terminalLabel = "";
+            selectedKey = useLocal ? "@local" : "";
+            selectedLabel = "";
             error = "";
             previous?.close();
-            picker.currentIndex = Math.max(0, picker.indexOfValue(selectionValue()));
+            syncSelection();
             workspace.connectionError = "";
-            workspace.ensureRemoteBrowser();
         }
 
         function openEndpoint(id, fromTerminal, label) {
+            const key = fromTerminal ? "@terminal:" + id : id;
+            if (connection && key === selectedKey)
+                return;
             const next = workspace.controller.openSftpBrowsePane(id, fromTerminal);
             if (!next) {
                 error = workspace.controller.credentialOperationError || qsTranslate("ztermy::AppController", "The SFTP connection failed.");
-                picker.currentIndex = Math.max(0, picker.indexOfValue(selectionValue()));
+                syncSelection();
                 return;
             }
             const previous = connection;
             connection = next;
             explicitLocal = false;
-            selectedProfileId = fromTerminal ? "" : id;
-            terminalLabel = fromTerminal ? label : "";
+            selectedKey = key;
+            selectedLabel = label;
             error = "";
             workspace.connectionError = "";
-            picker.currentIndex = Math.max(0, picker.indexOfValue(selectionValue()));
+            syncSelection();
             previous?.close();
         }
 
@@ -113,17 +138,18 @@ Rectangle {
             objectName: endpoint.selectorName
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            model: (endpoint.terminalLabel ? ["", "@handoff"] : [""]).concat(endpoint.workspace.savedHosts.map(host => host.id), endpoint.defaultLocal ? [] : ["@local"])
-            displayTextModel: (endpoint.terminalLabel ? [endpoint.defaultLabel, endpoint.terminalLabel] : [endpoint.defaultLabel]).concat(endpoint.workspace.savedHosts.map(host => host.name + " · " + host.host), endpoint.defaultLocal ? [] : [qsTr("Local files")])
+            model: endpoint.options.map(row => row.key)
+            displayTextModel: endpoint.options.map(row => row.label)
             accessibleName: endpoint.accessibleName
-            currentIndex: Math.max(0, indexOfValue(endpoint.selectionValue()))
+            currentIndex: Math.max(0, indexOfValue(endpoint.selectedKey))
             onActivated: index => {
-                if (index === 0)
+                const row = endpoint.options[index];
+                if (row.key === "")
                     endpoint.reset(false);
-                else if (valueAt(index) === "@local")
+                else if (row.key === "@local")
                     endpoint.reset(true);
-                else if (valueAt(index) !== "@handoff")
-                    endpoint.openEndpoint(valueAt(index), false, "");
+                else if (row.sourceId)
+                    endpoint.openEndpoint(row.sourceId, !!row.fromTerminal, row.label);
             }
         }
 
@@ -136,8 +162,6 @@ Rectangle {
     }
 
     color: Theme.contentBackground
-    onVisibleChanged: Qt.callLater(ensureRemoteBrowser)
-    onActiveTabChanged: Qt.callLater(ensureRemoteBrowser)
 
     ColumnLayout {
         anchors.fill: parent
@@ -265,19 +289,7 @@ Rectangle {
                         workspace: pane
                         selectorName: "sftpSavedHostPicker"
                         accessibleName: qsTr("Right file endpoint")
-                        defaultLabel: qsTr("Current SSH terminal")
-                    }
-                    AppComboBox {
-                        Layout.fillWidth: true
-                        visible: !pane.fileConnection && !rightEndpoint.showingLocal && pane.connectedSshTabs.length > 0
-                        model: pane.connectedSshTabs.map(tab => tab.id)
-                        displayTextModel: pane.connectedSshTabs.map(tab => tab.title + " · " + tab.identity)
-                        accessibleName: qsTr("SFTP terminal session")
-                        currentIndex: Math.max(0, model.indexOf(pane.controller.activeTerminalTabId))
-                        onActivated: index => {
-                            pane.controller.activateTerminalTab(model[index]);
-                            Qt.callLater(pane.ensureRemoteBrowser);
-                        }
+                        defaultLabel: qsTr("Select a file endpoint")
                     }
                     StatusMessage {
                         Layout.fillWidth: true
@@ -304,15 +316,6 @@ Rectangle {
                     Loader {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        active: pane.remoteAvailable && !pane.fileConnection && !rightEndpoint.showingLocal
-                        visible: active
-                        sourceComponent: SftpBrowser {
-                            controller: pane.controller
-                        }
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
                         active: !!pane.fileConnection
                         visible: active
                         sourceComponent: SftpWorkspaceRemotePane {
@@ -329,14 +332,14 @@ Rectangle {
                     Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        visible: !pane.remoteAvailable && !pane.fileConnection && !rightEndpoint.showingLocal
+                        visible: !pane.fileConnection && !rightEndpoint.showingLocal
 
                         StatePanel {
                             anchors.centerIn: parent
                             width: Math.min(420, parent.width - 12)
                             kind: "empty"
                             centered: true
-                            heading: qsTr("Select a saved host")
+                            heading: qsTr("Select a file endpoint")
                         }
                     }
                 }

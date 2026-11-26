@@ -25,6 +25,21 @@ sftp::SftpBrowsePane *readyPane(QObject *object, const QObject *owner)
 }
 } // namespace
 
+QVariantList AppController::sftpTerminalSources() const
+{
+    QVariantList sources;
+    for (const auto &tab : m_tabs)
+    {
+        if (tab->kind != TerminalTabKind::Ssh || !tab->running)
+            continue;
+        sources.push_back(
+            QVariantMap{{QStringLiteral("sessionId"), tab->id},
+                        {QStringLiteral("title"), tab->displayTitle(m_settings.allowTerminalTitleChanges)},
+                        {QStringLiteral("identity"), tab->identity}});
+    }
+    return sources;
+}
+
 QObject *AppController::createSftpLocalPane(QObject *owner)
 {
     return owner ? new workbench::LocalFileBrowserController(owner) : nullptr;
