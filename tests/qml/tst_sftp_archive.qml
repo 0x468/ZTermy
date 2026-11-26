@@ -16,6 +16,7 @@ TestCase {
 
         property var lastPaths: []
         property string lastName: ""
+        property string extractedPath: ""
         property int cancelled: 0
         property int requests: 0
         signal runningChanged(bool running)
@@ -28,6 +29,12 @@ TestCase {
         }
         function cancelArchive(requestId) {
             cancelled = requestId;
+        }
+        function beginExtraction(path, name) {
+            extractedPath = path;
+            lastName = name;
+            ++requests;
+            return 23;
         }
     }
     QtObject {
@@ -48,6 +55,7 @@ TestCase {
 
     function init() {
         dialog.session = owner;
+        dialog.localSource = false;
         dialog.directory = "/fixture";
         owner.requests = 0;
         owner.cancelled = 0;
@@ -128,5 +136,52 @@ TestCase {
         owner.archiveFinished(17, "");
         tryCompare(dialog, "visible", false);
         compare(refreshed.count, 1);
+    }
+
+    function test_extractionUsesTheOriginalSessionAndFolder() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        verify(dialog.isExtractableName("中文.TAR.GZ"));
+        verify(!dialog.isExtractableName("plain.gz"));
+        dialog.presentExtraction("/fixture/中文.TAR.GZ", "中文.TAR.GZ");
+        tryCompare(dialog, "opened", true);
+        const field = findChild(dialog.contentItem, "sftpTarNameField");
+        const format = findChild(dialog.contentItem, "sftpArchiveFormat");
+        const extract = findChild(dialog.contentItem, "sftpTarCreate");
+        compare(field.text, "中文");
+        verify(!format.visible);
+        compare(extract.text, "Extract");
+        dialog.session = replacement;
+        dialog.submit();
+        compare(owner.requests, 0);
+        dialog.session = owner;
+        field.text = "folder with spaces";
+        mouseClick(extract);
+        compare(owner.extractedPath, "/fixture/中文.TAR.GZ");
+        compare(owner.lastName, "folder with spaces");
+        owner.archiveFinished(23, "exists");
+        compare(field.text, "folder with spaces");
+        verify(extract.enabled);
+        mouseClick(extract);
+        dialog.directory = "/different";
+        owner.archiveFinished(23, "");
+        tryCompare(dialog, "visible", false);
+        compare(refreshed.count, 0);
+    }
+
+    function test_localExtractionDoesNotSubmitInANewDirectory() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        dialog.localSource = true;
+        dialog.presentExtraction("C:/fixture/a.zip", "a.zip");
+        tryCompare(dialog, "opened", true);
+        dialog.directory = "C:/other";
+        dialog.submit();
+        compare(owner.requests, 0);
+        dialog.directory = "/fixture";
+        dialog.submit();
+        compare(owner.extractedPath, "C:/fixture/a.zip");
+        dialog.directory = "C:/other";
+        owner.archiveFinished(23, "");
+        tryCompare(dialog, "visible", false);
+        compare(refreshed.count, 0);
     }
 }

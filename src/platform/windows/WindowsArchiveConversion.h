@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringView>
 
 #include <cstdint>
 #include <expected>
@@ -24,4 +25,13 @@ enum class WindowsArchiveError : std::uint8_t
 // source.tar first. Only the format selects an output filename or switches.
 [[nodiscard]] std::expected<QString, WindowsArchiveError>
 convertStagedTar(const QString &workingDirectory, WindowsArchiveFormat format, const std::stop_token &token);
+
+enum class WindowsArchivePublishError : std::uint8_t
+{
+    DestinationExists,
+    LocalIo
+};
+[[nodiscard]] bool validWindowsArchiveComponent(QStringView name);
+[[nodiscard]] std::expected<void, WindowsArchivePublishError>
+publishWindowsArchiveDirectory(const QString &staging, const QString &destination);
 } // namespace ztermy::platform

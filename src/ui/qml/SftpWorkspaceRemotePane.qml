@@ -635,6 +635,13 @@ Item {
             onTriggered: archiveDialog.present(entryMenu.copyPaths, entryMenu.entryName)
         }
         AppMenuItem {
+            objectName: "sftpWorkspaceExtractArchive"
+            text: qsTranslate("SftpArchiveDialog", "Extract archive")
+            visible: entryMenu.entryType === "file" && entryMenu.copyPaths.length === 1 && archiveDialog.isExtractableName(entryMenu.entryName)
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
+            onTriggered: archiveDialog.presentExtraction(entryMenu.entryPath, entryMenu.entryName)
+        }
+        AppMenuItem {
             text: qsTranslate("SftpBrowser", "Delete")
             enabled: pane.canChangeFiles
             onTriggered: deleteDialog.open()

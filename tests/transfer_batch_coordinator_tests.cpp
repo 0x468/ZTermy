@@ -780,6 +780,24 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
         QCOMPARE(archiveResult.value(0).toULongLong(), archiveId);
         QVERIFY2(archiveResult.value(1).toString().isEmpty(), qPrintable(archiveResult.value(1).toString()));
     }
+    QCOMPARE(editor.beginExtraction(QStringLiteral("/target/readme.txt"), QStringLiteral("wrong")), quint64{0});
+    QCOMPARE(editor.beginExtraction(QStringLiteral("/target/menu-selection.zip"), QStringLiteral("../outside")),
+             quint64{0});
+    const auto checkExtract = [&](const QString &archive, const QString &folder, const QString &reason) {
+        const auto request = editor.beginExtraction(QStringLiteral("/target/") + archive, folder);
+        QVERIFY(request != 0);
+        QCOMPARE(editor.beginArchive(archivePaths, QStringLiteral("overlap.tar")), quint64{0});
+        QTRY_COMPARE(archiveFinished.size(), 1);
+        const auto completion = archiveFinished.takeFirst();
+        QCOMPARE(completion.value(0).toULongLong(), request);
+        QCOMPARE(completion.value(1).toString(), reason);
+    };
+    checkExtract(QStringLiteral("menu-selection.tar"), QStringLiteral("extract-tar"), {});
+    checkExtract(QStringLiteral("menu-selection.tar.gz"), QStringLiteral("extract-gzip"), {});
+    checkExtract(QStringLiteral("menu-selection.zip"), QStringLiteral("extract-zip"), {});
+    checkExtract(QStringLiteral("menu-selection.zip"), QStringLiteral("extract-race"), QStringLiteral("exists"));
+    checkExtract(QStringLiteral("invalid-members.tar"), QStringLiteral("extract-invalid"),
+                 QStringLiteral("unsafe-archive"));
     QVERIFY(editor.beginTextEdit(QStringLiteral("/target/notes.txt")));
     QVERIFY(!editor.beginTextEdit(QStringLiteral("/target/readme.txt")));
     QTRY_COMPARE(textReady.size(), 1);

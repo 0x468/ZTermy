@@ -118,6 +118,13 @@ Item {
             enabled: menu.sourceAvailable && archiveDialog.canArchive(menu.downloadPaths)
             onTriggered: archiveDialog.present(menu.downloadPaths, menu.fileName)
         }
+        AppMenuItem {
+            objectName: "sftpSidebarExtractArchive"
+            text: qsTranslate("SftpArchiveDialog", "Extract archive")
+            visible: menu.regularFile && menu.downloadPaths.length === 1 && archiveDialog.isExtractableName(menu.fileName)
+            enabled: menu.sourceAvailable && !!actions.session
+            onTriggered: archiveDialog.presentExtraction(menu.filePath, menu.fileName)
+        }
     }
 
     SftpTextPreviewDialog {

@@ -3,6 +3,7 @@
 #include "ztermy_version.h"
 
 #include <QClipboard>
+#include <QFile>
 #include <QGuiApplication>
 #include <QSysInfo>
 
@@ -18,6 +19,12 @@ QString ApplicationInfo::platformDescription() const
 QString ApplicationInfo::buildCommit() const
 {
     return QStringLiteral(ZTERMY_BUILD_COMMIT);
+}
+
+QString ApplicationInfo::archiveLicenseNotices() const
+{
+    QFile notices(QStringLiteral(":/ztermy/licenses/Sftp-Archive-NOTICES.txt"));
+    return notices.open(QIODevice::ReadOnly) ? QString::fromUtf8(notices.readAll()) : QString{};
 }
 
 void ApplicationInfo::copyBuildCommit() const

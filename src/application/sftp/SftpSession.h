@@ -85,6 +85,7 @@ public:
     Q_INVOKABLE bool setEntryMode(const QString &remotePath, int mode);
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
     Q_INVOKABLE quint64 beginArchive(const QStringList &paths, const QString &name);
+    Q_INVOKABLE quint64 beginExtraction(const QString &path, const QString &name);
     Q_INVOKABLE void cancelArchive(quint64 requestId);
 
 public slots:
@@ -228,25 +229,26 @@ private:
         SftpExternalCompletion completion;
         std::shared_ptr<SftpExternalWorkingCopy> workingCopy;
     };
-    struct CreateArchiveCommand final
+    using ArchiveSources = std::variant<std::vector<std::string>, std::string>;
+    struct ArchiveCommand final
     {
         quint64 id;
-        std::vector<std::string> sources;
+        ArchiveSources sources;
         std::string destination;
         std::shared_ptr<std::stop_source> cancellation;
     };
     using Command =
         std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand, CreateFileCommand,
                      RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand, MoveEntriesCommand, ReadFileCommand,
-                     LoadTextCommand, SaveTextCommand, ExternalFileCommand, CreateArchiveCommand>;
+                     LoadTextCommand, SaveTextCommand, ExternalFileCommand, ArchiveCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);
     void loadTextOnWorker(SftpClient &client, const LoadTextCommand &command, const std::stop_token &token);
     void saveTextOnWorker(SftpClient &client, const SaveTextCommand &command, const std::stop_token &token);
     void externalFileOnWorker(SftpClient &client, ExternalFileCommand command, const std::stop_token &token);
-    void createArchiveOnWorker(SftpClient &client, const CreateArchiveCommand &command,
-                               const std::stop_token &sessionToken);
+    quint64 queueArchive(ArchiveSources sources, std::string destination);
+    void archiveOnWorker(SftpClient &client, const ArchiveCommand &command, const std::stop_token &sessionToken);
     void clearArchive() noexcept;
     enum class EnqueueResult : std::uint8_t
     {

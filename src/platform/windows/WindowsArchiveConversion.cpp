@@ -68,4 +68,38 @@ convertStagedTar(const QString &workingDirectory, const WindowsArchiveFormat for
         return std::unexpected(Error::ConversionFailed);
     return absoluteOutput;
 }
+
+bool validWindowsArchiveComponent(const QStringView name)
+{
+    if (name.isEmpty() || name == u"." || name == u".." || name.size() > 255 || name.back() == u' '
+        || name.back() == u'.')
+        return false;
+    for (const QChar c : name)
+        if (c.unicode() < 32 || QStringView(u"<>:\"/\\|?*").contains(c))
+            return false;
+    const auto dot = name.indexOf(u'.');
+    const auto base = name.left(dot == -1 ? name.size() : dot).trimmed().toString().toUpper();
+    if (base == QStringLiteral("CON") || base == QStringLiteral("PRN") || base == QStringLiteral("AUX")
+        || base == QStringLiteral("NUL") || base == QStringLiteral("CONIN$") || base == QStringLiteral("CONOUT$"))
+        return false;
+    return !(base.size() == 4 && (base.startsWith(QStringLiteral("COM")) || base.startsWith(QStringLiteral("LPT")))
+             && QStringView(u"123456789\u00b9\u00b2\u00b3").contains(base.back()));
+}
+
+std::expected<void, WindowsArchivePublishError> publishWindowsArchiveDirectory(const QString &staging,
+                                                                               const QString &destination)
+{
+    const auto from = QDir::toNativeSeparators(staging);
+    const auto to = QDir::toNativeSeparators(destination);
+    if (MoveFileExW(reinterpret_cast<LPCWSTR>(from.utf16()), reinterpret_cast<LPCWSTR>(to.utf16()),
+                    MOVEFILE_WRITE_THROUGH)
+        != 0)
+        return {};
+    const auto error = GetLastError();
+    const QFileInfo target(destination);
+    return std::unexpected(error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS || target.exists()
+                                   || target.isSymLink()
+                               ? WindowsArchivePublishError::DestinationExists
+                               : WindowsArchivePublishError::LocalIo);
+}
 } // namespace ztermy::platform

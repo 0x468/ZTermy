@@ -105,6 +105,9 @@ Rectangle {
         objectName: "sftpWorkspaceLocalEntryMenu"
         property var paths: []
         property string sourceDirectory: ""
+        property var sourceBrowser: null
+        property string archivePath: ""
+        property string archiveName: ""
 
         AppMenuItem {
             objectName: "sftpWorkspaceLocalDuplicateEntry"
@@ -112,6 +115,23 @@ Rectangle {
             enabled: pane.canDuplicate && entryMenu.sourceDirectory === pane.directoryPath
             onTriggered: pane.duplicateRequested(entryMenu.paths)
         }
+        AppMenuItem {
+            objectName: "sftpWorkspaceLocalExtractArchive"
+            text: qsTranslate("SftpArchiveDialog", "Extract archive")
+            visible: entryMenu.archivePath !== "" && entryMenu.paths.length === 1
+            enabled: entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
+            onTriggered: localArchiveDialog.presentExtraction(entryMenu.archivePath, entryMenu.archiveName)
+        }
+    }
+
+    SftpArchiveDialog {
+        id: localArchiveDialog
+
+        objectName: "sftpWorkspaceLocalArchiveDialog"
+        localSource: true
+        session: pane.fileBrowser
+        directory: pane.directoryPath
+        onArchiveCreated: pane.fileBrowser.refresh()
     }
 
     ColumnLayout {
@@ -307,10 +327,16 @@ Rectangle {
 
                     TapHandler {
                         acceptedButtons: Qt.RightButton
-                        enabled: pane.canDuplicate
+                        readonly property bool isArchive: typeof pane.fileBrowser?.beginExtraction === "function" && !fileRow.modelData.directory && localArchiveDialog.isExtractableName(fileRow.modelData.name)
+                        enabled: pane.canDuplicate || isArchive
                         onTapped: {
                             entryMenu.paths = pane.pathsForEntry(fileRow.modelData.path);
                             entryMenu.sourceDirectory = pane.directoryPath;
+                            entryMenu.sourceBrowser = pane.fileBrowser;
+                            entryMenu.archivePath = isArchive ? fileRow.modelData.path : "";
+                            entryMenu.archiveName = isArchive ? fileRow.modelData.name : "";
+                            if (!pane.canDuplicate && entryMenu.paths.length !== 1)
+                                return;
                             entryMenu.popup();
                         }
                     }

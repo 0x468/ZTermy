@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QThreadPool>
 #include <QVariantList>
+#include <stop_token>
 
 namespace ztermy::workbench
 {
@@ -28,19 +29,27 @@ public:
     Q_INVOKABLE void navigateUp();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPath(const QString &pathOrUrl);
+    Q_INVOKABLE quint64 beginExtraction(const QString &pathOrUrl, const QString &folderName);
+    Q_INVOKABLE void cancelArchive(quint64 requestId);
 
 signals:
     void changed();
+    void archiveFinished(quint64 requestId, const QString &reason);
 
 private:
     Q_SIGNAL void listingReady(quint64 generation, QString path, QVariantList entries, QString error);
+    Q_SIGNAL void extractionReady(quint64 requestId, const QString &reason);
     void applyListing(quint64 generation, QString path, QVariantList entries, const QString &error);
+    void finishExtraction(quint64 requestId, const QString &reason);
 
     QString m_path;
     QVariantList m_entries;
     QString m_error;
     QThreadPool m_worker;
     quint64 m_generation = 0;
+    quint64 m_nextExtractionId = 0;
+    quint64 m_extractionId = 0;
+    std::stop_source m_extractionCancellation{std::nostopstate};
     bool m_busy = false;
 };
 

@@ -3,6 +3,7 @@
 import argparse
 import tarfile
 import asyncio
+from io import BytesIO
 import os
 from pathlib import Path
 import tempfile
@@ -38,6 +39,11 @@ async def run(
     (archive_input / "empty").mkdir(parents=True)
     long_leaf = "归档-" + "long-" * 23 + ".bin"
     (archive_input / long_leaf).write_bytes(binary)
+    with tarfile.open(target / "target" / "invalid-members.tar", "w") as archive:
+        for name in ("first.bin", "../out-of-fixture"):
+            entry = tarfile.TarInfo(name)
+            entry.size = len(binary)
+            archive.addfile(entry, BytesIO(binary))
     (target / "target" / "mode.txt").write_bytes(b"mode fixture")
     (target / "target" / "mode-link").write_bytes(b"link fixture")
     (target / "occupied.txt").write_bytes(b"existing parent file")
@@ -51,6 +57,10 @@ async def run(
         def rename(self, oldpath, newpath):
             if newpath == b"/target/archive-race.tar":
                 (target / "target" / "archive-race.tar").write_bytes(b"concurrent fixture file")
+            if newpath == b"/target/extract-race":
+                competing = target / "target" / "extract-race"
+                competing.mkdir()
+                (competing / "original").write_bytes(b"concurrent fixture directory")
             return super().rename(oldpath, newpath)
 
     class TrackingModeServer(ArchiveCollisionMixin, asyncssh.SFTPServer):
@@ -135,6 +145,10 @@ async def run(
     assert not list(received.rglob("*.ztermy-part-*"))
     assert not list(received.rglob(".ztermy-edit-*"))
     assert not list(received.rglob(".ztermy-archive-*"))
+    assert not list(received.rglob(".ztermy-extract-*"))
+    assert not (received / "extract-invalid").exists()
+    assert not (target / "out-of-fixture").exists()
+    assert (received / "extract-race" / "original").read_bytes() == b"concurrent fixture directory"
     assert not (received / "cancelled.tar").exists()
     assert not (target / "outside.tar").exists()
     assert (received / "archive-race.tar").read_bytes() == b"concurrent fixture file"
@@ -152,6 +166,12 @@ async def run(
         assert archive.read(f"archive-input/{long_leaf}") == binary
         assert archive.read("readme.txt") == b"existing destination"
     print("Verified all three archive formats through SFTP, with long Unicode paths and binary content.")
+    for folder in ("extract-tar", "extract-gzip", "extract-zip"):
+        unpacked = received / folder
+        assert (unpacked / "archive-input" / long_leaf).read_bytes() == binary
+        assert (unpacked / "archive-input" / "empty").is_dir()
+        assert (unpacked / "readme.txt").read_bytes() == b"existing destination"
+    print("Verified the extraction session command for all three formats, including late unsafe-member cleanup.")
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
     if workspace_test:
         assert (project.parent / "readme.txt").read_bytes() == b"source fixture"

@@ -811,9 +811,18 @@ add_library(ztermy_ssh_connection STATIC
     src/application/ssh/SshConnectionRequest.h
 )
 
+include(cmake/SftpArchiveDependencies.cmake)
+ztermy_add_archive_reader_dependencies()
+
 add_library(ztermy_sftp_session STATIC
     src/application/sftp/SftpArchive.cpp
     src/application/sftp/SftpArchive.h
+    src/application/sftp/ArchiveReader.cpp
+    src/application/sftp/ArchiveReader.h
+    src/application/sftp/LocalArchiveExtract.cpp
+    src/application/sftp/LocalArchiveExtract.h
+    src/application/sftp/SftpExtract.cpp
+    src/application/sftp/SftpExtract.h
     src/platform/windows/WindowsArchiveConversion.cpp
     src/platform/windows/WindowsArchiveConversion.h
     src/application/sftp/SftpBrowsePane.cpp
@@ -887,6 +896,7 @@ target_link_libraries(ztermy_ssh_connection
         ztermy_ssh_transport
 )
 target_compile_features(ztermy_sftp_session PUBLIC cxx_std_23)
+target_compile_definitions(ztermy_sftp_session PRIVATE LIBARCHIVE_STATIC)
 target_include_directories(ztermy_sftp_session PUBLIC src)
 target_link_libraries(ztermy_sftp_session
     PUBLIC
@@ -895,7 +905,7 @@ target_link_libraries(ztermy_sftp_session
         ztermy_ssh_transport
         Qt6::Core
     PRIVATE
-        shell32 shlwapi ole32 uuid user32
+        archive_static shell32 shlwapi ole32 uuid user32
 )
 target_link_libraries(ztermy_ssh_session
     PUBLIC
@@ -1253,6 +1263,12 @@ qt_add_resources(ztermy ztermy_interface_icons
 qt_add_resources(ztermy ztermy_icon_notices
     PREFIX "/ztermy/licenses"
     FILES resources/third-party/Tabler-Icons-NOTICE.txt resources/third-party/Simple-Icons-NOTICE.txt
+)
+
+set_source_files_properties("${ZTERMY_SFTP_ARCHIVE_NOTICE}" PROPERTIES QT_RESOURCE_ALIAS "Sftp-Archive-NOTICES.txt")
+qt_add_resources(ztermy ztermy_archive_notices
+    PREFIX "/ztermy/licenses"
+    FILES "${ZTERMY_SFTP_ARCHIVE_NOTICE}"
 )
 
 set_source_files_properties(

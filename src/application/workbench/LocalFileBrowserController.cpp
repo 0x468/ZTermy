@@ -1,4 +1,5 @@
 #include "application/workbench/LocalFileBrowserController.h"
+#include "application/sftp/LocalArchiveExtract.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -18,6 +19,31 @@ namespace
     return QDir::cleanPath(url.isLocalFile() ? url.toLocalFile() : pathOrUrl);
 }
 
+QString extractionReason(const ztermy::sftp::ExtractError error)
+{
+    using Error = ztermy::sftp::ExtractError;
+    switch (error)
+    {
+        case Error::Cancelled:
+            return QStringLiteral("cancelled");
+        case Error::InvalidSelection:
+            return QStringLiteral("invalid");
+        case Error::InvalidArchive:
+            return QStringLiteral("invalid-archive");
+        case Error::UnsupportedMember:
+        case Error::UnsafePath:
+            return QStringLiteral("unsafe-archive");
+        case Error::LimitExceeded:
+            return QStringLiteral("archive-limit");
+        case Error::DestinationExists:
+            return QStringLiteral("exists");
+        case Error::LocalIo:
+        case Error::RemoteIo:
+            return QStringLiteral("local-extract");
+    }
+    return QStringLiteral("local-extract");
+}
+
 } // namespace
 
 namespace ztermy::workbench
@@ -29,11 +55,14 @@ LocalFileBrowserController::LocalFileBrowserController(QObject *parent) : QObjec
     m_worker.setExpiryTimeout(15'000);
     QObject::connect(this, &LocalFileBrowserController::listingReady, this, &LocalFileBrowserController::applyListing,
                      Qt::QueuedConnection);
+    QObject::connect(this, &LocalFileBrowserController::extractionReady, this,
+                     &LocalFileBrowserController::finishExtraction, Qt::QueuedConnection);
     refresh();
 }
 
 LocalFileBrowserController::~LocalFileBrowserController()
 {
+    m_extractionCancellation.request_stop();
     m_worker.clear();
     m_worker.waitForDone();
 }
@@ -123,6 +152,43 @@ bool LocalFileBrowserController::openPath(const QString &pathOrUrl)
 {
     const QString path = localPath(pathOrUrl);
     return !path.isEmpty() && QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
+quint64 LocalFileBrowserController::beginExtraction(const QString &pathOrUrl, const QString &folderName)
+{
+    if (m_extractionId != 0 || folderName.isEmpty())
+        return 0;
+    const QString path = localPath(pathOrUrl);
+    if (QFileInfo(path).absolutePath() != m_path
+        || (!path.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive)
+            && !path.endsWith(QStringLiteral(".tar.gz"), Qt::CaseInsensitive)
+            && !path.endsWith(QStringLiteral(".tgz"), Qt::CaseInsensitive)
+            && !path.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)))
+        return 0;
+    m_extractionId = ++m_nextExtractionId;
+    m_extractionCancellation = std::stop_source{};
+    const auto token = m_extractionCancellation.get_token();
+    const QPointer<LocalFileBrowserController> self(this);
+    m_worker.start([self, token, path, folderName, id = m_extractionId] {
+        const auto extracted = sftp::extractLocalArchive(path, folderName, token);
+        if (self)
+            emit self->extractionReady(id, extracted ? QString{} : extractionReason(extracted.error()));
+    });
+    return m_extractionId;
+}
+
+void LocalFileBrowserController::cancelArchive(const quint64 requestId)
+{
+    if (requestId != 0 && requestId == m_extractionId)
+        m_extractionCancellation.request_stop();
+}
+
+void LocalFileBrowserController::finishExtraction(const quint64 requestId, const QString &reason)
+{
+    if (requestId != m_extractionId)
+        return;
+    m_extractionId = 0;
+    emit archiveFinished(requestId, reason);
 }
 
 void LocalFileBrowserController::applyListing(const quint64 generation, QString path, QVariantList entries,

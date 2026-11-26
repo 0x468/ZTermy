@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 ColumnLayout {
@@ -103,5 +104,28 @@ ColumnLayout {
         compactLayout: page.compactLayout
         onExportRequested: page.exportRequested()
         onStatusRequested: (text, failed, success) => page.statusRequested(text, failed, success)
+    }
+
+    ActionButton {
+        id: noticesButton
+
+        text: qsTr("Archive library licenses")
+        checkable: true
+    }
+
+    ScrollView {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 220
+        visible: noticesButton.checked
+        TextArea {
+            Accessible.name: noticesButton.text
+            text: noticesButton.checked ? ApplicationInfo.archiveLicenseNotices : ""
+            textFormat: TextEdit.PlainText
+            readOnly: true
+            selectByMouse: true
+            color: Theme.text
+            font.family: Theme.uiFont
+            wrapMode: TextEdit.Wrap
+        }
     }
 }
