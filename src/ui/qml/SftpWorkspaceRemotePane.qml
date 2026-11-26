@@ -23,6 +23,14 @@ Item {
     readonly property bool canNavigate: status === "Ready" || status === "DirectoryError"
     readonly property bool canChangeFiles: status === "Ready" && !connection.mutationPending
 
+    function focusPath() {
+        if (!canNavigate || trustPrompt.hostKeyPromptVisible)
+            return false;
+        pathField.forceActiveFocus(Qt.ShortcutFocusReason);
+        pathField.selectAll();
+        return true;
+    }
+
     QtObject {
         id: trustPrompt
 
@@ -98,10 +106,6 @@ Item {
         function onHostKeyChanged(endpoint, algorithm, fingerprint) {
             trustPrompt.presentFingerprint(endpoint, algorithm, fingerprint, true);
         }
-        function onChanged() {
-            if (!pathField.activeFocus || pane.status === "Ready")
-                pathField.text = pane.connection.path;
-        }
     }
 
     ColumnLayout {
@@ -150,6 +154,11 @@ Item {
                 accessibleName: qsTranslate("SftpBrowser", "Remote path")
                 enabled: pane.canNavigate
                 onAccepted: pane.connection.navigate(text)
+                Keys.onEscapePressed: event => {
+                    pathField.text = Qt.binding(() => pane.connection?.path ?? "");
+                    fileList.forceActiveFocus(Qt.ShortcutFocusReason);
+                    event.accepted = true;
+                }
             }
         }
 

@@ -238,6 +238,39 @@ TestCase {
         choose(right, 0);
     }
 
+    function test_pathKeysAffectOnlyTheFocusedFilePane() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const left = findChild(workspace, "sftpWorkspaceLeftSide");
+        const right = findChild(workspace, "sftpWorkspaceRightSide");
+        const leftPicker = findChild(left.activePage, "sftpWorkspaceLeftEndpoint");
+        const rightPicker = findChild(right.activePage, "sftpSavedHostPicker");
+        choose(rightPicker, rightPicker.indexOfValue("@local"));
+        const leftPath = findChild(left.activePage, "sftpWorkspaceLocalPath");
+        const rightPath = findChild(right.activePage, "sftpWorkspaceLocalPath");
+        verify(leftPath && rightPath);
+
+        leftPicker.forceActiveFocus();
+        keyClick(Qt.Key_L, Qt.ControlModifier);
+        verify(leftPath.activeFocus);
+        compare(leftPath.selectedText, leftLocal.path);
+        compare(rightPath.activeFocus, false);
+        keyClick(Qt.Key_X);
+        verify(leftPath.text !== leftLocal.path);
+        keyClick(Qt.Key_Escape);
+        compare(leftPath.text, leftLocal.path);
+        compare(leftPath.activeFocus, false);
+        compare(rightPath.text, rightLocal.path);
+
+        rightPicker.forceActiveFocus();
+        keyClick(Qt.Key_L, Qt.ControlModifier);
+        verify(rightPath.activeFocus);
+        compare(rightPath.selectedText, rightLocal.path);
+        compare(leftPath.activeFocus, false);
+        keyClick(Qt.Key_Escape);
+        compare(rightPath.activeFocus, false);
+        choose(rightPicker, 0);
+    }
+
     function test_sshSelectionDoesNotActivateTerminal() {
         failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
         const left = findChild(workspace, "sftpWorkspaceLeftEndpoint");

@@ -177,6 +177,14 @@ Rectangle {
             endpoint.openEndpoint(sessionId, fromTerminal, label);
         }
 
+        function focusPath() {
+            if (!visible)
+                return false;
+            if (connection)
+                return (remoteBrowser.item as SftpWorkspaceRemotePane)?.focusPath() ?? false;
+            return (localView.item as LocalFilesPane)?.focusPath() ?? false;
+        }
+
         spacing: 6
 
         EndpointPicker {
@@ -198,6 +206,8 @@ Rectangle {
         }
 
         Loader {
+            id: localView
+
             Layout.fillWidth: true
             Layout.fillHeight: true
             active: !!endpoint.localBrowser
@@ -218,6 +228,8 @@ Rectangle {
         }
 
         Loader {
+            id: remoteBrowser
+
             Layout.fillWidth: true
             Layout.fillHeight: true
             active: !!endpoint.connection
@@ -310,6 +322,10 @@ Rectangle {
         }
 
         onActiveIndexChanged: Qt.callLater(revealActiveTab)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_L && event.modifiers === Qt.ControlModifier && activePage?.focusPath())
+                event.accepted = true;
+        }
         Component.onCompleted: addTab()
         color: Theme.raisedBackground
         border.color: Theme.border

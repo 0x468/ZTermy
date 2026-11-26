@@ -12,6 +12,12 @@ Rectangle {
     signal insertRequested(string path)
     signal uploadRequested(string path)
 
+    function focusPath() {
+        pathField.forceActiveFocus(Qt.ShortcutFocusReason);
+        pathField.selectAll();
+        return true;
+    }
+
     color: Theme.contentBackground
 
     ColumnLayout {
@@ -31,12 +37,20 @@ Rectangle {
             }
 
             AppTextField {
+                id: pathField
+
+                objectName: "sftpWorkspaceLocalPath"
                 Layout.fillWidth: true
                 compact: true
                 text: pane.fileBrowser.path
                 accessibleName: qsTr("Local directory path")
                 selectByMouse: true
                 onAccepted: pane.fileBrowser.navigate(text)
+                Keys.onEscapePressed: event => {
+                    pathField.text = Qt.binding(() => pane.fileBrowser.path);
+                    localFileList.forceActiveFocus(Qt.ShortcutFocusReason);
+                    event.accepted = true;
+                }
             }
 
             ActionButton {
