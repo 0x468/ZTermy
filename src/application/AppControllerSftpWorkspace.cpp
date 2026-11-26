@@ -1,7 +1,9 @@
 #include "application/AppController.h"
 #include "application/sftp/SftpBrowsePane.h"
+#include "application/workbench/LocalFileBrowserController.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QUuid>
 
 #include <utility>
@@ -23,12 +25,20 @@ sftp::SftpBrowsePane *readyPane(QObject *object, const QObject *owner)
 }
 } // namespace
 
-bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, const QStringList &localSources,
-                                                 const QString &localTarget)
+QObject *AppController::createSftpLocalPane(QObject *owner)
 {
-    auto *pane = qobject_cast<sftp::SftpBrowsePane *>(connection);
-    if (pane == nullptr || pane->parent() != this || pane->state() != sftp::SftpBrowsePane::State::Ready
-        || m_transferBatchCoordinator == nullptr || localSources.isEmpty() == localTarget.isEmpty())
+    return owner ? new workbench::LocalFileBrowserController(owner) : nullptr;
+}
+
+bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, QObject *localBrowser,
+                                                 const QStringList &localSources)
+{
+    auto *pane = readyPane(connection, this);
+    const auto *local = qobject_cast<workbench::LocalFileBrowserController *>(localBrowser);
+    if (!pane || !local || local->busy() || !local->error().isEmpty() || !m_transferBatchCoordinator)
+        return false;
+    const QString localDirectory = local->path();
+    if (!QDir::isAbsolutePath(localDirectory))
         return false;
 
     const auto &endpoint = pane->transferEndpoint();
@@ -40,10 +50,7 @@ bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, const QStr
         return false;
 
     const auto remoteDirectory = sftp::normalizeRemotePath(utf8String(pane->path()));
-    if (!remoteDirectory
-        || (!uploading
-            && (!QDir::isAbsolutePath(localTarget) || m_localFilesController->busy()
-                || localTarget != m_localFilesController->path())))
+    if (!remoteDirectory)
         return false;
 
     std::vector<std::string> roots;
@@ -52,7 +59,8 @@ bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, const QStr
     {
         if (uploading)
         {
-            if (!QDir::isAbsolutePath(path) || path.contains(QChar::Null))
+            if (!QDir::isAbsolutePath(path) || path.contains(QChar::Null)
+                || QFileInfo(QDir::cleanPath(path)).absolutePath() != localDirectory)
                 return false;
             roots.push_back(utf8String(path));
         }
@@ -71,7 +79,7 @@ bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, const QStr
         .batchId = utf8String(QUuid::createUuid().toString(QUuid::WithoutBraces)),
         .endpointId = utf8String(endpoint.profileId),
         .displayName = utf8String(label),
-        .destinationRoot = uploading ? *remoteDirectory : utf8String(localTarget),
+        .destinationRoot = uploading ? *remoteDirectory : utf8String(localDirectory),
         .sourceRoots = std::move(roots),
         .direction = uploading ? sftp::TransferBatchDirection::Upload : sftp::TransferBatchDirection::Download,
     };

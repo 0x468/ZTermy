@@ -19,7 +19,6 @@
 #include "application/terminal/LocalTerminalSession.h"
 #include "application/terminal/TerminalSessionState.h"
 #include "application/terminal/WindowsLocalShellCatalog.h"
-#include "application/workbench/LocalFileBrowserController.h"
 #include "core/config/ApplicationLaunchRequest.h"
 #include "core/config/ApplicationPaths.h"
 #include "core/config/ApplicationSettings.h"
@@ -247,7 +246,6 @@ class AppController final : public QObject
     Q_PROPERTY(QObject *keychain READ keychain CONSTANT)
     Q_PROPERTY(QObject *connectionHistory READ connectionHistory CONSTANT)
     Q_PROPERTY(bool connectionHistoryEnabled READ connectionHistoryEnabled NOTIFY applicationSettingsChanged)
-    Q_PROPERTY(QObject *localFiles READ localFiles CONSTANT)
 
 public:
     using LocalTerminalSessionFactory = std::function<std::unique_ptr<terminal::LocalTerminalSessionBackend>()>;
@@ -448,10 +446,10 @@ public:
     Q_INVOKABLE void endTerminalThemePreview();
     Q_INVOKABLE QVariantMap importTerminalThemeFile(const QUrl &file);
     Q_INVOKABLE bool removeTerminalTheme(const QString &id);
-    [[nodiscard]] QObject *localFiles() const noexcept;
+    Q_INVOKABLE QObject *createSftpLocalPane(QObject *owner);
     Q_INVOKABLE QObject *openSftpBrowsePane(const QString &sourceId, bool fromTerminal = false);
-    Q_INVOKABLE bool enqueueSftpWorkspaceTransfer(QObject *connection, const QStringList &localSources,
-                                                  const QString &localTarget);
+    Q_INVOKABLE bool enqueueSftpWorkspaceTransfer(QObject *connection, QObject *localBrowser,
+                                                  const QStringList &localSources);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteBatch(QObject *source, QObject *target, const QStringList &paths);
     Q_INVOKABLE QString startLocalTerminal();
@@ -1068,7 +1066,6 @@ private:
     std::unique_ptr<ssh::KnownHostsController> m_knownHostsController;
     std::unique_ptr<ssh::KeychainController> m_keychainController;
     std::unique_ptr<logging::ConnectionHistoryController> m_connectionHistoryController;
-    std::unique_ptr<workbench::LocalFileBrowserController> m_localFilesController;
     std::vector<ssh::SshProfile> m_profiles;
     std::vector<forwarding::PortForwardingRule> m_portForwardingRules;
     std::vector<std::unique_ptr<PortForwardingRuntime>> m_portForwardingRuntimes;

@@ -7,7 +7,7 @@ import QtQuick.Layouts
 Rectangle {
     id: pane
 
-    required property var controller
+    required property var fileBrowser
     property bool canUpload: false
     signal insertRequested(string path)
     signal uploadRequested(string path)
@@ -27,29 +27,29 @@ Rectangle {
                 text: qsTr("Up")
                 iconName: "chevron-up"
                 accessibleName: qsTr("Open parent local directory")
-                onClicked: pane.controller.localFiles.navigateUp()
+                onClicked: pane.fileBrowser.navigateUp()
             }
 
             AppTextField {
                 Layout.fillWidth: true
                 compact: true
-                text: pane.controller.localFiles.path
+                text: pane.fileBrowser.path
                 accessibleName: qsTr("Local directory path")
                 selectByMouse: true
-                onAccepted: pane.controller.localFiles.navigate(text)
+                onAccepted: pane.fileBrowser.navigate(text)
             }
 
             ActionButton {
                 text: qsTr("Refresh")
                 iconName: "refresh"
                 accessibleName: qsTr("Refresh local directory")
-                onClicked: pane.controller.localFiles.refresh()
+                onClicked: pane.fileBrowser.refresh()
             }
         }
 
         StatusMessage {
             Layout.fillWidth: true
-            text: pane.controller.localFiles.error
+            text: pane.fileBrowser.error
             kind: "error"
         }
 
@@ -61,7 +61,7 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             spacing: 4
-            model: pane.controller.localFiles.entries
+            model: pane.fileBrowser.entries
 
             delegate: Rectangle {
                 id: fileRow
@@ -126,9 +126,9 @@ Rectangle {
                         accessibleName: fileRow.modelData.directory ? qsTr("Open local directory") : qsTr("Open local file with the system")
                         onClicked: {
                             if (fileRow.modelData.directory)
-                                pane.controller.localFiles.navigate(fileRow.modelData.path);
+                                pane.fileBrowser.navigate(fileRow.modelData.path);
                             else
-                                pane.controller.localFiles.openPath(fileRow.modelData.path);
+                                pane.fileBrowser.openPath(fileRow.modelData.path);
                         }
                     }
                 }
@@ -140,7 +140,7 @@ Rectangle {
                     accessibleName: fileRow.modelData.name
                     onActivated: {
                         if (fileRow.modelData.directory)
-                            pane.controller.localFiles.navigate(fileRow.modelData.path);
+                            pane.fileBrowser.navigate(fileRow.modelData.path);
                         else
                             pane.insertRequested(fileRow.modelData.path);
                     }
@@ -152,7 +152,7 @@ Rectangle {
 
         StatePanel {
             Layout.alignment: Qt.AlignCenter
-            visible: !pane.controller.localFiles.busy && pane.controller.localFiles.entries.length === 0 && pane.controller.localFiles.error.length === 0
+            visible: !pane.fileBrowser.busy && pane.fileBrowser.entries.length === 0 && pane.fileBrowser.error.length === 0
             kind: "empty"
             heading: qsTr("This directory is empty")
             description: qsTr("Navigate to another local folder or refresh the listing.")
@@ -160,7 +160,7 @@ Rectangle {
 
         BusyIndicator {
             Layout.alignment: Qt.AlignCenter
-            visible: pane.controller.localFiles.busy
+            visible: pane.fileBrowser.busy
             running: visible
         }
     }

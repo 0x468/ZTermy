@@ -2600,7 +2600,6 @@ void AppController::initializeRuntime()
     m_knownHostsController = std::make_unique<ssh::KnownHostsController>(m_knownHostsPath, this);
     m_connectionHistoryController = std::make_unique<logging::ConnectionHistoryController>(
         siblingConnectionHistoryFile(m_profileStore.filePath()), this);
-    m_localFilesController = std::make_unique<workbench::LocalFileBrowserController>(this);
     QObject::connect(this, &AppController::openSshConfigImportCompleted, this, &AppController::applyOpenSshConfigImport,
                      Qt::QueuedConnection);
     qRegisterMetaType<ShellHistoryEntries>();
@@ -4858,11 +4857,6 @@ bool AppController::saveEffectsTier(const QString &tier)
     auto updated = m_settings;
     updated.effectsTier = *parsed;
     return persistApplicationSettings(updated);
-}
-
-QObject *AppController::localFiles() const noexcept
-{
-    return m_localFilesController.get();
 }
 
 QString AppController::startLocalTerminal()

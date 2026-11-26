@@ -37,6 +37,22 @@ TestCase {
         id: handoff
     }
 
+    component MockLocalBrowser: QtObject {
+        property string path
+        property string error: ""
+        property bool busy: false
+        property var entries: []
+    }
+
+    MockLocalBrowser {
+        id: leftLocal
+        path: "C:/left"
+    }
+    MockLocalBrowser {
+        id: rightLocal
+        path: "C:/right"
+    }
+
     QtObject {
         id: backend
 
@@ -63,15 +79,15 @@ TestCase {
         property string lastOpened: ""
         property bool lastFromTerminal: false
         property int transfers: 0
+        property var lastTransferLocal: null
+        property var lastTransferRemote: null
+        property var lastTransferPaths: []
         property var lastCopySource: null
         property var lastCopyTarget: null
         property string lastCopyPath: ""
         property var lastBatchPaths: []
-        property QtObject localFiles: QtObject {
-            property string path: "C:/fixture"
-            property string error: ""
-            property bool busy: false
-            property var entries: []
+        function createSftpLocalPane(owner) {
+            return owner.selectorName === "sftpWorkspaceLeftEndpoint" ? leftLocal : rightLocal;
         }
 
         function openSftpBrowsePane(id, fromTerminal) {
@@ -80,8 +96,11 @@ TestCase {
             return id === "a" ? hostA : id === "b" ? hostB : fromTerminal ? handoff : null;
         }
 
-        function enqueueSftpWorkspaceTransfer(connection, sources, target) {
+        function enqueueSftpWorkspaceTransfer(connection, local, sources) {
             ++transfers;
+            lastTransferRemote = connection;
+            lastTransferLocal = local;
+            lastTransferPaths = sources;
             return true;
         }
         function enqueueSftpWorkspaceRemoteCopy(source, target, path) {
@@ -156,5 +175,39 @@ TestCase {
         compare(workspace.fileConnection, null);
         compare(handoff.closeCount, 1);
         compare(backend.transfers, 0);
+    }
+
+    function test_rightLocalOwnsPathAndTransferDirection() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const left = findChild(workspace, "sftpWorkspaceLeftEndpoint");
+        const right = findChild(workspace, "sftpSavedHostPicker");
+        choose(right, right.indexOfValue("@local"));
+        const leftFiles = findChild(workspace, "sftpWorkspaceLeftLocalFiles");
+        const rightFiles = findChild(workspace, "sftpWorkspaceRightLocalFiles");
+        verify(leftFiles && rightFiles);
+        verify(leftFiles.visible && rightFiles.visible);
+        compare(leftFiles.fileBrowser.path, "C:/left");
+        compare(rightFiles.fileBrowser.path, "C:/right");
+        rightLocal.path = "C:/right/next";
+        compare(leftFiles.fileBrowser.path, "C:/left");
+
+        choose(left, left.indexOfValue("a"));
+        const remoteFiles = findChild(workspace, "sftpWorkspaceLeftRemoteFiles");
+        verify(remoteFiles?.canDownload);
+        remoteFiles.downloadRequested();
+        compare(backend.lastTransferRemote, hostA);
+        compare(backend.lastTransferLocal, rightLocal);
+        compare(backend.lastTransferPaths, []);
+        rightFiles.uploadRequested("C:/right/next/file.txt");
+        compare(backend.lastTransferRemote, hostA);
+        compare(backend.lastTransferLocal, rightLocal);
+        compare(backend.lastTransferPaths, ["C:/right/next/file.txt"]);
+
+        choose(right, 0);
+        verify(!rightFiles.visible);
+        choose(right, right.indexOfValue("@local"));
+        compare(rightFiles.fileBrowser.path, "C:/right/next");
+        choose(left, 0);
+        choose(right, 0);
     }
 }
