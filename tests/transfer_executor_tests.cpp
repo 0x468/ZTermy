@@ -369,8 +369,10 @@ void TransferExecutorTests::streamsRemoteCopyAndOnlyReplacesWithPermission()
     target.files[file.destinationPath] = bytes("existing");
     const auto pending = executeRemoteCopy(source, target, file, {}, {}, {});
     QCOMPARE(pending.kind, TransferExecutionResultKind::NeedsAttention);
-    QVERIFY(pending.conflict);
-    QCOMPARE(pending.conflict->destinationSize, 8U);
+    const auto destinationSize = pending.conflict.transform([](const auto &conflict) {
+        return conflict.destinationSize;
+    });
+    QCOMPARE(destinationSize, std::optional<std::uint64_t>{8});
     QCOMPARE(target.files.size(), 1U);
     QVERIFY(target.removedPaths.empty());
 
