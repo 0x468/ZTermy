@@ -7393,61 +7393,64 @@
 <context>
     <name>SftpArchiveDialog</name>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="41"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="43"/>
         <source>Archive</source>
         <translation>归档</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="116"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="632"/>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="68"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="75"/>
         <source>Create archive</source>
         <translation>创建归档</translation>
     </message>
     <message>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="151"/>
         <source>Archive format</source>
         <translation>归档格式</translation>
     </message>
     <message>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>Compression is unavailable on this computer. Choose TAR to continue.</source>
         <translation>此电脑无法压缩归档。请选择 TAR 继续。</translation>
     </message>
     <message>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>Could not compress the temporary archive.</source>
         <translation>无法压缩临时归档。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>An item with that name already exists.</source>
         <translation>已存在同名项目。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>Archive creation cancelled.</source>
         <translation>已取消创建归档。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>A selected file changed during archiving.</source>
         <translation>归档过程中所选文件发生了变化。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>Could not write the temporary archive on this computer.</source>
         <translation>无法在此电脑上写入临时归档。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>Check the archive name and select items from the same folder.</source>
         <translation>请检查归档名称，并选择同一目录下的项目。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>Could not create the archive on the remote host.</source>
         <translation>无法在远端主机创建归档。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="152"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="169"/>
         <source>Cancelling…</source>
         <translation>正在取消…</translation>
     </message>
@@ -7835,7 +7838,7 @@
         <location filename="../src/ui/qml/SftpBrowser.qml" line="478"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="522"/>
         <location filename="../src/ui/qml/SftpEntryNamePopup.qml" line="62"/>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="135"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="142"/>
         <source>Name</source>
         <translation>名称</translation>
     </message>
@@ -7912,13 +7915,13 @@
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1085"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="651"/>
         <location filename="../src/ui/qml/SftpEntryNamePopup.qml" line="73"/>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="152"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="169"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/SftpEntryNamePopup.qml" line="77"/>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="158"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="175"/>
         <source>Create</source>
         <translation>创建</translation>
     </message>
@@ -7950,7 +7953,7 @@
     <name>SftpExternalEditDialog</name>
     <message>
         <location filename="../src/ui/qml/SftpExternalEditDialog.qml" line="127"/>
-        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>
+        <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="163"/>
         <source>The original connection is no longer available.</source>
         <translation>原连接已不可用。</translation>
     </message>
