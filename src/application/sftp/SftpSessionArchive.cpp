@@ -24,29 +24,38 @@ QString archiveError(const SftpArchiveError reason)
             return QStringLiteral("local");
         case SftpArchiveError::RemoteIo:
             return QStringLiteral("remote");
+        case SftpArchiveError::CompressionUnavailable:
+            return QStringLiteral("compression-unavailable");
+        case SftpArchiveError::CompressionFailed:
+            return QStringLiteral("compression-failed");
     }
     return QStringLiteral("remote");
 }
 } // namespace
 
-quint64 SftpSession::beginTarArchive(const QStringList &paths, const QString &name)
+quint64 SftpSession::beginArchive(const QStringList &paths, const QString &name)
 {
-    if (!running() || m_tarRequestId != 0 || paths.isEmpty()
+    if (!running() || m_archiveRequestId != 0 || paths.isEmpty()
         || paths.size() > static_cast<qsizetype>(maximumTransferSourceRoots))
         return 0;
-    const auto filename = name.trimmed().toUtf8().toStdString();
+    const auto trimmed = name.trimmed();
+    if (!trimmed.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive)
+        && !trimmed.endsWith(QStringLiteral(".tar.gz"), Qt::CaseInsensitive)
+        && !trimmed.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive))
+        return 0;
+    const auto filename = trimmed.toUtf8().toStdString();
     if (!validRemoteName(filename) || filename.find_first_of("\\:") != std::string::npos)
         return 0;
     auto first = normalizeRemotePath(paths.front().toUtf8().toStdString());
     if (!first || *first == "/")
         return 0;
     const auto directory = parentRemotePath(*first);
-    auto destination = joinRemotePath(directory, filename.ends_with(".tar") ? filename : filename + ".tar");
+    auto destination = joinRemotePath(directory, filename);
     if (!destination)
         return 0;
     auto cancellation = std::make_shared<std::stop_source>();
     const auto id = nextFileReadRequestId();
-    CreateTarCommand command{.id = id, .destination = std::move(*destination), .cancellation = cancellation};
+    CreateArchiveCommand command{.id = id, .destination = std::move(*destination), .cancellation = cancellation};
     command.sources.reserve(static_cast<std::size_t>(paths.size()));
     for (const auto &path : paths)
     {
@@ -57,44 +66,44 @@ quint64 SftpSession::beginTarArchive(const QStringList &paths, const QString &na
     }
     if (enqueue(std::move(command)) != EnqueueResult::Accepted)
         return 0;
-    m_tarRequestId = id;
-    m_tarCancellation = std::move(cancellation);
+    m_archiveRequestId = id;
+    m_archiveCancellation = std::move(cancellation);
     return id;
 }
 
-void SftpSession::cancelTarArchive(const quint64 requestId)
+void SftpSession::cancelArchive(const quint64 requestId)
 {
-    if (requestId == m_tarRequestId && m_tarCancellation)
-        m_tarCancellation->request_stop();
+    if (requestId == m_archiveRequestId && m_archiveCancellation)
+        m_archiveCancellation->request_stop();
 }
 
-void SftpSession::clearTarArchive() noexcept
+void SftpSession::clearArchive() noexcept
 {
-    m_tarRequestId = 0;
-    if (m_tarCancellation)
-        m_tarCancellation->request_stop();
-    m_tarCancellation.reset();
+    m_archiveRequestId = 0;
+    if (m_archiveCancellation)
+        m_archiveCancellation->request_stop();
+    m_archiveCancellation.reset();
 }
 
-void SftpSession::createTarOnWorker(SftpClient &client, const CreateTarCommand &command,
-                                    const std::stop_token &sessionToken)
+void SftpSession::createArchiveOnWorker(SftpClient &client, const CreateArchiveCommand &command,
+                                        const std::stop_token &sessionToken)
 {
     const std::stop_callback cancelWithSession(sessionToken, [&] {
         command.cancellation->request_stop();
     });
     const auto result =
-        createRemoteSftpTar(client, command.sources, command.destination, command.cancellation->get_token());
+        createRemoteSftpArchive(client, command.sources, command.destination, command.cancellation->get_token());
     const QString reason = result ? QString{} : archiveError(result.error());
-    if (!QMetaObject::invokeMethod(this, "deliverTarArchive", Qt::QueuedConnection, Q_ARG(quint64, command.id),
+    if (!QMetaObject::invokeMethod(this, "deliverArchive", Qt::QueuedConnection, Q_ARG(quint64, command.id),
                                    Q_ARG(QString, reason)))
-        qWarning("SFTP TAR completion could not be queued to its owner thread");
+        qWarning("SFTP archive completion could not be queued to its owner thread");
 }
 
-void SftpSession::deliverTarArchive(const quint64 id, const QString &reason)
+void SftpSession::deliverArchive(const quint64 id, const QString &reason)
 {
-    if (m_tarRequestId != id)
+    if (m_archiveRequestId != id)
         return;
-    clearTarArchive();
-    emit tarArchiveFinished(id, reason);
+    clearArchive();
+    emit archiveFinished(id, reason);
 }
 } // namespace ztermy::sftp

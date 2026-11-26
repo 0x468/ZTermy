@@ -17,6 +17,7 @@ Dialog {
     property string errorReason: ""
     readonly property bool busy: requestId !== 0
     readonly property bool sourceAvailable: !!ownerSession && ownerSession === session
+    readonly property string suffix: [".tar.gz", ".zip", ".tar"][formatBox.currentIndex] ?? ".tar.gz"
     signal archiveCreated
 
     function parentPath(path) {
@@ -38,14 +39,20 @@ Dialog {
         sources = Array.from(paths);
         errorReason = "";
         cancelling = false;
-        nameField.text = (paths.length === 1 ? filename : qsTr("Archive")) + ".tar";
+        formatBox.currentIndex = 0;
+        nameField.text = (paths.length === 1 ? filename : qsTr("Archive")) + suffix;
         open();
+    }
+
+    function nameWithFormat(name) {
+        const stem = name.trim().replace(/\.(?:tar\.gz|zip|tar)$/i, "");
+        return stem.length > 0 ? stem + suffix : "";
     }
 
     function submit() {
         if (busy || !sourceAvailable || nameField.text.trim().length === 0)
             return;
-        const id = ownerSession.beginTarArchive(sources, nameField.text);
+        const id = ownerSession.beginArchive(sources, nameWithFormat(nameField.text));
         if (!id) {
             errorReason = "invalid";
             return;
@@ -60,12 +67,12 @@ Dialog {
             close();
         } else if (!cancelling && ownerSession) {
             cancelling = true;
-            ownerSession.cancelTarArchive(requestId);
+            ownerSession.cancelArchive(requestId);
         }
     }
 
     anchors.centerIn: Overlay.overlay
-    title: qsTr("Create TAR archive")
+    title: qsTr("Create archive")
     width: Math.min(440, (parent ? parent.width : 440) - 24)
     modal: true
     focus: true
@@ -82,7 +89,7 @@ Dialog {
     }
     Component.onDestruction: {
         if (busy)
-            ownerSession?.cancelTarArchive(requestId);
+            ownerSession?.cancelArchive(requestId);
     }
 
     Shortcut {
@@ -94,7 +101,7 @@ Dialog {
     Connections {
         target: dialog.ownerSession
 
-        function onTarArchiveFinished(id, reason) {
+        function onArchiveFinished(id, reason) {
             if (id !== dialog.requestId)
                 return;
             dialog.requestId = 0;
@@ -135,6 +142,16 @@ Dialog {
             accessibleName: qsTranslate("SftpBrowser", "Name")
             onAccepted: dialog.submit()
         }
+        AppComboBox {
+            id: formatBox
+
+            objectName: "sftpArchiveFormat"
+            Layout.fillWidth: true
+            model: ["TAR.GZ", "ZIP", "TAR"]
+            accessibleName: qsTr("Archive format")
+            enabled: !dialog.busy && dialog.sourceAvailable
+            onActivated: nameField.text = dialog.nameWithFormat(nameField.text)
+        }
         ProgressBar {
             Layout.fillWidth: true
             visible: dialog.busy
@@ -143,7 +160,7 @@ Dialog {
         StatusMessage {
             Layout.fillWidth: true
             kind: dialog.errorReason === "cancelled" ? "info" : "error"
-            text: !dialog.sourceAvailable ? qsTranslate("SftpExternalEditDialog", "The original connection is no longer available.") : dialog.errorReason === "exists" ? qsTr("An item with that name already exists.") : dialog.errorReason === "cancelled" ? qsTr("Archive creation cancelled.") : dialog.errorReason === "changed" ? qsTr("A selected file changed during archiving.") : dialog.errorReason === "local" ? qsTr("Could not write the temporary archive on this computer.") : dialog.errorReason === "invalid" ? qsTr("Check the archive name and select items from the same folder.") : dialog.errorReason === "remote" ? qsTr("Could not create the archive on the remote host.") : ""
+            text: !dialog.sourceAvailable ? qsTranslate("SftpExternalEditDialog", "The original connection is no longer available.") : dialog.errorReason === "exists" ? qsTr("An item with that name already exists.") : dialog.errorReason === "cancelled" ? qsTr("Archive creation cancelled.") : dialog.errorReason === "changed" ? qsTr("A selected file changed during archiving.") : dialog.errorReason === "local" ? qsTr("Could not write the temporary archive on this computer.") : dialog.errorReason === "compression-unavailable" ? qsTr("Compression is unavailable on this computer. Choose TAR to continue.") : dialog.errorReason === "compression-failed" ? qsTr("Could not compress the temporary archive.") : dialog.errorReason === "invalid" ? qsTr("Check the archive name and select items from the same folder.") : dialog.errorReason === "remote" ? qsTr("Could not create the archive on the remote host.") : ""
         }
         RowLayout {
             Layout.alignment: Qt.AlignRight

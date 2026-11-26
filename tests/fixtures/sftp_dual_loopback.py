@@ -6,6 +6,7 @@ import asyncio
 import os
 from pathlib import Path
 import tempfile
+import zipfile
 
 import asyncssh
 
@@ -138,14 +139,19 @@ async def run(
     assert not (target / "outside.tar").exists()
     assert (received / "archive-race.tar").read_bytes() == b"concurrent fixture file"
     assert (received / "menu-selection.tar").read_bytes() == (received / "selection.tar").read_bytes()
-    with tarfile.open(received / "selection.tar", "r:") as archive:
-        assert set(archive.getnames()) == {
-            "archive-input", "archive-input/empty", f"archive-input/{long_leaf}", "readme.txt"
-        }
-        assert archive.getmember("archive-input/empty").isdir()
-        assert archive.extractfile(f"archive-input/{long_leaf}").read() == binary
-        assert archive.extractfile("readme.txt").read() == b"existing destination"
-    print("Verified TAR from the SFTP-only connection with long Unicode paths and binary content.")
+    expected_names = {"archive-input", "archive-input/empty", f"archive-input/{long_leaf}", "readme.txt"}
+    for name in ("selection.tar", "menu-selection.tar.gz"):
+        with tarfile.open(received / name, "r:*") as archive:
+            assert set(archive.getnames()) == expected_names
+            assert archive.getmember("archive-input/empty").isdir()
+            assert archive.extractfile(f"archive-input/{long_leaf}").read() == binary
+            assert archive.extractfile("readme.txt").read() == b"existing destination"
+    with zipfile.ZipFile(received / "menu-selection.zip") as archive:
+        assert {name.rstrip("/") for name in archive.namelist()} == expected_names
+        assert archive.getinfo("archive-input/empty/").is_dir()
+        assert archive.read(f"archive-input/{long_leaf}") == binary
+        assert archive.read("readme.txt") == b"existing destination"
+    print("Verified all three archive formats through SFTP, with long Unicode paths and binary content.")
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
     if workspace_test:
         assert (project.parent / "readme.txt").read_bytes() == b"source fixture"

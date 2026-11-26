@@ -69,7 +69,7 @@ std::error_code SftpSession::start(ssh::SshConnectionRequest request)
 {
     stop();
     closeExternalEdit();
-    clearTarArchive();
+    clearArchive();
     if (!ssh::validSshConnectionRequest(request))
     {
         request.secret.clear();
@@ -630,8 +630,8 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
             [this, &client, &stopToken](ExternalFileCommand &file) {
                 externalFileOnWorker(client, std::move(file), stopToken);
             },
-            [this, &client, &stopToken](const CreateTarCommand &archive) {
-                createTarOnWorker(client, archive, stopToken);
+            [this, &client, &stopToken](const CreateArchiveCommand &archive) {
+                createArchiveOnWorker(client, archive, stopToken);
             },
             [this, &client, &stopToken](const SaveTextCommand &save) {
                 saveTextOnWorker(client, save, stopToken);
@@ -773,7 +773,7 @@ void SftpSession::deliverRunning(const bool running)
         closeTextEdit();
         m_textSaveId = 0;
         closeExternalEdit();
-        clearTarArchive();
+        clearArchive();
     }
     emit runningChanged(running);
 }

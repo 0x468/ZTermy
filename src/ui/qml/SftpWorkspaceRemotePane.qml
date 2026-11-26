@@ -628,8 +628,8 @@ Item {
             onTriggered: pane.duplicateRequested(entryMenu.copyPaths)
         }
         AppMenuItem {
-            objectName: "sftpWorkspaceCreateTar"
-            text: qsTranslate("SftpArchiveDialog", "Create TAR archive")
+            objectName: "sftpWorkspaceCreateArchive"
+            text: qsTranslate("SftpArchiveDialog", "Create archive")
             visible: entryMenu.entryType === "file" || entryMenu.entryType === "directory"
             enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && archiveDialog.canArchive(entryMenu.copyPaths)
             onTriggered: archiveDialog.present(entryMenu.copyPaths, entryMenu.entryName)

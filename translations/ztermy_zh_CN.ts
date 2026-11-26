@@ -7401,8 +7401,20 @@
         <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="116"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="632"/>
         <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="68"/>
-        <source>Create TAR archive</source>
-        <translation>创建 TAR 归档</translation>
+        <source>Create archive</source>
+        <translation>创建归档</translation>
+    </message>
+    <message>
+        <source>Archive format</source>
+        <translation>归档格式</translation>
+    </message>
+    <message>
+        <source>Compression is unavailable on this computer. Choose TAR to continue.</source>
+        <translation>此电脑无法压缩归档。请选择 TAR 继续。</translation>
+    </message>
+    <message>
+        <source>Could not compress the temporary archive.</source>
+        <translation>无法压缩临时归档。</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="146"/>

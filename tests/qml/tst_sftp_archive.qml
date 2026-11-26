@@ -19,14 +19,14 @@ TestCase {
         property int cancelled: 0
         property int requests: 0
         signal runningChanged(bool running)
-        signal tarArchiveFinished(double id, string reason)
-        function beginTarArchive(paths, name) {
+        signal archiveFinished(double id, string reason)
+        function beginArchive(paths, name) {
             lastPaths = paths;
             lastName = name;
             ++requests;
             return 17;
         }
-        function cancelTarArchive(requestId) {
+        function cancelArchive(requestId) {
             cancelled = requestId;
         }
     }
@@ -65,21 +65,45 @@ TestCase {
         const create = findChild(dialog.contentItem, "sftpTarCreate");
         const cancel = findChild(dialog.contentItem, "sftpTarCancel");
         verify(field && create && cancel);
-        field.text = "review.tar";
+        field.text = "review.tar.gz";
         mouseClick(create);
         compare(owner.lastPaths, ["/fixture/a", "/fixture/b"]);
-        compare(owner.lastName, "review.tar");
+        compare(owner.lastName, "review.tar.gz");
         verify(!create.enabled);
-        owner.tarArchiveFinished(99, "");
+        owner.archiveFinished(99, "");
         verify(dialog.busy);
         mouseClick(cancel);
         compare(owner.cancelled, 17);
         verify(!cancel.enabled);
-        owner.tarArchiveFinished(17, "cancelled");
+        owner.archiveFinished(17, "cancelled");
         verify(!dialog.busy && create.enabled);
-        compare(field.text, "review.tar");
+        compare(field.text, "review.tar.gz");
         compare(refreshed.count, 0);
         mouseClick(cancel);
+        tryCompare(dialog, "visible", false);
+    }
+
+    function test_formatChangePreservesNameAndFixesExtension() {
+        dialog.present(["/fixture/a"], "a");
+        tryCompare(dialog, "opened", true);
+        const field = findChild(dialog.contentItem, "sftpTarNameField");
+        const format = findChild(dialog.contentItem, "sftpArchiveFormat");
+        compare(field.text, "a.tar.gz");
+        field.text = "中文 archive.tar.gz";
+        format.currentIndex = 1;
+        format.activated(1);
+        compare(field.text, "中文 archive.zip");
+        dialog.submit();
+        compare(owner.lastName, "中文 archive.zip");
+        verify(!format.enabled);
+        owner.archiveFinished(17, "compression-unavailable");
+        verify(format.enabled);
+        format.currentIndex = 2;
+        format.activated(2);
+        compare(field.text, "中文 archive.tar");
+        dialog.submit();
+        compare(owner.lastName, "中文 archive.tar");
+        owner.archiveFinished(17, "");
         tryCompare(dialog, "visible", false);
     }
 
@@ -93,7 +117,7 @@ TestCase {
         dialog.submit();
         compare(owner.requests, 1);
         dialog.directory = "/another";
-        owner.tarArchiveFinished(17, "");
+        owner.archiveFinished(17, "");
         tryCompare(dialog, "visible", false);
         compare(refreshed.count, 0);
 
@@ -101,7 +125,7 @@ TestCase {
         dialog.present(["/fixture/b"], "b");
         tryCompare(dialog, "opened", true);
         dialog.submit();
-        owner.tarArchiveFinished(17, "");
+        owner.archiveFinished(17, "");
         tryCompare(dialog, "visible", false);
         compare(refreshed.count, 1);
     }

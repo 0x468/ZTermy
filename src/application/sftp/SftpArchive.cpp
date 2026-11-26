@@ -1,8 +1,10 @@
 #include "application/sftp/SftpArchive.h"
 #include "application/sftp/TransferSourceAdapters.h"
+#include "platform/windows/WindowsArchiveConversion.h"
 
+#include <QFile>
 #include <QScopeGuard>
-#include <QTemporaryFile>
+#include <QTemporaryDir>
 #include <QUuid>
 
 #include <algorithm>
@@ -174,7 +176,7 @@ std::expected<void, Error> pack(SftpClient &client, QIODevice &output, const Tra
     return {};
 }
 
-std::expected<void, Error> publish(SftpClient &client, QTemporaryFile &input, const std::string &destination,
+std::expected<void, Error> publish(SftpClient &client, QFile &input, const std::string &destination,
                                    const std::stop_token &token)
 {
     const auto staging = joinRemotePath(parentRemotePath(destination),
@@ -215,15 +217,24 @@ std::expected<void, Error> publish(SftpClient &client, QTemporaryFile &input, co
 }
 } // namespace
 
-std::expected<void, SftpArchiveError> createRemoteSftpTar(SftpClient &client,
-                                                          const std::vector<std::string> &sourcePaths,
-                                                          const std::string_view destination,
-                                                          const std::stop_token &token)
+std::expected<void, SftpArchiveError> createRemoteSftpArchive(SftpClient &client,
+                                                              const std::vector<std::string> &sourcePaths,
+                                                              const std::string_view destination,
+                                                              const std::stop_token &token)
 {
     if (token.stop_requested())
         return std::unexpected(Error::Cancelled);
     const auto target = normalizeRemotePath(destination);
-    if (!target || !target->ends_with(".tar") || sourcePaths.empty() || sourcePaths.size() > maximumTransferSourceRoots)
+    if (!target || sourcePaths.empty() || sourcePaths.size() > maximumTransferSourceRoots)
+        return std::unexpected(Error::InvalidSelection);
+    using Format = platform::WindowsArchiveFormat;
+    const auto targetName = QString::fromUtf8(target->data(), static_cast<qsizetype>(target->size()));
+    std::optional<Format> compression;
+    if (targetName.endsWith(QStringLiteral(".tar.gz"), Qt::CaseInsensitive))
+        compression = Format::TarGzip;
+    else if (targetName.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive))
+        compression = Format::Zip;
+    else if (!targetName.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive))
         return std::unexpected(Error::InvalidSelection);
     const auto parent = parentRemotePath(*target);
     std::vector<std::string> selection;
@@ -250,13 +261,34 @@ std::expected<void, SftpArchiveError> createRemoteSftpTar(SftpClient &client,
     const auto planned = planTransferTree(request, tree, token);
     if (!planned)
         return std::unexpected(token.stop_requested() ? Error::Cancelled : Error::InvalidSelection);
-    QTemporaryFile output;
-    if (!output.open())
+    QTemporaryDir staging;
+    if (!staging.isValid())
+        return std::unexpected(Error::LocalIo);
+    auto archivePath = staging.filePath(QStringLiteral("source.tar"));
+    QFile output(archivePath);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return std::unexpected(Error::LocalIo);
     if (const auto packed = pack(client, output, *planned, token); !packed)
         return packed;
     if (!output.flush())
         return std::unexpected(Error::LocalIo);
-    return publish(client, output, *target, token);
+    output.close();
+    if (compression)
+    {
+        auto converted = platform::convertStagedTar(staging.path(), *compression, token);
+        if (!converted)
+        {
+            using ConversionError = platform::WindowsArchiveError;
+            if (converted.error() == ConversionError::Cancelled)
+                return std::unexpected(Error::Cancelled);
+            return std::unexpected(converted.error() == ConversionError::Unavailable ? Error::CompressionUnavailable
+                                                                                     : Error::CompressionFailed);
+        }
+        archivePath = std::move(*converted);
+    }
+    QFile completed(archivePath);
+    if (!completed.open(QIODevice::ReadOnly))
+        return std::unexpected(Error::LocalIo);
+    return publish(client, completed, *target, token);
 }
 } // namespace ztermy::sftp

@@ -737,20 +737,20 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     auto editing = targetFactory(*editRequest, {}, {});
     QVERIFY(editing);
     const std::vector<std::string> archiveSources{"/target/archive-input", "/target/readme.txt"};
-    const auto outside = createRemoteSftpTar(**editing, archiveSources, "/outside.tar", {});
+    const auto outside = createRemoteSftpArchive(**editing, archiveSources, "/outside.tar", {});
     QVERIFY(!outside);
     QCOMPARE(outside.error(), SftpArchiveError::InvalidSelection);
     std::stop_source cancelled;
     cancelled.request_stop();
     const auto notStarted =
-        createRemoteSftpTar(**editing, archiveSources, "/target/cancelled.tar", cancelled.get_token());
+        createRemoteSftpArchive(**editing, archiveSources, "/target/cancelled.tar", cancelled.get_token());
     QVERIFY(!notStarted);
     QCOMPARE(notStarted.error(), SftpArchiveError::Cancelled);
-    QVERIFY(createRemoteSftpTar(**editing, archiveSources, "/target/selection.tar", {}));
-    const auto duplicateArchive = createRemoteSftpTar(**editing, archiveSources, "/target/selection.tar", {});
+    QVERIFY(createRemoteSftpArchive(**editing, archiveSources, "/target/selection.tar", {}));
+    const auto duplicateArchive = createRemoteSftpArchive(**editing, archiveSources, "/target/selection.tar", {});
     QVERIFY(!duplicateArchive);
     QCOMPARE(duplicateArchive.error(), SftpArchiveError::DestinationExists);
-    QVERIFY(!createRemoteSftpTar(**editing, archiveSources, "/target/archive-race.tar", {}));
+    QVERIFY(!createRemoteSftpArchive(**editing, archiveSources, "/target/archive-race.tar", {}));
     const auto original = loadSftpText(**editing, "/target/notes.txt", {});
     QVERIFY(original);
     SftpSession editor(targetFactory);
@@ -762,20 +762,24 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     QVERIFY(editorRequest);
     QVERIFY(!editor.start(std::move(*editorRequest)));
     QTRY_COMPARE(opened.size(), 1);
-    QSignalSpy tarFinished(&editor, &SftpSession::tarArchiveFinished);
-    QCOMPARE(editor.beginTarArchive({QStringLiteral("/target/readme.txt"), QStringLiteral("/outside")},
-                                    QStringLiteral("wrong")),
+    QSignalSpy archiveFinished(&editor, &SftpSession::archiveFinished);
+    QCOMPARE(editor.beginArchive({QStringLiteral("/target/readme.txt"), QStringLiteral("/outside")},
+                                 QStringLiteral("wrong.tar")),
              quint64{0});
-    QCOMPARE(editor.beginTarArchive({QStringLiteral("/target/readme.txt")}, QStringLiteral("../wrong")), quint64{0});
-    const auto archiveId =
-        editor.beginTarArchive({QStringLiteral("/target/archive-input"), QStringLiteral("/target/readme.txt")},
-                               QStringLiteral("menu-selection"));
-    QVERIFY(archiveId != 0);
-    QCOMPARE(editor.beginTarArchive({QStringLiteral("/target/readme.txt")}, QStringLiteral("another")), quint64{0});
-    QTRY_COMPARE(tarFinished.size(), 1);
-    const auto archiveResult = tarFinished.takeFirst();
-    QCOMPARE(archiveResult.value(0).toULongLong(), archiveId);
-    QVERIFY(archiveResult.value(1).toString().isEmpty());
+    QCOMPARE(editor.beginArchive({QStringLiteral("/target/readme.txt")}, QStringLiteral("../wrong.tar")), quint64{0});
+    QCOMPARE(editor.beginArchive({QStringLiteral("/target/readme.txt")}, QStringLiteral("unknown.rar")), quint64{0});
+    const QStringList archivePaths{QStringLiteral("/target/archive-input"), QStringLiteral("/target/readme.txt")};
+    for (const auto &name : {QStringLiteral("menu-selection.tar"), QStringLiteral("menu-selection.tar.gz"),
+                             QStringLiteral("menu-selection.zip")})
+    {
+        const auto archiveId = editor.beginArchive(archivePaths, name);
+        QVERIFY(archiveId != 0);
+        QCOMPARE(editor.beginArchive(archivePaths, QStringLiteral("another.tar")), quint64{0});
+        QTRY_COMPARE(archiveFinished.size(), 1);
+        const auto archiveResult = archiveFinished.takeFirst();
+        QCOMPARE(archiveResult.value(0).toULongLong(), archiveId);
+        QVERIFY2(archiveResult.value(1).toString().isEmpty(), qPrintable(archiveResult.value(1).toString()));
+    }
     QVERIFY(editor.beginTextEdit(QStringLiteral("/target/notes.txt")));
     QVERIFY(!editor.beginTextEdit(QStringLiteral("/target/readme.txt")));
     QTRY_COMPARE(textReady.size(), 1);

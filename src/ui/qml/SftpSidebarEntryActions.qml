@@ -112,8 +112,8 @@ Item {
             }
         }
         AppMenuItem {
-            objectName: "sftpSidebarCreateTar"
-            text: qsTranslate("SftpArchiveDialog", "Create TAR archive")
+            objectName: "sftpSidebarCreateArchive"
+            text: qsTranslate("SftpArchiveDialog", "Create archive")
             visible: menu.regularFile || menu.fileIsDirectory
             enabled: menu.sourceAvailable && archiveDialog.canArchive(menu.downloadPaths)
             onTriggered: archiveDialog.present(menu.downloadPaths, menu.fileName)
