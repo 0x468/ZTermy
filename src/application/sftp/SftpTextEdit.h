@@ -7,7 +7,7 @@
 namespace ztermy::sftp
 {
 
-inline constexpr qsizetype maximumEditableSftpBytes = 64 * 1024;
+inline constexpr qsizetype maximumEditableSftpBytes = qsizetype{64} * 1024;
 
 enum class SftpTextEditError : std::uint8_t
 {
