@@ -112,6 +112,15 @@ LocalTransferSourceTree::list(const std::string_view sourcePath, const std::stop
     return result;
 }
 
+std::string LocalTransferSourceTree::nameKey(const std::string_view name) const
+{
+#ifdef Q_OS_WIN
+    return utf8String(utf8QString(name).toCaseFolded());
+#else
+    return std::string(name);
+#endif
+}
+
 RemoteTransferSourceTree::RemoteTransferSourceTree(SftpClient &client) noexcept : m_client(client) {}
 
 std::expected<TransferSourceNode, TransferSourceError> RemoteTransferSourceTree::stat(const std::string_view sourcePath,

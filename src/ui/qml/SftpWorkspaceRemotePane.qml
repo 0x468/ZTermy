@@ -20,6 +20,7 @@ Item {
     property int selectionAnchorRow: -1
     readonly property bool wideList: width >= 480
     signal downloadRequested(var paths)
+    signal duplicateRequested(var paths)
     signal copyToOtherPaneRequested(string path)
     signal copyBatchToOtherPaneRequested(var paths)
     readonly property var directoryModel: connection ? connection.directoryModel : null
@@ -604,6 +605,12 @@ Item {
             visible: entryMenu.entryPath.lastIndexOf("/") > 0
             enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
             onTriggered: pane.connection.moveEntriesToParent(entryMenu.copyPaths, entryMenu.entryPath)
+        }
+        AppMenuItem {
+            objectName: "sftpWorkspaceDuplicateEntry"
+            text: qsTranslate("SftpSidebarEntryActions", "Create a copy")
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && (entryMenu.entryType === "file" || entryMenu.entryType === "directory")
+            onTriggered: pane.duplicateRequested(entryMenu.copyPaths)
         }
         AppMenuItem {
             text: qsTranslate("SftpBrowser", "Delete")

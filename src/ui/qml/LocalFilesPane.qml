@@ -11,6 +11,7 @@ Rectangle {
     property var workspacePage: null
     property bool canUpload: false
     property bool canCopyLocally: false
+    property bool canDuplicate: false
     property var selection: new Set()
     property string selectionAnchor: ""
     readonly property var selectedPaths: Array.from(selection)
@@ -19,6 +20,7 @@ Rectangle {
     signal insertRequested(string path)
     signal uploadRequested(var paths)
     signal copyRequested(var paths)
+    signal duplicateRequested(var paths)
 
     onDirectoryPathChanged: {
         selection = new Set();
@@ -96,6 +98,21 @@ Rectangle {
     }
 
     color: Theme.contentBackground
+
+    AppMenu {
+        id: entryMenu
+
+        objectName: "sftpWorkspaceLocalEntryMenu"
+        property var paths: []
+        property string sourceDirectory: ""
+
+        AppMenuItem {
+            objectName: "sftpWorkspaceLocalDuplicateEntry"
+            text: qsTranslate("SftpSidebarEntryActions", "Create a copy")
+            enabled: pane.canDuplicate && entryMenu.sourceDirectory === pane.directoryPath
+            onTriggered: pane.duplicateRequested(entryMenu.paths)
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -287,6 +304,16 @@ Rectangle {
                     onDoubleClicked: fileRow.openEntry()
                     Keys.onReturnPressed: fileRow.openEntry()
                     Keys.onPressed: event => pane.handleSelectionKey(event)
+
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        enabled: pane.canDuplicate
+                        onTapped: {
+                            entryMenu.paths = pane.pathsForEntry(fileRow.modelData.path);
+                            entryMenu.sourceDirectory = pane.directoryPath;
+                            entryMenu.popup();
+                        }
+                    }
 
                     DragHandler {
                         enabled: !!pane.workspacePage?.transferEndpoint

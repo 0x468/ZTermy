@@ -84,6 +84,15 @@ Item {
             enabled: menu.sourceAvailable && !!actions.session
             onTriggered: actions.moveRejected = !actions.session.moveEntriesToParent(menu.downloadPaths, menu.filePath)
         }
+        AppMenuItem {
+            objectName: "sftpSidebarDuplicateEntry"
+            text: qsTr("Create a copy")
+            enabled: menu.sourceAvailable && !!actions.session
+            onTriggered: {
+                actions.moveRejected = false;
+                actions.fileBrowser.transferQueueRejected = !actions.fileBrowser.controller.enqueueSftpDuplicate(actions.session, menu.downloadPaths);
+            }
+        }
     }
 
     SftpTextPreviewDialog {

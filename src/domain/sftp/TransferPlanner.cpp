@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <ranges>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace ztermy::sftp
@@ -44,6 +46,24 @@ struct PendingNode final
     return "entry-" + std::to_string(index + 1);
 }
 
+[[nodiscard]] std::string reserveDuplicateName(const TransferSourceNode &node, const TransferSourceTree &source,
+                                               std::unordered_set<std::string> &occupied)
+{
+    const std::string_view name = node.name;
+    const auto dot = node.type == EntryType::RegularFile ? name.find_last_of('.') : std::string_view::npos;
+    const bool hasExtension = dot != std::string_view::npos && dot != 0 && dot + 1 < name.size();
+    const auto stem = hasExtension ? name.substr(0, dot) : name;
+    const auto extension = hasExtension ? name.substr(dot) : std::string_view{};
+    for (std::size_t index = 1;; ++index)
+    {
+        std::string candidate(stem);
+        candidate.append(index == 1 ? " (copy)" : " (copy " + std::to_string(index) + ')');
+        candidate.append(extension);
+        if (occupied.insert(source.nameKey(candidate)).second)
+            return candidate;
+    }
+}
+
 [[nodiscard]] TransferPlanningError mapAppendError(const TransferBatchError error) noexcept
 {
     switch (error)
@@ -77,11 +97,41 @@ planTransferTree(const TransferPlanRequest &request, TransferSourceTree &source,
                         .destinationRoot = request.destinationRoot,
                         .sourceRoots = request.sourceRoots,
                         .direction = request.direction,
-                        .conflictPolicy = request.conflictPolicy};
-    if (!validTransferBatch(batch))
+                        .conflictPolicy =
+                            request.duplicateInPlace ? TransferConflictPolicy::Skip : request.conflictPolicy,
+                        .applyConflictPolicyToRemaining = request.duplicateInPlace};
+    const bool sameDirectoryCopyKind = request.direction == TransferBatchDirection::LocalCopy
+                                       || (request.direction == TransferBatchDirection::RemoteCopy
+                                           && request.endpointId == request.destinationEndpointId);
+    if (!validTransferBatch(batch) || (request.duplicateInPlace && !sameDirectoryCopyKind))
     {
         return std::unexpected(TransferPlanningError::InvalidRequest);
     }
+
+    std::unordered_map<std::string, TransferSourceNode> siblings;
+    std::unordered_set<std::string> occupied;
+    if (request.duplicateInPlace)
+    {
+        if (stopToken.stop_requested())
+            return std::unexpected(TransferPlanningError::Cancelled);
+        auto listed = source.list(request.destinationRoot, stopToken);
+        if (!listed)
+            return std::unexpected(TransferPlanningError::SourceUnavailable);
+        for (auto &entry : *listed)
+        {
+            occupied.insert(source.nameKey(entry.name));
+            const auto key = entry.sourcePath;
+            siblings.emplace(key, std::move(entry));
+        }
+    }
+    const auto rootNode = [&](const std::string &path) -> std::expected<TransferSourceNode, TransferSourceError> {
+        if (!request.duplicateInPlace)
+            return source.stat(path, stopToken);
+        auto sibling = siblings.extract(path);
+        if (sibling.empty())
+            return std::unexpected(TransferSourceError{.code = "not-a-source-sibling"});
+        return std::move(sibling.mapped());
+    };
 
     std::vector<PendingNode> pending;
     pending.reserve(request.sourceRoots.size());
@@ -91,7 +141,7 @@ planTransferTree(const TransferPlanRequest &request, TransferSourceTree &source,
         {
             return std::unexpected(TransferPlanningError::Cancelled);
         }
-        auto node = source.stat(root, stopToken);
+        auto node = rootNode(root);
         if (!node)
         {
             return std::unexpected(TransferPlanningError::SourceUnavailable);
@@ -100,7 +150,7 @@ planTransferTree(const TransferPlanRequest &request, TransferSourceTree &source,
         {
             return std::unexpected(TransferPlanningError::InvalidSource);
         }
-        std::string rootName = node->name;
+        std::string rootName = request.duplicateInPlace ? reserveDuplicateName(*node, source, occupied) : node->name;
         pending.push_back(PendingNode{.node = std::move(*node), .relativePath = std::move(rootName)});
     }
 

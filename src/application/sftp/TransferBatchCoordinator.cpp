@@ -182,7 +182,7 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
         {
             std::unique_ptr<SftpClient> client;
             const bool localCopy = request.direction == TransferBatchDirection::LocalCopy;
-            if (localCopy && !permitsLocalCopy(request))
+            if (localCopy && !request.duplicateInPlace && !permitsLocalCopy(request))
             {
                 outcome->errorCode = "local-copy-target";
             }
@@ -272,7 +272,7 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
             if (outcome->batch)
             {
                 auto tasks = materializeTransferBatch(*outcome->batch, client.get(), filenameEncoding, stopToken,
-                                                      targetEncoding);
+                                                      targetEncoding, request.duplicateInPlace);
                 if (tasks)
                 {
                     outcome->tasks = std::move(*tasks);

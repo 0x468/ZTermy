@@ -136,6 +136,7 @@ private slots:
     void createsLocalDirectoriesBeforeDownloadTasks();
     void createsRemoteDirectoriesBeforeUploadTasks();
     void rejectsRemoteDirectoryCollision();
+    void doesNotMergeIntoAnExistingDuplicateDirectory();
 };
 
 void TransferBatchMaterializerTests::createsLocalDirectoriesBeforeDownloadTasks()
@@ -187,6 +188,31 @@ void TransferBatchMaterializerTests::rejectsRemoteDirectoryCollision()
     QCOMPARE(tasks.error(), TransferMaterializationError::DestinationConflict);
     QCOMPARE(value.status, TransferBatchStatus::Failed);
     QCOMPARE(value.entries.front().status, TransferPlanEntryStatus::Failed);
+}
+
+void TransferBatchMaterializerTests::doesNotMergeIntoAnExistingDuplicateDirectory()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir destination;
+    QVERIFY(destination.isValid());
+    QVERIFY(QDir(destination.path()).mkdir(QStringLiteral("project")));
+    auto local = batch(TransferBatchDirection::Download, destination.path().toStdString());
+    QVERIFY(local.has_value());
+    const auto localResult = materializeTransferBatch(*local, nullptr, "utf-8", {}, "utf-8", true);
+    QVERIFY(!localResult.has_value());
+    QCOMPARE(localResult.error(), TransferMaterializationError::DestinationConflict);
+    QVERIFY(!QDir(destination.filePath(QStringLiteral("project/empty"))).exists());
+
+    DirectoryClient client;
+    client.entries.emplace(
+        "/srv/upload/project",
+        DirectoryEntry{.name = "project", .remotePath = "/srv/upload/project", .type = EntryType::Directory});
+    auto remote = batch(TransferBatchDirection::Upload, "/srv/upload");
+    QVERIFY(remote.has_value());
+    const auto remoteResult = materializeTransferBatch(*remote, &client, "utf-8", {}, "utf-8", true);
+    QVERIFY(!remoteResult.has_value());
+    QCOMPARE(remoteResult.error(), TransferMaterializationError::DestinationConflict);
+    QVERIFY(client.created.empty());
 }
 
 int main(int argc, char **argv)

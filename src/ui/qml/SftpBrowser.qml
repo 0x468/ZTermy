@@ -23,18 +23,18 @@ Item {
     property var pendingDownloadPaths: []
     property var pendingDownloadOrigin: null
     property var selectionAnchor: null
-    property bool uploadDropFailed: false
+    property bool transferQueueRejected: false
 
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("SFTP file browser")
     onVisibleChanged: {
         if (!visible) {
             entryActions.closePreview();
-            uploadDropFailed = false;
+            transferQueueRejected = false;
         }
     }
-    onDirectoryModelChanged: uploadDropFailed = false
-    onDirectoryPathChanged: uploadDropFailed = false
+    onDirectoryModelChanged: transferQueueRejected = false
+    onDirectoryPathChanged: transferQueueRejected = false
 
     function uploadDirectoryAt(point) {
         if (!fileList.contains(point))
@@ -451,9 +451,9 @@ Item {
 
         StatusMessage {
             Layout.fillWidth: true
-            visible: browser.controller.activeSftpState === "ready" && (browser.uploadDropFailed || entryActions.moveRejected || browser.controller.activeSftpError.length > 0)
+            visible: browser.controller.activeSftpState === "ready" && (browser.transferQueueRejected || entryActions.moveRejected || browser.controller.activeSftpError.length > 0)
             kind: "error"
-            text: entryActions.moveRejected ? qsTranslate("ztermy::AppController", "One or more remote items could not be moved.") : browser.uploadDropFailed ? qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.") : browser.controller.activeSftpError
+            text: entryActions.moveRejected ? qsTranslate("ztermy::AppController", "One or more remote items could not be moved.") : browser.transferQueueRejected ? qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.") : browser.controller.activeSftpError
         }
 
         Rectangle {
@@ -849,7 +849,7 @@ Item {
                 resolveDirectory: point => browser.uploadDirectoryAt(point)
                 enqueueUpload: (urls, directory) => {
                     const queued = browser.controller.enqueueSftpUploadDrop(browser.controller.activeSftpPreviewSession, directory, urls);
-                    browser.uploadDropFailed = !queued;
+                    browser.transferQueueRejected = !queued;
                     return queued;
                 }
 

@@ -7,6 +7,7 @@
 #include <QUrl>
 #include <QUuid>
 
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -141,6 +142,91 @@ bool AppController::enqueueSftpUploadDrop(QObject *target, const QString &direct
     return enqueueExternalUpload(m_transferBatchCoordinator.get(), tab->sourceProfileId,
                                  terminalTransferRequestProvider(*tab), tab->sftpFilenameEncoding, tab->sftpPath,
                                  directory, urls);
+}
+
+bool AppController::enqueueSftpDuplicate(QObject *target, const QStringList &paths)
+{
+    if (!target || !m_transferBatchCoordinator || paths.isEmpty()
+        || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
+        return false;
+
+    const auto makeRequest = [&](const std::string &directory, std::vector<std::string> roots,
+                                 const std::string &endpoint) {
+        const auto count = static_cast<qulonglong>(roots.size());
+        return sftp::TransferPlanRequest{
+            .batchId = utf8String(QUuid::createUuid().toString(QUuid::WithoutBraces)),
+            .endpointId = endpoint,
+            .destinationEndpointId = endpoint,
+            .displayName = utf8String(tr("Duplicate %1 items").arg(count)),
+            .destinationRoot = directory,
+            .sourceRoots = std::move(roots),
+            .direction =
+                endpoint.empty() ? sftp::TransferBatchDirection::LocalCopy : sftp::TransferBatchDirection::RemoteCopy,
+            .duplicateInPlace = true,
+        };
+    };
+
+    if (const auto *local = readyLocalPane(target))
+    {
+        std::vector<std::string> roots;
+        roots.reserve(static_cast<std::size_t>(paths.size()));
+        for (const auto &path : paths)
+        {
+            if (!directLocalChild(local->path(), path))
+                return false;
+            roots.push_back(utf8String(QDir::cleanPath(path)));
+        }
+        return m_transferBatchCoordinator
+            ->enqueue(makeRequest(utf8String(local->path()), std::move(roots), {}), {}, "utf-8")
+            .has_value();
+    }
+
+    QString current;
+    QString endpointId;
+    QString encoding;
+    sftp::TransferRequestProvider provider;
+    if (const auto *pane = readyPane(target, this))
+    {
+        current = pane->path();
+        const auto &endpoint = pane->transferEndpoint();
+        endpointId = endpoint.profileId;
+        encoding = endpoint.filenameEncoding;
+        provider = endpoint.requestProvider;
+    }
+    else if (const auto *tab = activeTab(); tab && tab->kind == TerminalTabKind::Ssh && target == tab->sftpSession.get()
+                                            && tab->sftpState == QStringLiteral("ready"))
+    {
+        current = tab->sftpPath;
+        endpointId = tab->sourceProfileId;
+        encoding = tab->sftpFilenameEncoding;
+        provider = terminalTransferRequestProvider(*tab);
+    }
+    if (endpointId.isEmpty() || !provider)
+        return false;
+    const auto rootDirectory = sftp::normalizeRemotePath(utf8String(current));
+    if (!rootDirectory)
+        return false;
+    std::map<std::string, std::vector<std::string>> byFolder;
+    for (const auto &path : paths)
+    {
+        auto source = sftp::normalizeRemotePath(utf8String(path));
+        if (!source || *source == "/")
+            return false;
+        const auto parent = sftp::parentRemotePath(*source);
+        if (*rootDirectory != "/" && parent != *rootDirectory && !parent.starts_with(*rootDirectory + '/'))
+            return false;
+        byFolder[parent].push_back(std::move(*source));
+    }
+    const auto endpoint = utf8String(endpointId);
+    const auto filenameEncoding = utf8String(encoding);
+    bool queued = true;
+    for (auto &[directory, roots] : byFolder)
+    {
+        if (!m_transferBatchCoordinator->enqueue(makeRequest(directory, std::move(roots), endpoint), provider,
+                                                 filenameEncoding, provider, filenameEncoding))
+            queued = false;
+    }
+    return queued;
 }
 
 bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, const QString &sourceDirectory,

@@ -586,6 +586,9 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
 
     const auto remoteFile = QStringLiteral("/source/readme.txt");
     const auto remoteDrop = QStringLiteral("/target/drop");
+    QVERIFY(!controller.enqueueSftpDuplicate(&source, {QStringLiteral("/outside/file")}));
+    QVERIFY(controller.enqueueSftpDuplicate(&source, {remoteFile, QStringLiteral("/source/项目")}));
+    QVERIFY(controller.enqueueSftpDuplicate(local, {upload.fileName()}));
     QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, &target, source.path(), remoteDrop, {remoteFile}));
     QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, local, source.path(), localDrop, {remoteFile}));
     QVERIFY(controller.enqueueSftpWorkspaceBatch(local, &target, localDirectory, remoteDrop, {upload.fileName()}));
@@ -597,7 +600,7 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(controller.enqueueSftpUploadDrop(&target, remoteDrop, {fileUrl}));
     source.close();
     target.close();
-    QTRY_COMPARE(controller.transferBatches().size(), 4);
+    QTRY_COMPARE(controller.transferBatches().size(), 6);
     const auto completed = [&controller] {
         return std::ranges::all_of(controller.transferBatches(), [](const QVariant &batch) {
             return batch.toMap().value(QStringLiteral("status")).toString() == QStringLiteral("completed");
@@ -608,6 +611,9 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(downloaded.open(QIODevice::ReadOnly));
     QCOMPARE(downloaded.readAll(), QByteArrayLiteral("source fixture"));
     QVERIFY(!QFile::exists(localDirectory + QStringLiteral("/readme.txt")));
+    QFile localCopy(localDirectory + QStringLiteral("/upload (copy).txt"));
+    QVERIFY(localCopy.open(QIODevice::ReadOnly));
+    QCOMPARE(localCopy.readAll(), QByteArrayLiteral("workspace upload"));
 }
 
 void SftpSessionTests::workspaceRemoteCopyKeepsBothEndpointsAndPaths()

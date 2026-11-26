@@ -9,6 +9,7 @@ namespace ztermy::sftp
 class LocalTransferSourceTree final : public TransferSourceTree
 {
 public:
+    [[nodiscard]] std::string nameKey(std::string_view name) const override;
     [[nodiscard]] std::expected<TransferSourceNode, TransferSourceError>
     stat(std::string_view sourcePath, const std::stop_token &stopToken) override;
     [[nodiscard]] std::expected<std::vector<TransferSourceNode>, TransferSourceError>

@@ -100,6 +100,7 @@ async def run(
 
         await check(test, "copiesBetweenLoopbackSftpServers")
         if workspace_test:
+            (project.parent / "readme (copy).txt").write_bytes(b"existing sibling")
             await check(workspace_test, "workspaceDropsRouteAcrossLoopbackEndpoints")
 
     received = target / "target"
@@ -116,6 +117,11 @@ async def run(
     assert not list(received.rglob(".ztermy-edit-*"))
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
     if workspace_test:
+        assert (project.parent / "readme.txt").read_bytes() == b"source fixture"
+        assert (project.parent / "readme (copy).txt").read_bytes() == b"existing sibling"
+        assert (project.parent / "readme (copy 2).txt").read_bytes() == b"source fixture"
+        assert (project.parent / "项目 (copy)" / "数据.bin").read_bytes() == payload
+        assert (project.parent / "项目 (copy)" / "empty").is_dir()
         assert (received / "drop" / "readme.txt").read_bytes() == b"source fixture"
         assert (received / "drop" / "upload.txt").read_bytes() == b"workspace upload"
         assert (received / "drop" / "外部 drop.txt").read_bytes() == b"explorer upload"
@@ -131,6 +137,7 @@ async def run(
         print("Verified workspace drops wrote to the requested remote subdirectory.")
         print("Verified SFTP permission update preserved the special bit and skipped the symlink.")
         print("Verified SFTP moved a file and directory after a conflict without replacing either copy of the conflicting file.")
+        print("Verified same-folder SFTP duplicates retained the source and existing copy.")
 
 
 def main() -> None:

@@ -137,6 +137,7 @@ TestCase {
         connection: mockConnection
         canCopyToOtherPane: true
         enqueueExternalUpload: (urls, directory) => sidebarBackend.recordUpload(mockConnection, directory, urls)
+        onDuplicateRequested: paths => sidebarBackend.enqueueSftpDuplicate(mockConnection, paths)
     }
 
     ListModel {
@@ -179,6 +180,7 @@ TestCase {
         property int downloadCalls: 0
         property var lastDownloadPaths: []
         property var lastUpload: null
+        property var lastDuplicate: null
         signal sftpChanged
 
         function enqueueSftpDownloadBatch(paths, destination) {
@@ -189,6 +191,14 @@ TestCase {
 
         function enqueueSftpUploadDrop(session, directory, urls) {
             return recordUpload(session, directory, urls);
+        }
+
+        function enqueueSftpDuplicate(session, paths) {
+            lastDuplicate = {
+                session,
+                paths: Array.from(paths)
+            };
+            return true;
         }
 
         function recordUpload(session, directory, urls) {
@@ -239,6 +249,36 @@ TestCase {
                 this.accepted = action === Qt.CopyAction;
             }
         };
+    }
+
+    function test_duplicateUsesContextSelectionInBothRemoteBrowsers() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        files.selectRange(1, 2, true);
+        const remoteMenu = findChild(remote, "sftpWorkspaceEntryMenu");
+        mouseClick(rowAt(2), 60, 15, Qt.RightButton);
+        tryCompare(remoteMenu, "visible", true);
+        findChild(remote, "sftpWorkspaceDuplicateEntry").triggered();
+        compare(sidebarBackend.lastDuplicate.session, mockConnection);
+        compare(sidebarBackend.lastDuplicate.paths, ["/fixture/a", "/fixture/b"]);
+        remoteMenu.close();
+        tryCompare(remoteMenu, "visible", false);
+
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        const list = findChild(sidebar, "sftpFileList");
+        const menu = findChild(sidebar, "sftpSidebarEntryMenu");
+        tryVerify(() => !!list.itemAtIndex(3));
+        mouseClick(list.itemAtIndex(3), 60, 15, Qt.RightButton);
+        tryCompare(menu, "visible", true);
+        findChild(sidebar, "sftpSidebarDuplicateEntry").triggered();
+        compare(sidebarBackend.lastDuplicate.session, mockConnection);
+        compare(sidebarBackend.lastDuplicate.paths, ["/fixture/c"]);
+        menu.close();
+        tryCompare(menu, "visible", false);
+        sidebar.visible = false;
+        sidebarBackend.activeSftpPreviewSession = null;
+        remote.visible = true;
     }
 
     function test_externalDropUsesRemoteFolderRowsAndEmptySidebar() {

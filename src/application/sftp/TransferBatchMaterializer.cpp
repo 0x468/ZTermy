@@ -69,17 +69,30 @@ namespace
                        : std::unexpected(TransferMaterializationError::InvalidDestination);
 }
 
-[[nodiscard]] std::expected<void, TransferMaterializationError> ensureLocalDirectory(const std::string_view path)
+[[nodiscard]] std::expected<void, TransferMaterializationError> ensureLocalDirectory(const std::string_view path,
+                                                                                     const bool createNew)
 {
-    if (!QDir().mkpath(utf8QString(path)))
+    const auto directory = utf8QString(path);
+    if (createNew)
+    {
+        if (QDir().mkdir(directory))
+            return {};
+        const QFileInfo entry(directory);
+        return std::unexpected(entry.exists() || entry.isSymbolicLink()
+                                   ? TransferMaterializationError::DestinationConflict
+                                   : TransferMaterializationError::LocalIo);
+    }
+    if (!QDir().mkpath(directory))
     {
         return std::unexpected(TransferMaterializationError::LocalIo);
     }
     return {};
 }
 
-[[nodiscard]] std::expected<void, TransferMaterializationError>
-ensureRemoteDirectory(SftpClient &client, const std::string_view path, const std::stop_token &stopToken)
+[[nodiscard]] std::expected<void, TransferMaterializationError> ensureRemoteDirectory(SftpClient &client,
+                                                                                      const std::string_view path,
+                                                                                      const std::stop_token &stopToken,
+                                                                                      const bool createNew)
 {
     auto existing = client.statEntry(path, stopToken);
     if (!existing)
@@ -88,7 +101,7 @@ ensureRemoteDirectory(SftpClient &client, const std::string_view path, const std
     }
     if (*existing)
     {
-        return (*existing)->type == EntryType::Directory
+        return !createNew && (*existing)->type == EntryType::Directory
                    ? std::expected<void, TransferMaterializationError>{}
                    : std::unexpected(TransferMaterializationError::DestinationConflict);
     }
@@ -109,7 +122,8 @@ ensureRemoteDirectory(SftpClient &client, const std::string_view path, const std
 
 std::expected<std::vector<TransferTask>, TransferMaterializationError>
 materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const std::string_view filenameEncoding,
-                         const std::stop_token &stopToken, const std::string_view destinationEncoding)
+                         const std::stop_token &stopToken, const std::string_view destinationEncoding,
+                         const bool createNewDirectories)
 {
     const bool localCopy = batch.direction == TransferBatchDirection::LocalCopy;
     const bool remoteDestinationRequired = batch.direction != TransferBatchDirection::Download && !localCopy;
@@ -139,9 +153,9 @@ materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const s
         }
         if (entry.kind == TransferPlanEntryKind::Directory)
         {
-            const auto created = remoteDestinationRequired
-                                     ? ensureRemoteDirectory(*remoteClient, *destination, stopToken)
-                                     : ensureLocalDirectory(*destination);
+            const auto created = remoteDestinationRequired ? ensureRemoteDirectory(*remoteClient, *destination,
+                                                                                   stopToken, createNewDirectories)
+                                                           : ensureLocalDirectory(*destination, createNewDirectories);
             if (!created)
             {
                 entry.status = TransferPlanEntryStatus::Failed;

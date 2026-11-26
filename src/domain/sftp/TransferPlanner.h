@@ -40,6 +40,7 @@ public:
     stat(std::string_view sourcePath, const std::stop_token &stopToken) = 0;
     [[nodiscard]] virtual std::expected<std::vector<TransferSourceNode>, TransferSourceError>
     list(std::string_view sourcePath, const std::stop_token &stopToken) = 0;
+    [[nodiscard]] virtual std::string nameKey(std::string_view name) const { return std::string(name); }
 
 protected:
     TransferSourceTree() = default;
@@ -66,6 +67,7 @@ struct TransferPlanRequest final
     std::vector<std::string> sourceRoots;
     TransferBatchDirection direction = TransferBatchDirection::Upload;
     TransferConflictPolicy conflictPolicy = TransferConflictPolicy::Ask;
+    bool duplicateInPlace = false;
 };
 
 [[nodiscard]] std::expected<TransferBatch, TransferPlanningError>

@@ -68,6 +68,7 @@ private slots:
     void plansStableParentFirstTreeAndSkipsLinks();
     void rejectsDuplicateRootNamesAndInvalidChildren();
     void honorsCancellationAndDepthLimit();
+    void plansSiblingCopiesWithoutReusingExistingNames();
 };
 
 void TransferPlannerTests::plansStableParentFirstTreeAndSkipsLinks()
@@ -151,6 +152,44 @@ void TransferPlannerTests::honorsCancellationAndDepthLimit()
     auto cancelled = planTransferTree(request({"/root"}), source, stopped.get_token());
     QVERIFY(!cancelled.has_value());
     QCOMPARE(cancelled.error(), TransferPlanningError::Cancelled);
+}
+
+void TransferPlannerTests::plansSiblingCopiesWithoutReusingExistingNames()
+{
+    using namespace ztermy::sftp;
+    MemoryTransferSource source;
+    source.children["/srv"] = {
+        {.sourcePath = "/srv/readme.txt", .name = "readme.txt", .type = EntryType::RegularFile},
+        {.sourcePath = "/srv/readme (copy).txt", .name = "readme (copy).txt", .type = EntryType::RegularFile},
+        {.sourcePath = "/srv/project.v1", .name = "project.v1", .type = EntryType::Directory},
+        {.sourcePath = "/srv/link", .name = "link", .type = EntryType::SymbolicLink},
+    };
+    source.children["/srv/project.v1"] = {
+        {.sourcePath = "/srv/project.v1/data", .name = "data", .type = EntryType::RegularFile}};
+    auto inputs = request({"/srv/readme.txt", "/srv/project.v1", "/srv/link"});
+    inputs.destinationEndpointId = inputs.endpointId;
+    inputs.destinationRoot = "/srv";
+    inputs.direction = TransferBatchDirection::RemoteCopy;
+    inputs.duplicateInPlace = true;
+
+    const auto planned = planTransferTree(inputs, source);
+    QVERIFY(planned.has_value());
+    QCOMPARE(planned->conflictPolicy, TransferConflictPolicy::Skip);
+    QVERIFY(planned->applyConflictPolicyToRemaining);
+    QCOMPARE(planned->entries.size(), 4U);
+    QCOMPARE(planned->entries.at(0).relativePath, "readme (copy 2).txt");
+    QCOMPARE(planned->entries.at(0).sourcePath, "/srv/readme.txt");
+    QCOMPARE(planned->entries.at(1).relativePath, "project.v1 (copy)");
+    QCOMPARE(planned->entries.at(2).relativePath, "project.v1 (copy)/data");
+    QCOMPARE(planned->entries.at(2).parentId, planned->entries.at(1).id);
+    QCOMPARE(planned->entries.at(3).status, TransferPlanEntryStatus::Skipped);
+    QVERIFY(validTransferBatch(*planned));
+
+    inputs.destinationEndpointId = "another-profile";
+    QVERIFY(!planTransferTree(inputs, source).has_value());
+    inputs.destinationEndpointId = inputs.endpointId;
+    inputs.sourceRoots = {"/elsewhere/readme.txt"};
+    QVERIFY(!planTransferTree(inputs, source).has_value());
 }
 
 QTEST_GUILESS_MAIN(TransferPlannerTests)

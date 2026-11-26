@@ -101,6 +101,7 @@ TestCase {
         property var lastCopyTarget: null
         property string lastCopyPath: ""
         property var lastBatch: null
+        property var lastDuplicate: null
         property int leftLocalCount: 0
         property int rightLocalCount: 0
         function createSftpLocalPane(owner) {
@@ -139,6 +140,13 @@ TestCase {
                 target,
                 directory,
                 destination,
+                paths
+            };
+            return true;
+        }
+        function enqueueSftpDuplicate(endpoint, paths) {
+            lastDuplicate = {
+                endpoint,
                 paths
             };
             return true;
@@ -204,6 +212,30 @@ TestCase {
         compare(workspace.fileConnection, null);
         compare(handoff.closeCount, 1);
         compare(backend.batches, batchesBefore + 1);
+    }
+
+    function test_duplicateUsesTheSelectedLocalRowsAndTheirEndpoint() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const local = findChild(workspace, "sftpWorkspaceLeftLocalFiles");
+        const list = findChild(local, "localFileList");
+        leftLocal.entries = ["file.txt", "folder"].map(name => ({
+                    name,
+                    path: leftLocal.path + "/" + name,
+                    directory: name === "folder",
+                    size: 0
+                }));
+        tryVerify(() => !!list.itemAtIndex(1));
+        mouseClick(list.itemAtIndex(0), 24, 20);
+        mouseClick(list.itemAtIndex(1), 24, 20, Qt.LeftButton, Qt.ControlModifier);
+        mouseClick(list.itemAtIndex(1), 24, 20, Qt.RightButton);
+        const menu = findChild(local, "sftpWorkspaceLocalEntryMenu");
+        tryCompare(menu, "visible", true);
+        findChild(local, "sftpWorkspaceLocalDuplicateEntry").triggered();
+        compare(backend.lastDuplicate.endpoint, leftLocal);
+        compare(backend.lastDuplicate.paths, [leftLocal.path + "/file.txt", leftLocal.path + "/folder"]);
+        menu.close();
+        tryCompare(menu, "visible", false);
+        leftLocal.entries = [];
     }
 
     function test_fileDragUsesTheFolderUnderThePointer() {
