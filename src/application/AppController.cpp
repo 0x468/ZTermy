@@ -2236,7 +2236,6 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
 
 [[nodiscard]] QVariantMap transferTaskValue(const ztermy::sftp::TransferTask &task)
 {
-    using ztermy::sftp::TransferDirection;
     return {
         {QStringLiteral("id"), utf8QString(task.id)},
         {QStringLiteral("endpointId"), utf8QString(task.endpointId)},
@@ -2245,9 +2244,7 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
         {QStringLiteral("sourcePath"), utf8QString(task.sourcePath)},
         {QStringLiteral("destinationPath"), utf8QString(task.destinationPath)},
         {QStringLiteral("filenameEncoding"), utf8QString(task.filenameEncoding)},
-        {QStringLiteral("direction"), task.direction == TransferDirection::RemoteCopy ? QStringLiteral("remote-copy")
-                                      : task.direction == TransferDirection::Download ? QStringLiteral("download")
-                                                                                      : QStringLiteral("upload")},
+        {QStringLiteral("direction"), QString::fromLatin1(ztermy::sftp::transferDirectionToken(task.direction).data())},
         {QStringLiteral("status"), transferStatusToken(task.status)},
         {QStringLiteral("totalBytes"), QVariant::fromValue<qulonglong>(task.totalBytes)},
         {QStringLiteral("transferredBytes"), QVariant::fromValue<qulonglong>(task.transferredBytes)},
@@ -7465,7 +7462,8 @@ bool AppController::openTransferTarget(const QString &taskId)
         return false;
     }
     const QVariantMap task = found->toMap();
-    if (task.value(QStringLiteral("direction")).toString() != QStringLiteral("download")
+    const QString direction = task.value(QStringLiteral("direction")).toString();
+    if ((direction != QStringLiteral("download") && direction != QStringLiteral("local-copy"))
         || task.value(QStringLiteral("status")).toString() != QStringLiteral("completed"))
     {
         return false;

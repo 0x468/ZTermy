@@ -225,7 +225,76 @@ private slots:
     void pausesAndResumesInFlightTransfer();
     void dismissingFailedUploadCleansRemotePartial();
     void restoredRemoteCopyUsesBothStoredEndpoints();
+    void localCopyConflictRenamesWithoutConnecting();
+    void localCopyCanResumeAfterRecoveryWithoutCredentials();
 };
+
+void TransferManagerTests::localCopyConflictRenamesWithoutConnecting()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto source = directory.filePath(QStringLiteral("source"));
+    const auto destination = directory.filePath(QStringLiteral("target"));
+    const auto alternate = directory.filePath(QStringLiteral("copy"));
+    QVERIFY(writeLocal(source));
+    QVERIFY(writeLocal(destination));
+    std::atomic_int connections = 0;
+    TransferManager manager(1,
+                            [&connections](auto &, const auto &, const auto &)
+                                -> std::expected<std::unique_ptr<SftpClient>, ztermy::ssh::SshBootstrapError> {
+                                ++connections;
+                                return std::unexpected(ztermy::ssh::SshBootstrapError{});
+                            });
+    const TransferTask task{.id = "local-copy",
+                            .displayName = "source",
+                            .sourcePath = source.toUtf8().toStdString(),
+                            .destinationPath = destination.toUtf8().toStdString(),
+                            .direction = TransferDirection::LocalCopy};
+    QSignalSpy conflicts(&manager, &TransferManager::conflictRequired);
+    QVERIFY(manager.enqueueLocalCopy(task));
+    QTRY_COMPARE(conflicts.size(), 1);
+    manager.resolveConflict(QStringLiteral("local-copy"), ConflictAction::Rename, alternate);
+    QTRY_COMPARE(manager.snapshot()->front().status, TransferStatus::Completed);
+    QCOMPARE(manager.snapshot()->front().destinationPath, alternate.toUtf8().toStdString());
+    QCOMPARE(connections.load(), 0);
+    QFile copied(alternate);
+    QVERIFY(copied.open(QIODevice::ReadOnly));
+    QCOMPARE(copied.readAll(), QByteArrayLiteral("payload"));
+}
+
+void TransferManagerTests::localCopyCanResumeAfterRecoveryWithoutCredentials()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString recovery = directory.filePath(QStringLiteral("recovery.json"));
+    const QString source = directory.filePath(QStringLiteral("from"));
+    const QString destination = directory.filePath(QStringLiteral("to"));
+    QVERIFY(writeLocal(source));
+    const TransferTask task{.id = "paused-local",
+                            .displayName = "from",
+                            .sourcePath = source.toUtf8().toStdString(),
+                            .destinationPath = destination.toUtf8().toStdString(),
+                            .direction = TransferDirection::LocalCopy,
+                            .status = TransferStatus::Paused,
+                            .totalBytes = 7,
+                            .transferredBytes = 3};
+    QVERIFY(TransferRecoveryStore(recovery).save(std::span(&task, 1)));
+    TransferManager manager;
+    manager.enableRecovery(recovery, {});
+    const auto snapshot = manager.snapshot();
+    const auto *paused = findTask(snapshot, "paused-local");
+    QVERIFY(paused);
+    QCOMPARE(paused->status, TransferStatus::Paused);
+    QCOMPARE(paused->transferredBytes, 0U);
+    QVERIFY(!QFile::exists(destination));
+    manager.resume(QStringLiteral("paused-local"));
+    QTRY_COMPARE(manager.snapshot()->front().status, TransferStatus::Completed);
+    QFile copied(destination);
+    QVERIFY(copied.open(QIODevice::ReadOnly));
+    QCOMPARE(copied.readAll(), QByteArrayLiteral("payload"));
+}
 
 void TransferManagerTests::restoredRemoteCopyUsesBothStoredEndpoints()
 {

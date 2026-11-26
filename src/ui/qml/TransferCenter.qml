@@ -27,7 +27,7 @@ Popup {
     }
     readonly property bool hasPausableTasks: controller.transferTasks.some(task => task.status === "queued" || task.status === "running") || controller.transferBatches.some(batch => batch.status === "discovering" || batch.status === "ready" || batch.status === "running")
     readonly property bool hasPausedTasks: controller.transferTasks.some(task => task.status === "paused") || controller.transferBatches.some(batch => batch.status === "paused")
-    readonly property bool completedDownloadDragAvailable: controller.transferTasks.some(task => task.direction === "download" && task.status === "completed")
+    readonly property bool completedDownloadDragAvailable: controller.transferTasks.some(task => localDestination(task.direction) && task.status === "completed")
     readonly property bool hasActiveTasks: controller.transferTasks.some(task => task.status === "queued" || task.status === "running" || task.status === "pausing" || task.status === "paused" || task.status === "needs-attention") || controller.transferBatches.some(batch => batch.status === "discovering" || batch.status === "ready" || batch.status === "running" || batch.status === "paused" || batch.status === "needs-attention" || batch.status === "interrupted")
 
     width: 500
@@ -118,6 +118,10 @@ Popup {
     function resolveConflict(action) {
         controller.resolveTransferConflict(conflictTaskId, action, action === "rename" ? conflictRename.text : "", conflictApplyRemaining.checked && (action === "skip" || action === "replace"));
         conflictDialog.close();
+    }
+
+    function localDestination(direction) {
+        return direction === "download" || direction === "local-copy";
     }
 
     function localFileUrl(path) {
@@ -523,7 +527,7 @@ Popup {
                     AppIcon {
                         Layout.preferredWidth: 17
                         Layout.preferredHeight: 17
-                        name: taskDelegate.modelData.direction === "remote-copy" ? "copy" : taskDelegate.modelData.direction === "upload" ? "upload" : "download"
+                        name: taskDelegate.modelData.direction.endsWith("-copy") ? "copy" : taskDelegate.modelData.direction === "upload" ? "upload" : "download"
                         color: taskDelegate.modelData.status === "failed" || taskDelegate.modelData.status === "needs-attention" ? Theme.dangerText : Theme.accent
                     }
 
@@ -722,7 +726,7 @@ Popup {
 
                         objectName: "transferOpenTarget_" + taskDelegate.modelData.id
 
-                        visible: taskDelegate.modelData.direction === "download" && taskDelegate.modelData.status === "completed"
+                        visible: center.localDestination(taskDelegate.modelData.direction) && taskDelegate.modelData.status === "completed"
                         Layout.preferredWidth: visible ? 30 : 0
                         Layout.preferredHeight: 30
                         hoverEnabled: true
@@ -750,7 +754,7 @@ Popup {
 
                     objectName: "transferDrag_" + taskDelegate.modelData.id
 
-                    enabled: taskDelegate.modelData.direction === "download" && taskDelegate.modelData.status === "completed"
+                    enabled: center.localDestination(taskDelegate.modelData.direction) && taskDelegate.modelData.status === "completed"
                     target: null
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 }

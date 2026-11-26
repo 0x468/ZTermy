@@ -52,6 +52,7 @@ public:
     [[nodiscard]] std::expected<void, TransferQueueError> enqueueRemoteCopy(TransferTask task,
                                                                             TransferRequestProvider sourceProvider,
                                                                             TransferRequestProvider targetProvider);
+    [[nodiscard]] std::expected<void, TransferQueueError> enqueueLocalCopy(TransferTask task);
     [[nodiscard]] TransferTasksPtr snapshot() const;
     void enableRecovery(QString path, TransferRecoveryRequestProviderFactory requestProviderFactory);
     void requestStop() noexcept;

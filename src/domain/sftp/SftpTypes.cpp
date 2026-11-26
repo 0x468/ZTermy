@@ -114,10 +114,27 @@ bool hiddenRemoteName(const std::string_view name) noexcept
     return name.size() > 1 && name.front() == '.' && name != "..";
 }
 
+std::string_view transferDirectionToken(const TransferDirection direction) noexcept
+{
+    switch (direction)
+    {
+        case TransferDirection::Upload:
+            return "upload";
+        case TransferDirection::Download:
+            return "download";
+        case TransferDirection::RemoteCopy:
+            return "remote-copy";
+        case TransferDirection::LocalCopy:
+            return "local-copy";
+    }
+    return {};
+}
+
 bool validTransferTask(const TransferTask &task) noexcept
 {
-    if (task.id.empty() || task.endpointId.empty() || task.displayName.empty() || task.sourcePath.empty()
-        || task.destinationPath.empty())
+    if (task.id.empty() || task.displayName.empty() || task.sourcePath.empty() || task.destinationPath.empty()
+        || task.endpointId.empty() != (task.direction == TransferDirection::LocalCopy)
+        || transferDirectionToken(task.direction).empty())
     {
         return false;
     }

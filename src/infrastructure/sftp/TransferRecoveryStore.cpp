@@ -16,7 +16,7 @@ namespace ztermy::sftp
 namespace
 {
 
-constexpr int formatVersion = 3;
+constexpr int formatVersion = 4;
 constexpr qsizetype maximumDocumentBytes = qsizetype{1024} * 1024;
 constexpr qsizetype maximumRecoveredTasks = 100;
 
@@ -82,13 +82,12 @@ constexpr qsizetype maximumRecoveredTasks = 100;
         {QStringLiteral("sourcePath"), qString(task.sourcePath)},
         {QStringLiteral("destinationPath"), qString(task.destinationPath)},
         {QStringLiteral("filenameEncoding"), qString(task.filenameEncoding)},
-        {QStringLiteral("direction"), task.direction == TransferDirection::RemoteCopy ? QStringLiteral("remote-copy")
-                                      : task.direction == TransferDirection::Download ? QStringLiteral("download")
-                                                                                      : QStringLiteral("upload")},
+        {QStringLiteral("direction"), QString::fromLatin1(transferDirectionToken(task.direction).data())},
         {QStringLiteral("status"),
          task.status == TransferStatus::Paused ? QStringLiteral("paused") : QStringLiteral("interrupted")},
         {QStringLiteral("totalBytes"), QString::number(task.totalBytes)},
-        {QStringLiteral("transferredBytes"), QString::number(task.transferredBytes)},
+        {QStringLiteral("transferredBytes"),
+         QString::number(task.direction == TransferDirection::LocalCopy ? 0 : task.transferredBytes)},
     };
     if (task.direction == TransferDirection::RemoteCopy)
     {
@@ -118,16 +117,19 @@ constexpr qsizetype maximumRecoveredTasks = 100;
     const QString filenameEncoding = object.value(QStringLiteral("filenameEncoding")).toString(QStringLiteral("utf-8"));
     const QString direction = object.value(QStringLiteral("direction")).toString();
     const bool remoteCopy = direction == QStringLiteral("remote-copy");
+    const bool localCopy = direction == QStringLiteral("local-copy");
     const QString destinationEndpoint = object.value(QStringLiteral("destinationEndpointId")).toString();
     const QString destinationEncoding =
         object.value(QStringLiteral("destinationFilenameEncoding")).toString(QStringLiteral("utf-8"));
     const auto totalBytes = unsignedValue(object, QStringLiteral("totalBytes"));
     const auto transferredBytes = unsignedValue(object, QStringLiteral("transferredBytes"));
-    if (!boundedString(id, 128) || !boundedString(endpointId, 128) || !boundedString(displayName, 512)
-        || !boundedString(sourcePath, 4096) || !boundedString(destinationPath, 4096)
+    if (!boundedString(id, 128) || (localCopy ? !endpointId.isEmpty() : !boundedString(endpointId, 128))
+        || !boundedString(displayName, 512) || !boundedString(sourcePath, 4096) || !boundedString(destinationPath, 4096)
         || (filenameEncoding != QStringLiteral("utf-8") && filenameEncoding != QStringLiteral("gb18030"))
-        || (direction != QStringLiteral("download") && direction != QStringLiteral("upload") && !remoteCopy)
-        || (remoteCopy && (version < 3 || !boundedString(destinationEndpoint, 128))) || !totalBytes || !transferredBytes
+        || (direction != QStringLiteral("download") && direction != QStringLiteral("upload") && !remoteCopy
+            && !localCopy)
+        || (remoteCopy && (version < 3 || !boundedString(destinationEndpoint, 128)))
+        || (localCopy && (version < 4 || !destinationEndpoint.isEmpty())) || !totalBytes || !transferredBytes
         || (*totalBytes != 0 && *transferredBytes > *totalBytes))
     {
         return std::nullopt;
@@ -147,12 +149,13 @@ constexpr qsizetype maximumRecoveredTasks = 100;
         .filenameEncoding = utf8String(filenameEncoding),
         .destinationEndpointId = remoteCopy ? utf8String(destinationEndpoint) : std::string{},
         .destinationFilenameEncoding = remoteCopy ? utf8String(destinationEncoding) : std::string{"utf-8"},
-        .direction = remoteCopy                                ? TransferDirection::RemoteCopy
+        .direction = localCopy                                 ? TransferDirection::LocalCopy
+                     : remoteCopy                              ? TransferDirection::RemoteCopy
                      : direction == QStringLiteral("download") ? TransferDirection::Download
                                                                : TransferDirection::Upload,
         .status = status == QStringLiteral("paused") ? TransferStatus::Paused : TransferStatus::Failed,
         .totalBytes = *totalBytes,
-        .transferredBytes = *transferredBytes,
+        .transferredBytes = localCopy ? 0 : *transferredBytes,
         .startedUtcMs = signedValue(object, QStringLiteral("startedUtcMs")),
         .sourceModifiedUtcSeconds = signedValue(object, QStringLiteral("sourceModifiedUtcSeconds")),
         .errorCode = status == QStringLiteral("paused") ? std::string{} : std::string{"interrupted"},

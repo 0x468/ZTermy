@@ -38,11 +38,12 @@ public:
                                                                          std::uint64_t transferredBytes,
                                                                          std::uint64_t totalBytes,
                                                                          std::uint64_t bytesPerSecond);
-    [[nodiscard]] std::expected<void, TransferQueueError> complete(std::string_view taskId, std::int64_t finishedUtcMs);
+    [[nodiscard]] std::expected<void, TransferQueueError> complete(std::string_view taskId, std::int64_t finishedUtcMs,
+                                                                   std::string_view committedDestination = {});
     [[nodiscard]] std::expected<void, TransferQueueError> fail(std::string_view taskId, std::string_view errorCode,
                                                                bool retryable, std::int64_t finishedUtcMs);
-    [[nodiscard]] std::expected<void, TransferQueueError> needsAttention(std::string_view taskId,
-                                                                         std::string_view reasonCode);
+    [[nodiscard]] std::expected<void, TransferQueueError>
+    needsAttention(std::string_view taskId, std::string_view reasonCode, std::string_view conflictedDestination = {});
     [[nodiscard]] std::expected<void, TransferQueueError> cancel(std::string_view taskId, std::int64_t finishedUtcMs);
     [[nodiscard]] std::expected<void, TransferQueueError> pause(std::string_view taskId);
     [[nodiscard]] std::expected<void, TransferQueueError> markPaused(std::string_view taskId,

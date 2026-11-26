@@ -652,7 +652,8 @@ TransferExecutionResult executeTransfer(SftpClient &client, const TransferTask &
                                         const TransferProgressCallback &progress, const std::stop_token &stopToken,
                                         const TransferPauseRequestedCallback &pauseRequested)
 {
-    if (!validTransferTask(task) || task.direction == TransferDirection::RemoteCopy)
+    if (!validTransferTask(task)
+        || (task.direction != TransferDirection::Download && task.direction != TransferDirection::Upload))
     {
         return failure(TransferExecutionErrorKind::InvalidTask);
     }

@@ -52,7 +52,10 @@ enum class TransferDirection : std::uint8_t
     Upload,
     Download,
     RemoteCopy,
+    LocalCopy,
 };
+
+[[nodiscard]] std::string_view transferDirectionToken(TransferDirection direction) noexcept;
 
 enum class TransferStatus : std::uint8_t
 {

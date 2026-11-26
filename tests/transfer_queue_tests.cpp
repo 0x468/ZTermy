@@ -32,7 +32,28 @@ private slots:
     void dismissesOnlyFinishedTransfers();
     void restoresOnlyExplicitInterruptedTasks();
     void pausesAndResumesWithoutLosingProgress();
+    void keepsACommittedLocalCopyWhenCancellationRaces();
 };
+
+void TransferQueueTests::keepsACommittedLocalCopyWhenCancellationRaces()
+{
+    using namespace ztermy::sftp;
+    TransferQueue queue;
+    auto local = task("local-copy");
+    local.direction = TransferDirection::LocalCopy;
+    local.endpointId.clear();
+    local.sourcePath = "C:/source/original";
+    QVERIFY(queue.enqueue(local));
+    QVERIFY(queue.takeNext(100).has_value());
+    QVERIFY(queue.updateProgress(local.id, 100, 100, 10));
+    QVERIFY(queue.cancel(local.id, 101));
+    QCOMPARE(queue.find(local.id)->status, TransferStatus::Cancelling);
+    QVERIFY(queue.complete(local.id, 102, "C:/local/renamed"));
+    const auto *completed = queue.find(local.id);
+    QCOMPARE(completed->status, TransferStatus::Completed);
+    QCOMPARE(completed->destinationPath, std::string("C:/local/renamed"));
+    QCOMPARE(completed->transferredBytes, 100U);
+}
 
 void TransferQueueTests::requiresPositiveConcurrency()
 {

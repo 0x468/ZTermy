@@ -121,18 +121,27 @@ std::expected<void, TransferQueueError> TransferQueue::updateProgress(const std:
 }
 
 std::expected<void, TransferQueueError> TransferQueue::complete(const std::string_view taskId,
-                                                                const std::int64_t finishedUtcMs)
+                                                                const std::int64_t finishedUtcMs,
+                                                                const std::string_view committedDestination)
 {
     TransferTask *task = findMutable(taskId);
     if (task == nullptr)
     {
         return std::unexpected(TransferQueueError::TaskNotFound);
     }
-    auto changed = transition(*task, TransferStatus::Completed);
-    if (!changed)
+    if (!committedDestination.empty()
+        && (task->direction != TransferDirection::LocalCopy
+            || committedDestination.find('\0') != std::string_view::npos))
+        return std::unexpected(TransferQueueError::InvalidTask);
+    if (!committedDestination.empty()
+        && (task->status == TransferStatus::Pausing || task->status == TransferStatus::Cancelling))
+        task->status = TransferStatus::Completed; // The atomic commit won the race with the stop request.
+    else if (auto changed = transition(*task, TransferStatus::Completed); !changed)
     {
         return changed;
     }
+    if (!committedDestination.empty())
+        task->destinationPath = committedDestination;
     if (task->totalBytes != 0)
     {
         task->transferredBytes = task->totalBytes;
@@ -168,7 +177,8 @@ std::expected<void, TransferQueueError> TransferQueue::fail(const std::string_vi
 }
 
 std::expected<void, TransferQueueError> TransferQueue::needsAttention(const std::string_view taskId,
-                                                                      const std::string_view reasonCode)
+                                                                      const std::string_view reasonCode,
+                                                                      const std::string_view conflictedDestination)
 {
     TransferTask *task = findMutable(taskId);
     if (task == nullptr)
@@ -179,12 +189,21 @@ std::expected<void, TransferQueueError> TransferQueue::needsAttention(const std:
     {
         return std::unexpected(TransferQueueError::InvalidTask);
     }
+    if (!conflictedDestination.empty()
+        && (task->direction != TransferDirection::LocalCopy
+            || conflictedDestination.find('\0') != std::string_view::npos))
+        return std::unexpected(TransferQueueError::InvalidTask);
     auto changed = transition(*task, TransferStatus::NeedsAttention);
     if (!changed)
     {
         return changed;
     }
     task->errorCode = reasonCode;
+    if (!conflictedDestination.empty())
+    {
+        task->destinationPath = conflictedDestination;
+        task->transferredBytes = 0;
+    }
     task->bytesPerSecond = 0;
     return {};
 }
@@ -288,7 +307,8 @@ std::expected<void, TransferQueueError> TransferQueue::retry(const std::string_v
     {
         return changed;
     }
-    if (task->errorCode == "invalid-task" || task->direction == TransferDirection::RemoteCopy)
+    if (task->errorCode == "invalid-task" || task->direction == TransferDirection::RemoteCopy
+        || task->direction == TransferDirection::LocalCopy)
     {
         task->transferredBytes = 0;
     }
