@@ -35,6 +35,7 @@ enum class SftpOperationKind : std::uint8_t
 using DirectoryListing = std::vector<DirectoryEntry>;
 using DirectoryListingPtr = std::shared_ptr<const DirectoryListing>;
 using FileReadBytesPtr = std::shared_ptr<const QByteArray>;
+using SftpTextSnapshotPtr = std::shared_ptr<const SftpTextSnapshot>;
 
 class SftpSession final : public QObject
 {
@@ -120,6 +121,8 @@ private slots:
                          ztermy::sftp::FileReadBytesPtr bytes, bool truncated);
     void deliverFileReadFailure(quint64 requestId, quint64 generation, const QString &remotePath,
                                 ztermy::ssh::SshTransportErrorKind error);
+    void deliverTextLoad(quint64 id, ztermy::sftp::SftpTextSnapshotPtr snapshot, const QString &error);
+    void deliverTextSave(quint64 id, const QString &error);
 
 private:
     struct ListDirectoryCommand final
@@ -172,7 +175,7 @@ private:
     struct SaveTextCommand final
     {
         quint64 id;
-        std::shared_ptr<const SftpTextSnapshot> original;
+        SftpTextSnapshotPtr original;
         QByteArray edited;
     };
     using Command =
@@ -213,7 +216,7 @@ private:
     quint64 m_previewRequest = 0;
     quint64 m_textEditId = 0;
     quint64 m_textSaveId = 0;
-    std::shared_ptr<const SftpTextSnapshot> m_textEdit;
+    SftpTextSnapshotPtr m_textEdit;
 
     SftpClientFactory m_clientFactory;
     std::string m_filenameEncoding = "utf-8";
@@ -240,4 +243,5 @@ private:
 
 Q_DECLARE_METATYPE(ztermy::sftp::DirectoryListingPtr)
 Q_DECLARE_METATYPE(ztermy::sftp::FileReadBytesPtr)
+Q_DECLARE_METATYPE(ztermy::sftp::SftpTextSnapshotPtr)
 Q_DECLARE_METATYPE(ztermy::sftp::SftpOperationKind)

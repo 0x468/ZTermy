@@ -78,44 +78,58 @@ bool SftpSession::saveTextEdit(const QString &text)
 void SftpSession::loadTextOnWorker(SftpClient &client, const LoadTextCommand &command, const std::stop_token &token)
 {
     auto result = loadSftpText(client, command.path, token);
-    QMetaObject::invokeMethod(
-        this,
-        [this, id = command.id, result = std::move(result)]() mutable {
-            if (m_textEditId != id)
-                return;
-            if (!result || !supportedLineEndings(result->bytes))
-            {
-                emit textEditFailed(result ? QStringLiteral("unsupported") : editError(result.error()));
-                return;
-            }
-            m_textEdit = std::make_shared<const SftpTextSnapshot>(std::move(*result));
-            const auto bytes = QByteArrayView(m_textEdit->bytes);
-            QString visible = QString::fromUtf8(bytes.startsWith(utf8Bom) ? bytes.sliced(3) : bytes);
-            visible.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-            emit textEditReady(visible);
-        },
-        Qt::QueuedConnection);
+    SftpTextSnapshotPtr snapshot;
+    QString error;
+    if (!result)
+        error = editError(result.error());
+    else if (!supportedLineEndings(result->bytes))
+        error = QStringLiteral("unsupported");
+    else
+        snapshot = std::make_shared<const SftpTextSnapshot>(std::move(*result));
+
+    if (!QMetaObject::invokeMethod(this, "deliverTextLoad", Qt::QueuedConnection, Q_ARG(quint64, command.id),
+                                   Q_ARG(ztermy::sftp::SftpTextSnapshotPtr, snapshot), Q_ARG(QString, error)))
+        qWarning("SFTP text-load result could not be queued to its owner thread");
+}
+
+void SftpSession::deliverTextLoad(const quint64 id, SftpTextSnapshotPtr snapshot, const QString &error)
+{
+    if (m_textEditId != id)
+        return;
+    if (!snapshot)
+    {
+        emit textEditFailed(error);
+        return;
+    }
+    m_textEdit = std::move(snapshot);
+    const auto bytes = QByteArrayView(m_textEdit->bytes);
+    QString visible = QString::fromUtf8(bytes.startsWith(utf8Bom) ? bytes.sliced(3) : bytes);
+    visible.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    emit textEditReady(visible);
 }
 
 void SftpSession::saveTextOnWorker(SftpClient &client, const SaveTextCommand &command, const std::stop_token &token)
 {
     const auto result = saveSftpText(client, *command.original, command.edited, token);
-    QMetaObject::invokeMethod(
-        this,
-        [this, id = command.id, result] {
-            if (m_textSaveId == id)
-                m_textSaveId = 0;
-            if (m_textEditId != id)
-                return;
-            if (result)
-            {
-                m_textEdit.reset();
-                emit textEditSaved();
-            }
-            else
-                emit textEditFailed(editError(result.error()));
-        },
-        Qt::QueuedConnection);
+    const QString error = result ? QString{} : editError(result.error());
+    if (!QMetaObject::invokeMethod(this, "deliverTextSave", Qt::QueuedConnection, Q_ARG(quint64, command.id),
+                                   Q_ARG(QString, error)))
+        qWarning("SFTP text-save result could not be queued to its owner thread");
+}
+
+void SftpSession::deliverTextSave(const quint64 id, const QString &error)
+{
+    if (m_textSaveId == id)
+        m_textSaveId = 0;
+    if (m_textEditId != id)
+        return;
+    if (error.isEmpty())
+    {
+        m_textEdit.reset();
+        emit textEditSaved();
+    }
+    else
+        emit textEditFailed(error);
 }
 
 } // namespace ztermy::sftp
