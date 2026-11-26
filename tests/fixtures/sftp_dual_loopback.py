@@ -96,7 +96,9 @@ async def run(
     if workspace_test:
         assert (received / "drop" / "readme.txt").read_bytes() == b"source fixture"
         assert (received / "drop" / "upload.txt").read_bytes() == b"workspace upload"
+        assert (received / "drop" / "外部 drop.txt").read_bytes() == b"explorer upload"
         assert not (received / "upload.txt").exists()
+        assert not (received / "外部 drop.txt").exists()
         print("Verified workspace drops wrote to the requested remote subdirectory.")
 
 

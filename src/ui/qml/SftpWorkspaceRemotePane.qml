@@ -9,6 +9,7 @@ Item {
 
     required property var connection
     property var workspacePage: null
+    property var enqueueExternalUpload: null
     property string endpointLabel: ""
     property Item focusRestoreItem: null
     property bool canDownload: false
@@ -24,7 +25,10 @@ Item {
     readonly property var directoryModel: connection ? connection.directoryModel : null
 
     function dropDirectoryAt(position) {
-        const point = fileList.mapFromItem(null, position);
+        return uploadDirectoryAt(fileList.mapFromItem(null, position));
+    }
+
+    function uploadDirectoryAt(point) {
         if (!fileList.contains(point))
             return "";
         const content = fileList.mapToItem(fileList.contentItem, point);
@@ -297,11 +301,25 @@ Item {
             model: pane.directoryModel
             ScrollBar.vertical: ScrollBar {}
 
+            SftpUploadDropArea {
+                id: uploadDropArea
+
+                objectName: "sftpWorkspaceUploadDropArea"
+                parent: fileList
+                anchors.fill: parent
+                visible: pane.status === "Ready" && !!pane.enqueueExternalUpload
+                resolveDirectory: point => pane.uploadDirectoryAt(point)
+                enqueueUpload: (urls, directory) => {
+                    const submit = pane.enqueueExternalUpload;
+                    return submit(urls, directory);
+                }
+            }
+
             Rectangle {
                 parent: fileList
                 anchors.fill: parent
                 z: 1
-                visible: !!pane.connection?.path && pane.workspacePage?.dropHighlightPath === pane.connection.path
+                visible: !!pane.connection?.path && (pane.workspacePage?.dropHighlightPath === pane.connection.path || uploadDropArea.hoveredDirectory === pane.connection.path)
                 color: "transparent"
                 border.color: Theme.accent
             }
@@ -321,7 +339,7 @@ Item {
                 height: pane.compactRows ? 30 : 38
                 text: name
                 rightPadding: selectionBox.visible ? selectionBox.width + menuButton.width + 16 : 12
-                highlighted: selected || pane.workspacePage?.dropHighlightPath === remotePath
+                highlighted: selected || pane.workspacePage?.dropHighlightPath === remotePath || uploadDropArea.hoveredDirectory === remotePath
                 enabled: pane.canNavigate
                 onDoubleClicked: openDirectory()
                 Keys.onReturnPressed: openDirectory()

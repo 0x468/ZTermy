@@ -457,6 +457,10 @@ public:
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteBatch(QObject *source, QObject *target, const QStringList &paths);
     Q_INVOKABLE bool enqueueSftpWorkspaceDrop(QObject *source, QObject *target, const QString &sourceDirectory,
                                               const QString &destinationDirectory, const QStringList &paths);
+    Q_INVOKABLE bool enqueueSftpWorkspaceUploadDrop(QObject *target, const QString &destinationDirectory,
+                                                    const QStringList &urls);
+    Q_INVOKABLE bool enqueueSftpSidebarUploadDrop(QObject *session, const QString &destinationDirectory,
+                                                  const QStringList &urls);
     Q_INVOKABLE QString startLocalTerminal();
     [[nodiscard]] QString openLocalDirectory(const QString &directory, const QString &shellId = {});
     [[nodiscard]] bool openLaunchRequest(const config::ApplicationLaunchRequest &request);
@@ -985,6 +989,10 @@ private:
     [[nodiscard]] sftp::TransferRequestProvider transferRequestProvider(const QString &profileId);
     [[nodiscard]] static sftp::TransferRequestProvider terminalTransferRequestProvider(const TerminalTab &tab);
     void bindSshConnectionContext(TerminalTab &tab, const ssh::SshConnectionRequest &request);
+    [[nodiscard]] bool enqueueSftpExternalUpload(const QString &endpointId,
+                                                 const sftp::TransferRequestProvider &requestProvider,
+                                                 const QString &filenameEncoding, const QString &currentDirectory,
+                                                 const QString &destinationDirectory, const QStringList &urls);
     [[nodiscard]] bool enqueueSftpUploadBatchForTab(const TerminalTab &tab, const QStringList &localFileUrls,
                                                     const QString &destinationRoot);
     void initializeTransferManager();

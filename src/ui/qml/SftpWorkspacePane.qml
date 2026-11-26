@@ -41,6 +41,12 @@ Rectangle {
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
+    function queueExternalUpload(connection, directory, urls) {
+        const queued = controller.enqueueSftpWorkspaceUploadDrop(connection, directory, urls);
+        connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
+        return queued;
+    }
+
     function beginFileDrag(page, paths) {
         fileDrag = {
             page,
@@ -310,6 +316,7 @@ Rectangle {
                 connection: endpoint.connection
                 workspacePage: page
                 focusRestoreItem: endpoint.focusItem
+                enqueueExternalUpload: (urls, directory) => page.visible && page.side.workspace.queueExternalUpload(endpoint.connection, directory, urls)
                 canDownload: page.otherPage?.localReady ?? false
                 canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"
                 onDownloadRequested: {

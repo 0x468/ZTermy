@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QtTest/QTest>
 
 #include <algorithm>
@@ -505,6 +506,10 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(upload.open(QIODevice::WriteOnly));
     QCOMPARE(upload.write("workspace upload"), qint64{16});
     upload.close();
+    QFile explorerFile(localDirectory + QStringLiteral("/外部 drop.txt"));
+    QVERIFY(explorerFile.open(QIODevice::WriteOnly));
+    QCOMPARE(explorerFile.write("explorer upload"), qint64{15});
+    explorerFile.close();
     auto *local = qobject_cast<LocalBrowser *>(controller.createSftpLocalPane(&owner));
     QVERIFY(local);
     local->navigate(localDirectory);
@@ -532,9 +537,15 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(controller.enqueueSftpWorkspaceDrop(&source, &target, source.path(), remoteDrop, {remoteFile}));
     QVERIFY(controller.enqueueSftpWorkspaceDrop(&source, local, source.path(), localDrop, {remoteFile}));
     QVERIFY(controller.enqueueSftpWorkspaceDrop(local, &target, localDirectory, remoteDrop, {upload.fileName()}));
+    const auto fileUrl = QUrl::fromLocalFile(explorerFile.fileName()).toString(QUrl::FullyEncoded);
+    QVERIFY(!controller.enqueueSftpWorkspaceUploadDrop(&target, QStringLiteral("/outside"), {fileUrl}));
+    QVERIFY(!controller.enqueueSftpWorkspaceUploadDrop(&target, remoteDrop,
+                                                       {fileUrl, QStringLiteral("https://example.invalid/file")}));
+    QVERIFY(!controller.enqueueSftpSidebarUploadDrop(&target, remoteDrop, {fileUrl}));
+    QVERIFY(controller.enqueueSftpWorkspaceUploadDrop(&target, remoteDrop, {fileUrl}));
     source.close();
     target.close();
-    QTRY_COMPARE(controller.transferBatches().size(), 3);
+    QTRY_COMPARE(controller.transferBatches().size(), 4);
     const auto completed = [&controller] {
         return std::ranges::all_of(controller.transferBatches(), [](const QVariant &batch) {
             return batch.toMap().value(QStringLiteral("status")).toString() == QStringLiteral("completed");

@@ -127,6 +127,7 @@ TestCase {
         anchors.fill: parent
         connection: mockConnection
         canCopyToOtherPane: true
+        enqueueExternalUpload: (urls, directory) => sidebarBackend.recordUpload(mockConnection, directory, urls)
     }
 
     ListModel {
@@ -137,6 +138,10 @@ TestCase {
         property bool showHidden: false
         property string filterText: ""
         property int selectedCount: 0
+
+        function entry(index) {
+            return {};
+        }
     }
 
     QtObject {
@@ -164,11 +169,25 @@ TestCase {
         property bool sftpConfirmDelete: true
         property int downloadCalls: 0
         property var lastDownloadPaths: []
+        property var lastUpload: null
         signal sftpChanged
 
         function enqueueSftpDownloadBatch(paths, destination) {
             ++downloadCalls;
             lastDownloadPaths = Array.from(paths);
+            return true;
+        }
+
+        function enqueueSftpSidebarUploadDrop(session, directory, urls) {
+            return recordUpload(session, directory, urls);
+        }
+
+        function recordUpload(session, directory, urls) {
+            lastUpload = {
+                session,
+                directory,
+                urls: Array.from(urls)
+            };
             return true;
         }
     }
@@ -197,6 +216,59 @@ TestCase {
         const list = findChild(remote, "sftpWorkspaceRemoteList");
         tryVerify(() => !!list.itemAtIndex(index));
         return list.itemAtIndex(index);
+    }
+
+    function copyDrop(position) {
+        return {
+            x: position.x,
+            y: position.y,
+            hasUrls: true,
+            urls: ["file:///C:/fixture/item%20file.txt"],
+            supportedActions: Qt.CopyAction | Qt.MoveAction,
+            accepted: false,
+            accept(action){
+                this.accepted = action === Qt.CopyAction;
+            }
+        };
+    }
+
+    function test_externalDropUsesRemoteFolderRowsAndEmptySidebar() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const remoteArea = findChild(remote, "sftpWorkspaceUploadDropArea");
+        verify(remoteArea.visible);
+        const folderDrop = copyDrop(rowAt(2).mapToItem(remoteArea, 24, 20));
+        remoteArea.updateHover(folderDrop);
+        compare(remoteArea.hoveredDirectory, "/fixture/b");
+        remoteArea.finishDrop(folderDrop);
+        verify(folderDrop.accepted);
+        compare(sidebarBackend.lastUpload.session, mockConnection);
+        compare(sidebarBackend.lastUpload.directory, "/fixture/b");
+        compare(sidebarBackend.lastUpload.urls, folderDrop.urls);
+
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        const sidebarArea = findChild(sidebar, "sftpSidebarUploadDropArea");
+        const sidebarList = findChild(sidebar, "sftpFileList");
+        tryVerify(() => !!sidebarList.itemAtIndex(2) && sidebarArea.visible);
+        const sidebarFolderDrop = copyDrop(sidebarList.itemAtIndex(2).mapToItem(sidebarArea, 24, 20));
+        sidebarArea.finishDrop(sidebarFolderDrop);
+        verify(sidebarFolderDrop.accepted);
+        compare(sidebarBackend.lastUpload.directory, "/fixture/b");
+
+        sidebarBackend.activeSftpDirectoryModel = otherModel;
+        sidebarBackend.activeSftpPath = "/empty";
+        tryCompare(sidebarList, "count", 0);
+        verify(sidebarArea.visible && sidebarArea.height > 30);
+        const emptyDrop = copyDrop(Qt.point(30, 20));
+        sidebarArea.finishDrop(emptyDrop);
+        verify(emptyDrop.accepted);
+        compare(sidebarBackend.lastUpload.session, mockConnection);
+        compare(sidebarBackend.lastUpload.directory, "/empty");
+
+        sidebar.visible = false;
+        sidebarBackend.activeSftpDirectoryModel = files;
+        sidebarBackend.activeSftpPath = "/fixture";
+        sidebarBackend.activeSftpPreviewSession = null;
     }
 
     function test_modifiersAndContextMenuRespectTheSelectedRows() {

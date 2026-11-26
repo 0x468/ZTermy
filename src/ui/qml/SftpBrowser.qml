@@ -12,6 +12,7 @@ Item {
 
     required property var controller
     readonly property var directoryModel: controller.activeSftpDirectoryModel
+    readonly property string directoryPath: controller.activeSftpPath
     readonly property bool compactToolbar: width < 520
     property string pendingPath: ""
     property string pendingName: ""
@@ -22,12 +23,25 @@ Item {
     property var pendingDownloadPaths: []
     property var pendingDownloadOrigin: null
     property var selectionAnchor: null
+    property bool uploadDropFailed: false
 
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("SFTP file browser")
     onVisibleChanged: {
-        if (!visible)
+        if (!visible) {
             previewDialog.close();
+            uploadDropFailed = false;
+        }
+    }
+    onDirectoryModelChanged: uploadDropFailed = false
+    onDirectoryPathChanged: uploadDropFailed = false
+
+    function uploadDirectoryAt(point) {
+        if (!fileList.contains(point))
+            return "";
+        const content = fileList.mapToItem(fileList.contentItem, point);
+        const entry = directoryModel?.entry(fileList.indexAt(content.x, content.y));
+        return entry?.name === ".." ? "" : entry?.entryType === "directory" ? entry.remotePath : directoryPath;
     }
 
     function formatSize(bytes) {
@@ -437,9 +451,9 @@ Item {
 
         StatusMessage {
             Layout.fillWidth: true
-            visible: browser.controller.activeSftpState === "ready" && browser.controller.activeSftpError.length > 0
+            visible: browser.controller.activeSftpState === "ready" && (browser.uploadDropFailed || browser.controller.activeSftpError.length > 0)
             kind: "error"
-            text: browser.controller.activeSftpError
+            text: browser.uploadDropFailed ? qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.") : browser.controller.activeSftpError
         }
 
         Rectangle {
@@ -538,7 +552,7 @@ Item {
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: browser.controller.activeSftpState === "ready" && count > 0
+            visible: browser.controller.activeSftpState === "ready"
             clip: true
             spacing: 1
             model: browser.directoryModel
@@ -568,7 +582,7 @@ Item {
                 height: 42
                 radius: Theme.radiusSmall
                 color: selected || ListView.isCurrentItem ? Theme.selectedBackground : fileHover.hovered ? Theme.controlHover : "transparent"
-                border.color: activeFocus ? Theme.focus : "transparent"
+                border.color: uploadDropArea.hoveredDirectory === remotePath ? Theme.accent : activeFocus ? Theme.focus : "transparent"
                 focus: ListView.isCurrentItem
                 Accessible.role: Accessible.ListItem
                 Accessible.name: isDirectory ? qsTr("Folder %1").arg(name) : qsTr("File %1, %2").arg(name).arg(browser.formatSize(size))
@@ -814,28 +828,40 @@ Item {
                 }
             }
 
-            DropArea {
+            StatePanel {
+                parent: fileList
+                anchors.fill: parent
+                visible: fileList.count === 0
+                kind: "empty"
+                centered: true
+                heading: filterField.text.length > 0 ? qsTr("No matching files") : qsTr("This folder is empty")
+                description: filterField.text.length > 0 ? qsTr("Try another filter or show hidden files.") : qsTr("Create a folder or upload files here.")
+
+                ActionButton {
+                    visible: filterField.text.length === 0
+                    text: qsTr("New folder")
+                    onClicked: browser.beginCreateDirectory()
+                }
+            }
+
+            SftpUploadDropArea {
                 id: uploadDropArea
 
+                objectName: "sftpSidebarUploadDropArea"
+                parent: fileList
                 anchors.fill: parent
-                visible: browser.controller.activeSftpState === "ready"
-                keys: ["text/uri-list"]
                 z: 20
-                onDropped: drop => {
-                    if (!drop.hasUrls) {
-                        return;
-                    }
-                    const roots = [];
-                    for (const url of drop.urls) {
-                        roots.push(url.toString());
-                    }
-                    browser.controller.enqueueSftpUploadBatch(roots);
-                    drop.acceptProposedAction();
+                visible: browser.controller.activeSftpState === "ready" && !!browser.controller.activeSftpPreviewSession
+                resolveDirectory: point => browser.uploadDirectoryAt(point)
+                enqueueUpload: (urls, directory) => {
+                    const queued = browser.controller.enqueueSftpSidebarUploadDrop(browser.controller.activeSftpPreviewSession, directory, urls);
+                    browser.uploadDropFailed = !queued;
+                    return queued;
                 }
 
                 Rectangle {
                     anchors.fill: parent
-                    visible: uploadDropArea.containsDrag
+                    visible: !!browser.directoryPath && uploadDropArea.hoveredDirectory === browser.directoryPath
                     radius: Theme.radiusControl
                     color: Theme.selectedBackground
                     border.color: Theme.accent
@@ -875,22 +901,6 @@ Item {
             centered: true
             heading: browser.controller.activeSftpState === "connecting" ? qsTr("Connecting to SFTP") : qsTr("Loading folder")
             description: qsTr("The terminal remains available while files are loaded.")
-        }
-
-        StatePanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: browser.controller.activeSftpState === "ready" && fileList.count === 0
-            kind: filterField.text.length > 0 ? "empty" : "empty"
-            centered: true
-            heading: filterField.text.length > 0 ? qsTr("No matching files") : qsTr("This folder is empty")
-            description: filterField.text.length > 0 ? qsTr("Try another filter or show hidden files.") : qsTr("Create a folder or upload files here.")
-
-            ActionButton {
-                visible: filterField.text.length === 0
-                text: qsTr("New folder")
-                onClicked: browser.beginCreateDirectory()
-            }
         }
 
         StatePanel {
