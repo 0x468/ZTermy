@@ -46,7 +46,13 @@ async def run(
     (target / "target" / "to move" / "inside.txt").write_bytes(b"inside folder")
     mode_updates = []
 
-    class TrackingModeServer(asyncssh.SFTPServer):
+    class ArchiveCollisionMixin:
+        def rename(self, oldpath, newpath):
+            if newpath == b"/target/archive-race.tar":
+                (target / "target" / "archive-race.tar").write_bytes(b"concurrent fixture file")
+            return super().rename(oldpath, newpath)
+
+    class TrackingModeServer(ArchiveCollisionMixin, asyncssh.SFTPServer):
         def lstat(self, path):
             if path == b"/target/mode.txt":
                 return asyncssh.SFTPAttrs(permissions=0o104640)
@@ -77,7 +83,10 @@ async def run(
             sftp_factory=lambda chan: server(chan, chroot=os.fsencode(root)),
         )
 
-    target_server = TrackingModeServer if atomic_rename else NoAtomicRenameServer
+    class TrackingNoAtomicRenameServer(ArchiveCollisionMixin, NoAtomicRenameServer):
+        pass
+
+    target_server = TrackingModeServer if atomic_rename else TrackingNoAtomicRenameServer
     async with await listen(source, source_key) as left, await listen(target, target_key, target_server) as right:
         environment = dict(
             os.environ,
@@ -127,6 +136,8 @@ async def run(
     assert not list(received.rglob(".ztermy-archive-*"))
     assert not (received / "cancelled.tar").exists()
     assert not (target / "outside.tar").exists()
+    assert (received / "archive-race.tar").read_bytes() == b"concurrent fixture file"
+    assert (received / "menu-selection.tar").read_bytes() == (received / "selection.tar").read_bytes()
     with tarfile.open(received / "selection.tar", "r:") as archive:
         assert set(archive.getnames()) == {
             "archive-input", "archive-input/empty", f"archive-input/{long_leaf}", "readme.txt"

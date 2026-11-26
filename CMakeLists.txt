@@ -828,6 +828,7 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/SftpExternalEdit.cpp
     src/application/sftp/SftpExternalEdit.h
     src/application/sftp/SftpSession.cpp
+    src/application/sftp/SftpSessionArchive.cpp
     src/application/sftp/SftpSessionExternalEdit.cpp
     src/platform/windows/WindowsExternalDocument.cpp
     src/platform/windows/WindowsExternalDocument.h
@@ -1396,6 +1397,10 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpTextEditDialog.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpArchiveDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpArchiveDialog.qml
+)
+set_source_files_properties(
     src/ui/qml/SftpExternalEditDialog.qml
     PROPERTIES QT_RESOURCE_ALIAS SftpExternalEditDialog.qml
 )
@@ -1668,6 +1673,7 @@ qt_add_qml_module(ztermy
         src/ui/qml/SftpTextPreviewDialog.qml
         src/ui/qml/SftpTextEditDialog.qml
         src/ui/qml/SftpExternalEditDialog.qml
+        src/ui/qml/SftpArchiveDialog.qml
         src/ui/qml/ShortcutSettings.qml
         src/ui/qml/SideNavigationItem.qml
         src/ui/qml/StatePanel.qml

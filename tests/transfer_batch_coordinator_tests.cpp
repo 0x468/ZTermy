@@ -750,6 +750,7 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     const auto duplicateArchive = createRemoteSftpTar(**editing, archiveSources, "/target/selection.tar", {});
     QVERIFY(!duplicateArchive);
     QCOMPARE(duplicateArchive.error(), SftpArchiveError::DestinationExists);
+    QVERIFY(!createRemoteSftpTar(**editing, archiveSources, "/target/archive-race.tar", {}));
     const auto original = loadSftpText(**editing, "/target/notes.txt", {});
     QVERIFY(original);
     SftpSession editor(targetFactory);
@@ -761,6 +762,20 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     QVERIFY(editorRequest);
     QVERIFY(!editor.start(std::move(*editorRequest)));
     QTRY_COMPARE(opened.size(), 1);
+    QSignalSpy tarFinished(&editor, &SftpSession::tarArchiveFinished);
+    QCOMPARE(editor.beginTarArchive({QStringLiteral("/target/readme.txt"), QStringLiteral("/outside")},
+                                    QStringLiteral("wrong")),
+             quint64{0});
+    QCOMPARE(editor.beginTarArchive({QStringLiteral("/target/readme.txt")}, QStringLiteral("../wrong")), quint64{0});
+    const auto archiveId =
+        editor.beginTarArchive({QStringLiteral("/target/archive-input"), QStringLiteral("/target/readme.txt")},
+                               QStringLiteral("menu-selection"));
+    QVERIFY(archiveId != 0);
+    QCOMPARE(editor.beginTarArchive({QStringLiteral("/target/readme.txt")}, QStringLiteral("another")), quint64{0});
+    QTRY_COMPARE(tarFinished.size(), 1);
+    const auto archiveResult = tarFinished.takeFirst();
+    QCOMPARE(archiveResult.value(0).toULongLong(), archiveId);
+    QVERIFY(archiveResult.value(1).toString().isEmpty());
     QVERIFY(editor.beginTextEdit(QStringLiteral("/target/notes.txt")));
     QVERIFY(!editor.beginTextEdit(QStringLiteral("/target/readme.txt")));
     QTRY_COMPARE(textReady.size(), 1);

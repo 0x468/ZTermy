@@ -628,6 +628,13 @@ Item {
             onTriggered: pane.duplicateRequested(entryMenu.copyPaths)
         }
         AppMenuItem {
+            objectName: "sftpWorkspaceCreateTar"
+            text: qsTranslate("SftpArchiveDialog", "Create TAR archive")
+            visible: entryMenu.entryType === "file" || entryMenu.entryType === "directory"
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && archiveDialog.canArchive(entryMenu.copyPaths)
+            onTriggered: archiveDialog.present(entryMenu.copyPaths, entryMenu.entryName)
+        }
+        AppMenuItem {
             text: qsTranslate("SftpBrowser", "Delete")
             enabled: pane.canChangeFiles
             onTriggered: deleteDialog.open()
@@ -666,6 +673,14 @@ Item {
         id: externalDialog
 
         session: previewDialog.session
+    }
+
+    SftpArchiveDialog {
+        id: archiveDialog
+
+        session: previewDialog.session
+        directory: pane.connection?.path ?? ""
+        onArchiveCreated: pane.connection.navigate(pane.connection.path)
     }
 
     SftpPermissionsDialog {

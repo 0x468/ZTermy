@@ -78,6 +78,8 @@ public:
     Q_INVOKABLE void closeExternalEdit();
     Q_INVOKABLE bool setEntryMode(const QString &remotePath, int mode);
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
+    Q_INVOKABLE quint64 beginTarArchive(const QStringList &paths, const QString &name);
+    Q_INVOKABLE void cancelTarArchive(quint64 requestId);
 
 public slots:
     void confirmHostKey(bool remember);
@@ -92,6 +94,7 @@ public slots:
     void cancelReadFile(quint64 requestId);
 
 signals:
+    void tarArchiveFinished(quint64 requestId, const QString &reason);
     void previewReady(const QString &text, bool truncated);
     void previewFailed();
     void textEditReady(const QString &text);
@@ -217,16 +220,25 @@ private:
         SftpExternalCompletion completion;
         std::shared_ptr<SftpExternalWorkingCopy> workingCopy;
     };
+    struct CreateTarCommand final
+    {
+        quint64 id;
+        std::vector<std::string> sources;
+        std::string destination;
+        std::shared_ptr<std::stop_source> cancellation;
+    };
     using Command =
         std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand, CreateFileCommand,
                      RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand, MoveEntriesCommand, ReadFileCommand,
-                     LoadTextCommand, SaveTextCommand, ExternalFileCommand>;
+                     LoadTextCommand, SaveTextCommand, ExternalFileCommand, CreateTarCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);
     void loadTextOnWorker(SftpClient &client, const LoadTextCommand &command, const std::stop_token &token);
     void saveTextOnWorker(SftpClient &client, const SaveTextCommand &command, const std::stop_token &token);
     void externalFileOnWorker(SftpClient &client, ExternalFileCommand command, const std::stop_token &token);
+    void createTarOnWorker(SftpClient &client, const CreateTarCommand &command, const std::stop_token &sessionToken);
+    void clearTarArchive() noexcept;
     enum class EnqueueResult : std::uint8_t
     {
         Accepted,
@@ -259,6 +271,8 @@ private:
     quint64 m_textSaveId = 0;
     SftpTextSnapshotPtr m_textEdit;
     quint64 m_externalEditId = 0;
+    quint64 m_tarRequestId = 0;
+    std::shared_ptr<std::stop_source> m_tarCancellation;
     bool m_externalEditSaving = false;
     std::shared_ptr<SftpExternalWorkingCopy> m_externalWorkingCopy;
     std::optional<SftpExternalSnapshot> m_externalSnapshot;

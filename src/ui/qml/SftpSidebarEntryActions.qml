@@ -111,6 +111,13 @@ Item {
                 actions.fileBrowser.transferQueueRejected = !actions.fileBrowser.controller.enqueueSftpDuplicate(actions.session, menu.downloadPaths);
             }
         }
+        AppMenuItem {
+            objectName: "sftpSidebarCreateTar"
+            text: qsTranslate("SftpArchiveDialog", "Create TAR archive")
+            visible: menu.regularFile || menu.fileIsDirectory
+            enabled: menu.sourceAvailable && archiveDialog.canArchive(menu.downloadPaths)
+            onTriggered: archiveDialog.present(menu.downloadPaths, menu.fileName)
+        }
     }
 
     SftpTextPreviewDialog {
@@ -129,6 +136,14 @@ Item {
         id: externalDialog
 
         session: actions.session
+    }
+
+    SftpArchiveDialog {
+        id: archiveDialog
+
+        session: actions.session
+        directory: actions.fileBrowser.directoryPath
+        onArchiveCreated: actions.fileBrowser.controller.refreshSftpDirectory()
     }
 
     SftpPermissionsDialog {
