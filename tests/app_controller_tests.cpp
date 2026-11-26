@@ -269,6 +269,7 @@ private slots:
     void saveAndConnectPersistsBeforeConnectionOutcome();
     void usesContextualSshTabTitles();
     void rejectsIncompleteConnections();
+    void fileWorkspaceDoesNotOpenTerminalForMissingCredentials();
     void persistsApplicationSettings();
     void refreshesConfiguredAiModelsAtStartup();
     void refreshesConfiguredAiModelsInBackground();
@@ -402,6 +403,20 @@ void AppControllerTests::persistsMultipleShortcutBindings()
     blocked.close();
     QVERIFY(!controller.setActionShortcuts("terminal.paste", {}).value("valid").toBool());
     QCOMPARE(bindings(controller), before);
+}
+
+void AppControllerTests::fileWorkspaceDoesNotOpenTerminalForMissingCredentials()
+{
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    ztermy::AppController controller(data.filePath(QStringLiteral("hosts.json")));
+    QVERIFY(controller.saveHostProfile(QStringLiteral("sftp-only"), QStringLiteral("File host"),
+                                       QStringLiteral("sftp.example.test"), 22, QStringLiteral("user"),
+                                       QStringLiteral("password"), {}, false, {}));
+    const auto terminalTabs = controller.terminalTabs();
+    QVERIFY(controller.openSftpBrowsePane(QStringLiteral("sftp-only")) == nullptr);
+    QVERIFY(!controller.credentialOperationError().isEmpty());
+    QCOMPARE(controller.terminalTabs(), terminalTabs);
 }
 
 void AppControllerTests::savesUpdatesReloadsAndDeletesProfiles()

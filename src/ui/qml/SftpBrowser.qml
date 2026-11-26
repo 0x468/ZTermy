@@ -24,6 +24,10 @@ Item {
 
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("SFTP file browser")
+    onVisibleChanged: {
+        if (!visible)
+            previewDialog.close();
+    }
 
     function formatSize(bytes) {
         if (bytes < 1024) {
@@ -39,31 +43,16 @@ Item {
     }
 
     function beginCreateDirectory() {
-        nameDialog.mode = "createDirectory";
-        nameDialog.heading = qsTr("New folder");
-        nameDialogField.text = "";
-        nameDialog.open();
-        Qt.callLater(nameDialogField.forceActiveFocus);
+        nameDialog.present("createDirectory", qsTr("New folder"), "");
     }
 
     function beginCreateFile() {
-        nameDialog.mode = "createFile";
-        nameDialog.heading = qsTr("New file");
-        nameDialogField.text = "";
-        nameDialog.open();
-        Qt.callLater(nameDialogField.forceActiveFocus);
+        nameDialog.present("createFile", qsTr("New file"), "");
     }
 
     function beginRename(path, name) {
         pendingPath = path;
-        nameDialog.mode = "rename";
-        nameDialog.heading = qsTr("Rename %1").arg(name);
-        nameDialogField.text = name;
-        nameDialog.open();
-        Qt.callLater(() => {
-            nameDialogField.forceActiveFocus();
-            nameDialogField.selectAll();
-        });
+        nameDialog.present("rename", qsTr("Rename %1").arg(name), name);
     }
 
     function requestDelete(path, name, directory, sourceItem) {
@@ -137,32 +126,36 @@ Item {
             Layout.fillWidth: true
             spacing: 3
 
-            BrowserToolButton {
-                objectName: "sftpHomeButton"
-                enabled: browser.controller.activeSftpHomePath.length > 0 && browser.controller.activeSftpState !== "loading"
-                onClicked: browser.controller.navigateSftpHome()
-                Accessible.name: qsTr("Home folder")
-                contentItem: AppIcon {
-                    name: "home"
-                    color: parent.enabled ? Theme.textSoft : Theme.textSubtle
-                }
-                AppToolTip {
-                    text: qsTr("Home folder")
-                }
+            AppIconButton {
+                objectName: "sftpBackButton"
+                label: qsTr("Previous folder")
+                iconName: "chevron-left"
+                enabled: browser.controller.activeSftpState === "ready" && !!browser.directoryModel && browser.directoryModel.canGoBack
+                onClicked: browser.directoryModel.goBack()
             }
 
-            BrowserToolButton {
+            AppIconButton {
+                objectName: "sftpForwardButton"
+                label: qsTr("Next folder")
+                iconName: "chevron-right"
+                enabled: browser.controller.activeSftpState === "ready" && !!browser.directoryModel && browser.directoryModel.canGoForward
+                onClicked: browser.directoryModel.goForward()
+            }
+
+            AppIconButton {
+                objectName: "sftpHomeButton"
+                label: qsTr("Home folder")
+                iconName: "home"
+                enabled: browser.controller.activeSftpHomePath.length > 0 && browser.controller.activeSftpState !== "loading"
+                onClicked: browser.controller.navigateSftpHome()
+            }
+
+            AppIconButton {
                 objectName: "sftpParentButton"
+                label: qsTr("Parent folder")
+                iconName: "chevron-up"
                 enabled: browser.controller.activeSftpPath !== "/" && browser.controller.activeSftpState !== "loading"
                 onClicked: browser.controller.navigateSftpParent()
-                Accessible.name: qsTr("Parent folder")
-                contentItem: AppIcon {
-                    name: "chevron-up"
-                    color: parent.enabled ? Theme.textSoft : Theme.textSubtle
-                }
-                AppToolTip {
-                    text: qsTr("Parent folder")
-                }
             }
 
             AppTextField {
@@ -205,18 +198,13 @@ Item {
                 }
             }
 
-            BrowserToolButton {
+            AppIconButton {
                 objectName: "sftpCopyPathButton"
+                label: qsTr("Copy remote path")
+                toolTipText: qsTr("Copy path")
+                iconName: "copy"
                 enabled: browser.controller.activeSftpPath.length > 0
                 onClicked: browser.controller.copyActiveSftpPath()
-                Accessible.name: qsTr("Copy remote path")
-                contentItem: AppIcon {
-                    name: "copy"
-                    color: parent.enabled ? Theme.textSoft : Theme.textSubtle
-                }
-                AppToolTip {
-                    text: qsTr("Copy path")
-                }
             }
 
             BrowserToolButton {
@@ -777,6 +765,16 @@ Item {
                 HoverHandler {
                     id: fileHover
                 }
+
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    enabled: fileDelegate.entryType === "file" && browser.controller.activeSftpState === "ready"
+                    onTapped: {
+                        previewMenu.filePath = fileDelegate.remotePath;
+                        previewMenu.fileName = fileDelegate.name;
+                        previewMenu.popup();
+                    }
+                }
             }
 
             DropArea {
@@ -1022,71 +1020,45 @@ Item {
         }
     }
 
-    Popup {
+    SftpEntryNamePopup {
         id: nameDialog
-
-        property string mode: "createDirectory"
-        property string heading: ""
-
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(340, browser.width - 24)
-        modal: true
-        focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        padding: 14
-        background: Rectangle {
-            radius: Theme.radiusControl
-            color: Theme.raisedBackground
-            border.color: Theme.border
+        onNameSubmitted: name => {
+            const accepted = mode === "createDirectory" ? browser.controller.createSftpDirectory(name) : mode === "createFile" ? browser.controller.createSftpFile(name) : browser.controller.renameSftpEntry(browser.pendingPath, name);
+            if (accepted)
+                close();
         }
-        contentItem: ColumnLayout {
-            spacing: 10
+    }
 
-            Text {
-                Layout.fillWidth: true
-                text: nameDialog.heading
-                color: Theme.text
-                font.family: Theme.uiFont
-                font.pixelSize: Theme.textBody + 2
-                font.weight: Font.DemiBold
-            }
+    AppMenu {
+        id: previewMenu
 
-            AppTextField {
-                id: nameDialogField
+        property string filePath: ""
+        property string fileName: ""
+        onAboutToShow: previewMenu.fileSession = previewDialog.session
+        property var fileSession: null
 
-                Layout.fillWidth: true
-                placeholderText: qsTr("Name")
-                accessibleName: nameDialog.heading
-                onAccepted: acceptNameButton.clicked()
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                ActionButton {
-                    text: qsTr("Cancel")
-                    onClicked: nameDialog.close()
-                }
-
-                ActionButton {
-                    id: acceptNameButton
-
-                    text: nameDialog.mode === "rename" ? qsTr("Rename") : qsTr("Create")
-                    variant: "primary"
-                    enabled: nameDialogField.text.trim().length > 0
-                    onClicked: {
-                        const accepted = nameDialog.mode === "createDirectory" ? browser.controller.createSftpDirectory(nameDialogField.text) : nameDialog.mode === "createFile" ? browser.controller.createSftpFile(nameDialogField.text) : browser.controller.renameSftpEntry(browser.pendingPath, nameDialogField.text);
-                        if (accepted) {
-                            nameDialog.close();
-                        }
-                    }
-                }
-            }
+        AppMenuItem {
+            text: qsTranslate("SftpTextPreviewDialog", "Preview text")
+            enabled: previewMenu.fileSession === previewDialog.session
+            onTriggered: previewDialog.present(previewMenu.filePath, previewMenu.fileName)
         }
+        AppMenuItem {
+            text: qsTranslate("SftpTextEditDialog", "Edit remote text")
+            enabled: previewMenu.fileSession === editorDialog.session
+            onTriggered: editorDialog.present(previewMenu.filePath, previewMenu.fileName)
+        }
+    }
+
+    SftpTextPreviewDialog {
+        id: previewDialog
+
+        session: browser.controller.activeSftpPreviewSession
+    }
+
+    SftpTextEditDialog {
+        id: editorDialog
+
+        session: previewDialog.session
     }
 
     ConfirmationDialog {

@@ -72,6 +72,7 @@ planTransferTree(const TransferPlanRequest &request, TransferSourceTree &source,
 {
     TransferBatch batch{.id = request.batchId,
                         .endpointId = request.endpointId,
+                        .destinationEndpointId = request.destinationEndpointId,
                         .displayName = request.displayName,
                         .destinationRoot = request.destinationRoot,
                         .sourceRoots = request.sourceRoots,

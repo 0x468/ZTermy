@@ -28,6 +28,65 @@ int typeRank(const EntryType type) noexcept
 
 SftpDirectoryModel::SftpDirectoryModel(QObject *parent) : QAbstractListModel(parent) {}
 
+bool SftpDirectoryModel::canGoBack() const noexcept
+{
+    return m_historyIndex > 0;
+}
+
+bool SftpDirectoryModel::canGoForward() const noexcept
+{
+    return m_historyIndex >= 0 && m_historyIndex + 1 < m_navigationHistory.size();
+}
+
+QString SftpDirectoryModel::historyTarget(const int step) const
+{
+    if ((step == -1 && canGoBack()) || (step == 1 && canGoForward()))
+        return m_navigationHistory.at(m_historyIndex + step);
+    return {};
+}
+
+void SftpDirectoryModel::beginDirectoryRequest(const int historyStep)
+{
+    m_requestedHistoryIndex = historyTarget(historyStep).isEmpty() ? -1 : m_historyIndex + historyStep;
+}
+
+void SftpDirectoryModel::acceptDirectoryVisit(const QString &path)
+{
+    const auto requestedIndex = m_requestedHistoryIndex;
+    m_requestedHistoryIndex = -1;
+    if (path.isEmpty())
+        return;
+    if (requestedIndex >= 0 && m_navigationHistory.at(requestedIndex) == path)
+    {
+        m_historyIndex = requestedIndex;
+    }
+    else
+    {
+        if (m_historyIndex >= 0 && m_navigationHistory.at(m_historyIndex) == path)
+            return;
+        while (m_navigationHistory.size() > m_historyIndex + 1)
+            m_navigationHistory.removeLast();
+        constexpr qsizetype maximumHistoryEntries = 64;
+        if (m_navigationHistory.size() == maximumHistoryEntries)
+            m_navigationHistory.removeFirst();
+        m_navigationHistory.append(path);
+        m_historyIndex = m_navigationHistory.size() - 1;
+    }
+    emit navigationHistoryChanged();
+}
+
+void SftpDirectoryModel::goBack()
+{
+    if (canGoBack())
+        emit historyNavigationRequested(-1);
+}
+
+void SftpDirectoryModel::goForward()
+{
+    if (canGoForward())
+        emit historyNavigationRequested(1);
+}
+
 int SftpDirectoryModel::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : static_cast<int>(m_treeMode ? m_treeRows.size() : m_visibleRows.size());

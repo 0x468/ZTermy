@@ -1,6 +1,6 @@
 #pragma once
 
-#include "application/sftp/SftpClient.h"
+#include "application/sftp/SftpTextEdit.h"
 
 #include <QByteArray>
 #include <QObject>
@@ -53,6 +53,12 @@ public:
     void stop() noexcept;
     [[nodiscard]] bool running() const noexcept;
     [[nodiscard]] bool workerFinished() const noexcept;
+    [[nodiscard]] static quint64 nextFileReadRequestId() noexcept;
+    Q_INVOKABLE bool requestPreview(const QString &path);
+    Q_INVOKABLE void cancelPreview();
+    Q_INVOKABLE bool beginTextEdit(const QString &path);
+    Q_INVOKABLE bool saveTextEdit(const QString &text);
+    Q_INVOKABLE void closeTextEdit();
 
 public slots:
     void confirmHostKey(bool remember);
@@ -67,6 +73,11 @@ public slots:
     void cancelReadFile(quint64 requestId);
 
 signals:
+    void previewReady(const QString &text, bool truncated);
+    void previewFailed();
+    void textEditReady(const QString &text);
+    void textEditSaved();
+    void textEditFailed(const QString &reason);
     void runningChanged(bool running);
     void workerFinishedChanged();
     void homeDirectoryReady(const QString &remotePath);
@@ -153,11 +164,25 @@ private:
         std::size_t maximumBytes = 0;
         std::shared_ptr<std::stop_source> cancellation;
     };
-    using Command = std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand,
-                                 CreateFileCommand, RenameEntryCommand, RemoveEntryCommand, ReadFileCommand>;
+    struct LoadTextCommand final
+    {
+        quint64 id;
+        std::string path;
+    };
+    struct SaveTextCommand final
+    {
+        quint64 id;
+        std::shared_ptr<const SftpTextSnapshot> original;
+        QByteArray edited;
+    };
+    using Command =
+        std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand, CreateFileCommand,
+                     RenameEntryCommand, RemoveEntryCommand, ReadFileCommand, LoadTextCommand, SaveTextCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);
+    void loadTextOnWorker(SftpClient &client, const LoadTextCommand &command, const std::stop_token &token);
+    void saveTextOnWorker(SftpClient &client, const SaveTextCommand &command, const std::stop_token &token);
     enum class EnqueueResult : std::uint8_t
     {
         Accepted,
@@ -185,6 +210,10 @@ private:
                       bool truncated);
     void postFileReadFailure(quint64 requestId, quint64 generation, const QString &remotePath,
                              ssh::SshTransportErrorKind error);
+    quint64 m_previewRequest = 0;
+    quint64 m_textEditId = 0;
+    quint64 m_textSaveId = 0;
+    std::shared_ptr<const SftpTextSnapshot> m_textEdit;
 
     SftpClientFactory m_clientFactory;
     std::string m_filenameEncoding = "utf-8";

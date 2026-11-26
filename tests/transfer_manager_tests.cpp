@@ -34,6 +34,8 @@ struct ManagerFakeState final
     std::atomic_bool failWrites = false;
     std::atomic_bool destinationExists = false;
     std::atomic_int removeCalls = 0;
+    std::atomic_size_t writtenBytes = 0;
+    bool readableFixture = false;
 };
 
 ztermy::ssh::SshTransportError cancelledError()
@@ -108,6 +110,7 @@ public:
     std::expected<void, ztermy::ssh::SshTransportError> openFileForRead(const std::string_view,
                                                                         const std::stop_token &) override
     {
+        m_read = false;
         return {};
     }
 
@@ -117,13 +120,20 @@ public:
         return {};
     }
 
-    std::expected<std::size_t, ztermy::ssh::SshTransportError> readFile(const std::span<char>,
+    std::expected<std::size_t, ztermy::ssh::SshTransportError> readFile(const std::span<char> output,
                                                                         const std::stop_token &) override
     {
+        if (m_state->readableFixture && !m_read)
+        {
+            constexpr std::string_view payload = "src";
+            std::ranges::copy(payload, output.begin());
+            m_read = true;
+            return payload.size();
+        }
         return std::size_t{0};
     }
 
-    std::expected<void, ztermy::ssh::SshTransportError> writeFile(const std::span<const char>,
+    std::expected<void, ztermy::ssh::SshTransportError> writeFile(const std::span<const char> bytes,
                                                                   const std::stop_token &stopToken) override
     {
         if (m_state->failWrites.load())
@@ -141,6 +151,7 @@ public:
                 return std::unexpected(cancelledError());
             }
         }
+        m_state->writtenBytes.fetch_add(bytes.size());
         return {};
     }
 
@@ -148,6 +159,7 @@ public:
 
 private:
     std::shared_ptr<ManagerFakeState> m_state;
+    bool m_read = false;
 };
 
 ztermy::sftp::SftpClientFactory clientFactory(const std::shared_ptr<ManagerFakeState> &state)
@@ -212,7 +224,50 @@ private slots:
     void destructionCancelsInFlightWorkers();
     void pausesAndResumesInFlightTransfer();
     void dismissingFailedUploadCleansRemotePartial();
+    void restoredRemoteCopyUsesBothStoredEndpoints();
 };
+
+void TransferManagerTests::restoredRemoteCopyUsesBothStoredEndpoints()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("recovery.json"));
+    const TransferTask task{.id = "copy",
+                            .endpointId = "source",
+                            .displayName = "fixture",
+                            .sourcePath = "/source/file",
+                            .destinationPath = "/target/file",
+                            .destinationEndpointId = "target",
+                            .direction = TransferDirection::RemoteCopy,
+                            .status = TransferStatus::Running,
+                            .totalBytes = 3,
+                            .transferredBytes = 2};
+    QVERIFY(TransferRecoveryStore(path).save(std::span(&task, 1)));
+    const auto source = std::make_shared<ManagerFakeState>();
+    source->destinationExists = true;
+    source->readableFixture = true;
+    const auto target = std::make_shared<ManagerFakeState>();
+    TransferManager manager(1, [source, target](auto &request, const auto &callbacks, const auto &stopToken) {
+        return clientFactory(request.host == QStringLiteral("source") ? source : target)(request, callbacks, stopToken);
+    });
+    manager.enableRecovery(path, [](const std::string &endpoint) -> TransferRequestProvider {
+        return [host = QString::fromStdString(endpoint)] {
+            auto request = requestProvider()();
+            request->host = host;
+            return request;
+        };
+    });
+    QCOMPARE(manager.snapshot()->front().status, TransferStatus::Failed);
+    QCOMPARE(manager.snapshot()->front().transferredBytes, 2U);
+    manager.retry(QStringLiteral("copy"));
+    QTRY_COMPARE(manager.snapshot()->front().status, TransferStatus::Completed);
+    QCOMPARE(manager.snapshot()->front().transferredBytes, 3U);
+    QCOMPARE(source->writtenBytes.load(), 0U);
+    QCOMPARE(target->writtenBytes.load(), 3U);
+    QCOMPARE(source->maximumActiveClients.load(), 1);
+    QCOMPARE(target->maximumActiveClients.load(), 1);
+}
 
 void TransferManagerTests::initTestCase()
 {

@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QString>
 
 #ifdef Q_OS_WIN
@@ -98,6 +99,57 @@ TransferExecutionResult conflictResult(FileConflict conflict)
         .kind = TransferExecutionResultKind::NeedsAttention,
         .conflict = std::move(conflict),
     };
+}
+
+struct RemoteDestination final
+{
+    std::string path;
+    bool replace = false;
+};
+
+std::expected<RemoteDestination, TransferExecutionResult>
+resolveRemoteDestination(SftpClient &client, FileConflict conflict, const TransferExecutionOptions &options,
+                         const std::stop_token &stopToken)
+{
+    auto existing = client.statEntry(conflict.destinationPath, stopToken);
+    if (!existing)
+        return std::unexpected(remoteFailure(existing.error()));
+    if (!*existing)
+        return RemoteDestination{.path = std::move(conflict.destinationPath)};
+
+    conflict.destinationType = (*existing)->type;
+    conflict.destinationSize = (*existing)->size;
+    conflict.destinationModifiedUtcSeconds = (*existing)->modifiedUtcSeconds;
+    if (!options.conflictAction)
+        return std::unexpected(conflictResult(std::move(conflict)));
+    switch (*options.conflictAction)
+    {
+        case ConflictAction::Skip:
+            return std::unexpected(
+                TransferExecutionResult{.kind = TransferExecutionResultKind::Skipped,
+                                        .finalDestinationPath = std::move(conflict.destinationPath)});
+        case ConflictAction::Cancel:
+            return std::unexpected(
+                TransferExecutionResult{.kind = TransferExecutionResultKind::Cancelled,
+                                        .finalDestinationPath = std::move(conflict.destinationPath)});
+        case ConflictAction::Replace:
+            if (canReplaceConflict(conflict))
+                return RemoteDestination{.path = std::move(conflict.destinationPath), .replace = true};
+            return std::unexpected(failure(TransferExecutionErrorKind::IncompatibleConflict));
+        case ConflictAction::Rename:
+        {
+            auto renamed = normalizeRemotePath(options.renamedDestinationPath);
+            if (!renamed || *renamed == conflict.destinationPath)
+                return std::unexpected(failure(TransferExecutionErrorKind::InvalidConflictRename));
+            auto renamedEntry = client.statEntry(*renamed, stopToken);
+            if (!renamedEntry)
+                return std::unexpected(remoteFailure(renamedEntry.error()));
+            if (*renamedEntry)
+                return std::unexpected(failure(TransferExecutionErrorKind::InvalidConflictRename));
+            return RemoteDestination{.path = std::move(*renamed)};
+        }
+    }
+    return std::unexpected(failure(TransferExecutionErrorKind::InvalidTask));
 }
 
 bool commitLocalFile(const QString &partialPath, const QString &finalPath)
@@ -345,68 +397,17 @@ TransferExecutionResult executeUpload(SftpClient &client, const TransferTask &ta
         return failure(TransferExecutionErrorKind::LocalIo);
     }
 
-    std::string destination = task.destinationPath;
-    auto remoteDestination = client.statEntry(destination, stopToken);
-    if (!remoteDestination)
-    {
-        return remoteFailure(remoteDestination.error());
-    }
-    bool replace = false;
-    if (*remoteDestination)
-    {
-        FileConflict conflict{
-            .taskId = task.id,
-            .sourcePath = task.sourcePath,
-            .destinationPath = destination,
-            .sourceType = EntryType::RegularFile,
-            .destinationType = (*remoteDestination)->type,
-            .sourceSize = static_cast<std::uint64_t>(sourceInfo.size()),
-            .destinationSize = (*remoteDestination)->size,
-            .sourceModifiedUtcSeconds = sourceInfo.lastModified().toSecsSinceEpoch(),
-            .destinationModifiedUtcSeconds = (*remoteDestination)->modifiedUtcSeconds,
-        };
-        if (!options.conflictAction)
-        {
-            return conflictResult(std::move(conflict));
-        }
-        if (*options.conflictAction == ConflictAction::Skip)
-        {
-            return TransferExecutionResult{.kind = TransferExecutionResultKind::Skipped,
-                                           .finalDestinationPath = destination};
-        }
-        if (*options.conflictAction == ConflictAction::Cancel)
-        {
-            return TransferExecutionResult{.kind = TransferExecutionResultKind::Cancelled,
-                                           .finalDestinationPath = destination};
-        }
-        if (*options.conflictAction == ConflictAction::Replace)
-        {
-            if (!canReplaceConflict(conflict))
-            {
-                return failure(TransferExecutionErrorKind::IncompatibleConflict);
-            }
-            replace = true;
-        }
-        if (*options.conflictAction == ConflictAction::Rename)
-        {
-            auto renamed = normalizeRemotePath(options.renamedDestinationPath);
-            if (!renamed || *renamed == destination)
-            {
-                return failure(TransferExecutionErrorKind::InvalidConflictRename);
-            }
-            auto renamedEntry = client.statEntry(*renamed, stopToken);
-            if (!renamedEntry)
-            {
-                return remoteFailure(renamedEntry.error());
-            }
-            if (*renamedEntry)
-            {
-                return failure(TransferExecutionErrorKind::InvalidConflictRename);
-            }
-            destination = std::move(*renamed);
-        }
-    }
-
+    auto resolved = resolveRemoteDestination(client,
+                                             {.taskId = task.id,
+                                              .sourcePath = task.sourcePath,
+                                              .destinationPath = task.destinationPath,
+                                              .sourceType = EntryType::RegularFile,
+                                              .sourceSize = static_cast<std::uint64_t>(sourceInfo.size()),
+                                              .sourceModifiedUtcSeconds = sourceInfo.lastModified().toSecsSinceEpoch()},
+                                             options, stopToken);
+    if (!resolved)
+        return std::move(resolved.error());
+    auto &destination = resolved->path;
     const std::string temporaryPath = temporaryRemotePath(destination, task.id);
     auto staleTemporary = client.statEntry(temporaryPath, stopToken);
     if (!staleTemporary)
@@ -515,7 +516,7 @@ TransferExecutionResult executeUpload(SftpClient &client, const TransferTask &ta
         closeAndRemoveTemporary();
         return remoteFailure(closed.error(), transferred);
     }
-    auto committed = client.renameEntry(temporaryPath, destination, replace, stopToken);
+    auto committed = client.renameEntry(temporaryPath, destination, resolved->replace, stopToken);
     if (!committed)
     {
         closeAndRemoveTemporary();
@@ -538,12 +539,120 @@ std::string remoteTransferPartialPath(const std::string_view destinationPath, co
     return temporaryRemotePath(destinationPath, taskId);
 }
 
+TransferExecutionResult executeRemoteCopy(SftpClient &source, SftpClient &target, const RemoteCopyFile &file,
+                                          const TransferExecutionOptions &options,
+                                          const TransferProgressCallback &progress, const std::stop_token &stopToken)
+{
+    if (stopToken.stop_requested())
+        return {.kind = TransferExecutionResultKind::Cancelled};
+    const auto sourcePath = normalizeRemotePath(file.sourcePath);
+    const auto targetPath = normalizeRemotePath(file.destinationPath);
+    if (&source == &target || file.id.empty() || !sourcePath || !targetPath || *sourcePath == "/" || *targetPath == "/")
+        return failure(TransferExecutionErrorKind::InvalidTask);
+
+    const auto sourceEntry = source.statEntry(*sourcePath, stopToken);
+    if (!sourceEntry)
+        return remoteFailure(sourceEntry.error());
+    if (!*sourceEntry || (*sourceEntry)->type != EntryType::RegularFile
+        || (file.expectedSize && *file.expectedSize != (*sourceEntry)->size)
+        || (file.expectedModifiedUtcSeconds && file.expectedModifiedUtcSeconds != (*sourceEntry)->modifiedUtcSeconds))
+        return failure(TransferExecutionErrorKind::InvalidTask);
+    const auto total = (*sourceEntry)->size;
+    if (options.conflictAction == ConflictAction::Rename)
+    {
+        const auto renamed = normalizeRemotePath(options.renamedDestinationPath);
+        if (!renamed || *renamed == "/" || parentRemotePath(*renamed) != parentRemotePath(*targetPath))
+            return failure(TransferExecutionErrorKind::InvalidConflictRename);
+    }
+    auto resolved = resolveRemoteDestination(target,
+                                             {.taskId = file.id,
+                                              .sourcePath = *sourcePath,
+                                              .destinationPath = *targetPath,
+                                              .sourceType = EntryType::RegularFile,
+                                              .sourceSize = total,
+                                              .sourceModifiedUtcSeconds = (*sourceEntry)->modifiedUtcSeconds},
+                                             options, stopToken);
+    if (!resolved)
+        return std::move(resolved.error());
+
+    auto openedSource = source.openFileForRead(*sourcePath, stopToken);
+    if (!openedSource)
+        return remoteFailure(openedSource.error());
+    RemoteFileGuard sourceGuard(source);
+
+    const auto temporary = temporaryRemotePath(*targetPath, file.id);
+    if (file.restart)
+    {
+        const auto stale = target.statEntry(temporary, stopToken);
+        if (!stale)
+            return remoteFailure(stale.error());
+        if (*stale)
+        {
+            if ((*stale)->type != EntryType::RegularFile)
+                return failure(TransferExecutionErrorKind::InvalidTask);
+            const auto removed = target.removeEntry(temporary, false, stopToken);
+            if (!removed)
+                return remoteFailure(removed.error());
+        }
+    }
+    auto openedTarget = target.openFileForWrite(temporary, false, stopToken);
+    if (!openedTarget)
+        return remoteFailure(openedTarget.error());
+    RemoteFileGuard targetGuard(target);
+    auto discard = qScopeGuard([&] {
+        [[maybe_unused]] const auto closed = targetGuard.close({});
+        [[maybe_unused]] const auto removed = target.removeEntry(temporary, false, {});
+    });
+
+    std::array<char, transferBufferSize> buffer{};
+    std::uint64_t transferred = 0;
+    const auto started = std::chrono::steady_clock::now();
+    auto lastProgress = started;
+    while (!stopToken.stop_requested())
+    {
+        const auto read = source.readFile(buffer, stopToken);
+        if (!read)
+            return remoteFailure(read.error(), transferred);
+        if (*read == 0)
+            break;
+        if (*read > total - transferred)
+            return failure(TransferExecutionErrorKind::InvalidTask, transferred);
+        const auto written = target.writeFile(std::span<const char>(buffer).first(*read), stopToken);
+        if (!written)
+            return remoteFailure(written.error(), transferred);
+        transferred += *read;
+        const auto now = std::chrono::steady_clock::now();
+        if (progress && (transferred == total || now - lastProgress >= progressInterval))
+        {
+            progress(transferred, total, speedSince(started, transferred));
+            lastProgress = now;
+        }
+    }
+    if (stopToken.stop_requested())
+        return {.kind = TransferExecutionResultKind::Cancelled, .transferredBytes = transferred};
+    if (transferred != total)
+        return failure(TransferExecutionErrorKind::InvalidTask, transferred);
+    const auto closedSource = sourceGuard.close(stopToken);
+    if (!closedSource)
+        return remoteFailure(closedSource.error(), transferred);
+    const auto closedTarget = targetGuard.close(stopToken);
+    if (!closedTarget)
+        return remoteFailure(closedTarget.error(), transferred);
+    const auto committed = target.renameEntry(temporary, resolved->path, resolved->replace, stopToken);
+    if (!committed)
+        return remoteFailure(committed.error(), transferred);
+    discard.dismiss();
+    return {.kind = TransferExecutionResultKind::Completed,
+            .transferredBytes = transferred,
+            .finalDestinationPath = std::move(resolved->path)};
+}
+
 TransferExecutionResult executeTransfer(SftpClient &client, const TransferTask &task,
                                         const TransferExecutionOptions &options,
                                         const TransferProgressCallback &progress, const std::stop_token &stopToken,
                                         const TransferPauseRequestedCallback &pauseRequested)
 {
-    if (!validTransferTask(task))
+    if (!validTransferTask(task) || task.direction == TransferDirection::RemoteCopy)
     {
         return failure(TransferExecutionErrorKind::InvalidTask);
     }

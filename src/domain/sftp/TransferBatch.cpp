@@ -126,6 +126,9 @@ bool validTransferPlanEntry(const TransferPlanEntry &entry) noexcept
 
 bool validTransferBatch(const TransferBatch &batch)
 {
+    if (batch.direction == TransferBatchDirection::RemoteCopy ? !validIdentifier(batch.destinationEndpointId)
+                                                              : !batch.destinationEndpointId.empty())
+        return false;
     if (!validIdentifier(batch.id) || !validIdentifier(batch.endpointId) || batch.displayName.empty()
         || batch.displayName.size() > 512 || containsNull(batch.displayName) || !validRootPath(batch.destinationRoot)
         || batch.sourceRoots.empty() || batch.sourceRoots.size() > maximumTransferSourceRoots

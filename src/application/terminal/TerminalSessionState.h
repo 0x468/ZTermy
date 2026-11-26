@@ -115,7 +115,6 @@ struct TerminalSessionState final
     std::uint64_t reconnectGeneration = 0;
     std::uint64_t historyRequestId = 0;
     std::uint64_t sftpRequestId = 0;
-    std::uint64_t aiSftpReadRequestId = 0;
     std::uint64_t aiSftpListRequestId = 0;
     std::uint64_t sftpGeneration = 0;
     std::uint64_t sftpTreeRequestId = 0;

@@ -15,6 +15,7 @@ enum class TransferBatchDirection : std::uint8_t
 {
     Upload,
     Download,
+    RemoteCopy,
 };
 
 enum class TransferPlanEntryKind : std::uint8_t
@@ -82,6 +83,7 @@ struct TransferBatch final
 {
     std::string id;
     std::string endpointId;
+    std::string destinationEndpointId;
     std::string displayName;
     std::string destinationRoot;
     std::string discoveryErrorCode;

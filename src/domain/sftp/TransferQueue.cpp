@@ -288,7 +288,7 @@ std::expected<void, TransferQueueError> TransferQueue::retry(const std::string_v
     {
         return changed;
     }
-    if (task->errorCode == "invalid-task")
+    if (task->errorCode == "invalid-task" || task->direction == TransferDirection::RemoteCopy)
     {
         task->transferredBytes = 0;
     }

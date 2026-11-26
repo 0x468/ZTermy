@@ -8,7 +8,9 @@ Rectangle {
     id: pane
 
     required property var controller
+    property bool canUpload: false
     signal insertRequested(string path)
+    signal uploadRequested(string path)
 
     color: Theme.contentBackground
 
@@ -108,10 +110,15 @@ Rectangle {
                     }
 
                     ActionButton {
-                        text: qsTr("Insert")
-                        visible: !fileRow.modelData.directory
-                        accessibleName: qsTr("Insert local file path")
-                        onClicked: pane.insertRequested(fileRow.modelData.path)
+                        text: pane.canUpload ? qsTranslate("SftpBrowser", "Upload") : qsTr("Insert")
+                        visible: pane.canUpload || !fileRow.modelData.directory
+                        accessibleName: pane.canUpload ? text : qsTr("Insert local file path")
+                        onClicked: {
+                            if (pane.canUpload)
+                                pane.uploadRequested(fileRow.modelData.path);
+                            else
+                                pane.insertRequested(fileRow.modelData.path);
+                        }
                     }
 
                     ActionButton {

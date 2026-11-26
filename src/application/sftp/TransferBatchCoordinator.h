@@ -30,6 +30,7 @@ struct TransferBatchPlanningOutcome final
     std::optional<TransferBatch> batch;
     std::vector<TransferTask> tasks;
     TransferRequestProvider requestProvider;
+    TransferRequestProvider targetProvider;
     std::string errorCode;
 };
 
@@ -55,7 +56,8 @@ public:
     TransferBatchCoordinator &operator=(const TransferBatchCoordinator &) = delete;
 
     [[nodiscard]] std::expected<std::string, TransferBatchCoordinatorError>
-    enqueue(TransferPlanRequest request, TransferRequestProvider requestProvider, std::string filenameEncoding);
+    enqueue(TransferPlanRequest request, TransferRequestProvider requestProvider, std::string filenameEncoding,
+            TransferRequestProvider targetProvider = {}, std::string targetEncoding = "utf-8");
     [[nodiscard]] TransferBatchesPtr snapshot() const;
     [[nodiscard]] bool ownsChildTask(std::string_view taskId) const;
     [[nodiscard]] std::optional<TransferConflictPolicy> automaticConflictPolicy(std::string_view taskId) const;

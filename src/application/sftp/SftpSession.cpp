@@ -1,4 +1,6 @@
 #include "application/sftp/SftpSession.h"
+
+#include <QStringConverter>
 #include "application/sftp/SftpFilenameCodec.h"
 
 #include <QByteArray>
@@ -307,6 +309,29 @@ void SftpSession::requestRemoveEntry(const quint64 requestId, const QString &rem
     }
 }
 
+quint64 SftpSession::nextFileReadRequestId() noexcept
+{
+    // IDs also distinguish cancellation callbacks from before a reconnect.
+    static std::atomic<quint64> sequence{0};
+    return sequence.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+bool SftpSession::requestPreview(const QString &path)
+{
+    if (!running())
+        return false;
+    cancelPreview();
+    m_previewRequest = nextFileReadRequestId();
+    requestReadFile(m_previewRequest, 0, path, 64 * 1024);
+    return true;
+}
+
+void SftpSession::cancelPreview()
+{
+    if (const auto request = std::exchange(m_previewRequest, 0); request != 0)
+        cancelReadFile(request);
+}
+
 void SftpSession::requestReadFile(const quint64 requestId, const quint64 generation, const QString &remotePath,
                                   const quint32 maximumBytes)
 {
@@ -528,6 +553,12 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
                 result ? postOperationSucceeded(remove.requestId, operation)
                        : postOperationFailed(remove.requestId, operation, result.error().kind);
             },
+            [this, &client, &stopToken](const LoadTextCommand &load) {
+                loadTextOnWorker(client, load, stopToken);
+            },
+            [this, &client, &stopToken](const SaveTextCommand &save) {
+                saveTextOnWorker(client, save, stopToken);
+            },
             [this, &client](const ReadFileCommand &read) {
                 const auto complete = [this, requestId = read.requestId] {
                     std::scoped_lock lock(m_commandMutex);
@@ -660,6 +691,11 @@ void SftpSession::postRunning(const bool running)
 
 void SftpSession::deliverRunning(const bool running)
 {
+    if (!running)
+    {
+        closeTextEdit();
+        m_textSaveId = 0;
+    }
     emit runningChanged(running);
 }
 
@@ -902,6 +938,18 @@ void SftpSession::postFileRead(const quint64 requestId, const quint64 generation
 void SftpSession::deliverFileRead(const quint64 requestId, const quint64 generation, const QString &remotePath,
                                   FileReadBytesPtr bytes, const bool truncated)
 {
+    if (requestId == m_previewRequest && generation == 0)
+    {
+        m_previewRequest = 0;
+        QStringDecoder utf8(QStringConverter::Utf8,
+                            truncated ? QStringConverter::Flag::Default : QStringConverter::Flag::Stateless);
+        const QString text = utf8(*bytes);
+        if (utf8.hasError() || bytes->contains('\0'))
+            emit previewFailed();
+        else
+            emit previewReady(text, truncated);
+        return;
+    }
     emit fileReadReady(requestId, generation, remotePath, std::move(bytes), truncated);
 }
 
@@ -924,6 +972,12 @@ void SftpSession::postFileReadFailure(const quint64 requestId, const quint64 gen
 void SftpSession::deliverFileReadFailure(const quint64 requestId, const quint64 generation, const QString &remotePath,
                                          const ssh::SshTransportErrorKind error)
 {
+    if (requestId == m_previewRequest && generation == 0)
+    {
+        m_previewRequest = 0;
+        emit previewFailed();
+        return;
+    }
     emit fileReadFailed(requestId, generation, remotePath, error);
 }
 

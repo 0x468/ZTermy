@@ -60,6 +60,7 @@ enum class SftpWriteDisposition : std::uint8_t
     CreateNew,
     Replace,
     OpenOrCreate,
+    CreatePrivate,
 };
 
 enum class SftpRenameDisposition : std::uint8_t
@@ -225,6 +226,10 @@ public:
     [[nodiscard]] std::expected<void, SshTransportError>
     openSftpFileForWrite(SshByteTransport &transport, std::string_view remotePath, SftpWriteDisposition disposition,
                          std::chrono::milliseconds timeout, const std::stop_token &stopToken = {}) noexcept;
+    [[nodiscard]] std::expected<void, SshTransportError>
+    setOpenSftpFilePermissions(SshByteTransport &transport, std::uint32_t permissions, std::uint32_t owner,
+                               std::uint32_t group, std::chrono::milliseconds timeout,
+                               const std::stop_token &stopToken) noexcept;
     [[nodiscard]] std::expected<std::size_t, SshTransportError>
     readSftpFile(SshByteTransport &transport, std::span<char> output, std::chrono::milliseconds timeout,
                  const std::stop_token &stopToken = {}) noexcept;

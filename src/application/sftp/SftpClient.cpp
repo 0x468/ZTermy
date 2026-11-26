@@ -107,6 +107,22 @@ public:
     }
 
     [[nodiscard]] std::expected<void, ssh::SshTransportError>
+    openPrivateFile(const std::string_view path, const std::stop_token &token) noexcept override
+    {
+        return m_connection.session->openSftpFileForWrite(
+            *m_connection.transport, path, ssh::SftpWriteDisposition::CreatePrivate, operationTimeout, token);
+    }
+
+    [[nodiscard]] std::expected<void, ssh::SshTransportError>
+    setOpenFilePermissions(const DirectoryEntry &entry, const std::stop_token &token) noexcept override
+    {
+        if (!entry.ownerId || !entry.groupId)
+            return std::unexpected(ssh::SshTransportError{.kind = ssh::SshTransportErrorKind::InvalidArgument});
+        return m_connection.session->setOpenSftpFilePermissions(
+            *m_connection.transport, entry.permissions, *entry.ownerId, *entry.groupId, operationTimeout, token);
+    }
+
+    [[nodiscard]] std::expected<void, ssh::SshTransportError>
     openFileForResume(const std::string_view remotePath, const std::stop_token &stopToken) noexcept override
     {
         return m_connection.session->openSftpFileForWrite(

@@ -54,6 +54,23 @@ using TransferProgressCallback =
     std::function<void(std::uint64_t transferredBytes, std::uint64_t totalBytes, std::uint64_t bytesPerSecond)>;
 using TransferPauseRequestedCallback = std::function<bool()>;
 
+struct RemoteCopyFile final
+{
+    std::string id;
+    std::string sourcePath;
+    std::string destinationPath;
+    std::optional<std::uint64_t> expectedSize;
+    std::optional<std::int64_t> expectedModifiedUtcSeconds;
+    bool restart = false;
+};
+
+// Both clients are already authenticated and can hold their file handles concurrently.
+[[nodiscard]] TransferExecutionResult executeRemoteCopy(SftpClient &source, SftpClient &target,
+                                                        const RemoteCopyFile &file,
+                                                        const TransferExecutionOptions &options,
+                                                        const TransferProgressCallback &progress,
+                                                        const std::stop_token &stopToken);
+
 [[nodiscard]] QString localTransferPartialPath(std::string_view destinationPath, std::string_view taskId);
 [[nodiscard]] std::string remoteTransferPartialPath(std::string_view destinationPath, std::string_view taskId);
 

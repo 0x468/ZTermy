@@ -26,6 +26,8 @@ class SftpDirectoryModel final : public QAbstractListModel
     Q_PROPERTY(QString sortColumn READ sortColumn WRITE setSortColumn NOTIFY sortChanged)
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
     Q_PROPERTY(bool directoriesFirst READ directoriesFirst WRITE setDirectoriesFirst NOTIFY sortChanged)
+    Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY navigationHistoryChanged)
+    Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY navigationHistoryChanged)
 
 public:
     enum Role : std::uint16_t
@@ -66,6 +68,13 @@ public:
     void setDirectoriesFirst(bool enabled);
 
     void setEntries(const DirectoryListingPtr &entries, const QString &remotePath = {});
+    [[nodiscard]] bool canGoBack() const noexcept;
+    [[nodiscard]] bool canGoForward() const noexcept;
+    [[nodiscard]] QString historyTarget(int step) const;
+    void beginDirectoryRequest(int historyStep = 0);
+    void acceptDirectoryVisit(const QString &path);
+    Q_INVOKABLE void goBack();
+    Q_INVOKABLE void goForward();
     [[nodiscard]] Q_INVOKABLE QVariantMap entry(int row) const;
     Q_INVOKABLE bool setSelected(int row, bool selected);
     Q_INVOKABLE void selectRange(int firstRow, int lastRow, bool clearExisting = true);
@@ -82,6 +91,8 @@ signals:
     void viewModeChanged();
     void sortChanged();
     void treeDirectoryRequested(const QString &remotePath);
+    void navigationHistoryChanged();
+    void historyNavigationRequested(int step);
 
 private:
     void rebuildVisibleRows();
@@ -114,6 +125,9 @@ private:
     std::vector<TreeRow> m_treeRows;
     std::unordered_set<std::string> m_selectedPaths;
     QString m_filterText;
+    QStringList m_navigationHistory;
+    qsizetype m_historyIndex = -1;
+    qsizetype m_requestedHistoryIndex = -1;
     QString m_sortColumn = QStringLiteral("name");
     bool m_treeMode = false;
     bool m_showHidden = false;

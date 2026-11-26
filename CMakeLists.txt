@@ -812,6 +812,8 @@ add_library(ztermy_ssh_connection STATIC
 )
 
 add_library(ztermy_sftp_session STATIC
+    src/application/sftp/SftpBrowsePane.cpp
+    src/application/sftp/SftpBrowsePane.h
     src/application/sftp/TransferBatchCoordinator.cpp
     src/application/sftp/TransferBatchCoordinator.h
     src/application/sftp/TransferBatchMaterializer.cpp
@@ -822,7 +824,10 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/SftpDirectoryModel.cpp
     src/application/sftp/SftpDirectoryModel.h
     src/application/sftp/SftpSession.cpp
+    src/application/sftp/SftpSessionTextEdit.cpp
     src/application/sftp/SftpSession.h
+    src/application/sftp/SftpTextEdit.cpp
+    src/application/sftp/SftpTextEdit.h
     src/application/sftp/TransferExecutor.cpp
     src/application/sftp/TransferExecutor.h
     src/application/sftp/TransferManager.cpp
@@ -972,6 +977,7 @@ add_library(ztermy_application_controller STATIC
     src/application/AppControllerLaunch.cpp
     src/application/AppControllerLaunch.cpp
     src/application/AppController.cpp
+    src/application/AppControllerSftpWorkspace.cpp
     src/application/AppControllerThemes.cpp
     src/application/AppControllerDefaults.cpp
     src/application/AppControllerTerminalStatus.cpp
@@ -1352,6 +1358,22 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpWorkspacePane.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpWorkspaceRemotePane.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpWorkspaceRemotePane.qml
+)
+set_source_files_properties(
+    src/ui/qml/SftpEntryNamePopup.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpEntryNamePopup.qml
+)
+set_source_files_properties(
+    src/ui/qml/SftpTextPreviewDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpTextPreviewDialog.qml
+)
+set_source_files_properties(
+    src/ui/qml/SftpTextEditDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpTextEditDialog.qml
+)
+set_source_files_properties(
     src/ui/qml/ShortcutSettings.qml
     PROPERTIES QT_RESOURCE_ALIAS ShortcutSettings.qml
 )
@@ -1612,6 +1634,10 @@ qt_add_qml_module(ztermy
         src/ui/qml/CredentialStorageChoices.js
         src/ui/qml/SftpBrowser.qml
         src/ui/qml/SftpWorkspacePane.qml
+        src/ui/qml/SftpWorkspaceRemotePane.qml
+        src/ui/qml/SftpEntryNamePopup.qml
+        src/ui/qml/SftpTextPreviewDialog.qml
+        src/ui/qml/SftpTextEditDialog.qml
         src/ui/qml/ShortcutSettings.qml
         src/ui/qml/SideNavigationItem.qml
         src/ui/qml/StatePanel.qml
@@ -2705,6 +2731,7 @@ if(BUILD_TESTING)
     target_link_libraries(ztermy_sftp_session_tests PRIVATE
         ztermy_application_controller
         ztermy_sftp_session
+        Qt6::Network
         Qt6::Test
     )
 

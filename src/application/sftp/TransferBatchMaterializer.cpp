@@ -96,10 +96,13 @@ ensureRemoteDirectory(SftpClient &client, const std::string_view path, const std
 
 std::expected<std::vector<TransferTask>, TransferMaterializationError>
 materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const std::string_view filenameEncoding,
-                         const std::stop_token &stopToken)
+                         const std::stop_token &stopToken, const std::string_view destinationEncoding)
 {
+    const bool remoteDestinationRequired = batch.direction != TransferBatchDirection::Download;
+    const bool remoteCopy = batch.direction == TransferBatchDirection::RemoteCopy;
     if (!validTransferBatch(batch) || batch.status != TransferBatchStatus::Ready || filenameEncoding.empty()
-        || (batch.direction == TransferBatchDirection::Upload && remoteClient == nullptr))
+        || (remoteDestinationRequired && remoteClient == nullptr)
+        || (remoteCopy && destinationEncoding != "utf-8" && destinationEncoding != "gb18030"))
     {
         return std::unexpected(TransferMaterializationError::InvalidBatch);
     }
@@ -113,8 +116,8 @@ materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const s
             batch.status = TransferBatchStatus::Interrupted;
             return std::unexpected(TransferMaterializationError::Cancelled);
         }
-        const auto destination = batch.direction == TransferBatchDirection::Upload ? remoteDestination(batch, entry)
-                                                                                   : localDestination(batch, entry);
+        const auto destination =
+            remoteDestinationRequired ? remoteDestination(batch, entry) : localDestination(batch, entry);
         if (!destination)
         {
             batch.status = TransferBatchStatus::Failed;
@@ -122,7 +125,7 @@ materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const s
         }
         if (entry.kind == TransferPlanEntryKind::Directory)
         {
-            const auto created = batch.direction == TransferBatchDirection::Upload
+            const auto created = remoteDestinationRequired
                                      ? ensureRemoteDirectory(*remoteClient, *destination, stopToken)
                                      : ensureLocalDirectory(*destination);
             if (!created)
@@ -148,9 +151,11 @@ materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const s
                                      .sourcePath = entry.sourcePath,
                                      .destinationPath = *destination,
                                      .filenameEncoding = std::string(filenameEncoding),
-                                     .direction = batch.direction == TransferBatchDirection::Upload
-                                                      ? TransferDirection::Upload
-                                                      : TransferDirection::Download,
+                                     .destinationEndpointId = batch.destinationEndpointId,
+                                     .destinationFilenameEncoding = std::string(destinationEncoding),
+                                     .direction = remoteCopy                  ? TransferDirection::RemoteCopy
+                                                  : remoteDestinationRequired ? TransferDirection::Upload
+                                                                              : TransferDirection::Download,
                                      .totalBytes = entry.totalBytes,
                                      .sourceModifiedUtcSeconds = entry.sourceModifiedUtcSeconds});
     }

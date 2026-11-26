@@ -1,0 +1,509 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Item {
+    id: pane
+
+    required property var connection
+    property string endpointLabel: ""
+    property Item focusRestoreItem: null
+    property bool canDownload: false
+    property bool canCopyToOtherPane: false
+    property bool filterVisible: false
+    property bool compactRows: false
+    readonly property bool wideList: width >= 480
+    signal downloadRequested
+    signal copyToOtherPaneRequested(string path)
+    signal copyBatchToOtherPaneRequested(var paths)
+    readonly property var directoryModel: connection ? connection.directoryModel : null
+    readonly property string status: connection ? connection.status : ""
+    readonly property bool canNavigate: status === "Ready" || status === "DirectoryError"
+    readonly property bool canChangeFiles: status === "Ready" && !connection.mutationPending
+
+    QtObject {
+        id: trustPrompt
+
+        property bool hostKeyPromptVisible: false
+        property bool hostKeyChangedWarning: false
+        property string hostKeyEndpoint: ""
+        property string hostKeyAlgorithm: ""
+        property string hostKeyFingerprint: ""
+        property var promptConnection: null
+
+        function presentFingerprint(endpoint, algorithm, fingerprint, changed) {
+            promptConnection = pane.connection;
+            hostKeyEndpoint = endpoint;
+            hostKeyAlgorithm = algorithm;
+            hostKeyFingerprint = fingerprint;
+            hostKeyChangedWarning = changed;
+            hostKeyPromptVisible = true;
+        }
+
+        function acceptHostKey(remember) {
+            const connection = promptConnection;
+            promptConnection = null;
+            hostKeyPromptVisible = false;
+            if (connection)
+                connection.confirmHostKey(remember);
+        }
+
+        function rejectHostKey() {
+            const connection = promptConnection;
+            promptConnection = null;
+            hostKeyPromptVisible = false;
+            if (connection)
+                connection.rejectHostKey();
+        }
+    }
+
+    onConnectionChanged: {
+        trustPrompt.promptConnection = null;
+        trustPrompt.hostKeyPromptVisible = false;
+        entryMenu.close();
+        namePopup.close();
+        deleteDialog.close();
+        viewMenu.close();
+        filterVisible = false;
+    }
+
+    function toggleFilter() {
+        filterVisible = !filterVisible;
+        if (filterVisible) {
+            filterField.text = directoryModel.filterText;
+            filterField.forceActiveFocus();
+        } else {
+            directoryModel.filterText = "";
+            searchButton.forceActiveFocus();
+        }
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024)
+            return qsTranslate("SftpBrowser", "%1 B").arg(bytes);
+        if (bytes < 1024 * 1024)
+            return qsTranslate("SftpBrowser", "%1 KB").arg((bytes / 1024).toFixed(1));
+        if (bytes < 1024 * 1024 * 1024)
+            return qsTranslate("SftpBrowser", "%1 MB").arg((bytes / (1024 * 1024)).toFixed(1));
+        return qsTranslate("SftpBrowser", "%1 GB").arg((bytes / (1024 * 1024 * 1024)).toFixed(1));
+    }
+
+    Connections {
+        target: pane.connection
+        function onHostKeyConfirmationRequired(endpoint, algorithm, fingerprint) {
+            trustPrompt.presentFingerprint(endpoint, algorithm, fingerprint, false);
+        }
+        function onHostKeyChanged(endpoint, algorithm, fingerprint) {
+            trustPrompt.presentFingerprint(endpoint, algorithm, fingerprint, true);
+        }
+        function onChanged() {
+            if (!pathField.activeFocus || pane.status === "Ready")
+                pathField.text = pane.connection.path;
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 8
+        spacing: 6
+
+        Text {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            text: pane.endpointLabel
+            color: Theme.textSoft
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.textCompact
+            elide: Text.ElideRight
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+
+            AppIconButton {
+                label: qsTranslate("SftpBrowser", "Previous folder")
+                iconName: "chevron-left"
+                enabled: pane.canNavigate && pane.directoryModel.canGoBack
+                onClicked: pane.directoryModel.goBack()
+            }
+            AppIconButton {
+                label: qsTranslate("SftpBrowser", "Next folder")
+                iconName: "chevron-right"
+                enabled: pane.canNavigate && pane.directoryModel.canGoForward
+                onClicked: pane.directoryModel.goForward()
+            }
+            AppIconButton {
+                label: qsTranslate("SftpBrowser", "Home folder")
+                iconName: "home"
+                enabled: pane.canNavigate && pane.connection.homePath.length > 0
+                onClicked: pane.connection.navigate(pane.connection.homePath)
+            }
+            AppTextField {
+                id: pathField
+
+                objectName: "sftpWorkspaceRemotePath"
+                Layout.fillWidth: true
+                compact: true
+                text: pane.connection ? pane.connection.path : ""
+                accessibleName: qsTranslate("SftpBrowser", "Remote path")
+                enabled: pane.canNavigate
+                onAccepted: pane.connection.navigate(text)
+            }
+        }
+
+        StatusMessage {
+            Layout.fillWidth: true
+            visible: pane.status === "Connecting" || pane.status === "Loading" || pane.status.endsWith("Error")
+            kind: pane.status.endsWith("Error") ? "error" : "info"
+            text: pane.status === "ConnectionError" ? qsTranslate("ztermy::AppController", "The SFTP connection failed.") : pane.status === "DirectoryError" ? qsTranslate("ztermy::AppController", "The remote directory could not be loaded.") : pane.status === "Connecting" ? qsTranslate("SftpBrowser", "Connecting to SFTP") : qsTranslate("SftpBrowser", "Loading folder")
+        }
+
+        StatusMessage {
+            Layout.fillWidth: true
+            visible: !!pane.connection && pane.connection.mutationFailed
+            kind: "error"
+            text: qsTranslate("ztermy::AppController", "The remote file operation failed.")
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            AppIconButton {
+                objectName: "sftpWorkspaceRefresh"
+                label: qsTranslate("SftpBrowser", "Refresh")
+                iconName: "refresh"
+                enabled: pane.canNavigate && (pane.connection.path.length > 0 || pane.connection.homePath.length > 0)
+                onClicked: pane.connection.navigate(pane.connection.path || pane.connection.homePath)
+            }
+            AppIconButton {
+                id: searchButton
+
+                objectName: "sftpWorkspaceSearch"
+                label: qsTranslate("SftpBrowser", "Filter files")
+                iconName: "search"
+                selected: pane.filterVisible
+                enabled: pane.canNavigate
+                onClicked: pane.toggleFilter()
+            }
+            AppIconButton {
+                label: qsTranslate("SftpBrowser", "New folder")
+                iconName: "new-folder"
+                enabled: pane.canChangeFiles
+                onClicked: namePopup.present("createDirectory", label, "")
+            }
+            AppIconButton {
+                label: qsTranslate("SftpBrowser", "New file")
+                iconName: "new-file"
+                enabled: pane.canChangeFiles
+                onClicked: namePopup.present("createFile", label, "")
+            }
+            AppIconButton {
+                objectName: "sftpWorkspaceDownloadSelected"
+                label: qsTranslate("SftpBrowser", "Download selected")
+                iconName: "download"
+                enabled: pane.status === "Ready" && pane.canDownload && pane.directoryModel.selectedCount > 0
+                onClicked: pane.downloadRequested()
+            }
+            AppIconButton {
+                objectName: "sftpWorkspaceCopySelected"
+                label: qsTr("Copy selected to other pane")
+                iconName: "copy"
+                visible: pane.canCopyToOtherPane
+                enabled: pane.status === "Ready" && pane.directoryModel.selectedCount > 0
+                onClicked: pane.copyBatchToOtherPaneRequested(pane.directoryModel.selectedPaths())
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            AppIconButton {
+                id: viewButton
+
+                objectName: "sftpWorkspaceViewOptions"
+                label: qsTr("View options")
+                iconName: "more"
+                enabled: pane.canNavigate
+                onClicked: viewMenu.popup(viewButton, 0, height)
+            }
+        }
+
+        AppTextField {
+            id: filterField
+
+            objectName: "sftpWorkspaceFilter"
+            Layout.fillWidth: true
+            visible: pane.filterVisible
+            compact: true
+            placeholderText: qsTranslate("SftpBrowser", "Filter files")
+            accessibleName: qsTranslate("SftpBrowser", "Filter remote files")
+            onTextEdited: pane.directoryModel.filterText = text
+            Keys.onEscapePressed: pane.toggleFilter()
+        }
+
+        ListView {
+            id: fileList
+
+            objectName: "sftpWorkspaceRemoteList"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: pane.directoryModel
+            ScrollBar.vertical: ScrollBar {}
+
+            delegate: ItemDelegate {
+                id: row
+
+                required property string name
+                required property int index
+                required property bool selected
+                required property string entryType
+                required property string remotePath
+                required property var size
+                required property var modifiedUtcSeconds
+                readonly property bool isDirectory: entryType === "directory"
+                width: fileList.width
+                height: pane.compactRows ? 30 : 38
+                text: name
+                rightPadding: selectionBox.visible ? selectionBox.width + menuButton.width + 16 : 12
+                highlighted: selected
+                enabled: pane.canNavigate
+                onDoubleClicked: openDirectory()
+                Keys.onReturnPressed: openDirectory()
+
+                function openDirectory() {
+                    if (isDirectory)
+                        pane.connection.navigate(remotePath);
+                }
+
+                contentItem: RowLayout {
+                    spacing: 8
+
+                    AppIcon {
+                        Layout.preferredWidth: 16
+                        Layout.preferredHeight: 16
+                        name: row.isDirectory ? "folder" : "file"
+                        color: Theme.textSoft
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: row.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Theme.text
+                        font.family: Theme.uiFont
+                        font.pixelSize: Theme.textBody
+                    }
+                    Text {
+                        Layout.preferredWidth: 80
+                        visible: pane.wideList || pane.directoryModel?.sortColumn === "modified"
+                        text: row.modifiedUtcSeconds ? Qt.formatDateTime(new Date(Number(row.modifiedUtcSeconds) * 1000), "MM-dd HH:mm") : "—"
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.textCompact
+                    }
+                    Text {
+                        Layout.preferredWidth: 60
+                        visible: pane.wideList || pane.directoryModel?.sortColumn === "size"
+                        text: row.isDirectory ? "—" : pane.formatSize(row.size)
+                        horizontalAlignment: Text.AlignRight
+                        color: Theme.textMuted
+                        font.pixelSize: Theme.textCompact
+                    }
+                    Text {
+                        Layout.preferredWidth: 48
+                        visible: pane.directoryModel?.sortColumn === "type"
+                        text: row.isDirectory ? qsTranslate("SftpBrowser", "Folder") : row.entryType === "file" ? qsTranslate("SftpBrowser", "File") : row.entryType
+                        color: Theme.textMuted
+                        elide: Text.ElideRight
+                        font.pixelSize: Theme.textCompact
+                    }
+                }
+
+                AppIconButton {
+                    id: menuButton
+
+                    anchors.right: selectionBox.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: selectionBox.visible
+                    iconName: "more"
+                    label: qsTr("File actions")
+                    onClicked: row.openMenu()
+                }
+
+                function openMenu() {
+                    entryMenu.entryName = name;
+                    entryMenu.entryPath = remotePath;
+                    entryMenu.entryType = entryType;
+                    entryMenu.popup(menuButton, 0, menuButton.height);
+                }
+
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    enabled: row.name !== ".."
+                    onTapped: row.openMenu()
+                }
+
+                CheckBox {
+                    id: selectionBox
+
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: row.name !== ".."
+                    checked: row.selected
+                    Accessible.name: row.name
+                    onToggled: pane.directoryModel.setSelected(row.index, checked)
+                }
+            }
+        }
+    }
+
+    AppMenu {
+        id: viewMenu
+
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Show hidden files")
+            checkable: true
+            checked: pane.directoryModel?.showHidden ?? false
+            onToggled: pane.directoryModel.showHidden = checked
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Directories first")
+            checkable: true
+            checked: pane.directoryModel?.directoriesFirst ?? false
+            onToggled: pane.directoryModel.directoriesFirst = checked
+        }
+        AppMenuItem {
+            text: qsTr("Compact list")
+            checkable: true
+            checked: pane.compactRows
+            onToggled: pane.compactRows = checked
+        }
+        AppMenuSeparator {}
+        ButtonGroup {
+            id: sortGroup
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Name")
+            checkable: true
+            checked: pane.directoryModel?.sortColumn === "name"
+            ButtonGroup.group: sortGroup
+            onTriggered: pane.directoryModel.sortColumn = "name"
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Modified")
+            checkable: true
+            checked: pane.directoryModel?.sortColumn === "modified"
+            ButtonGroup.group: sortGroup
+            onTriggered: pane.directoryModel.sortColumn = "modified"
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Size")
+            checkable: true
+            checked: pane.directoryModel?.sortColumn === "size"
+            ButtonGroup.group: sortGroup
+            onTriggered: pane.directoryModel.sortColumn = "size"
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Type")
+            checkable: true
+            checked: pane.directoryModel?.sortColumn === "type"
+            ButtonGroup.group: sortGroup
+            onTriggered: pane.directoryModel.sortColumn = "type"
+        }
+        AppMenuItem {
+            text: qsTr("Descending")
+            checkable: true
+            checked: pane.directoryModel ? !pane.directoryModel.sortAscending : false
+            onToggled: pane.directoryModel.sortAscending = !checked
+        }
+    }
+
+    AppMenu {
+        id: entryMenu
+
+        property string entryName: ""
+        property string entryPath: ""
+        property string entryType: ""
+        AppMenuItem {
+            text: qsTranslate("SftpTextPreviewDialog", "Preview text")
+            enabled: pane.status === "Ready" && entryMenu.entryType === "file"
+            onTriggered: previewDialog.present(entryMenu.entryPath, entryMenu.entryName)
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpTextEditDialog", "Edit remote text")
+            enabled: pane.status === "Ready" && entryMenu.entryType === "file"
+            onTriggered: editorDialog.present(entryMenu.entryPath, entryMenu.entryName)
+        }
+        AppMenuItem {
+            text: qsTr("Copy to other pane")
+            visible: pane.canCopyToOtherPane
+            enabled: pane.status === "Ready" && (entryMenu.entryType === "file" || entryMenu.entryType === "directory")
+            onTriggered: {
+                if (entryMenu.entryType === "file")
+                    pane.copyToOtherPaneRequested(entryMenu.entryPath);
+                else
+                    pane.copyBatchToOtherPaneRequested([entryMenu.entryPath]);
+            }
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Rename")
+            enabled: pane.canChangeFiles
+            onTriggered: {
+                namePopup.renamePath = entryMenu.entryPath;
+                namePopup.present("rename", qsTranslate("SftpBrowser", "Rename %1").arg(entryMenu.entryName), entryMenu.entryName);
+            }
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Delete")
+            enabled: pane.canChangeFiles
+            onTriggered: deleteDialog.open()
+        }
+    }
+
+    ConfirmationDialog {
+        id: deleteDialog
+
+        readonly property bool directory: entryMenu.entryType === "directory"
+        heading: directory ? qsTranslate("SftpBrowser", "Delete folder?") : qsTranslate("SftpBrowser", "Delete file?")
+        description: qsTranslate("SftpBrowser", "%1 will be permanently removed from the remote host.").arg(entryMenu.entryName)
+        acceptText: qsTranslate("SftpBrowser", "Delete")
+        rejectText: qsTranslate("SftpBrowser", "Cancel")
+        destructive: true
+        onAccepted: {
+            if (pane.canChangeFiles)
+                pane.connection.removeEntry(entryMenu.entryPath, directory);
+            close();
+        }
+    }
+
+    SftpTextPreviewDialog {
+        id: previewDialog
+
+        session: pane.connection?.previewSession ?? null
+    }
+
+    SftpTextEditDialog {
+        id: editorDialog
+
+        session: previewDialog.session
+    }
+
+    SftpEntryNamePopup {
+        id: namePopup
+
+        property string renamePath: ""
+        onNameSubmitted: name => {
+            if (!pane.canChangeFiles)
+                return;
+            const accepted = mode === "rename" ? pane.connection.renameEntry(renamePath, name) : pane.connection.createEntry(name, mode === "createDirectory");
+            if (accepted)
+                close();
+        }
+    }
+
+    HostKeyPrompt {
+        anchors.fill: parent
+        z: 2
+        controller: trustPrompt
+        focusRestoreItem: pane.focusRestoreItem
+    }
+}

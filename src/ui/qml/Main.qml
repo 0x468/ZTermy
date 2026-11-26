@@ -2367,6 +2367,10 @@ Rectangle {
                                 onImportLibraryRequested: scriptImportDialog.open()
                                 onExportLibraryRequested: scriptExportDialog.open()
                                 onAiSettingsRequested: root.openAiSettingsTab()
+                                onOpenFilesInWorkspaceRequested: (sessionId, label) => {
+                                    sftpWorkspace.openFromTerminal(sessionId, label);
+                                    root.currentPage = "sftp";
+                                }
                                 onCloseRequested: {
                                     root.controller.closeTerminalWorkbench();
                                     terminalViewport.forceActiveFocus();
@@ -2493,6 +2497,8 @@ Rectangle {
             }
 
             SftpWorkspacePane {
+                id: sftpWorkspace
+
                 anchors.fill: parent
                 visible: root.currentPage === "sftp"
                 controller: root.controller

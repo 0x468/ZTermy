@@ -1,6 +1,8 @@
 #include "infrastructure/sftp/TransferBatchRecoveryStore.h"
 
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -48,7 +50,39 @@ private slots:
     void roundTripsRecoverableBatchAsInterrupted();
     void excludesTerminalBatchHistory();
     void rejectsUnsupportedDocument();
+    void migratesVersionOneAndPersistsSecondEndpoint();
 };
+
+void TransferBatchRecoveryStoreTests::migratesVersionOneAndPersistsSecondEndpoint()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("batches.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(
+        file.write(
+            R"({"version":1,"batches":[{"id":"existing","endpointId":"source","displayName":"Fixture","destinationRoot":"C:/Downloads","sourceRoots":["/srv/data"],"entries":[],"direction":1,"conflictPolicy":0,"applyConflictPolicyToRemaining":false}]})")
+        > 0);
+    file.close();
+    TransferBatchRecoveryStore store(path);
+    auto restored = store.load();
+    QVERIFY(restored);
+    QCOMPARE(restored->size(), 1U);
+    QVERIFY(restored->front().destinationEndpointId.empty());
+    QCOMPARE(restored->front().direction, TransferBatchDirection::Download);
+    auto copy = restored->front();
+    copy.id = "dual";
+    copy.direction = TransferBatchDirection::RemoteCopy;
+    copy.destinationEndpointId = "target";
+    copy.destinationRoot = "/to";
+    restored->push_back(copy);
+    QVERIFY(store.save(*restored));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("version")).toInt(), 2);
+    QCOMPARE(store.load().value(), *restored);
+}
 
 void TransferBatchRecoveryStoreTests::roundTripsRecoverableBatchAsInterrupted()
 {

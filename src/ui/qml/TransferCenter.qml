@@ -314,7 +314,7 @@ Popup {
                     AppIcon {
                         Layout.preferredWidth: 19
                         Layout.preferredHeight: 19
-                        name: batchDelegate.modelData.direction === "upload" ? "upload" : "download"
+                        name: batchDelegate.modelData.direction === "remote-copy" ? "copy" : batchDelegate.modelData.direction === "upload" ? "upload" : "download"
                         color: batchDelegate.modelData.status === "failed" || batchDelegate.modelData.status === "needs-attention" ? Theme.dangerText : Theme.accent
                     }
 
@@ -523,7 +523,7 @@ Popup {
                     AppIcon {
                         Layout.preferredWidth: 17
                         Layout.preferredHeight: 17
-                        name: taskDelegate.modelData.direction === "upload" ? "upload" : "download"
+                        name: taskDelegate.modelData.direction === "remote-copy" ? "copy" : taskDelegate.modelData.direction === "upload" ? "upload" : "download"
                         color: taskDelegate.modelData.status === "failed" || taskDelegate.modelData.status === "needs-attention" ? Theme.dangerText : Theme.accent
                     }
 

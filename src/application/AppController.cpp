@@ -1,4 +1,5 @@
 #include "application/AppController.h"
+#include "application/sftp/SftpBrowsePane.h"
 #include "application/terminal/TabLifecycleTiming.h"
 #include "application/workbench/RemoteShellHistoryReader.h"
 #include "core/config/TerminalTypography.h"
@@ -2235,16 +2236,18 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
 
 [[nodiscard]] QVariantMap transferTaskValue(const ztermy::sftp::TransferTask &task)
 {
+    using ztermy::sftp::TransferDirection;
     return {
         {QStringLiteral("id"), utf8QString(task.id)},
         {QStringLiteral("endpointId"), utf8QString(task.endpointId)},
+        {QStringLiteral("destinationEndpointId"), utf8QString(task.destinationEndpointId)},
         {QStringLiteral("displayName"), utf8QString(task.displayName)},
         {QStringLiteral("sourcePath"), utf8QString(task.sourcePath)},
         {QStringLiteral("destinationPath"), utf8QString(task.destinationPath)},
         {QStringLiteral("filenameEncoding"), utf8QString(task.filenameEncoding)},
-        {QStringLiteral("direction"), task.direction == ztermy::sftp::TransferDirection::Download
-                                          ? QStringLiteral("download")
-                                          : QStringLiteral("upload")},
+        {QStringLiteral("direction"), task.direction == TransferDirection::RemoteCopy ? QStringLiteral("remote-copy")
+                                      : task.direction == TransferDirection::Download ? QStringLiteral("download")
+                                                                                      : QStringLiteral("upload")},
         {QStringLiteral("status"), transferStatusToken(task.status)},
         {QStringLiteral("totalBytes"), QVariant::fromValue<qulonglong>(task.totalBytes)},
         {QStringLiteral("transferredBytes"), QVariant::fromValue<qulonglong>(task.transferredBytes)},
@@ -2257,6 +2260,7 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
 
 [[nodiscard]] QVariantMap transferBatchValue(const ztermy::sftp::TransferBatch &batch)
 {
+    using ztermy::sftp::TransferBatchDirection;
     const ztermy::sftp::TransferBatchSummary summary = ztermy::sftp::summarizeTransferBatch(batch);
     QStringList roots;
     roots.reserve(static_cast<qsizetype>(batch.sourceRoots.size()));
@@ -2267,12 +2271,14 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
     return {
         {QStringLiteral("id"), utf8QString(batch.id)},
         {QStringLiteral("endpointId"), utf8QString(batch.endpointId)},
+        {QStringLiteral("destinationEndpointId"), utf8QString(batch.destinationEndpointId)},
         {QStringLiteral("displayName"), utf8QString(batch.displayName)},
         {QStringLiteral("sourceRoots"), roots},
         {QStringLiteral("destinationRoot"), utf8QString(batch.destinationRoot)},
-        {QStringLiteral("direction"), batch.direction == ztermy::sftp::TransferBatchDirection::Download
-                                          ? QStringLiteral("download")
-                                          : QStringLiteral("upload")},
+        {QStringLiteral("direction"), batch.direction == TransferBatchDirection::RemoteCopy
+                                          ? QStringLiteral("remote-copy")
+                                      : batch.direction == TransferBatchDirection::Download ? QStringLiteral("download")
+                                                                                            : QStringLiteral("upload")},
         {QStringLiteral("status"), transferBatchStatusToken(batch.status)},
         {QStringLiteral("entryCount"), QVariant::fromValue<qulonglong>(summary.entryCount)},
         {QStringLiteral("directoryCount"), QVariant::fromValue<qulonglong>(summary.directoryCount)},
@@ -3340,6 +3346,12 @@ QObject *AppController::activeSftpDirectoryModel() const noexcept
 {
     const TerminalTab *tab = activeTab();
     return tab == nullptr ? nullptr : tab->sftpModel.get();
+}
+
+QObject *AppController::activeSftpPreviewSession() const noexcept
+{
+    const TerminalTab *tab = activeTab();
+    return tab == nullptr ? nullptr : tab->sftpSession.get();
 }
 
 QString AppController::activeSftpPath() const
@@ -8303,6 +8315,16 @@ bool AppController::startSftpSession(TerminalTab &tab)
     tab.sftpModel->setSortAscending(tab.sftpSortAscending);
     tab.sftpModel->setDirectoriesFirst(tab.sftpDirectoriesFirst);
     const QString tabId = tab.id;
+    QObject::connect(tab.sftpModel.get(), &sftp::SftpDirectoryModel::historyNavigationRequested, this,
+                     [this, tabId](const int step) {
+                         TerminalTab *updated = findTab(tabId);
+                         if (updated == nullptr || updated->sftpModel == nullptr
+                             || updated->sftpState != QStringLiteral("ready"))
+                             return;
+                         const QString target = updated->sftpModel->historyTarget(step);
+                         if (!target.isEmpty())
+                             requestSftpDirectory(*updated, target, step);
+                     });
     QObject::connect(tab.sftpModel.get(), &sftp::SftpDirectoryModel::treeDirectoryRequested, this,
                      [this, tabId](const QString &remotePath) {
                          TerminalTab *updated = findTab(tabId);
@@ -8436,12 +8458,14 @@ void AppController::reapStoppedSftpSession(sftp::SftpSession *session)
     });
 }
 
-void AppController::requestSftpDirectory(TerminalTab &tab, const QString &remotePath)
+void AppController::requestSftpDirectory(TerminalTab &tab, const QString &remotePath, const int historyStep)
 {
     if (tab.sftpSession == nullptr)
     {
         return;
     }
+    if (tab.sftpModel != nullptr)
+        tab.sftpModel->beginDirectoryRequest(historyStep);
     tab.sftpRequestedPath = remotePath;
     tab.sftpState = QStringLiteral("loading");
     tab.sftpError.clear();
@@ -9186,6 +9210,59 @@ bool AppController::connectHostProfile(const QString &id, const QString &secret,
     }
     setCredentialOperationError({});
     return startSshConnection(std::move(*request), id);
+}
+
+QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool fromTerminal)
+{
+    if (m_shutdownStarted)
+        return nullptr;
+    QString initialPath;
+    QString profileId = sourceId;
+    QString filenameEncoding = QStringLiteral("utf-8");
+    sftp::TransferRequestProvider provider;
+    std::optional<ssh::SshConnectionRequest> request;
+    if (fromTerminal)
+    {
+        const TerminalTab *tab = findTab(sourceId);
+        if (tab == nullptr || tab->kind != TerminalTabKind::Ssh || tab->sftpState != QStringLiteral("ready"))
+            return nullptr;
+        provider = terminalTransferRequestProvider(*tab);
+        auto resolved = provider();
+        if (!resolved)
+        {
+            setCredentialOperationError(
+                resolved.error() == sftp::TransferCredentialError::Locked
+                    ? tr("Unlock the credential vault to browse remote files.")
+                    : tr("This SSH session needs a saved credential before remote files can be opened."));
+            return nullptr;
+        }
+        request = std::move(*resolved);
+        initialPath = tab->sftpPath;
+        profileId = tab->sourceProfileId;
+        filenameEncoding = tab->sftpFilenameEncoding;
+    }
+    else
+    {
+        const auto profile = std::ranges::find(m_profiles, utf8String(sourceId), &ssh::SshProfile::id);
+        if (profile == m_profiles.end())
+            return nullptr;
+        request = connectionRequestForProfile(*profile);
+        if (!request)
+            return nullptr;
+        provider = transferRequestProvider(profileId);
+    }
+
+    auto pane = std::make_unique<sftp::SftpBrowsePane>(sftp::SftpClientFactory{}, this);
+    pane->bindTransferEndpoint(
+        {.profileId = profileId, .requestProvider = std::move(provider), .filenameEncoding = filenameEncoding});
+    QObject::connect(pane.get(), &sftp::SftpBrowsePane::finished, pane.get(), [owner = pane.get()] {
+        if (owner->state() == sftp::SftpBrowsePane::State::Closed)
+            owner->deleteLater();
+    });
+    if (!pane->open(std::move(*request), initialPath))
+        return nullptr;
+    setCredentialOperationError({});
+    return pane.release();
 }
 
 QVariantMap AppController::parseQuickConnectTarget(const QString &target) const
@@ -12794,7 +12871,7 @@ bool AppController::sendAiMessage(TerminalTab &tab, const QString &prompt, const
                     return ai::AiTurnRunner::ToolHandlingResult{
                         .output = ai::AiToolOutput{.callId = call.id, .name = call.name, .outputJson = output}};
                 }
-                const quint64 requestId = ++target->aiSftpReadRequestId;
+                const quint64 requestId = sftp::SftpSession::nextFileReadRequestId();
                 target->pendingAiSftpRead = TerminalTab::PendingAiSftpRead{.requestId = requestId,
                                                                            .call = call,
                                                                            .request = std::move(*request)};
@@ -15358,6 +15435,7 @@ void AppController::connectSftpTabSignals(TerminalTab &tab)
                          updated->sftpError.clear();
                          updated->sftpHasListing = true;
                          updated->sftpModel->setEntries(entries, remotePath);
+                         updated->sftpModel->acceptDirectoryVisit(remotePath);
                          persistWorkspaceState(*updated, true);
                          if (m_focusedTabId == tabId)
                          {

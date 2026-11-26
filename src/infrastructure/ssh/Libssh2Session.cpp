@@ -1736,6 +1736,12 @@ Libssh2Session::listSftpDirectory(SshByteTransport &transport, const std::string
                     .permissions = (attributes.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) != 0
                                        ? static_cast<std::uint32_t>(attributes.permissions)
                                        : 0,
+                    .ownerId = (attributes.flags & LIBSSH2_SFTP_ATTR_UIDGID) != 0
+                                   ? std::optional{static_cast<std::uint32_t>(attributes.uid)}
+                                   : std::nullopt,
+                    .groupId = (attributes.flags & LIBSSH2_SFTP_ATTR_UIDGID) != 0
+                                   ? std::optional{static_cast<std::uint32_t>(attributes.gid)}
+                                   : std::nullopt,
                 });
                 continue;
             }
@@ -1884,12 +1890,14 @@ Libssh2Session::renameSftpEntry(SshByteTransport &transport, const std::string_v
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (true)
     {
-        const long flags = disposition == SftpRenameDisposition::ReplaceAtomically
-                               ? LIBSSH2_SFTP_RENAME_OVERWRITE | LIBSSH2_SFTP_RENAME_ATOMIC | LIBSSH2_SFTP_RENAME_NATIVE
-                               : 0;
+        // libssh2 negotiates SFTP v3, which has no rename flags. Explicit
+        // replacement requires the POSIX extension; never unlink the target.
         const int result =
-            libssh2_sftp_rename_ex(sftpHandle, sourcePath.data(), static_cast<unsigned int>(sourcePath.size()),
-                                   destinationPath.data(), static_cast<unsigned int>(destinationPath.size()), flags);
+            disposition == SftpRenameDisposition::ReplaceAtomically
+                ? libssh2_sftp_posix_rename_ex(sftpHandle, sourcePath.data(), sourcePath.size(), destinationPath.data(),
+                                               destinationPath.size())
+                : libssh2_sftp_rename_ex(sftpHandle, sourcePath.data(), static_cast<unsigned int>(sourcePath.size()),
+                                         destinationPath.data(), static_cast<unsigned int>(destinationPath.size()), 0);
         if (result == 0)
         {
             return {};
@@ -2066,7 +2074,8 @@ std::expected<void, SshTransportError> Libssh2Session::openSftpFileForWrite(SshB
     }
 
     const unsigned long flags =
-        disposition == SftpWriteDisposition::CreateNew      ? LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL
+        disposition == SftpWriteDisposition::CreateNew || disposition == SftpWriteDisposition::CreatePrivate
+            ? LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL
         : disposition == SftpWriteDisposition::OpenOrCreate ? LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT
                                                             : LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC;
     auto *session = static_cast<LIBSSH2_SESSION *>(m_session);
@@ -2074,9 +2083,9 @@ std::expected<void, SshTransportError> Libssh2Session::openSftpFileForWrite(SshB
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (true)
     {
-        LIBSSH2_SFTP_HANDLE *file =
-            libssh2_sftp_open_ex(sftpHandle, remotePath.data(), static_cast<unsigned int>(remotePath.size()), flags,
-                                 0644, LIBSSH2_SFTP_OPENFILE);
+        LIBSSH2_SFTP_HANDLE *file = libssh2_sftp_open_ex(
+            sftpHandle, remotePath.data(), static_cast<unsigned int>(remotePath.size()), flags,
+            disposition == SftpWriteDisposition::CreatePrivate ? 0600 : 0644, LIBSSH2_SFTP_OPENFILE);
         if (file != nullptr)
         {
             m_sftpFile = file;
@@ -2093,6 +2102,39 @@ std::expected<void, SshTransportError> Libssh2Session::openSftpFileForWrite(SshB
             return std::unexpected(ready.error());
         }
     }
+}
+
+std::expected<void, SshTransportError> Libssh2Session::setOpenSftpFilePermissions(
+    SshByteTransport &transport, const std::uint32_t permissions, const std::uint32_t owner, const std::uint32_t group,
+    const std::chrono::milliseconds timeout, const std::stop_token &stopToken) noexcept
+{
+    if (m_session == nullptr || m_sftp == nullptr || m_sftpFile == nullptr || !usesTransport(transport))
+        return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::InvalidState});
+    auto *session = static_cast<LIBSSH2_SESSION *>(m_session);
+    auto *sftpHandle = static_cast<LIBSSH2_SFTP *>(m_sftp);
+    auto *file = static_cast<LIBSSH2_SFTP_HANDLE *>(m_sftpFile);
+    LIBSSH2_SFTP_ATTRIBUTES attributes{};
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    const auto update = [&](const bool write) -> std::expected<void, SshTransportError> {
+        while (!stopToken.stop_requested())
+        {
+            const int result = libssh2_sftp_fstat_ex(file, &attributes, write ? 1 : 0);
+            if (result == 0)
+                return {};
+            if (result != LIBSSH2_ERROR_EAGAIN)
+                return std::unexpected(mapSftpError(session, sftpHandle, result));
+            if (const auto ready = waitForSessionIo(transport, session, deadline, stopToken); !ready)
+                return std::unexpected(ready.error());
+        }
+        return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::Cancelled});
+    };
+    if (auto read = update(false); !read)
+        return read;
+    if ((attributes.flags & LIBSSH2_SFTP_ATTR_UIDGID) == 0 || attributes.uid != owner || attributes.gid != group)
+        return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::InvalidState});
+    attributes.flags = LIBSSH2_SFTP_ATTR_PERMISSIONS;
+    attributes.permissions = permissions & 0777;
+    return update(true);
 }
 
 std::expected<std::size_t, SshTransportError> Libssh2Session::readSftpFile(SshByteTransport &transport,

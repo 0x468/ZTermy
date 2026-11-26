@@ -16,7 +16,7 @@ namespace ztermy::sftp
 namespace
 {
 
-constexpr int formatVersion = 2;
+constexpr int formatVersion = 3;
 constexpr qsizetype maximumDocumentBytes = qsizetype{1024} * 1024;
 constexpr qsizetype maximumRecoveredTasks = 100;
 
@@ -82,13 +82,19 @@ constexpr qsizetype maximumRecoveredTasks = 100;
         {QStringLiteral("sourcePath"), qString(task.sourcePath)},
         {QStringLiteral("destinationPath"), qString(task.destinationPath)},
         {QStringLiteral("filenameEncoding"), qString(task.filenameEncoding)},
-        {QStringLiteral("direction"),
-         task.direction == TransferDirection::Download ? QStringLiteral("download") : QStringLiteral("upload")},
+        {QStringLiteral("direction"), task.direction == TransferDirection::RemoteCopy ? QStringLiteral("remote-copy")
+                                      : task.direction == TransferDirection::Download ? QStringLiteral("download")
+                                                                                      : QStringLiteral("upload")},
         {QStringLiteral("status"),
          task.status == TransferStatus::Paused ? QStringLiteral("paused") : QStringLiteral("interrupted")},
         {QStringLiteral("totalBytes"), QString::number(task.totalBytes)},
         {QStringLiteral("transferredBytes"), QString::number(task.transferredBytes)},
     };
+    if (task.direction == TransferDirection::RemoteCopy)
+    {
+        object.insert(QStringLiteral("destinationEndpointId"), qString(task.destinationEndpointId));
+        object.insert(QStringLiteral("destinationFilenameEncoding"), qString(task.destinationFilenameEncoding));
+    }
     object.insert(QStringLiteral("startedUtcMs"),
                   task.startedUtcMs ? QJsonValue(QString::number(*task.startedUtcMs)) : QJsonValue::Null);
     object.insert(QStringLiteral("sourceModifiedUtcSeconds"),
@@ -97,7 +103,7 @@ constexpr qsizetype maximumRecoveredTasks = 100;
     return object;
 }
 
-[[nodiscard]] std::optional<TransferTask> parseTask(const QJsonValue &value)
+[[nodiscard]] std::optional<TransferTask> parseTask(const QJsonValue &value, const int version)
 {
     if (!value.isObject())
     {
@@ -111,13 +117,18 @@ constexpr qsizetype maximumRecoveredTasks = 100;
     const QString destinationPath = object.value(QStringLiteral("destinationPath")).toString();
     const QString filenameEncoding = object.value(QStringLiteral("filenameEncoding")).toString(QStringLiteral("utf-8"));
     const QString direction = object.value(QStringLiteral("direction")).toString();
+    const bool remoteCopy = direction == QStringLiteral("remote-copy");
+    const QString destinationEndpoint = object.value(QStringLiteral("destinationEndpointId")).toString();
+    const QString destinationEncoding =
+        object.value(QStringLiteral("destinationFilenameEncoding")).toString(QStringLiteral("utf-8"));
     const auto totalBytes = unsignedValue(object, QStringLiteral("totalBytes"));
     const auto transferredBytes = unsignedValue(object, QStringLiteral("transferredBytes"));
     if (!boundedString(id, 128) || !boundedString(endpointId, 128) || !boundedString(displayName, 512)
         || !boundedString(sourcePath, 4096) || !boundedString(destinationPath, 4096)
         || (filenameEncoding != QStringLiteral("utf-8") && filenameEncoding != QStringLiteral("gb18030"))
-        || (direction != QStringLiteral("download") && direction != QStringLiteral("upload")) || !totalBytes
-        || !transferredBytes || (*totalBytes != 0 && *transferredBytes > *totalBytes))
+        || (direction != QStringLiteral("download") && direction != QStringLiteral("upload") && !remoteCopy)
+        || (remoteCopy && (version < 3 || !boundedString(destinationEndpoint, 128))) || !totalBytes || !transferredBytes
+        || (*totalBytes != 0 && *transferredBytes > *totalBytes))
     {
         return std::nullopt;
     }
@@ -134,7 +145,11 @@ constexpr qsizetype maximumRecoveredTasks = 100;
         .sourcePath = utf8String(sourcePath),
         .destinationPath = utf8String(destinationPath),
         .filenameEncoding = utf8String(filenameEncoding),
-        .direction = direction == QStringLiteral("download") ? TransferDirection::Download : TransferDirection::Upload,
+        .destinationEndpointId = remoteCopy ? utf8String(destinationEndpoint) : std::string{},
+        .destinationFilenameEncoding = remoteCopy ? utf8String(destinationEncoding) : std::string{"utf-8"},
+        .direction = remoteCopy                                ? TransferDirection::RemoteCopy
+                     : direction == QStringLiteral("download") ? TransferDirection::Download
+                                                               : TransferDirection::Upload,
         .status = status == QStringLiteral("paused") ? TransferStatus::Paused : TransferStatus::Failed,
         .totalBytes = *totalBytes,
         .transferredBytes = *transferredBytes,
@@ -174,7 +189,7 @@ std::expected<std::vector<TransferTask>, TransferRecoveryError> TransferRecovery
     }
     const QJsonObject root = document.object();
     const int version = root.value(QStringLiteral("version")).toInt(-1);
-    if (version != 1 && version != formatVersion)
+    if (version < 1 || version > formatVersion)
     {
         return std::unexpected(TransferRecoveryError::UnsupportedVersion);
     }
@@ -188,7 +203,7 @@ std::expected<std::vector<TransferTask>, TransferRecoveryError> TransferRecovery
     tasks.reserve(static_cast<std::size_t>(taskValues.size()));
     for (const auto value : taskValues)
     {
-        auto task = parseTask(value);
+        auto task = parseTask(value, version);
         if (!task)
         {
             return std::unexpected(TransferRecoveryError::InvalidData);

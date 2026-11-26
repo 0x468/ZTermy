@@ -49,6 +49,9 @@ public:
 
     [[nodiscard]] std::expected<void, TransferQueueError>
     enqueue(TransferTask task, TransferRequestProvider requestProvider, TransferExecutionOptions options = {});
+    [[nodiscard]] std::expected<void, TransferQueueError> enqueueRemoteCopy(TransferTask task,
+                                                                            TransferRequestProvider sourceProvider,
+                                                                            TransferRequestProvider targetProvider);
     [[nodiscard]] TransferTasksPtr snapshot() const;
     void enableRecovery(QString path, TransferRecoveryRequestProviderFactory requestProviderFactory);
     void requestStop() noexcept;
@@ -92,7 +95,9 @@ private:
     struct WorkSpec final
     {
         TransferRequestProvider requestProvider;
+        TransferRequestProvider targetProvider;
         TransferExecutionOptions options;
+        bool remoteCopyRestart = false;
     };
 
     struct WorkerContext final
@@ -123,6 +128,7 @@ private:
     };
 
     void schedule();
+    [[nodiscard]] std::expected<void, TransferQueueError> enqueueWork(TransferTask task, WorkSpec spec);
     void startWorker(const TransferTask &task, const WorkSpec &spec);
     void cleanupPartial(const TransferTask &task, const WorkSpec &spec);
     void pruneCleanupWorkers();

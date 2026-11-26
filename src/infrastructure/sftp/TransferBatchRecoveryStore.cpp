@@ -14,7 +14,7 @@ namespace ztermy::sftp
 namespace
 {
 
-constexpr int formatVersion = 1;
+constexpr int formatVersion = 2;
 constexpr qsizetype maximumDocumentBytes = qsizetype{128} * 1024 * 1024;
 
 [[nodiscard]] QString qString(const std::string &value)
@@ -99,6 +99,7 @@ constexpr qsizetype maximumDocumentBytes = qsizetype{128} * 1024 * 1024;
     return {
         {QStringLiteral("id"), qString(batch.id)},
         {QStringLiteral("endpointId"), qString(batch.endpointId)},
+        {QStringLiteral("destinationEndpointId"), qString(batch.destinationEndpointId)},
         {QStringLiteral("displayName"), qString(batch.displayName)},
         {QStringLiteral("destinationRoot"), qString(batch.destinationRoot)},
         {QStringLiteral("sourceRoots"), std::move(roots)},
@@ -158,7 +159,7 @@ template <typename Enum>
     return validTransferPlanEntry(entry) ? std::optional{std::move(entry)} : std::nullopt;
 }
 
-[[nodiscard]] std::optional<TransferBatch> parseBatch(const QJsonValue &value)
+[[nodiscard]] std::optional<TransferBatch> parseBatch(const QJsonValue &value, const int version)
 {
     if (!value.isObject())
     {
@@ -167,8 +168,9 @@ template <typename Enum>
     const QJsonObject object = value.toObject();
     const QJsonValue rootsValue = object.value(QStringLiteral("sourceRoots"));
     const QJsonValue entriesValue = object.value(QStringLiteral("entries"));
-    const auto direction = enumValue<TransferBatchDirection>(object, QStringLiteral("direction"),
-                                                             static_cast<int>(TransferBatchDirection::Download));
+    const auto direction = enumValue<TransferBatchDirection>(
+        object, QStringLiteral("direction"),
+        static_cast<int>(version == 1 ? TransferBatchDirection::Download : TransferBatchDirection::RemoteCopy));
     const auto conflictPolicy = enumValue<TransferConflictPolicy>(object, QStringLiteral("conflictPolicy"),
                                                                   static_cast<int>(TransferConflictPolicy::Skip));
     if (!rootsValue.isArray() || !entriesValue.isArray() || !direction || !conflictPolicy
@@ -180,6 +182,8 @@ template <typename Enum>
     TransferBatch batch{
         .id = utf8String(object.value(QStringLiteral("id")).toString()),
         .endpointId = utf8String(object.value(QStringLiteral("endpointId")).toString()),
+        .destinationEndpointId =
+            version >= 2 ? utf8String(object.value(QStringLiteral("destinationEndpointId")).toString()) : std::string{},
         .displayName = utf8String(object.value(QStringLiteral("displayName")).toString()),
         .destinationRoot = utf8String(object.value(QStringLiteral("destinationRoot")).toString()),
         .direction = *direction,
@@ -229,8 +233,8 @@ std::expected<std::vector<TransferBatch>, TransferBatchRecoveryError> TransferBa
         return std::unexpected(TransferBatchRecoveryError::InvalidData);
     }
     const QJsonObject root = document.object();
-    if (root.value(QStringLiteral("version")).toInt(-1) != formatVersion
-        || !root.value(QStringLiteral("batches")).isArray())
+    const int version = root.value(QStringLiteral("version")).toInt(-1);
+    if (version < 1 || version > formatVersion || !root.value(QStringLiteral("batches")).isArray())
     {
         return std::unexpected(TransferBatchRecoveryError::UnsupportedVersion);
     }
@@ -243,7 +247,7 @@ std::expected<std::vector<TransferBatch>, TransferBatchRecoveryError> TransferBa
     batches.reserve(static_cast<std::size_t>(values.size()));
     for (const auto &value : values)
     {
-        auto batch = parseBatch(value);
+        auto batch = parseBatch(value, version);
         if (!batch)
         {
             return std::unexpected(TransferBatchRecoveryError::InvalidData);

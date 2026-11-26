@@ -60,6 +60,7 @@ struct TransferPlanRequest final
 {
     std::string batchId;
     std::string endpointId;
+    std::string destinationEndpointId;
     std::string displayName;
     std::string destinationRoot;
     std::vector<std::string> sourceRoots;

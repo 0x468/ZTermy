@@ -125,6 +125,16 @@ bool validTransferTask(const TransferTask &task) noexcept
     {
         return false;
     }
+    if (task.direction == TransferDirection::RemoteCopy)
+    {
+        if (task.destinationEndpointId.empty() || containsNull(task.destinationEndpointId)
+            || (task.destinationFilenameEncoding != "utf-8" && task.destinationFilenameEncoding != "gb18030"))
+            return false;
+    }
+    else if (!task.destinationEndpointId.empty())
+    {
+        return false;
+    }
     if (containsNull(task.id) || containsNull(task.endpointId) || containsNull(task.displayName)
         || containsNull(task.sourcePath) || containsNull(task.destinationPath) || containsNull(task.errorCode))
     {

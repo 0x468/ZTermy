@@ -23,7 +23,59 @@ private slots:
     void handlesLargeDirectoryWithinBudget();
     void expandsTreeDirectoriesLazilyAndSurfacesErrors();
     void supportsConfigurableSortAndDirectoryGrouping();
+    void navigationHistoryCommitsOnlyAcceptedVisits();
+    void navigationHistoryIsBounded();
 };
+
+void SftpDirectoryModelTests::navigationHistoryCommitsOnlyAcceptedVisits()
+{
+    ztermy::sftp::SftpDirectoryModel model;
+    ztermy::sftp::SftpDirectoryModel otherPane;
+    QSignalSpy requested(&model, &ztermy::sftp::SftpDirectoryModel::historyNavigationRequested);
+    model.acceptDirectoryVisit(QStringLiteral("/home"));
+    QVERIFY(!model.canGoBack());
+    model.beginDirectoryRequest();
+    model.acceptDirectoryVisit(QStringLiteral("/var"));
+    model.beginDirectoryRequest();
+    model.acceptDirectoryVisit(QStringLiteral("/var"));
+    model.goBack();
+    QCOMPARE(requested.count(), 1);
+    QCOMPARE(requested.takeFirst().at(0).toInt(), -1);
+    QCOMPARE(model.historyTarget(-1), QStringLiteral("/home"));
+
+    model.beginDirectoryRequest(-1);
+    QVERIFY(model.canGoBack());
+    QVERIFY(!model.canGoForward());
+    model.beginDirectoryRequest(); // A refresh supersedes the pending Back request.
+    model.acceptDirectoryVisit(QStringLiteral("/var"));
+    QCOMPARE(model.historyTarget(-1), QStringLiteral("/home"));
+    model.beginDirectoryRequest(-1);
+    model.acceptDirectoryVisit(QStringLiteral("/home"));
+    QVERIFY(!model.canGoBack());
+    QCOMPARE(model.historyTarget(1), QStringLiteral("/var"));
+    model.beginDirectoryRequest();
+    model.acceptDirectoryVisit(QStringLiteral("/tmp"));
+    QVERIFY(!model.canGoForward());
+    QCOMPARE(model.historyTarget(-1), QStringLiteral("/home"));
+    QVERIFY(!otherPane.canGoBack());
+    QVERIFY(!otherPane.canGoForward());
+}
+
+void SftpDirectoryModelTests::navigationHistoryIsBounded()
+{
+    ztermy::sftp::SftpDirectoryModel model;
+    for (int index = 0; index < 70; ++index)
+        model.acceptDirectoryVisit(QStringLiteral("/folder-%1").arg(index));
+    for (int index = 68; index >= 6; --index)
+    {
+        const QString path = QStringLiteral("/folder-%1").arg(index);
+        QCOMPARE(model.historyTarget(-1), path);
+        model.beginDirectoryRequest(-1);
+        model.acceptDirectoryVisit(path);
+    }
+    QVERIFY(!model.canGoBack());
+    QCOMPARE(model.historyTarget(1), QStringLiteral("/folder-7"));
+}
 
 ztermy::sftp::DirectoryListingPtr listing()
 {

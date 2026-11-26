@@ -26,6 +26,6 @@ enum class TransferMaterializationError : std::uint8_t
 
 [[nodiscard]] std::expected<std::vector<TransferTask>, TransferMaterializationError>
 materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, std::string_view filenameEncoding,
-                         const std::stop_token &stopToken = {});
+                         const std::stop_token &stopToken = {}, std::string_view destinationEncoding = "utf-8");
 
 } // namespace ztermy::sftp

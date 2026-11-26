@@ -46,6 +46,7 @@ SidePanelSurface {
     signal importLibraryRequested
     signal exportLibraryRequested
     signal aiSettingsRequested
+    signal openFilesInWorkspaceRequested(string sessionId, string label)
     signal closeRequested
 
     Timer {
@@ -338,6 +339,15 @@ SidePanelSurface {
 
                 Item {
                     Layout.fillWidth: true
+                }
+
+                AppIconButton {
+                    objectName: "sftpOpenInWorkspace"
+                    visible: workbench.currentPage === "sftp"
+                    enabled: workbench.historySessionId.length > 0 && workbench.controller.activeSftpState === "ready"
+                    label: qsTr("Open in file workspace")
+                    iconName: "external-link"
+                    onClicked: workbench.openFilesInWorkspaceRequested(workbench.historySessionId, workbench.activeTab.title)
                 }
 
                 AppIconButton {

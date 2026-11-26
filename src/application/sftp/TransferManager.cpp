@@ -123,7 +123,24 @@ void TransferManager::shutdown() noexcept
 std::expected<void, TransferQueueError>
 TransferManager::enqueue(TransferTask task, TransferRequestProvider requestProvider, TransferExecutionOptions options)
 {
-    if (m_stopRequested || !requestProvider)
+    if (task.direction == TransferDirection::RemoteCopy)
+        return std::unexpected(TransferQueueError::InvalidTask);
+    return enqueueWork(std::move(task), {.requestProvider = std::move(requestProvider), .options = std::move(options)});
+}
+
+std::expected<void, TransferQueueError> TransferManager::enqueueRemoteCopy(TransferTask task,
+                                                                           TransferRequestProvider sourceProvider,
+                                                                           TransferRequestProvider targetProvider)
+{
+    if (task.direction != TransferDirection::RemoteCopy || !targetProvider)
+        return std::unexpected(TransferQueueError::InvalidTask);
+    return enqueueWork(std::move(task),
+                       {.requestProvider = std::move(sourceProvider), .targetProvider = std::move(targetProvider)});
+}
+
+std::expected<void, TransferQueueError> TransferManager::enqueueWork(TransferTask task, WorkSpec spec)
+{
+    if (m_stopRequested || !spec.requestProvider)
     {
         return std::unexpected(TransferQueueError::InvalidTask);
     }
@@ -133,7 +150,7 @@ TransferManager::enqueue(TransferTask task, TransferRequestProvider requestProvi
     {
         return queued;
     }
-    m_work.emplace(id, WorkSpec{.requestProvider = std::move(requestProvider), .options = std::move(options)});
+    m_work.emplace(id, std::move(spec));
     publishSnapshot();
     schedule();
     return {};
@@ -155,6 +172,7 @@ void TransferManager::enableRecovery(QString path, TransferRecoveryRequestProvid
     auto recovered = m_recoveryStore->load();
     if (!recovered)
     {
+        m_recoveryStore.reset();
         emit recoveryError(QStringLiteral("recovery-load-failed"));
         return;
     }
@@ -174,7 +192,12 @@ void TransferManager::enableRecovery(QString path, TransferRecoveryRequestProvid
         }
         const TransferTask *restoredTask = m_queue.find(id);
         Q_ASSERT(restoredTask != nullptr);
-        m_work.emplace(id, WorkSpec{.requestProvider = m_recoveryRequestProviderFactory(restoredTask->endpointId)});
+        m_work.emplace(
+            id, WorkSpec{.requestProvider = m_recoveryRequestProviderFactory(restoredTask->endpointId),
+                         .targetProvider = restoredTask->direction == TransferDirection::RemoteCopy
+                                               ? m_recoveryRequestProviderFactory(restoredTask->destinationEndpointId)
+                                               : TransferRequestProvider{},
+                         .remoteCopyRestart = restoredTask->direction == TransferDirection::RemoteCopy});
     }
     publishSnapshot();
 }
@@ -236,8 +259,9 @@ void TransferManager::resume(const QString &taskIdentifier)
 void TransferManager::retry(const QString &taskIdentifier)
 {
     const std::string id = taskId(taskIdentifier);
-    if (m_work.contains(id) && m_queue.retry(id))
+    if (const auto work = m_work.find(id); work != m_work.end() && m_queue.retry(id))
     {
+        work->second.remoteCopyRestart = true;
         publishSnapshot();
         schedule();
     }
@@ -489,18 +513,53 @@ void TransferManager::startWorker(const TransferTask &task, const WorkSpec &spec
                 return;
             }
             *client = withFilenameEncoding(std::move(*client), task.filenameEncoding);
-            auto result = executeTransfer(
-                **client, task, spec.options,
-                [this, id = task.id](const std::uint64_t transferred, const std::uint64_t total,
-                                     const std::uint64_t speed) {
-                    QMetaObject::invokeMethod(this, "deliverProgress", Qt::QueuedConnection,
-                                              Q_ARG(QString, qTaskId(id)), Q_ARG(qulonglong, transferred),
-                                              Q_ARG(qulonglong, total), Q_ARG(qulonglong, speed));
-                },
-                stopToken,
-                [context] {
+            const auto progress = [this, id = task.id](const std::uint64_t transferred, const std::uint64_t total,
+                                                       const std::uint64_t speed) {
+                QMetaObject::invokeMethod(this, "deliverProgress", Qt::QueuedConnection, Q_ARG(QString, qTaskId(id)),
+                                          Q_ARG(qulonglong, transferred), Q_ARG(qulonglong, total),
+                                          Q_ARG(qulonglong, speed));
+            };
+            TransferExecutionResult result;
+            if (task.direction == TransferDirection::RemoteCopy)
+            {
+                auto targetRequest =
+                    spec.targetProvider ? spec.targetProvider() : std::unexpected(TransferCredentialError::Unavailable);
+                if (!targetRequest)
+                {
+                    QMetaObject::invokeMethod(this, "deliverCredentialError", Qt::QueuedConnection,
+                                              Q_ARG(QString, qTaskId(task.id)),
+                                              Q_ARG(ztermy::sftp::TransferCredentialError, targetRequest.error()));
+                    return;
+                }
+                auto target = m_clientFactory(*targetRequest, callbacks, stopToken);
+                targetRequest->secret.clear();
+                if (!target)
+                {
+                    result.kind = target.error().failure == ssh::SshFailureKind::Cancelled
+                                      ? TransferExecutionResultKind::Cancelled
+                                      : TransferExecutionResultKind::Failed;
+                    result.error = TransferExecutionErrorKind::RemoteIo;
+                }
+                else
+                {
+                    *target = withFilenameEncoding(std::move(*target), task.destinationFilenameEncoding);
+                    result = executeRemoteCopy(
+                        **client, **target,
+                        {.id = task.id,
+                         .sourcePath = task.sourcePath,
+                         .destinationPath = task.destinationPath,
+                         .expectedSize = task.totalBytes == 0 ? std::nullopt : std::optional{task.totalBytes},
+                         .expectedModifiedUtcSeconds = task.sourceModifiedUtcSeconds,
+                         .restart = spec.remoteCopyRestart},
+                        spec.options, progress, stopToken);
+                }
+            }
+            else
+            {
+                result = executeTransfer(**client, task, spec.options, progress, stopToken, [context] {
                     return context->pauseRequested.load();
                 });
+            }
             QMetaObject::invokeMethod(this, "deliverResult", Qt::QueuedConnection, Q_ARG(QString, qTaskId(task.id)),
                                       Q_ARG(ztermy::sftp::TransferExecutionResult, result));
         }
@@ -518,10 +577,11 @@ void TransferManager::startWorker(const TransferTask &task, const WorkSpec &spec
 
 void TransferManager::cleanupPartial(const TransferTask &task, const WorkSpec &spec)
 {
-    const std::string destination =
-        spec.options.conflictAction == ConflictAction::Rename && !spec.options.renamedDestinationPath.empty()
-            ? spec.options.renamedDestinationPath
-            : task.destinationPath;
+    const std::string destination = task.direction != TransferDirection::RemoteCopy
+                                            && spec.options.conflictAction == ConflictAction::Rename
+                                            && !spec.options.renamedDestinationPath.empty()
+                                        ? spec.options.renamedDestinationPath
+                                        : task.destinationPath;
     if (task.direction == TransferDirection::Download)
     {
         QFile::remove(localTransferPartialPath(destination, task.id));
@@ -538,7 +598,11 @@ void TransferManager::cleanupPartial(const TransferTask &task, const WorkSpec &s
         {
             do
             {
-                auto request = input->spec.requestProvider();
+                const bool remoteCopy = input->task.direction == TransferDirection::RemoteCopy;
+                const auto &provider = remoteCopy ? input->spec.targetProvider : input->spec.requestProvider;
+                if (!provider)
+                    break;
+                auto request = provider();
                 if (!request)
                 {
                     break;
@@ -557,7 +621,8 @@ void TransferManager::cleanupPartial(const TransferTask &task, const WorkSpec &s
                 {
                     break;
                 }
-                *client = withFilenameEncoding(std::move(*client), input->task.filenameEncoding);
+                *client = withFilenameEncoding(std::move(*client), remoteCopy ? input->task.destinationFilenameEncoding
+                                                                              : input->task.filenameEncoding);
                 [[maybe_unused]] const auto removed = (*client)->removeEntry(
                     remoteTransferPartialPath(*cleanupDestination, input->task.id), false, stopToken);
             } while (false);
@@ -678,7 +743,8 @@ void TransferManager::handleResult(const std::string &id, TransferExecutionResul
         {
             if (task->status == TransferStatus::Pausing)
             {
-                [[maybe_unused]] const auto paused = m_queue.markPaused(id, result.transferredBytes);
+                [[maybe_unused]] const auto paused = m_queue.markPaused(
+                    id, task->direction == TransferDirection::RemoteCopy ? 0 : result.transferredBytes);
                 Q_ASSERT(paused.has_value());
             }
             else

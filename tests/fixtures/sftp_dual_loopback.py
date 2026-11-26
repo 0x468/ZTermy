@@ -1,0 +1,101 @@
+"""Run the real SFTP batch test against two isolated, local-only SSH servers."""
+
+import argparse
+import asyncio
+import os
+from pathlib import Path
+import tempfile
+
+import asyncssh
+
+
+class NoAtomicRenameServer(asyncssh.SFTPServer):
+    def posix_rename(self, oldpath, newpath):
+        raise asyncssh.SFTPOpUnsupported("Atomic replacement disabled by fixture")
+
+
+async def run(test: Path, scratch: Path, atomic_rename: bool) -> None:
+    source = scratch / "a"
+    target = scratch / "b"
+    project = source / "source" / "项目"
+    (project / "empty").mkdir(parents=True)
+    (target / "target").mkdir(parents=True)
+    payload = bytes(range(256)) * 2700
+    (project / "数据.bin").write_bytes(payload)
+    (source / "source" / "readme.txt").write_bytes(b"source fixture")
+    (target / "target" / "readme.txt").write_bytes(b"existing destination")
+    (target / "target" / "replace.txt").write_bytes(b"existing replacement target")
+    (target / "target" / "notes.txt").write_bytes(b"\xef\xbb\xbforiginal note\r\n")
+
+    client_key = asyncssh.generate_private_key("ssh-ed25519")
+    key_path = scratch / "fixture_client_key"
+    client_key.write_private_key(str(key_path))
+    authorized = asyncssh.import_authorized_keys(client_key.export_public_key().decode("ascii"))
+    source_key = asyncssh.generate_private_key("ssh-ed25519")
+    target_key = asyncssh.generate_private_key("ssh-ed25519")
+
+    async def listen(root, host_key, server=asyncssh.SFTPServer):
+        return await asyncssh.listen(
+            "127.0.0.1",
+            0,
+            server_host_keys=[host_key],
+            authorized_client_keys=authorized,
+            allow_pty=False,
+            sftp_factory=lambda chan: server(chan, chroot=os.fsencode(root)),
+        )
+
+    target_server = asyncssh.SFTPServer if atomic_rename else NoAtomicRenameServer
+    async with await listen(source, source_key) as left, await listen(target, target_key, target_server) as right:
+        environment = dict(
+            os.environ,
+            ZTERMY_TEST_ISOLATED_SHELLS="1",
+            ZTERMY_TEST_SFTP_DUAL_LOOPBACK="1",
+            ZTERMY_LOOPBACK_CLIENT_KEY=str(key_path),
+            ZTERMY_LOOPBACK_SOURCE_PORT=str(left.get_port()),
+            ZTERMY_LOOPBACK_TARGET_PORT=str(right.get_port()),
+            ZTERMY_LOOPBACK_SOURCE_FINGERPRINT=source_key.get_fingerprint("sha256"),
+            ZTERMY_LOOPBACK_TARGET_FINGERPRINT=target_key.get_fingerprint("sha256"),
+            ZTERMY_LOOPBACK_NO_ATOMIC_RENAME="0" if atomic_rename else "1",
+        )
+        report = scratch / "qt-test.txt"
+        process = await asyncio.create_subprocess_exec(
+            test, "copiesBetweenLoopbackSftpServers", "-o", f"{report},txt", env=environment
+        )
+        try:
+            code = await asyncio.wait_for(process.wait(), timeout=45)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise
+        if report.exists():
+            print(report.read_text(encoding="utf-8"))
+        if code:
+            raise SystemExit(code)
+
+    received = target / "target"
+    assert (received / "项目" / "数据.bin").read_bytes() == payload
+    assert (received / "项目" / "empty").is_dir()
+    assert (received / "readme.txt").read_bytes() == b"existing destination"
+    assert (received / "readme-copy.txt").read_bytes() == b"source fixture"
+    expected_replacement = b"source fixture" if atomic_rename else b"existing replacement target"
+    assert (received / "replace.txt").read_bytes() == expected_replacement
+    expected_note = "编辑后的内容\r\n".encode() if atomic_rename else b"original note\r\n"
+    assert (received / "notes.txt").read_bytes() == b"\xef\xbb\xbf" + expected_note
+    assert (project / "数据.bin").read_bytes() == payload
+    assert not list(received.rglob("*.ztermy-part-*"))
+    assert not list(received.rglob(".ztermy-edit-*"))
+    print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("test_exe", type=Path)
+    options = parser.parse_args()
+    executable = options.test_exe.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="sftp-dual-", dir=executable.parent) as scratch:
+        asyncio.run(run(executable, Path(scratch) / "supported", True))
+        asyncio.run(run(executable, Path(scratch) / "unsupported", False))
+
+
+if __name__ == "__main__":
+    main()

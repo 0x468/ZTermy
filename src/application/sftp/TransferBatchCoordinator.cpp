@@ -116,16 +116,20 @@ TransferBatchCoordinator::~TransferBatchCoordinator()
 
 std::expected<std::string, TransferBatchCoordinatorError>
 TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestProvider requestProvider,
-                                  std::string filenameEncoding)
+                                  std::string filenameEncoding, TransferRequestProvider targetProvider,
+                                  std::string targetEncoding)
 {
     TransferBatch placeholder{.id = request.batchId,
                               .endpointId = request.endpointId,
+                              .destinationEndpointId = request.destinationEndpointId,
                               .displayName = request.displayName,
                               .destinationRoot = request.destinationRoot,
                               .sourceRoots = request.sourceRoots,
                               .direction = request.direction,
                               .conflictPolicy = request.conflictPolicy};
-    if (m_stopRequested || !requestProvider || filenameEncoding.empty() || !validTransferBatch(placeholder))
+    if (m_stopRequested || !requestProvider || filenameEncoding.empty() || !validTransferBatch(placeholder)
+        || (request.direction == TransferBatchDirection::RemoteCopy
+            && (!targetProvider || (targetEncoding != "utf-8" && targetEncoding != "gb18030"))))
     {
         return std::unexpected(TransferBatchCoordinatorError::InvalidRequest);
     }
@@ -139,14 +143,16 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
     m_batches.push_back(std::move(placeholder));
     publishSnapshot();
     std::jthread planner([this, request = std::move(request), requestProvider = std::move(requestProvider),
-                          filenameEncoding = std::move(filenameEncoding)](const std::stop_token &stopToken) mutable {
+                          filenameEncoding = std::move(filenameEncoding), targetProvider = std::move(targetProvider),
+                          targetEncoding = std::move(targetEncoding)](const std::stop_token &stopToken) mutable {
         auto outcome = std::make_shared<TransferBatchPlanningOutcome>();
         outcome->batchId = request.batchId;
         outcome->requestProvider = requestProvider;
+        outcome->targetProvider = targetProvider;
         try
         {
             std::unique_ptr<SftpClient> client;
-            if (request.direction == TransferBatchDirection::Download)
+            if (request.direction != TransferBatchDirection::Upload)
             {
                 auto connection = requestProvider();
                 if (!connection)
@@ -195,9 +201,11 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
                 }
             }
 
-            if (outcome->batch && request.direction == TransferBatchDirection::Upload)
+            if (outcome->batch && request.direction != TransferBatchDirection::Download)
             {
-                auto connection = requestProvider();
+                const bool remoteCopy = request.direction == TransferBatchDirection::RemoteCopy;
+                client.reset();
+                auto connection = remoteCopy ? targetProvider() : requestProvider();
                 if (!connection)
                 {
                     outcome->errorCode = "credentials-unavailable";
@@ -217,7 +225,8 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
                     connection->secret.clear();
                     if (created)
                     {
-                        client = withFilenameEncoding(std::move(*created), filenameEncoding);
+                        client =
+                            withFilenameEncoding(std::move(*created), remoteCopy ? targetEncoding : filenameEncoding);
                     }
                     else
                     {
@@ -228,7 +237,8 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
             }
             if (outcome->batch)
             {
-                auto tasks = materializeTransferBatch(*outcome->batch, client.get(), filenameEncoding, stopToken);
+                auto tasks = materializeTransferBatch(*outcome->batch, client.get(), filenameEncoding, stopToken,
+                                                      targetEncoding);
                 if (tasks)
                 {
                     outcome->tasks = std::move(*tasks);
@@ -311,6 +321,7 @@ void TransferBatchCoordinator::enableRecovery(QString path)
     auto recovered = m_recoveryStore->load();
     if (!recovered)
     {
+        m_recoveryStore.reset();
         emit recoveryError(QStringLiteral("batch-recovery-load-failed"));
         return;
     }
@@ -450,7 +461,11 @@ void TransferBatchCoordinator::completePlanning(const TransferBatchPlanningOutco
     for (TransferTask &task : outcome->tasks)
     {
         const std::string childId = task.id;
-        if (auto queued = m_transferManager.enqueue(std::move(task), outcome->requestProvider, {}); !queued)
+        auto queued = task.direction == TransferDirection::RemoteCopy
+                          ? m_transferManager.enqueueRemoteCopy(std::move(task), outcome->requestProvider,
+                                                                outcome->targetProvider)
+                          : m_transferManager.enqueue(std::move(task), outcome->requestProvider, {});
+        if (!queued)
         {
             const auto entry = std::ranges::find(placeholder->entries, childId, &TransferPlanEntry::childTaskId);
             if (entry != placeholder->entries.end())

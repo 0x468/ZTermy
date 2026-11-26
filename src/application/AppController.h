@@ -1,6 +1,5 @@
 #pragma once
 #include "application/AppControllerResultTypes.h"
-
 #include "application/actions/ActionRegistry.h"
 #include "application/ai/AiActionToolDispatcher.h"
 #include "application/ai/AiActivityModel.h"
@@ -114,6 +113,7 @@ class AppController final : public QObject
     Q_PROPERTY(QString terminalHistoryState READ terminalHistoryState NOTIFY terminalHistoryChanged)
     Q_PROPERTY(QString terminalHistoryError READ terminalHistoryError NOTIFY terminalHistoryChanged)
     Q_PROPERTY(QObject *activeSftpDirectoryModel READ activeSftpDirectoryModel NOTIFY sftpChanged)
+    Q_PROPERTY(QObject *activeSftpPreviewSession READ activeSftpPreviewSession NOTIFY sftpChanged)
     Q_PROPERTY(QString activeSftpPath READ activeSftpPath NOTIFY sftpChanged)
     Q_PROPERTY(QString activeSftpHomePath READ activeSftpHomePath NOTIFY sftpChanged)
     Q_PROPERTY(QVariantList recentSftpPaths READ recentSftpPaths NOTIFY sftpChanged)
@@ -251,7 +251,6 @@ class AppController final : public QObject
 
 public:
     using LocalTerminalSessionFactory = std::function<std::unique_ptr<terminal::LocalTerminalSessionBackend>()>;
-
     explicit AppController(QObject *parent = nullptr);
     explicit AppController(const QString &profileStorePath, QObject *parent = nullptr);
     AppController(QString profileStorePath, QString knownHostsPath, QObject *parent = nullptr);
@@ -268,13 +267,11 @@ public:
     ~AppController() override;
     AppController(const AppController &) = delete;
     AppController &operator=(const AppController &) = delete;
-
     void attachTerminal(ui::TerminalItem *terminal);
     Q_INVOKABLE void attachTerminalViewport(const QString &paneId, QObject *viewport);
     Q_INVOKABLE void detachTerminalViewport(const QString &paneId, QObject *viewport);
     void shutdown() noexcept;
     Q_INVOKABLE void dismissStartupRecoveryNotice();
-
     [[nodiscard]] bool sshActive() const noexcept;
     [[nodiscard]] QString startupRecoveryNotice() const;
     [[nodiscard]] QString workspaceOperationMessage() const;
@@ -297,6 +294,7 @@ public:
     [[nodiscard]] QString terminalHistoryState() const;
     [[nodiscard]] QString terminalHistoryError() const;
     [[nodiscard]] QObject *activeSftpDirectoryModel() const noexcept;
+    [[nodiscard]] QObject *activeSftpPreviewSession() const noexcept;
     [[nodiscard]] QString activeSftpPath() const;
     [[nodiscard]] QString activeSftpHomePath() const;
     [[nodiscard]] QVariantList recentSftpPaths() const;
@@ -451,7 +449,11 @@ public:
     Q_INVOKABLE QVariantMap importTerminalThemeFile(const QUrl &file);
     Q_INVOKABLE bool removeTerminalTheme(const QString &id);
     [[nodiscard]] QObject *localFiles() const noexcept;
-
+    Q_INVOKABLE QObject *openSftpBrowsePane(const QString &sourceId, bool fromTerminal = false);
+    Q_INVOKABLE bool enqueueSftpWorkspaceTransfer(QObject *connection, const QStringList &localSources,
+                                                  const QString &localTarget);
+    Q_INVOKABLE bool enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path);
+    Q_INVOKABLE bool enqueueSftpWorkspaceRemoteBatch(QObject *source, QObject *target, const QStringList &paths);
     Q_INVOKABLE QString startLocalTerminal();
     [[nodiscard]] QString openLocalDirectory(const QString &directory, const QString &shellId = {});
     [[nodiscard]] bool openLaunchRequest(const config::ApplicationLaunchRequest &request);
@@ -990,7 +992,7 @@ private:
     void retireTerminalTab(std::unique_ptr<TerminalTab> tab);
     void reapClosedTerminalTabs();
     void reapStoppedSftpSession(sftp::SftpSession *session);
-    void requestSftpDirectory(TerminalTab &tab, const QString &remotePath);
+    void requestSftpDirectory(TerminalTab &tab, const QString &remotePath, int historyStep = 0);
     void applyWorkspaceState(TerminalTab &tab) const;
     void persistWorkspaceState(const TerminalTab &tab, bool recordRemotePath = false);
     void recordRecentConnection(TerminalTab &tab);

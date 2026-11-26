@@ -1,10 +1,13 @@
 #include "application/sftp/SftpClient.h"
+#include "application/sftp/SftpSession.h"
+#include "application/sftp/SftpTextEdit.h"
 #include "application/sftp/TransferBatchCoordinator.h"
 
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
@@ -28,6 +31,7 @@ struct RemoteState final
 {
     std::mutex mutex;
     std::unordered_set<std::string> directories{"/"};
+    std::unordered_set<std::string> symlinks;
     std::unordered_map<std::string, std::vector<char>> files;
 };
 
@@ -42,9 +46,25 @@ public:
         return std::string(remotePath);
     }
     std::expected<std::vector<ztermy::sftp::DirectoryEntry>, ztermy::ssh::SshTransportError>
-    listDirectory(std::string_view, const std::stop_token &) override
+    listDirectory(const std::string_view path, const std::stop_token &) override
     {
-        return std::vector<ztermy::sftp::DirectoryEntry>{};
+        using namespace ztermy::sftp;
+        std::scoped_lock lock(m_state->mutex);
+        std::vector<DirectoryEntry> entries;
+        const auto append = [&](const std::string &child, const EntryType type, const std::size_t size) {
+            if (child != path && parentRemotePath(child) == path)
+                entries.push_back({.name = child.substr(child.find_last_of('/') + 1),
+                                   .remotePath = child,
+                                   .type = type,
+                                   .size = size});
+        };
+        for (const auto &child : m_state->directories)
+            append(child, EntryType::Directory, 0);
+        for (const auto &child : m_state->symlinks)
+            append(child, EntryType::SymbolicLink, 0);
+        for (const auto &[child, bytes] : m_state->files)
+            append(child, EntryType::RegularFile, bytes.size());
+        return entries;
     }
     std::expected<std::optional<ztermy::sftp::DirectoryEntry>, ztermy::ssh::SshTransportError>
     statEntry(const std::string_view remotePath, const std::stop_token &) override
@@ -313,9 +333,60 @@ class TransferBatchCoordinatorTests final : public QObject
 
 private slots:
     void plansMaterializesAndCompletesRecursiveUpload();
+    void copiesMultipleRemoteRootsIncludingEmptyDirectories();
     void rejectsInvalidAndDuplicateBatchRequests();
     void recursivelyUploadsAndDownloadsOnRealHost();
+    void copiesBetweenLoopbackSftpServers();
 };
+
+void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirectories()
+{
+    using namespace ztermy::sftp;
+    const auto source = std::make_shared<RemoteState>();
+    source->directories.insert({"/from", "/from/project", "/from/project/empty"});
+    source->files["/from/project/data"] = {'d', 'a', 't', 'a'};
+    source->files["/from/readme"] = {'o', 'k'};
+    source->symlinks.insert("/from/project/link");
+    const auto target = std::make_shared<RemoteState>();
+    target->directories.insert("/to");
+    SftpClientFactory route = [source, target](auto &request, const auto &callbacks, const auto &stopToken) {
+        return factory(request.host == QStringLiteral("source") ? source : target)(request, callbacks, stopToken);
+    };
+    const auto endpoint = [](const QString &host) -> TransferRequestProvider {
+        return [host]() -> std::expected<ztermy::ssh::SshConnectionRequest, TransferCredentialError> {
+            return ztermy::ssh::SshConnectionRequest{.host = host};
+        };
+    };
+    TransferManager manager(1, route);
+    TransferBatchCoordinator coordinator(manager, route);
+    TransferPlanRequest request{.batchId = "dual-copy",
+                                .endpointId = "source",
+                                .destinationEndpointId = "target",
+                                .displayName = "Copy fixture",
+                                .destinationRoot = "/to",
+                                .sourceRoots = {"/from/project", "/from/readme"},
+                                .direction = TransferBatchDirection::RemoteCopy};
+    QVERIFY(coordinator.enqueue(request, endpoint(QStringLiteral("source")), "utf-8",
+                                endpoint(QStringLiteral("target")), "gb18030"));
+    QTRY_COMPARE_WITH_TIMEOUT(coordinator.snapshot()->front().status, TransferBatchStatus::Completed, 5000);
+    QCOMPARE(summarizeTransferBatch(coordinator.snapshot()->front()).skippedCount, 1U);
+    const auto tasks = manager.snapshot();
+    QCOMPARE(tasks->size(), 2U);
+    for (const auto &task : *tasks)
+    {
+        QCOMPARE(task.direction, TransferDirection::RemoteCopy);
+        QCOMPARE(task.destinationEndpointId, std::string("target"));
+        QCOMPARE(task.destinationFilenameEncoding, std::string("gb18030"));
+        QVERIFY(coordinator.ownsChildTask(task.id));
+    }
+    std::scoped_lock lock(source->mutex, target->mutex);
+    QVERIFY(!source->directories.contains("/to/project"));
+    QVERIFY(!target->directories.contains("/from/project"));
+    QVERIFY(target->directories.contains("/to/project/empty"));
+    QVERIFY(!target->files.contains("/to/project/link"));
+    QCOMPARE(target->files.at("/to/project/data"), source->files.at("/from/project/data"));
+    QCOMPARE(target->files.at("/to/readme"), source->files.at("/from/readme"));
+}
 
 void TransferBatchCoordinatorTests::plansMaterializesAndCompletesRecursiveUpload()
 {
@@ -499,6 +570,121 @@ void TransferBatchCoordinatorTests::recursivelyUploadsAndDownloadsOnRealHost()
     QCOMPARE(downloadedUnicode.readAll(), unicodePayload);
     QVERIFY(QDir(downloadRoot + QLatin1Char('/') + uniqueName + QStringLiteral("/empty")).exists());
     manager.shutdown();
+}
+
+void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
+{
+    using namespace ztermy::sftp;
+    if (qEnvironmentVariable("ZTERMY_TEST_SFTP_DUAL_LOOPBACK") != QStringLiteral("1"))
+        QSKIP("Run tests/fixtures/sftp_dual_loopback.py to start the isolated endpoints");
+
+    const auto fixtureEndpoint = [](const char *port, const char *fingerprint) {
+        return RealHostConfiguration{.host = QStringLiteral("127.0.0.1"),
+                                     .username = QStringLiteral("fixture"),
+                                     .privateKeyPath = qEnvironmentVariable("ZTERMY_LOOPBACK_CLIENT_KEY"),
+                                     .expectedFingerprint = qEnvironmentVariable(fingerprint),
+                                     .port = static_cast<std::uint16_t>(qEnvironmentVariableIntValue(port))};
+    };
+    const auto source = fixtureEndpoint("ZTERMY_LOOPBACK_SOURCE_PORT", "ZTERMY_LOOPBACK_SOURCE_FINGERPRINT");
+    const auto target = fixtureEndpoint("ZTERMY_LOOPBACK_TARGET_PORT", "ZTERMY_LOOPBACK_TARGET_FINGERPRINT");
+    QVERIFY(source.port > 1024 && target.port > 1024 && source.port != target.port);
+    QVERIFY(QFile::exists(source.privateKeyPath));
+    QVERIFY(!source.expectedFingerprint.isEmpty() && !target.expectedFingerprint.isEmpty());
+    QVERIFY(source.expectedFingerprint != target.expectedFingerprint);
+
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    const auto mismatch = std::make_shared<std::atomic_bool>(false);
+    const auto sourceFactory = realHostFactory(source.expectedFingerprint, mismatch);
+    const auto targetFactory = realHostFactory(target.expectedFingerprint, mismatch);
+    SftpClientFactory connectToPort = [port = source.port, sourceFactory,
+                                       targetFactory](auto &request, const auto &callbacks, const auto &stopToken) {
+        return (request.port == port ? sourceFactory : targetFactory)(request, callbacks, stopToken);
+    };
+    TransferManager manager(2, connectToPort);
+    TransferBatchCoordinator coordinator(manager, connectToPort);
+    QString conflictingTask;
+    connect(&manager, &TransferManager::conflictRequired, &manager,
+            [&](const QString &id, const FileConflictPtr &conflict) {
+                QCOMPARE(conflict->destinationPath, id == QStringLiteral("loopback-replace")
+                                                        ? std::string("/target/replace.txt")
+                                                        : std::string("/target/readme.txt"));
+                conflictingTask = id;
+            });
+    const auto knownHostsPath = temporary.filePath(QStringLiteral("known_hosts.json"));
+    QVERIFY(coordinator.enqueue({.batchId = "loopback-copy",
+                                 .endpointId = "loopback-source",
+                                 .destinationEndpointId = "loopback-target",
+                                 .displayName = "Loopback copy",
+                                 .destinationRoot = "/target",
+                                 .sourceRoots = {"/source/项目", "/source/readme.txt"},
+                                 .direction = TransferBatchDirection::RemoteCopy},
+                                realHostProvider(source, knownHostsPath), "utf-8",
+                                realHostProvider(target, knownHostsPath), "utf-8"));
+    QTRY_VERIFY_WITH_TIMEOUT(!conflictingTask.isEmpty(), 8000);
+    manager.resolveConflict(conflictingTask, ConflictAction::Rename, QStringLiteral("/target/readme-copy.txt"));
+    const auto status = waitForBatchTerminalStatus(coordinator, "loopback-copy", 15'000);
+    if (status != TransferBatchStatus::Completed)
+    {
+        reportBatchFailure(coordinator, "loopback-copy");
+        QFAIL("Loopback directory copy did not complete");
+    }
+    QVERIFY(!mismatch->load());
+    QCOMPARE(summarizeTransferBatch(coordinator.snapshot()->front()).regularFileCount, 2U);
+
+    conflictingTask.clear();
+    QVERIFY(manager.enqueueRemoteCopy({.id = "loopback-replace",
+                                       .endpointId = "loopback-source",
+                                       .displayName = "Replace fixture file",
+                                       .sourcePath = "/source/readme.txt",
+                                       .destinationPath = "/target/replace.txt",
+                                       .destinationEndpointId = "loopback-target",
+                                       .direction = TransferDirection::RemoteCopy},
+                                      realHostProvider(source, knownHostsPath),
+                                      realHostProvider(target, knownHostsPath)));
+    QTRY_COMPARE_WITH_TIMEOUT(conflictingTask, QStringLiteral("loopback-replace"), 8000);
+    manager.resolveConflict(conflictingTask, ConflictAction::Replace);
+    const auto replacementStatus = [&] {
+        const auto tasks = manager.snapshot();
+        return std::ranges::find(*tasks, "loopback-replace", &TransferTask::id)->status;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(
+        replacementStatus() == TransferStatus::Completed || replacementStatus() == TransferStatus::Failed, 8000);
+    QCOMPARE(replacementStatus(), qEnvironmentVariable("ZTERMY_LOOPBACK_NO_ATOMIC_RENAME") == QStringLiteral("1")
+                                      ? TransferStatus::Failed
+                                      : TransferStatus::Completed);
+
+    // Use a separate direct SFTP connection for the editor, which never starts a shell.
+    auto editRequest = realHostProvider(target, knownHostsPath)();
+    QVERIFY(editRequest);
+    auto editing = targetFactory(*editRequest, {}, {});
+    QVERIFY(editing);
+    const auto original = loadSftpText(**editing, "/target/notes.txt", {});
+    QVERIFY(original);
+    SftpSession editor(targetFactory);
+    QSignalSpy opened(&editor, &SftpSession::homeDirectoryReady);
+    QSignalSpy textReady(&editor, &SftpSession::textEditReady);
+    QSignalSpy textSaved(&editor, &SftpSession::textEditSaved);
+    QSignalSpy textFailed(&editor, &SftpSession::textEditFailed);
+    auto editorRequest = realHostProvider(target, knownHostsPath)();
+    QVERIFY(editorRequest);
+    QVERIFY(!editor.start(std::move(*editorRequest)));
+    QTRY_COMPARE(opened.size(), 1);
+    QVERIFY(editor.beginTextEdit(QStringLiteral("/target/notes.txt")));
+    QVERIFY(!editor.beginTextEdit(QStringLiteral("/target/readme.txt")));
+    QTRY_COMPARE(textReady.size(), 1);
+    QCOMPARE(textReady.takeFirst().at(0).toString(), QStringLiteral("original note\n"));
+    QVERIFY(editor.saveTextEdit(QStringLiteral("编辑后的内容\n")));
+    if (qEnvironmentVariable("ZTERMY_LOOPBACK_NO_ATOMIC_RENAME") == QStringLiteral("1"))
+        QTRY_COMPARE(textFailed.size(), 1);
+    else
+        QTRY_COMPARE(textSaved.size(), 1);
+    editor.closeTextEdit();
+    const auto latest = loadSftpText(**editing, "/target/notes.txt", {});
+    QVERIFY(latest);
+    QCOMPARE(latest->metadata.permissions, original->metadata.permissions);
+    QCOMPARE(latest->metadata.ownerId, original->metadata.ownerId);
+    QCOMPARE(latest->metadata.groupId, original->metadata.groupId);
 }
 
 QTEST_GUILESS_MAIN(TransferBatchCoordinatorTests)

@@ -34,6 +34,8 @@ struct DirectoryEntry final
     std::uint64_t size = 0;
     std::optional<std::int64_t> modifiedUtcSeconds;
     std::uint32_t permissions = 0;
+    std::optional<std::uint32_t> ownerId;
+    std::optional<std::uint32_t> groupId;
 
     bool operator==(const DirectoryEntry &) const = default;
 };
@@ -49,6 +51,7 @@ enum class TransferDirection : std::uint8_t
 {
     Upload,
     Download,
+    RemoteCopy,
 };
 
 enum class TransferStatus : std::uint8_t
@@ -72,6 +75,8 @@ struct TransferTask final
     std::string sourcePath;
     std::string destinationPath;
     std::string filenameEncoding = "utf-8";
+    std::string destinationEndpointId;
+    std::string destinationFilenameEncoding = "utf-8";
     TransferDirection direction = TransferDirection::Download;
     TransferStatus status = TransferStatus::Queued;
     std::uint64_t totalBytes = 0;

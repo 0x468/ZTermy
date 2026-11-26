@@ -1,3 +1,4 @@
+#include "application/sftp/SftpTextEdit.h"
 #include "application/sftp/TransferExecutor.h"
 
 #include <QCryptographicHash>
@@ -33,6 +34,8 @@ public:
     }
 
     std::map<std::string, std::vector<char>> files;
+    std::map<std::string, std::uint32_t> modes;
+    bool refuseReplace = false;
     std::vector<std::string> removedPaths;
 
     std::expected<std::vector<ztermy::sftp::DirectoryEntry>, ztermy::ssh::SshTransportError>
@@ -75,6 +78,9 @@ public:
             .remotePath = found->first,
             .type = ztermy::sftp::EntryType::RegularFile,
             .size = found->second.size(),
+            .permissions = modes.contains(found->first) ? modes.at(found->first) : 0644U,
+            .ownerId = 1001,
+            .groupId = 1002,
         }};
     }
 
@@ -90,11 +96,17 @@ public:
                                                                     const std::stop_token &) override
     {
         const auto source = files.find(std::string(sourcePath));
-        if (source == files.end() || (!replace && files.contains(std::string(destinationPath))))
+        if (source == files.end() || (replace && refuseReplace)
+            || (!replace && files.contains(std::string(destinationPath))))
         {
             return std::unexpected(invalidState());
         }
         files[std::string(destinationPath)] = std::move(source->second);
+        if (const auto mode = modes.find(source->first); mode != modes.end())
+        {
+            modes[std::string(destinationPath)] = mode->second;
+            modes.erase(mode);
+        }
         files.erase(source);
         return {};
     }
@@ -104,6 +116,7 @@ public:
     {
         removedPaths.emplace_back(remotePath);
         files.erase(std::string(remotePath));
+        modes.erase(std::string(remotePath));
         return {};
     }
 
@@ -132,6 +145,24 @@ public:
         m_writing = true;
         m_path = remotePath;
         m_pending.clear();
+        return {};
+    }
+
+    std::expected<void, ztermy::ssh::SshTransportError> openPrivateFile(const std::string_view path,
+                                                                        const std::stop_token &stopToken) override
+    {
+        auto opened = openFileForWrite(path, false, stopToken);
+        if (opened)
+            modes[std::string(path)] = 0600;
+        return opened;
+    }
+
+    std::expected<void, ztermy::ssh::SshTransportError>
+    setOpenFilePermissions(const ztermy::sftp::DirectoryEntry &entry, const std::stop_token &) override
+    {
+        if (!m_open || !m_writing || entry.ownerId != 1001 || entry.groupId != 1002)
+            return std::unexpected(invalidState());
+        modes[m_path] = entry.permissions & 0777;
         return {};
     }
 
@@ -269,7 +300,145 @@ private slots:
     void retryRemovesStaleTemporaryUpload();
     void pausesAndResumesDownloadFromPreservedPartial();
     void pausesAndResumesUploadFromPreservedPartial();
+    void streamsRemoteCopyAndOnlyReplacesWithPermission();
+    void cancelledRemoteCopyRemovesOnlyItsPartial();
+    void remoteCopyDoesNotReplaceDestinationCreatedDuringTransfer();
+    void savesRemoteUtf8WithoutChangingMode();
+    void refusesToOverwriteChangedRemoteText();
+    void failedAtomicTextSaveKeepsOriginal();
 };
+
+void TransferExecutorTests::savesRemoteUtf8WithoutChangingMode()
+{
+    using namespace ztermy::sftp;
+    MemorySftpClient server;
+    server.files["/fixture/notes"] = bytes("原文\r\n");
+    server.modes["/fixture/notes"] = 0640;
+    const auto loaded = loadSftpText(server, "/fixture/notes", {});
+    QVERIFY(loaded);
+    QCOMPARE(loaded->bytes, QByteArray("原文\r\n"));
+    QVERIFY(saveSftpText(server, *loaded, QByteArray("修改后\r\n"), {}));
+    QCOMPARE(server.files.at("/fixture/notes"), bytes("修改后\r\n"));
+    QCOMPARE(server.modes.at("/fixture/notes"), 0640U);
+    QCOMPARE(server.files.size(), 1U);
+    QVERIFY(server.removedPaths.empty());
+}
+
+void TransferExecutorTests::refusesToOverwriteChangedRemoteText()
+{
+    using namespace ztermy::sftp;
+    MemorySftpClient server;
+    server.files["/fixture/notes"] = bytes("old");
+    const auto loaded = loadSftpText(server, "/fixture/notes", {});
+    QVERIFY(loaded);
+    server.files["/fixture/notes"] = bytes("new");
+    const auto saved = saveSftpText(server, *loaded, QByteArray("edit"), {});
+    QVERIFY(!saved);
+    QCOMPARE(saved.error(), SftpTextEditError::Changed);
+    QCOMPARE(server.files.at("/fixture/notes"), bytes("new"));
+    QCOMPARE(server.files.size(), 1U);
+    QVERIFY(server.removedPaths.front().starts_with("/fixture/.ztermy-edit-"));
+}
+
+void TransferExecutorTests::failedAtomicTextSaveKeepsOriginal()
+{
+    using namespace ztermy::sftp;
+    MemorySftpClient server;
+    server.files["/fixture/notes"] = bytes("keep");
+    server.refuseReplace = true;
+    const auto loaded = loadSftpText(server, "/fixture/notes", {});
+    QVERIFY(loaded);
+    const auto saved = saveSftpText(server, *loaded, QByteArray(), {});
+    QVERIFY(!saved);
+    QCOMPARE(saved.error(), SftpTextEditError::RemoteIo);
+    QCOMPARE(server.files.at("/fixture/notes"), bytes("keep"));
+    QCOMPARE(server.files.size(), 1U);
+}
+
+void TransferExecutorTests::streamsRemoteCopyAndOnlyReplacesWithPermission()
+{
+    using namespace ztermy::sftp;
+    MemorySftpClient source;
+    MemorySftpClient target;
+    const RemoteCopyFile file{.id = "remote-copy",
+                              .sourcePath = "/from/file.txt",
+                              .destinationPath = "/to/file.txt",
+                              .expectedSize = 700'000};
+    const std::vector<char> payload(700'000, 'r');
+    source.files[file.sourcePath] = payload;
+    target.files[file.destinationPath] = bytes("existing");
+    const auto pending = executeRemoteCopy(source, target, file, {}, {}, {});
+    QCOMPARE(pending.kind, TransferExecutionResultKind::NeedsAttention);
+    QVERIFY(pending.conflict);
+    QCOMPARE(pending.conflict->destinationSize, 8U);
+    QCOMPARE(target.files.size(), 1U);
+    QVERIFY(target.removedPaths.empty());
+
+    const auto invalidRename = executeRemoteCopy(
+        source, target, file,
+        {.conflictAction = ConflictAction::Rename, .renamedDestinationPath = "/different/file.txt"}, {}, {});
+    QCOMPARE(invalidRename.error, std::optional{TransferExecutionErrorKind::InvalidConflictRename});
+    const auto renamed =
+        executeRemoteCopy(source, target, file,
+                          {.conflictAction = ConflictAction::Rename, .renamedDestinationPath = "/to/copy.txt"}, {}, {});
+    QCOMPARE(renamed.kind, TransferExecutionResultKind::Completed);
+    QCOMPARE(target.files.at(renamed.finalDestinationPath), payload);
+    QCOMPARE(target.files.at(file.destinationPath), bytes("existing"));
+
+    std::uint64_t lastProgress = 0;
+    const auto replaced = executeRemoteCopy(source, target, file, {.conflictAction = ConflictAction::Replace},
+                                            [&](const std::uint64_t written, const std::uint64_t total, std::uint64_t) {
+                                                lastProgress = written;
+                                                QCOMPARE(total, payload.size());
+                                                QCOMPARE(target.files.at(file.destinationPath), bytes("existing"));
+                                            },
+                                            {});
+    QCOMPARE(replaced.kind, TransferExecutionResultKind::Completed);
+    QCOMPARE(replaced.transferredBytes, payload.size());
+    QCOMPARE(lastProgress, payload.size());
+    QCOMPARE(source.files.at(file.sourcePath), payload);
+    QCOMPARE(target.files.at(file.destinationPath), payload);
+    QVERIFY(!target.files.contains(remoteTransferPartialPath(file.destinationPath, file.id)));
+}
+
+void TransferExecutorTests::cancelledRemoteCopyRemovesOnlyItsPartial()
+{
+    using namespace ztermy::sftp;
+    MemorySftpClient source;
+    MemorySftpClient target;
+    const RemoteCopyFile file{.id = "cancel-copy", .sourcePath = "/from/file", .destinationPath = "/to/file"};
+    source.files[file.sourcePath] = bytes("source");
+    target.files[file.destinationPath] = bytes("keep");
+    std::stop_source cancellation;
+    const auto result = executeRemoteCopy(
+        source, target, file, {.conflictAction = ConflictAction::Replace},
+        [&](std::uint64_t, std::uint64_t, std::uint64_t) {
+            cancellation.request_stop();
+        },
+        cancellation.get_token());
+    QCOMPARE(result.kind, TransferExecutionResultKind::Cancelled);
+    QCOMPARE(source.files.at(file.sourcePath), bytes("source"));
+    QCOMPARE(target.files.at(file.destinationPath), bytes("keep"));
+    QCOMPARE(target.files.size(), 1U);
+    QCOMPARE(target.removedPaths, (std::vector{remoteTransferPartialPath(file.destinationPath, file.id)}));
+}
+
+void TransferExecutorTests::remoteCopyDoesNotReplaceDestinationCreatedDuringTransfer()
+{
+    using namespace ztermy::sftp;
+    MemorySftpClient source;
+    MemorySftpClient target;
+    const RemoteCopyFile file{.id = "racing-copy", .sourcePath = "/from/file", .destinationPath = "/to/file"};
+    source.files[file.sourcePath] = bytes("source");
+    const auto result = executeRemoteCopy(source, target, file, {},
+                                          [&](std::uint64_t, std::uint64_t, std::uint64_t) {
+                                              target.files[file.destinationPath] = bytes("other");
+                                          },
+                                          {});
+    QCOMPARE(result.kind, TransferExecutionResultKind::Failed);
+    QCOMPARE(target.files.at(file.destinationPath), bytes("other"));
+    QCOMPARE(target.files.size(), 1U);
+}
 
 void TransferExecutorTests::reportsDownloadConflictWithoutTouchingDestination()
 {

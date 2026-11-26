@@ -169,6 +169,16 @@ public:
         auto wire = toWire(path, m_encoding);
         return wire ? m_client->openFileForWrite(*wire, replace, token) : std::unexpected(wire.error());
     }
+    std::expected<void, ssh::SshTransportError> openPrivateFile(const std::string_view path,
+                                                                const std::stop_token &token) override
+    {
+        return pathCall(path, token, &SftpClient::openPrivateFile);
+    }
+    std::expected<void, ssh::SshTransportError> setOpenFilePermissions(const DirectoryEntry &entry,
+                                                                       const std::stop_token &token) override
+    {
+        return m_client->setOpenFilePermissions(entry, token);
+    }
     std::expected<void, ssh::SshTransportError> openFileForResume(const std::string_view path,
                                                                   const std::stop_token &token) override
     {

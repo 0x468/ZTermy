@@ -43,6 +43,16 @@ public:
     openFileForRead(std::string_view remotePath, const std::stop_token &stopToken) = 0;
     [[nodiscard]] virtual std::expected<void, ssh::SshTransportError>
     openFileForWrite(std::string_view remotePath, bool replace, const std::stop_token &stopToken) = 0;
+    [[nodiscard]] virtual std::expected<void, ssh::SshTransportError> openPrivateFile(std::string_view,
+                                                                                      const std::stop_token &)
+    {
+        return std::unexpected(ssh::SshTransportError{.kind = ssh::SshTransportErrorKind::InvalidState});
+    }
+    [[nodiscard]] virtual std::expected<void, ssh::SshTransportError> setOpenFilePermissions(const DirectoryEntry &,
+                                                                                             const std::stop_token &)
+    {
+        return std::unexpected(ssh::SshTransportError{.kind = ssh::SshTransportErrorKind::InvalidState});
+    }
     [[nodiscard]] virtual std::expected<void, ssh::SshTransportError> openFileForResume(std::string_view,
                                                                                         const std::stop_token &)
     {
