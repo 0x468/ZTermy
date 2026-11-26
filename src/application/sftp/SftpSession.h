@@ -24,6 +24,8 @@
 namespace ztermy::sftp
 {
 
+struct SftpExternalWorkingCopy;
+
 enum class SftpOperationKind : std::uint8_t
 {
     ListDirectory,
@@ -70,6 +72,10 @@ public:
     Q_INVOKABLE bool beginTextEdit(const QString &path);
     Q_INVOKABLE bool saveTextEdit(const QString &text);
     Q_INVOKABLE void closeTextEdit();
+    Q_INVOKABLE bool beginExternalEdit(const QString &path);
+    Q_INVOKABLE bool launchExternalEdit(bool chooseApplication);
+    Q_INVOKABLE bool uploadExternalEdit();
+    Q_INVOKABLE void closeExternalEdit();
     Q_INVOKABLE bool setEntryMode(const QString &remotePath, int mode);
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
 
@@ -91,6 +97,9 @@ signals:
     void textEditReady(const QString &text);
     void textEditSaved();
     void textEditFailed(const QString &reason);
+    void externalEditReady(const QString &localPath);
+    void externalEditSaved();
+    void externalEditFailed(const QString &reason);
     void runningChanged(bool running);
     void workerFinishedChanged();
     void homeDirectoryReady(const QString &remotePath);
@@ -206,6 +215,7 @@ private:
         QString localPath;
         std::variant<std::string, SftpExternalSnapshot> operation;
         SftpExternalCompletion completion;
+        std::shared_ptr<SftpExternalWorkingCopy> workingCopy;
     };
     using Command =
         std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand, CreateFileCommand,
@@ -248,6 +258,10 @@ private:
     quint64 m_textEditId = 0;
     quint64 m_textSaveId = 0;
     SftpTextSnapshotPtr m_textEdit;
+    quint64 m_externalEditId = 0;
+    bool m_externalEditSaving = false;
+    std::shared_ptr<SftpExternalWorkingCopy> m_externalWorkingCopy;
+    std::optional<SftpExternalSnapshot> m_externalSnapshot;
 
     SftpClientFactory m_clientFactory;
     std::string m_filenameEncoding = "utf-8";

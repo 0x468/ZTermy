@@ -564,6 +564,7 @@ Item {
         property int entryMode: 0
         property var sourceConnection: null
         property var copyPaths: []
+        readonly property bool canOpenExternal: pane.status === "Ready" && entryType === "file" && !!sourceConnection && sourceConnection === pane.connection
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")
             enabled: pane.status === "Ready" && entryMenu.entryType === "file"
@@ -573,6 +574,20 @@ Item {
             text: qsTranslate("SftpTextEditDialog", "Edit remote text")
             enabled: pane.status === "Ready" && entryMenu.entryType === "file"
             onTriggered: editorDialog.present(entryMenu.entryPath, entryMenu.entryName)
+        }
+        AppMenuItem {
+            objectName: "sftpWorkspaceExternalOpen"
+            text: qsTranslate("SftpSidebarEntryActions", "Open in default app")
+            visible: entryMenu.entryType === "file"
+            enabled: entryMenu.canOpenExternal
+            onTriggered: externalDialog.present(entryMenu.entryPath, entryMenu.entryName, false)
+        }
+        AppMenuItem {
+            objectName: "sftpWorkspaceExternalChoose"
+            text: qsTranslate("SftpSidebarEntryActions", "Open with…")
+            visible: entryMenu.entryType === "file"
+            enabled: entryMenu.canOpenExternal
+            onTriggered: externalDialog.present(entryMenu.entryPath, entryMenu.entryName, true)
         }
         AppMenuItem {
             objectName: "sftpWorkspaceCopyEntry"
@@ -643,6 +658,12 @@ Item {
 
     SftpTextEditDialog {
         id: editorDialog
+
+        session: previewDialog.session
+    }
+
+    SftpExternalEditDialog {
+        id: externalDialog
 
         session: previewDialog.session
     }

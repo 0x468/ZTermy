@@ -43,6 +43,12 @@ TestCase {
             selectedCount = selectedPaths().length;
         }
 
+        function clearSelection() {
+            for (let row = 1; row < count; ++row)
+                setProperty(row, "selected", false);
+            selectedCount = 0;
+        }
+
         function selectRange(first, last, clear) {
             const low = Math.min(first, last);
             const high = Math.max(first, last);
@@ -128,6 +134,30 @@ TestCase {
                 anchor
             };
             return true;
+        }
+    }
+
+    QtObject {
+        id: externalSession
+
+        property string lastPath: ""
+        property var lastChoice: null
+        property int closes: 0
+        signal externalEditReady(string path)
+        signal externalEditFailed(string reason)
+        signal externalEditSaved
+        signal runningChanged(bool running)
+
+        function beginExternalEdit(path) {
+            lastPath = path;
+            return true;
+        }
+        function launchExternalEdit(choose) {
+            lastChoice = choose;
+            return true;
+        }
+        function closeExternalEdit() {
+            ++closes;
         }
     }
 
@@ -279,6 +309,67 @@ TestCase {
         sidebar.visible = false;
         sidebarBackend.activeSftpPreviewSession = null;
         remote.visible = true;
+    }
+
+    function test_externalOpenUsesBothRemoteContextMenus() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        try {
+            exerciseExternalOpenMenus();
+        } finally {
+            sidebarBackend.activeSftpPreviewSession = null;
+            mockConnection.previewSession = null;
+            sidebar.visible = false;
+            remote.visible = true;
+        }
+    }
+
+    function exerciseExternalOpenMenus() {
+        mockConnection.previewSession = externalSession;
+        const workspaceMenu = findChild(remote, "sftpWorkspaceEntryMenu");
+        mouseClick(rowAt(1), 60, 15, Qt.RightButton);
+        tryCompare(workspaceMenu, "visible", true);
+        const openWith = findChild(remote, "sftpWorkspaceExternalChoose");
+        verify(openWith.enabled);
+        workspaceMenu.close();
+        tryCompare(workspaceMenu, "visible", false);
+        openWith.triggered();
+        compare(externalSession.lastPath, "/fixture/a");
+        externalSession.externalEditReady("C:/fixture/local.txt");
+        compare(externalSession.lastChoice, true);
+        tryVerify(() => {
+            if (externalSession.closes < 1)
+                keyClick(Qt.Key_Escape);
+            return externalSession.closes === 1;
+        });
+        mockConnection.previewSession = null;
+
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = externalSession;
+        const list = findChild(sidebar, "sftpFileList");
+        const sidebarMenu = findChild(sidebar, "sftpSidebarEntryMenu");
+        tryVerify(() => !!list.itemAtIndex(3));
+        tryVerify(() => {
+            if (!sidebarMenu.visible)
+                mouseClick(list.itemAtIndex(3), 60, 15, Qt.RightButton);
+            return sidebarMenu.visible;
+        });
+        const openDefault = findChild(sidebar, "sftpSidebarExternalOpen");
+        verify(openDefault.enabled);
+        sidebarMenu.close();
+        tryCompare(sidebarMenu, "visible", false);
+        openDefault.triggered();
+        compare(externalSession.lastPath, "/fixture/c");
+        externalSession.externalEditReady("C:/fixture/local.txt");
+        compare(externalSession.lastChoice, false);
+        tryVerify(() => {
+            if (externalSession.closes < 2)
+                keyClick(Qt.Key_Escape);
+            return externalSession.closes === 2;
+        });
+        // The close request has run, but the modal intentionally shields
+        // other panes until its exit transition completes.
+        wait(Motion.exit + 50);
     }
 
     function test_externalDropUsesRemoteFolderRowsAndEmptySidebar() {

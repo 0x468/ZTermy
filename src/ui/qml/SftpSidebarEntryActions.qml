@@ -20,6 +20,7 @@ Item {
         menu.filePath = entry.remotePath;
         menu.fileName = entry.name;
         menu.fileIsDirectory = entry.entryType === "directory";
+        menu.regularFile = entry.entryType === "file";
         menu.fileSize = entry.size;
         menu.fileModified = entry.modifiedUtcSeconds;
         menu.fileMode = entry.permissions ?? 0;
@@ -39,6 +40,7 @@ Item {
         property string filePath: ""
         property string fileName: ""
         property bool fileIsDirectory: false
+        property bool regularFile: false
         property var fileSize: 0
         property var fileModified: -1
         property int fileMode: 0
@@ -69,6 +71,22 @@ Item {
             visible: !menu.fileIsDirectory
             enabled: menu.sourceAvailable && menu.origin.session === editorDialog.session
             onTriggered: editorDialog.present(menu.filePath, menu.fileName)
+        }
+
+        AppMenuItem {
+            objectName: "sftpSidebarExternalOpen"
+            text: qsTr("Open in default app")
+            visible: menu.regularFile
+            enabled: menu.sourceAvailable && menu.origin?.session === externalDialog.session
+            onTriggered: externalDialog.present(menu.filePath, menu.fileName, false)
+        }
+
+        AppMenuItem {
+            objectName: "sftpSidebarExternalChoose"
+            text: qsTr("Open with…")
+            visible: menu.regularFile
+            enabled: menu.sourceAvailable && menu.origin?.session === externalDialog.session
+            onTriggered: externalDialog.present(menu.filePath, menu.fileName, true)
         }
 
         AppMenuItem {
@@ -103,6 +121,12 @@ Item {
 
     SftpTextEditDialog {
         id: editorDialog
+
+        session: actions.session
+    }
+
+    SftpExternalEditDialog {
+        id: externalDialog
 
         session: actions.session
     }

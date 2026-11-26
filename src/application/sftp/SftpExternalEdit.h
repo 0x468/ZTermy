@@ -15,6 +15,7 @@ enum class SftpExternalEditError : std::uint8_t
     LocalIo,
     RemoteIo,
     Cancelled,
+    Blocked,
 };
 
 struct SftpExternalSnapshot final

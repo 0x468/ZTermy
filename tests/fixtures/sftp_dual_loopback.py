@@ -31,6 +31,7 @@ async def run(
     (target / "target" / "notes.txt").write_bytes(b"\xef\xbb\xbforiginal note\r\n")
     binary = bytes(range(256)) * 384
     (target / "target" / "external.bin").write_bytes(binary)
+    (target / "target" / "blocked.exe").write_bytes(b"fixture only; not executable")
     (target / "target" / "mode.txt").write_bytes(b"mode fixture")
     (target / "target" / "mode-link").write_bytes(b"link fixture")
     (target / "occupied.txt").write_bytes(b"existing parent file")

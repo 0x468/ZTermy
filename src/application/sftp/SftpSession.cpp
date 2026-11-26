@@ -67,6 +67,7 @@ void SftpSession::setFilenameEncoding(QString encoding)
 std::error_code SftpSession::start(ssh::SshConnectionRequest request)
 {
     stop();
+    closeExternalEdit();
     if (!ssh::validSshConnectionRequest(request))
     {
         request.secret.clear();
@@ -766,6 +767,7 @@ void SftpSession::deliverRunning(const bool running)
     {
         closeTextEdit();
         m_textSaveId = 0;
+        closeExternalEdit();
     }
     emit runningChanged(running);
 }

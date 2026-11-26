@@ -827,6 +827,8 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/SftpExternalEdit.h
     src/application/sftp/SftpSession.cpp
     src/application/sftp/SftpSessionExternalEdit.cpp
+    src/platform/windows/WindowsExternalDocument.cpp
+    src/platform/windows/WindowsExternalDocument.h
     src/application/sftp/SftpSessionTextEdit.cpp
     src/application/sftp/SftpSession.h
     src/application/sftp/SftpTextEdit.cpp
@@ -887,6 +889,8 @@ target_link_libraries(ztermy_sftp_session
         ztermy_ssh_connection
         ztermy_ssh_transport
         Qt6::Core
+    PRIVATE
+        shell32 shlwapi ole32 uuid user32
 )
 target_link_libraries(ztermy_ssh_session
     PUBLIC
@@ -1390,6 +1394,10 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpTextEditDialog.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpExternalEditDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpExternalEditDialog.qml
+)
+set_source_files_properties(
     src/ui/qml/ShortcutSettings.qml
     PROPERTIES QT_RESOURCE_ALIAS ShortcutSettings.qml
 )
@@ -1657,6 +1665,7 @@ qt_add_qml_module(ztermy
         src/ui/qml/SftpEntryNamePopup.qml
         src/ui/qml/SftpTextPreviewDialog.qml
         src/ui/qml/SftpTextEditDialog.qml
+        src/ui/qml/SftpExternalEditDialog.qml
         src/ui/qml/ShortcutSettings.qml
         src/ui/qml/SideNavigationItem.qml
         src/ui/qml/StatePanel.qml

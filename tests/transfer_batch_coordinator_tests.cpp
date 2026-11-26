@@ -806,6 +806,29 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
         QVERIFY(!conflict);
         QCOMPARE(conflict.error(), SftpExternalEditError::Changed);
     }
+
+    QSignalSpy externalReady(&editor, &SftpSession::externalEditReady);
+    QSignalSpy externalError(&editor, &SftpSession::externalEditFailed);
+    QVERIFY(editor.beginExternalEdit(QStringLiteral("/target/notes.txt")));
+    QTRY_VERIFY(!externalReady.isEmpty() || !externalError.isEmpty());
+    QVERIFY2(externalError.isEmpty(), qPrintable(externalError.value(0).value(0).toString()));
+    QCOMPARE(externalReady.size(), 1);
+    const QFileInfo prepared(externalReady.value(0).value(0).toString());
+    QCOMPARE(prepared.fileName(), QStringLiteral("working-copy.txt"));
+    QVERIFY(prepared.dir().dirName().startsWith(QStringLiteral("ztermy-sftp-")));
+    const auto removePrepared = qScopeGuard([&] {
+        QFile::remove(prepared.absoluteFilePath());
+        QDir().rmdir(prepared.absolutePath());
+    });
+    QVERIFY(prepared.isFile());
+    editor.closeExternalEdit();
+    QVERIFY(QFile::exists(prepared.absoluteFilePath()));
+    QVERIFY(!editor.uploadExternalEdit());
+
+    QVERIFY(editor.beginExternalEdit(QStringLiteral("/target/blocked.exe")));
+    QTRY_COMPARE(externalError.size(), 1);
+    QCOMPARE(externalError.value(0).value(0).toString(), QStringLiteral("blocked"));
+    QCOMPARE(externalReady.size(), 1);
 }
 
 QTEST_GUILESS_MAIN(TransferBatchCoordinatorTests)
