@@ -94,6 +94,9 @@ TestCase {
         property var lastTransferLocal: null
         property var lastTransferRemote: null
         property var lastTransferPaths: []
+        property var lastLocalSource: null
+        property var lastLocalTarget: null
+        property var lastLocalPaths: []
         property var lastCopySource: null
         property var lastCopyTarget: null
         property string lastCopyPath: ""
@@ -128,6 +131,12 @@ TestCase {
             lastTransferRemote = connection;
             lastTransferLocal = local;
             lastTransferPaths = sources;
+            return true;
+        }
+        function enqueueSftpWorkspaceLocalCopy(source, target, paths) {
+            lastLocalSource = source;
+            lastLocalTarget = target;
+            lastLocalPaths = paths;
             return true;
         }
         function enqueueSftpWorkspaceRemoteCopy(source, target, path) {
@@ -269,6 +278,55 @@ TestCase {
         keyClick(Qt.Key_Escape);
         compare(rightPath.activeFocus, false);
         choose(rightPicker, 0);
+    }
+
+    function test_localCopyButtonsUseTheOtherActivePane() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const left = findChild(workspace, "sftpWorkspaceLeftSide");
+        const right = findChild(workspace, "sftpWorkspaceRightSide");
+        const rightPicker = findChild(right.activePage, "sftpSavedHostPicker");
+        choose(rightPicker, rightPicker.indexOfValue("@local"));
+        leftLocal.entries = [
+            {
+                name: "fixture.txt",
+                path: leftLocal.path + "/fixture.txt",
+                directory: false,
+                size: 7
+            }
+        ];
+        rightLocal.entries = [
+            {
+                name: "Folder",
+                path: rightLocal.path + "/Folder",
+                directory: true,
+                size: 0
+            }
+        ];
+        const closeRows = () => {
+            leftLocal.entries = [];
+            rightLocal.entries = [];
+            choose(rightPicker, 0);
+        };
+        const clickCopy = page => {
+            const address = findChild(page, "sftpWorkspaceLocalPath");
+            let button;
+            tryVerify(() => {
+                button = findChild(page, "sftpCopyLocalToOtherPane");
+                return button?.visible && button.mapToItem(workspace, 0, 0).y > address.mapToItem(workspace, 0, address.height).y;
+            });
+            mouseClick(button);
+        };
+
+        clickCopy(left.activePage);
+        compare(backend.lastLocalSource, leftLocal);
+        compare(backend.lastLocalTarget, rightLocal);
+        compare(backend.lastLocalPaths, [leftLocal.path + "/fixture.txt"]);
+
+        clickCopy(right.activePage);
+        compare(backend.lastLocalSource, rightLocal);
+        compare(backend.lastLocalTarget, leftLocal);
+        compare(backend.lastLocalPaths, [rightLocal.path + "/Folder"]);
+        closeRows();
     }
 
     function test_sshSelectionDoesNotActivateTerminal() {

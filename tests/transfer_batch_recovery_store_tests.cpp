@@ -51,6 +51,7 @@ private slots:
     void excludesTerminalBatchHistory();
     void rejectsUnsupportedDocument();
     void migratesVersionOneAndPersistsSecondEndpoint();
+    void migratesVersionTwoAndRestoresLocalBatch();
 };
 
 void TransferBatchRecoveryStoreTests::migratesVersionOneAndPersistsSecondEndpoint()
@@ -80,8 +81,46 @@ void TransferBatchRecoveryStoreTests::migratesVersionOneAndPersistsSecondEndpoin
     restored->push_back(copy);
     QVERIFY(store.save(*restored));
     QVERIFY(file.open(QIODevice::ReadOnly));
-    QCOMPARE(QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("version")).toInt(), 2);
+    QCOMPARE(QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("version")).toInt(), 3);
     QCOMPARE(store.load().value(), *restored);
+}
+
+void TransferBatchRecoveryStoreTests::migratesVersionTwoAndRestoresLocalBatch()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("batches.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray versionTwo =
+        R"json({"version":2,"batches":[{"id":"old","endpointId":"source","destinationEndpointId":"target","displayName":"Remote copy","destinationRoot":"/to","sourceRoots":["/from"],"entries":[],"direction":2,"conflictPolicy":0,"applyConflictPolicyToRemaining":false}]})json";
+    QCOMPARE(file.write(versionTwo), versionTwo.size());
+    file.close();
+    TransferBatchRecoveryStore store(path);
+    auto restored = store.load();
+    QVERIFY(restored.has_value());
+    QCOMPARE(restored->size(), 1U);
+    QCOMPARE(restored->front().direction, TransferBatchDirection::RemoteCopy);
+    QCOMPARE(restored->front().endpointId, std::string("source"));
+    QCOMPARE(restored->front().destinationEndpointId, std::string("target"));
+    auto local = batch(TransferBatchStatus::Running);
+    local.direction = TransferBatchDirection::LocalCopy;
+    local.endpointId.clear();
+    local.sourceRoots = {"C:/source/workspace"};
+    local.entries.at(0).sourcePath = "C:/source/workspace";
+    local.entries.at(1).sourcePath = "C:/source/workspace/readme.txt";
+    restored->push_back(local);
+    QVERIFY(store.save(*restored));
+    const auto upgraded = store.load();
+    QVERIFY(upgraded.has_value());
+    QCOMPARE(upgraded->size(), 2U);
+    QCOMPARE(upgraded->front(), restored->front());
+    QCOMPARE(upgraded->back().direction, TransferBatchDirection::LocalCopy);
+    QCOMPARE(upgraded->back().status, TransferBatchStatus::Interrupted);
+    QCOMPARE(upgraded->back().sourceRoots, local.sourceRoots);
+    QCOMPARE(upgraded->back().entries.at(1).transferredBytes, 0U);
+    QVERIFY(upgraded->back().endpointId.empty());
 }
 
 void TransferBatchRecoveryStoreTests::roundTripsRecoverableBatchAsInterrupted()

@@ -35,6 +35,19 @@ namespace
     {
         return std::unexpected(TransferMaterializationError::InvalidDestination);
     }
+    if (batch.direction == TransferBatchDirection::LocalCopy)
+    {
+        QString parent =
+            entry.kind == TransferPlanEntryKind::Directory ? destination : QFileInfo(destination).absolutePath();
+        // The root was chosen explicitly; do not follow additional links while merging its descendants.
+        while (parent.size() > rootPath.size())
+        {
+            const QFileInfo info(parent);
+            if (info.isSymbolicLink() || info.isJunction())
+                return std::unexpected(TransferMaterializationError::InvalidDestination);
+            parent = info.absolutePath();
+        }
+    }
     return utf8String(destination);
 }
 
@@ -98,7 +111,8 @@ std::expected<std::vector<TransferTask>, TransferMaterializationError>
 materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const std::string_view filenameEncoding,
                          const std::stop_token &stopToken, const std::string_view destinationEncoding)
 {
-    const bool remoteDestinationRequired = batch.direction != TransferBatchDirection::Download;
+    const bool localCopy = batch.direction == TransferBatchDirection::LocalCopy;
+    const bool remoteDestinationRequired = batch.direction != TransferBatchDirection::Download && !localCopy;
     const bool remoteCopy = batch.direction == TransferBatchDirection::RemoteCopy;
     if (!validTransferBatch(batch) || batch.status != TransferBatchStatus::Ready || filenameEncoding.empty()
         || (remoteDestinationRequired && remoteClient == nullptr)
@@ -153,7 +167,8 @@ materializeTransferBatch(TransferBatch &batch, SftpClient *remoteClient, const s
                                      .filenameEncoding = std::string(filenameEncoding),
                                      .destinationEndpointId = batch.destinationEndpointId,
                                      .destinationFilenameEncoding = std::string(destinationEncoding),
-                                     .direction = remoteCopy                  ? TransferDirection::RemoteCopy
+                                     .direction = localCopy                   ? TransferDirection::LocalCopy
+                                                  : remoteCopy                ? TransferDirection::RemoteCopy
                                                   : remoteDestinationRequired ? TransferDirection::Upload
                                                                               : TransferDirection::Download,
                                      .totalBytes = entry.totalBytes,

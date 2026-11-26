@@ -8,6 +8,7 @@
 
 #include <QByteArray>
 #include <QDir>
+#include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
@@ -225,6 +226,7 @@ private slots:
     void cancelsActiveFileReads();
     void independentBrowsePanesOwnNavigationAndTrust();
     void workspaceTransfersUseThePaneAndDirectorySelectedAtEnqueue();
+    void workspaceLocalCopyKeepsTheDestinationAfterPaneNavigation();
     void workspaceRemoteCopyKeepsBothEndpointsAndPaths();
     void independentPaneMutationsStayInTheCurrentDirectory();
     void independentPanePresentationSurvivesRefreshWithoutAffectingAnotherPane();
@@ -380,6 +382,44 @@ void SftpSessionTests::workspaceTransfersUseThePaneAndDirectorySelectedAtEnqueue
     QCOMPARE(upload.value(QStringLiteral("destinationRoot")).toString(), QStringLiteral("/initial"));
     QCOMPARE(upload.value(QStringLiteral("sourceRoots")).toStringList(), QStringList{uploadRoot});
     QCOMPARE(controller.terminalTabs(), terminalTabs);
+}
+
+void SftpSessionTests::workspaceLocalCopyKeepsTheDestinationAfterPaneNavigation()
+{
+    using LocalBrowser = ztermy::workbench::LocalFileBrowserController;
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const QString source = fixture.filePath(QStringLiteral("source"));
+    const QString target = fixture.filePath(QStringLiteral("target"));
+    const QString later = fixture.filePath(QStringLiteral("later"));
+    for (const QString &folder : {source, target, later})
+        QVERIFY(QDir().mkpath(folder));
+    QFile input(source + QStringLiteral("/file.txt"));
+    QVERIFY(input.open(QIODevice::WriteOnly));
+    QCOMPARE(input.write("fixture"), qint64{7});
+    input.close();
+    ztermy::AppController controller(fixture.filePath(QStringLiteral("hosts.json")));
+    QObject owner;
+    auto *left = qobject_cast<LocalBrowser *>(controller.createSftpLocalPane(&owner));
+    auto *right = qobject_cast<LocalBrowser *>(controller.createSftpLocalPane(&owner));
+    QVERIFY(left && right);
+    left->navigate(source);
+    right->navigate(target);
+    QTRY_VERIFY(!left->busy() && !right->busy());
+    QVERIFY(!controller.enqueueSftpWorkspaceLocalCopy(left, right, {later + QStringLiteral("/outside")}));
+    QVERIFY(controller.enqueueSftpWorkspaceLocalCopy(left, right, {input.fileName()}));
+    left->navigate(later);
+    right->navigate(later);
+    QTRY_COMPARE(controller.transferBatches().size(), 1);
+    QTRY_COMPARE(controller.transferBatches().front().toMap().value(QStringLiteral("status")).toString(),
+                 QStringLiteral("completed"));
+    const auto batch = controller.transferBatches().front().toMap();
+    QCOMPARE(batch.value(QStringLiteral("direction")).toString(), QStringLiteral("local-copy"));
+    QCOMPARE(batch.value(QStringLiteral("destinationRoot")).toString(), target);
+    QFile copied(target + QStringLiteral("/file.txt"));
+    QVERIFY(copied.open(QIODevice::ReadOnly));
+    QCOMPARE(copied.readAll(), QByteArrayLiteral("fixture"));
+    QVERIFY(!QFile::exists(later + QStringLiteral("/file.txt")));
 }
 
 void SftpSessionTests::workspaceRemoteCopyKeepsBothEndpointsAndPaths()

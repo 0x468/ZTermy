@@ -452,6 +452,7 @@ public:
     Q_INVOKABLE QObject *openSftpBrowsePane(const QString &sourceId, bool fromTerminal = false);
     Q_INVOKABLE bool enqueueSftpWorkspaceTransfer(QObject *connection, QObject *localBrowser,
                                                   const QStringList &localSources);
+    Q_INVOKABLE bool enqueueSftpWorkspaceLocalCopy(QObject *source, QObject *target, const QStringList &paths);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteBatch(QObject *source, QObject *target, const QStringList &paths);
     Q_INVOKABLE QString startLocalTerminal();

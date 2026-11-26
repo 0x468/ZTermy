@@ -14,7 +14,7 @@ namespace ztermy::sftp
 namespace
 {
 
-constexpr int formatVersion = 2;
+constexpr int formatVersion = 3;
 constexpr qsizetype maximumDocumentBytes = qsizetype{128} * 1024 * 1024;
 
 [[nodiscard]] QString qString(const std::string &value)
@@ -168,9 +168,11 @@ template <typename Enum>
     const QJsonObject object = value.toObject();
     const QJsonValue rootsValue = object.value(QStringLiteral("sourceRoots"));
     const QJsonValue entriesValue = object.value(QStringLiteral("entries"));
-    const auto direction = enumValue<TransferBatchDirection>(
-        object, QStringLiteral("direction"),
-        static_cast<int>(version == 1 ? TransferBatchDirection::Download : TransferBatchDirection::RemoteCopy));
+    const auto direction =
+        enumValue<TransferBatchDirection>(object, QStringLiteral("direction"),
+                                          static_cast<int>(version >= 3   ? TransferBatchDirection::LocalCopy
+                                                           : version == 2 ? TransferBatchDirection::RemoteCopy
+                                                                          : TransferBatchDirection::Download));
     const auto conflictPolicy = enumValue<TransferConflictPolicy>(object, QStringLiteral("conflictPolicy"),
                                                                   static_cast<int>(TransferConflictPolicy::Skip));
     if (!rootsValue.isArray() || !entriesValue.isArray() || !direction || !conflictPolicy
@@ -206,6 +208,9 @@ template <typename Enum>
         {
             return std::nullopt;
         }
+        if (batch.direction == TransferBatchDirection::LocalCopy
+            && entry->status == TransferPlanEntryStatus::Interrupted)
+            entry->transferredBytes = 0;
         batch.entries.push_back(std::move(*entry));
     }
     return validTransferBatch(batch) ? std::optional{std::move(batch)} : std::nullopt;

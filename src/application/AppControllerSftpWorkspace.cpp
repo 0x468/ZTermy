@@ -23,6 +23,18 @@ sftp::SftpBrowsePane *readyPane(QObject *object, const QObject *owner)
     auto *pane = qobject_cast<sftp::SftpBrowsePane *>(object);
     return pane && pane->parent() == owner && pane->state() == sftp::SftpBrowsePane::State::Ready ? pane : nullptr;
 }
+
+const workbench::LocalFileBrowserController *readyLocalPane(QObject *object)
+{
+    const auto *pane = qobject_cast<workbench::LocalFileBrowserController *>(object);
+    return pane && !pane->busy() && pane->error().isEmpty() && QDir::isAbsolutePath(pane->path()) ? pane : nullptr;
+}
+
+bool directLocalChild(const QString &directory, const QString &path)
+{
+    return QDir::isAbsolutePath(path) && !path.contains(QChar::Null)
+           && QFileInfo(QDir::cleanPath(path)).absolutePath() == directory;
+}
 } // namespace
 
 QVariantList AppController::sftpTerminalSources() const
@@ -49,12 +61,10 @@ bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, QObject *l
                                                  const QStringList &localSources)
 {
     auto *pane = readyPane(connection, this);
-    const auto *local = qobject_cast<workbench::LocalFileBrowserController *>(localBrowser);
-    if (!pane || !local || local->busy() || !local->error().isEmpty() || !m_transferBatchCoordinator)
+    const auto *local = readyLocalPane(localBrowser);
+    if (!pane || !local || !m_transferBatchCoordinator)
         return false;
     const QString localDirectory = local->path();
-    if (!QDir::isAbsolutePath(localDirectory))
-        return false;
 
     const auto &endpoint = pane->transferEndpoint();
     if (endpoint.profileId.isEmpty() || !endpoint.requestProvider)
@@ -74,8 +84,7 @@ bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, QObject *l
     {
         if (uploading)
         {
-            if (!QDir::isAbsolutePath(path) || path.contains(QChar::Null)
-                || QFileInfo(QDir::cleanPath(path)).absolutePath() != localDirectory)
+            if (!directLocalChild(localDirectory, path))
                 return false;
             roots.push_back(utf8String(path));
         }
@@ -101,6 +110,35 @@ bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, QObject *l
     return m_transferBatchCoordinator
         ->enqueue(std::move(request), endpoint.requestProvider, utf8String(endpoint.filenameEncoding))
         .has_value();
+}
+
+bool AppController::enqueueSftpWorkspaceLocalCopy(QObject *source, QObject *target, const QStringList &paths)
+{
+    const auto *from = readyLocalPane(source);
+    const auto *to = readyLocalPane(target);
+    if (!from || !to || !m_transferBatchCoordinator || paths.isEmpty()
+        || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
+        return false;
+    const QString sourceDirectory = from->path();
+    const QString targetDirectory = to->path();
+    if (sourceDirectory == targetDirectory)
+        return false;
+    std::vector<std::string> roots;
+    roots.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString &path : paths)
+    {
+        if (!directLocalChild(sourceDirectory, path))
+            return false;
+        roots.push_back(utf8String(path));
+    }
+    sftp::TransferPlanRequest request{
+        .batchId = utf8String(QUuid::createUuid().toString(QUuid::WithoutBraces)),
+        .displayName = utf8String(tr("Copy %1 items").arg(paths.size())),
+        .destinationRoot = utf8String(targetDirectory),
+        .sourceRoots = std::move(roots),
+        .direction = sftp::TransferBatchDirection::LocalCopy,
+    };
+    return m_transferBatchCoordinator->enqueue(std::move(request), {}, "utf-8").has_value();
 }
 
 bool AppController::enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path)

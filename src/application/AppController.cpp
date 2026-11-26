@@ -2221,6 +2221,9 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
     {
         return QCoreApplication::translate("AppController", "The source or destination is no longer valid.");
     }
+    if (code == QStringLiteral("local-copy-target"))
+        return QCoreApplication::translate("AppController",
+                                           "Choose a different destination. A folder cannot be copied into itself.");
     if (code == QStringLiteral("credential-cancelled") || code == QStringLiteral("cancelled"))
     {
         return QCoreApplication::translate("AppController", "Authentication was cancelled.");
@@ -2257,7 +2260,6 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
 
 [[nodiscard]] QVariantMap transferBatchValue(const ztermy::sftp::TransferBatch &batch)
 {
-    using ztermy::sftp::TransferBatchDirection;
     const ztermy::sftp::TransferBatchSummary summary = ztermy::sftp::summarizeTransferBatch(batch);
     QStringList roots;
     roots.reserve(static_cast<qsizetype>(batch.sourceRoots.size()));
@@ -2272,10 +2274,8 @@ credentialKind(const ztermy::ssh::SshAuthenticationMethod authentication) noexce
         {QStringLiteral("displayName"), utf8QString(batch.displayName)},
         {QStringLiteral("sourceRoots"), roots},
         {QStringLiteral("destinationRoot"), utf8QString(batch.destinationRoot)},
-        {QStringLiteral("direction"), batch.direction == TransferBatchDirection::RemoteCopy
-                                          ? QStringLiteral("remote-copy")
-                                      : batch.direction == TransferBatchDirection::Download ? QStringLiteral("download")
-                                                                                            : QStringLiteral("upload")},
+        {QStringLiteral("direction"),
+         QString::fromLatin1(ztermy::sftp::transferBatchDirectionToken(batch.direction).data())},
         {QStringLiteral("status"), transferBatchStatusToken(batch.status)},
         {QStringLiteral("entryCount"), QVariant::fromValue<qulonglong>(summary.entryCount)},
         {QStringLiteral("directoryCount"), QVariant::fromValue<qulonglong>(summary.directoryCount)},

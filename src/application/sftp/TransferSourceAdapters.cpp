@@ -28,7 +28,7 @@ namespace
 [[nodiscard]] TransferSourceNode localNode(const QFileInfo &info)
 {
     EntryType type = EntryType::Other;
-    if (info.isSymLink())
+    if (info.isSymLink() || info.isJunction())
     {
         type = EntryType::SymbolicLink;
     }

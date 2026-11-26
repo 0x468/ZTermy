@@ -9,8 +9,10 @@ Rectangle {
 
     required property var fileBrowser
     property bool canUpload: false
+    property bool canCopyLocally: false
     signal insertRequested(string path)
     signal uploadRequested(string path)
+    signal copyRequested(string path)
 
     function focusPath() {
         pathField.forceActiveFocus(Qt.ShortcutFocusReason);
@@ -88,6 +90,8 @@ Rectangle {
                 border.color: Theme.border
 
                 RowLayout {
+                    id: rowContents
+
                     anchors.fill: parent
                     anchors.leftMargin: 10
                     anchors.rightMargin: 8
@@ -123,26 +127,40 @@ Rectangle {
                         }
                     }
 
-                    ActionButton {
-                        text: pane.canUpload ? qsTranslate("SftpBrowser", "Upload") : qsTr("Insert")
-                        visible: pane.canUpload || !fileRow.modelData.directory
-                        accessibleName: pane.canUpload ? text : qsTr("Insert local file path")
-                        onClicked: {
-                            if (pane.canUpload)
-                                pane.uploadRequested(fileRow.modelData.path);
-                            else
-                                pane.insertRequested(fileRow.modelData.path);
-                        }
-                    }
+                    RowLayout {
+                        id: fileActions
 
-                    ActionButton {
-                        text: fileRow.modelData.directory ? qsTr("Open") : qsTr("System open")
-                        accessibleName: fileRow.modelData.directory ? qsTr("Open local directory") : qsTr("Open local file with the system")
-                        onClicked: {
-                            if (fileRow.modelData.directory)
-                                pane.fileBrowser.navigate(fileRow.modelData.path);
-                            else
-                                pane.fileBrowser.openPath(fileRow.modelData.path);
+                        spacing: 8
+
+                        ActionButton {
+                            text: pane.canUpload ? qsTranslate("SftpBrowser", "Upload") : qsTr("Insert")
+                            visible: !pane.canCopyLocally && (pane.canUpload || !fileRow.modelData.directory)
+                            accessibleName: pane.canUpload ? text : qsTr("Insert local file path")
+                            onClicked: {
+                                if (pane.canUpload)
+                                    pane.uploadRequested(fileRow.modelData.path);
+                                else
+                                    pane.insertRequested(fileRow.modelData.path);
+                            }
+                        }
+
+                        AppIconButton {
+                            objectName: "sftpCopyLocalToOtherPane"
+                            visible: pane.canCopyLocally
+                            label: qsTranslate("SftpWorkspaceRemotePane", "Copy to other pane")
+                            iconName: "copy"
+                            onClicked: pane.copyRequested(fileRow.modelData.path)
+                        }
+
+                        ActionButton {
+                            text: fileRow.modelData.directory ? qsTr("Open") : qsTr("System open")
+                            accessibleName: fileRow.modelData.directory ? qsTr("Open local directory") : qsTr("Open local file with the system")
+                            onClicked: {
+                                if (fileRow.modelData.directory)
+                                    pane.fileBrowser.navigate(fileRow.modelData.path);
+                                else
+                                    pane.fileBrowser.openPath(fileRow.modelData.path);
+                            }
                         }
                     }
                 }
@@ -150,7 +168,7 @@ Rectangle {
                 KeyboardAction {
                     id: rowAction
                     anchors.fill: parent
-                    anchors.rightMargin: 170
+                    anchors.rightMargin: fileRow.width - rowContents.x - fileActions.x
                     accessibleName: fileRow.modelData.name
                     onActivated: {
                         if (fileRow.modelData.directory)

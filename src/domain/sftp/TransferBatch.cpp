@@ -124,16 +124,34 @@ bool validTransferPlanEntry(const TransferPlanEntry &entry) noexcept
     return true;
 }
 
+std::string_view transferBatchDirectionToken(const TransferBatchDirection direction) noexcept
+{
+    switch (direction)
+    {
+        case TransferBatchDirection::Upload:
+            return "upload";
+        case TransferBatchDirection::Download:
+            return "download";
+        case TransferBatchDirection::RemoteCopy:
+            return "remote-copy";
+        case TransferBatchDirection::LocalCopy:
+            return "local-copy";
+    }
+    return {};
+}
+
 bool validTransferBatch(const TransferBatch &batch)
 {
     if (batch.direction == TransferBatchDirection::RemoteCopy ? !validIdentifier(batch.destinationEndpointId)
                                                               : !batch.destinationEndpointId.empty())
         return false;
-    if (!validIdentifier(batch.id) || !validIdentifier(batch.endpointId) || batch.displayName.empty()
-        || batch.displayName.size() > 512 || containsNull(batch.displayName) || !validRootPath(batch.destinationRoot)
-        || batch.sourceRoots.empty() || batch.sourceRoots.size() > maximumTransferSourceRoots
-        || batch.entries.size() > maximumTransferPlanEntries || containsNull(batch.discoveryErrorCode)
-        || batch.discoveryErrorCode.size() > 256)
+    if (!validIdentifier(batch.id) || transferBatchDirectionToken(batch.direction).empty()
+        || (batch.direction == TransferBatchDirection::LocalCopy ? !batch.endpointId.empty()
+                                                                 : !validIdentifier(batch.endpointId))
+        || batch.displayName.empty() || batch.displayName.size() > 512 || containsNull(batch.displayName)
+        || !validRootPath(batch.destinationRoot) || batch.sourceRoots.empty()
+        || batch.sourceRoots.size() > maximumTransferSourceRoots || batch.entries.size() > maximumTransferPlanEntries
+        || containsNull(batch.discoveryErrorCode) || batch.discoveryErrorCode.size() > 256)
     {
         return false;
     }

@@ -1939,48 +1939,53 @@
         <translation>源或目标已不再有效。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2226"/>
+        <location filename="../src/application/AppController.cpp" line="2225"/>
+        <source>Choose a different destination. A folder cannot be copied into itself.</source>
+        <translation>请选择其他目标。不能将文件夹复制到自身内部。</translation>
+    </message>
+    <message>
+        <location filename="../src/application/AppController.cpp" line="2229"/>
         <source>Authentication was cancelled.</source>
         <translation>身份验证已取消。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2230"/>
+        <location filename="../src/application/AppController.cpp" line="2233"/>
         <source>The transfer worker could not start. Retry the transfer.</source>
         <translation>无法启动传输工作线程。请重试传输。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2233"/>
+        <location filename="../src/application/AppController.cpp" line="2236"/>
         <source>The transfer failed. Review the paths and connection, then retry.</source>
         <translation>传输失败。请检查路径和连接后重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2303"/>
+        <location filename="../src/application/AppController.cpp" line="2300"/>
         <source>Enter a username before @.</source>
         <translation>请在 @ 前输入用户名。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2305"/>
+        <location filename="../src/application/AppController.cpp" line="2302"/>
         <source>Enter a host after @.</source>
         <translation>请在 @ 后输入主机。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2307"/>
+        <location filename="../src/application/AppController.cpp" line="2304"/>
         <source>Port must be a number from 1 to 65535.</source>
         <translation>端口必须是 1 到 65535 之间的数字。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2309"/>
+        <location filename="../src/application/AppController.cpp" line="2306"/>
         <source>Wrap an IPv6 host in brackets, for example user@[::1]:22.</source>
         <translation>请用方括号包住 IPv6 主机，例如 user@[::1]:22。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2312"/>
-        <location filename="../src/application/AppController.cpp" line="2314"/>
+        <location filename="../src/application/AppController.cpp" line="2309"/>
+        <location filename="../src/application/AppController.cpp" line="2311"/>
         <source>Use user@host or user@host:port.</source>
         <translation>请使用 user@host 或 user@host:port。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4739"/>
+        <location filename="../src/application/AppController.cpp" line="4736"/>
         <source>Waiting to reconnect to the SSH host...</source>
         <translation>正在等待重新连接 SSH 主机...</translation>
     </message>
@@ -3461,77 +3466,77 @@
 <context>
     <name>LocalFilesPane</name>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="33"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="35"/>
         <source>Up</source>
         <translation>上一级</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="35"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="37"/>
         <source>Open parent local directory</source>
         <translation>打开上一级本地目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="46"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="48"/>
         <source>Local directory path</source>
         <translation>本地目录路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="57"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="59"/>
         <source>Refresh</source>
         <translation>刷新</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="59"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="61"/>
         <source>Refresh local directory</source>
         <translation>刷新本地目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="118"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="122"/>
         <source>Directory</source>
         <translation>目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="118"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="122"/>
         <source>%1 bytes</source>
         <translation>%1 字节</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="127"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="136"/>
         <source>Insert</source>
         <translation>插入</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="129"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="138"/>
         <source>Insert local file path</source>
         <translation>插入本地文件路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="139"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="156"/>
         <source>Open</source>
         <translation>打开</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="139"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="156"/>
         <source>System open</source>
         <translation>用系统打开</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="140"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="157"/>
         <source>Open local directory</source>
         <translation>打开本地目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="140"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="157"/>
         <source>Open local file with the system</source>
         <translation>使用系统应用打开本地文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="171"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="189"/>
         <source>This directory is empty</source>
         <translation>此目录为空</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="172"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="190"/>
         <source>Navigate to another local folder or refresh the listing.</source>
         <translation>转到其他本地文件夹或刷新列表。</translation>
     </message>
@@ -7552,7 +7557,7 @@
         <translation>刷新</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="127"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="136"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="290"/>
         <source>Upload</source>
         <translation>上传</translation>
@@ -7966,51 +7971,51 @@
 <context>
     <name>SftpWorkspacePane</name>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="396"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="406"/>
         <source>New file tab</source>
         <translation>新建文件标签页</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="385"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="395"/>
         <source>Close file tab</source>
         <translation>关闭文件标签页</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="196"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="201"/>
         <source>Left file endpoint</source>
         <translation>左侧文件端点</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="196"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="201"/>
         <source>Right file endpoint</source>
         <translation>右侧文件端点</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="70"/>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="173"/>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="197"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="75"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="178"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="202"/>
         <source>Local files</source>
         <translation>本地文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="197"/>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="268"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="202"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="278"/>
         <source>Select a file endpoint</source>
         <translation>选择文件来源</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="173"/>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="431"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="178"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="441"/>
         <source>SFTP files</source>
         <translation>SFTP 文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="443"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="453"/>
         <source>Browse hosts</source>
         <translation>浏览主机</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="157"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="162"/>
         <source>Disconnect</source>
         <translation>断开</translation>
     </message>
@@ -8023,6 +8028,7 @@
         <translation>将选中项复制到另一栏</translation>
     </message>
     <message>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="150"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="446"/>
         <source>Copy to other pane</source>
         <translation>复制到另一栏</translation>
@@ -8175,81 +8181,81 @@
 <context>
     <name>SshTerminalSession</name>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2327"/>
+        <location filename="../src/application/AppController.cpp" line="2324"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="90"/>
         <source>SSH host name resolution failed</source>
         <translation>SSH 主机名解析失败</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2329"/>
+        <location filename="../src/application/AppController.cpp" line="2326"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="92"/>
         <source>SSH connection was refused</source>
         <translation>SSH 连接被拒绝</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2331"/>
+        <location filename="../src/application/AppController.cpp" line="2328"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="94"/>
         <source>SSH operation timed out</source>
         <translation>SSH 操作超时</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2333"/>
+        <location filename="../src/application/AppController.cpp" line="2330"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="96"/>
         <source>SSH transport failed</source>
         <translation>SSH 传输失败</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2335"/>
+        <location filename="../src/application/AppController.cpp" line="2332"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="98"/>
         <source>SSH host key changed</source>
         <translation>SSH 主机密钥已更改</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2337"/>
+        <location filename="../src/application/AppController.cpp" line="2334"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="100"/>
         <source>SSH host key could not be verified</source>
         <translation>无法验证 SSH 主机密钥</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2339"/>
+        <location filename="../src/application/AppController.cpp" line="2336"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="102"/>
         <source>SSH authentication was rejected</source>
         <translation>SSH 身份验证被拒绝</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2341"/>
+        <location filename="../src/application/AppController.cpp" line="2338"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="104"/>
         <source>SSH authentication method is unavailable</source>
         <translation>SSH 身份验证方式不可用</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2343"/>
+        <location filename="../src/application/AppController.cpp" line="2340"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="106"/>
         <source>SSH terminal channel could not be opened</source>
         <translation>无法打开 SSH 终端通道</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2345"/>
+        <location filename="../src/application/AppController.cpp" line="2342"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="108"/>
         <source>SSH remote host closed the connection</source>
         <translation>SSH 远程主机关闭了连接</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2347"/>
+        <location filename="../src/application/AppController.cpp" line="2344"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="110"/>
         <source>SSH connection cancelled</source>
         <translation>SSH 连接已取消</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2349"/>
+        <location filename="../src/application/AppController.cpp" line="2346"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="112"/>
         <source>SSH protocol error</source>
         <translation>SSH 协议错误</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2322"/>
-        <location filename="../src/application/AppController.cpp" line="2351"/>
-        <location filename="../src/application/AppController.cpp" line="2382"/>
+        <location filename="../src/application/AppController.cpp" line="2319"/>
+        <location filename="../src/application/AppController.cpp" line="2348"/>
+        <location filename="../src/application/AppController.cpp" line="2379"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="114"/>
         <source>SSH connection failed</source>
         <translation>SSH 连接失败</translation>
@@ -9678,221 +9684,221 @@ Click to unpin · Double-click pins the whole window</source>
         <translation>%1 小时 %2 分</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="136"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="151"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="140"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="155"/>
         <source>File transfers</source>
         <translation>文件传输</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="168"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="172"/>
         <source>Pause all transfers</source>
         <translation>暂停全部传输</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="178"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="182"/>
         <source>Pause all</source>
         <translation>全部暂停</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="192"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="196"/>
         <source>Resume all transfers</source>
         <translation>继续全部传输</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="202"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="206"/>
         <source>Resume all</source>
         <translation>全部继续</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="216"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="220"/>
         <source>Cancel all transfers</source>
         <translation>取消全部传输</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="226"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="230"/>
         <source>Cancel all</source>
         <translation>全部取消</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/qml/TransferCenter.qml" line="231"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="235"/>
         <source>%n active</source>
         <translation>
             <numerusform>%n 个活动任务</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="246"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="258"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="250"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="262"/>
         <source>Clear finished transfers</source>
         <translation>清除已完成传输</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="266"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="270"/>
         <source>Batches</source>
         <translation>批次</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="306"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="509"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="310"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="513"/>
         <source>%1, %2</source>
         <translation>%1，%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="360"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="370"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="364"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="374"/>
         <source>Pause batch</source>
         <translation>暂停批次</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="380"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="390"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="384"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="394"/>
         <source>Resume batch</source>
         <translation>继续批次</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="400"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="410"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="404"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="414"/>
         <source>Retry batch</source>
         <translation>重试批次</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="420"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="430"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="424"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="434"/>
         <source>Cancel batch</source>
         <translation>取消批次</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="440"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="450"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="444"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="454"/>
         <source>Remove batch</source>
         <translation>移除批次</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="466"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="470"/>
         <source>Files</source>
         <translation>文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="561"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="565"/>
         <source>Transfer progress</source>
         <translation>传输进度</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="575"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="579"/>
         <source>Pause %1</source>
         <translation>暂停 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="585"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="589"/>
         <source>Pause</source>
         <translation>暂停</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="599"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="603"/>
         <source>Resume %1</source>
         <translation>继续 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="609"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="613"/>
         <source>Resume</source>
         <translation>继续</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="624"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="628"/>
         <source>Retry %1</source>
         <translation>重试 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="636"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="640"/>
         <source>Retry</source>
         <translation>重试</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="653"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="657"/>
         <source>Cancel %1</source>
         <translation>取消 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="665"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="838"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="669"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="842"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="680"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="684"/>
         <source>Remove %1 from transfer history</source>
         <translation>从传输历史中移除 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="692"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="696"/>
         <source>Remove</source>
         <translation>移除</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="706"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="710"/>
         <source>Copy target path for %1</source>
         <translation>复制 %1 的目标路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="716"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="720"/>
         <source>Copy target path</source>
         <translation>复制目标路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="730"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="734"/>
         <source>Open target folder for %1</source>
         <translation>打开 %1 的目标文件夹</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="740"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="744"/>
         <source>Open target folder</source>
         <translation>打开目标文件夹</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="768"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="772"/>
         <source>No file transfers</source>
         <translation>暂无文件传输</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="769"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="773"/>
         <source>Uploads and downloads from SFTP will appear here.</source>
         <translation>SFTP 上传和下载任务会显示在此处。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="794"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="798"/>
         <source>File already exists</source>
         <translation>文件已存在</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="805"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="809"/>
         <source>Choose how to handle the existing destination:
 %1</source>
         <translation>选择如何处理已存在的目标：
 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="816"/>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="817"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="820"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="821"/>
         <source>Renamed destination path</source>
         <translation>重命名后的目标路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="824"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="828"/>
         <source>Apply Skip or Replace to remaining files in this batch</source>
         <translation>将“跳过”或“替换”应用到此批次的剩余文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="834"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="838"/>
         <source>Skip</source>
         <translation>跳过</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="845"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="849"/>
         <source>Rename</source>
         <translation>重命名</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/TransferCenter.qml" line="850"/>
+        <location filename="../src/ui/qml/TransferCenter.qml" line="854"/>
         <source>Replace</source>
         <translation>替换</translation>
     </message>
@@ -10876,237 +10882,237 @@ Click to unpin · Double-click pins the whole window</source>
         <translation>终端通知 — %1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4946"/>
-        <location filename="../src/application/AppController.cpp" line="7724"/>
+        <location filename="../src/application/AppController.cpp" line="4943"/>
+        <location filename="../src/application/AppController.cpp" line="7722"/>
         <source>The maximum of 32 terminal tabs is already open</source>
         <translation>已达到最多 32 个终端标签页的限制</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4974"/>
-        <location filename="../src/application/AppController.cpp" line="5513"/>
+        <location filename="../src/application/AppController.cpp" line="4971"/>
+        <location filename="../src/application/AppController.cpp" line="5510"/>
         <source>Starting local terminal...</source>
         <translation>正在启动本地终端…</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="5065"/>
-        <location filename="../src/application/AppController.cpp" line="5571"/>
+        <location filename="../src/application/AppController.cpp" line="5062"/>
+        <location filename="../src/application/AppController.cpp" line="5568"/>
         <source>Unable to start local terminal: %1</source>
         <translation>无法启动本地终端：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="5493"/>
+        <location filename="../src/application/AppController.cpp" line="5490"/>
         <source>SSH pane duplicated; reconnecting...</source>
         <translation>SSH 窗格已复制；正在重新连接...</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6028"/>
+        <location filename="../src/application/AppController.cpp" line="6025"/>
         <source>Session log could not be started.</source>
         <translation>无法启动会话日志。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6357"/>
-        <location filename="../src/application/AppController.cpp" line="6420"/>
+        <location filename="../src/application/AppController.cpp" line="6354"/>
+        <location filename="../src/application/AppController.cpp" line="6417"/>
         <source>The script definition is invalid.</source>
         <translation>脚本定义无效。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6379"/>
+        <location filename="../src/application/AppController.cpp" line="6376"/>
         <source>The script contains an invalid variable.</source>
         <translation>脚本包含无效变量。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6408"/>
+        <location filename="../src/application/AppController.cpp" line="6405"/>
         <source>The script contains an invalid step.</source>
         <translation>脚本包含无效步骤。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6429"/>
+        <location filename="../src/application/AppController.cpp" line="6426"/>
         <source>The script library has reached its 256 item limit.</source>
         <translation>脚本库已达到 256 项上限。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6439"/>
-        <location filename="../src/application/AppController.cpp" line="6575"/>
-        <location filename="../src/application/AppController.cpp" line="6601"/>
-        <location filename="../src/application/AppController.cpp" line="6628"/>
+        <location filename="../src/application/AppController.cpp" line="6436"/>
+        <location filename="../src/application/AppController.cpp" line="6572"/>
+        <location filename="../src/application/AppController.cpp" line="6598"/>
+        <location filename="../src/application/AppController.cpp" line="6625"/>
         <source>The script no longer exists.</source>
         <translation>该脚本已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6447"/>
-        <location filename="../src/application/AppController.cpp" line="6585"/>
+        <location filename="../src/application/AppController.cpp" line="6444"/>
+        <location filename="../src/application/AppController.cpp" line="6582"/>
         <source>The script could not be saved.</source>
         <translation>无法保存脚本。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6495"/>
+        <location filename="../src/application/AppController.cpp" line="6492"/>
         <source>Choose a running target terminal for the script.</source>
         <translation>请为脚本选择一个正在运行的目标终端。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6507"/>
+        <location filename="../src/application/AppController.cpp" line="6504"/>
         <source>Fill every required script variable with a valid value.</source>
         <translation>请为每个必填脚本变量填写有效值。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6514"/>
+        <location filename="../src/application/AppController.cpp" line="6511"/>
         <source>A script is already running in this terminal.</source>
         <translation>此终端中已有脚本正在运行。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6515"/>
+        <location filename="../src/application/AppController.cpp" line="6512"/>
         <source>The script could not be started.</source>
         <translation>无法启动脚本。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6549"/>
+        <location filename="../src/application/AppController.cpp" line="6546"/>
         <source>Enter a name and command, then choose a valid shell scope.</source>
         <translation>请输入名称和命令，然后选择有效的 Shell 适用范围。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6660"/>
-        <location filename="../src/application/AppController.cpp" line="6674"/>
-        <location filename="../src/application/AppController.cpp" line="6682"/>
+        <location filename="../src/application/AppController.cpp" line="6657"/>
+        <location filename="../src/application/AppController.cpp" line="6671"/>
+        <location filename="../src/application/AppController.cpp" line="6679"/>
         <source>The script library could not be imported.</source>
         <translation>无法导入脚本库。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6608"/>
+        <location filename="../src/application/AppController.cpp" line="6605"/>
         <source>The script could not be deleted.</source>
         <translation>无法删除脚本。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3227"/>
+        <location filename="../src/application/AppController.cpp" line="3224"/>
         <source>This session</source>
         <translation>本次会话</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3230"/>
+        <location filename="../src/application/AppController.cpp" line="3227"/>
         <source>Shell history file</source>
         <translation>Shell 历史文件</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3256"/>
+        <location filename="../src/application/AppController.cpp" line="3253"/>
         <source>Connect to %1@%2</source>
         <translation>连接到 %1@%2</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3259"/>
+        <location filename="../src/application/AppController.cpp" line="3256"/>
         <source>Hosts</source>
         <translation>主机</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3275"/>
+        <location filename="../src/application/AppController.cpp" line="3272"/>
         <source>Command snippets</source>
         <translation>命令片段</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3293"/>
+        <location filename="../src/application/AppController.cpp" line="3290"/>
         <source>Command history</source>
         <translation>命令历史</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3800"/>
+        <location filename="../src/application/AppController.cpp" line="3797"/>
         <source>Copy selection</source>
         <translation>复制选区</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3805"/>
+        <location filename="../src/application/AppController.cpp" line="3802"/>
         <source>Attach selection to AI</source>
         <translation>将选区附加到 AI</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3810"/>
+        <location filename="../src/application/AppController.cpp" line="3807"/>
         <source>Search selection</source>
         <translation>搜索选区</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3815"/>
+        <location filename="../src/application/AppController.cpp" line="3812"/>
         <source>Highlight selection</source>
         <translation>高亮选区</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3820"/>
+        <location filename="../src/application/AppController.cpp" line="3817"/>
         <source>Remove selection highlight</source>
         <translation>取消选区高亮</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3916"/>
+        <location filename="../src/application/AppController.cpp" line="3913"/>
         <source>Currently %1</source>
         <translation>当前为 %1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3916"/>
+        <location filename="../src/application/AppController.cpp" line="3913"/>
         <source>No supported shell found</source>
         <translation>未找到受支持的 Shell</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3924"/>
+        <location filename="../src/application/AppController.cpp" line="3921"/>
         <source>Not installed</source>
         <translation>未安装</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4255"/>
+        <location filename="../src/application/AppController.cpp" line="4252"/>
         <source>Retry the response. If it fails again, review the provider settings.</source>
         <translation>重试回复；若仍然失败，请检查供应商设置。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4269"/>
+        <location filename="../src/application/AppController.cpp" line="4266"/>
         <source>Check the connection and retry this response.</source>
         <translation>检查网络连接后重试此回复。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4274"/>
+        <location filename="../src/application/AppController.cpp" line="4271"/>
         <source>Sign in with ChatGPT again in AI settings, then retry this response.</source>
         <translation>请在 AI 设置中重新登录 ChatGPT，然后重试此回答。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4275"/>
+        <location filename="../src/application/AppController.cpp" line="4272"/>
         <source>Update the API key in AI settings, then retry this response.</source>
         <translation>在 AI 设置中更新 API 密钥，然后重试此回复。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4280"/>
+        <location filename="../src/application/AppController.cpp" line="4277"/>
         <source>The provider asked ztermy to wait about %1 seconds before retrying.</source>
         <translation>提供商要求 ztermy 等待约 %1 秒后再重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4283"/>
+        <location filename="../src/application/AppController.cpp" line="4280"/>
         <source>Wait a moment and retry, or switch the provider or model in AI settings.</source>
         <translation>稍候重试，或在 AI 设置中切换供应商或模型。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4287"/>
+        <location filename="../src/application/AppController.cpp" line="4284"/>
         <source>Switch the provider or model, or update the provider quota before retrying.</source>
         <translation>切换供应商或模型，或更新供应商配额后重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4291"/>
+        <location filename="../src/application/AppController.cpp" line="4288"/>
         <source>Check the endpoint, model, and provider settings before retrying.</source>
         <translation>检查端点、模型和供应商设置后重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4295"/>
+        <location filename="../src/application/AppController.cpp" line="4292"/>
         <source>The provider is temporarily unavailable. Retry in a moment.</source>
         <translation>供应商暂时不可用，请稍后重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4299"/>
+        <location filename="../src/application/AppController.cpp" line="4296"/>
         <source>The response was stopped. Retry when ready.</source>
         <translation>回复已停止，可在准备好后重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4303"/>
+        <location filename="../src/application/AppController.cpp" line="4300"/>
         <source>Check endpoint compatibility in AI settings, or retry the response.</source>
         <translation>在 AI 设置中检查端点兼容性，或重试此回复。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4307"/>
+        <location filename="../src/application/AppController.cpp" line="4304"/>
         <source>Start a new conversation or send a shorter request with less attached context.</source>
         <translation>新建对话，或减少附加上下文后发送更短的请求。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4492"/>
+        <location filename="../src/application/AppController.cpp" line="4489"/>
         <source>MCP tool: %1
 Server: %2
 
@@ -11119,92 +11125,92 @@ Arguments (untrusted):
 %3</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4506"/>
+        <location filename="../src/application/AppController.cpp" line="4503"/>
         <source>MCP tools run in an external process and their descriptions and results are untrusted.</source>
         <translation>MCP 工具在外部进程中运行，其描述和结果均不受信任。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4530"/>
+        <location filename="../src/application/AppController.cpp" line="4527"/>
         <source>Send Ctrl+C to tracked command %1</source>
         <translation>向跟踪的命令 %1 发送 Ctrl+C</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4537"/>
+        <location filename="../src/application/AppController.cpp" line="4534"/>
         <source>Save runbook: %1</source>
         <translation>保存运行手册：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4559"/>
+        <location filename="../src/application/AppController.cpp" line="4556"/>
         <source>Upload with SFTP</source>
         <translation>通过 SFTP 上传</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4559"/>
+        <location filename="../src/application/AppController.cpp" line="4556"/>
         <source>Download with SFTP</source>
         <translation>通过 SFTP 下载</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4963"/>
+        <location filename="../src/application/AppController.cpp" line="4960"/>
         <source>No supported local shell is available</source>
         <translation>没有可用的受支持本地 Shell</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="5598"/>
+        <location filename="../src/application/AppController.cpp" line="5595"/>
         <source>Retrying restored terminal...</source>
         <translation>正在重试恢复终端...</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="5609"/>
+        <location filename="../src/application/AppController.cpp" line="5606"/>
         <source>The restore quarantine state could not be saved.</source>
         <translation>无法保存恢复隔离状态。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6308"/>
+        <location filename="../src/application/AppController.cpp" line="6305"/>
         <source>Stop and review a non-empty recording before saving it as a script.</source>
         <translation>请停止并检查非空录制，再将其保存为脚本。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6325"/>
+        <location filename="../src/application/AppController.cpp" line="6322"/>
         <source>The recording does not contain any command actions.</source>
         <translation>录制中不包含任何命令操作。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6645"/>
+        <location filename="../src/application/AppController.cpp" line="6642"/>
         <source>The script order could not be saved.</source>
         <translation>无法保存脚本顺序。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6687"/>
+        <location filename="../src/application/AppController.cpp" line="6684"/>
         <source>The imported script library exceeds the 256 item limit.</source>
         <translation>导入的脚本库超过 256 项上限。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6711"/>
+        <location filename="../src/application/AppController.cpp" line="6708"/>
         <source>The imported script library could not be saved.</source>
         <translation>无法保存导入的脚本库。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6726"/>
+        <location filename="../src/application/AppController.cpp" line="6723"/>
         <source>The workspace could not be exported.</source>
         <translation>无法导出工作区。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6730"/>
+        <location filename="../src/application/AppController.cpp" line="6727"/>
         <source>Workspace exported.</source>
         <translation>工作区已导出。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6739"/>
+        <location filename="../src/application/AppController.cpp" line="6736"/>
         <source>Close open terminal tabs before importing a workspace.</source>
         <translation>导入工作区前请关闭已打开的终端标签。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6748"/>
+        <location filename="../src/application/AppController.cpp" line="6745"/>
         <source>The workspace file is invalid or could not be imported.</source>
         <translation>工作区文件无效或无法导入。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6754"/>
+        <location filename="../src/application/AppController.cpp" line="6751"/>
         <source>Workspace imported.</source>
         <translation>工作区已导入。</translation>
     </message>
@@ -11231,385 +11237,386 @@ Arguments (untrusted):
         </translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6767"/>
+        <location filename="../src/application/AppController.cpp" line="6764"/>
         <source>The script library could not be exported.</source>
         <translation>无法导出脚本库。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6795"/>
+        <location filename="../src/application/AppController.cpp" line="6792"/>
         <source>Connect the SSH terminal before reading remote history.</source>
         <translation>请先连接 SSH 终端，再读取远程历史记录。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="166"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="136"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="204"/>
         <source>Copy %1 items</source>
         <translation>复制 %1 个项目</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7276"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="92"/>
+        <location filename="../src/application/AppController.cpp" line="7273"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="101"/>
         <source>Upload %1 items</source>
         <translation>上传 %1 个项目</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7317"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="92"/>
+        <location filename="../src/application/AppController.cpp" line="7314"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="101"/>
         <source>Download %1 items</source>
         <translation>下载 %1 个项目</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7584"/>
+        <location filename="../src/application/AppController.cpp" line="7582"/>
         <source>The shortcut could not be saved.</source>
         <translation>无法保存快捷键。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7676"/>
+        <location filename="../src/application/AppController.cpp" line="7674"/>
         <source>Complete the SSH host, port, username, and private-key fields</source>
         <translation>请填写 SSH 主机、端口、用户名和私钥字段</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7700"/>
+        <location filename="../src/application/AppController.cpp" line="7698"/>
         <source>Complete the SSH host, port, username, and password fields</source>
         <translation>请填写 SSH 主机、端口、用户名和密码字段</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7742"/>
+        <location filename="../src/application/AppController.cpp" line="7740"/>
         <source>Starting SSH connection...</source>
         <translation>正在启动 SSH 连接…</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7844"/>
+        <location filename="../src/application/AppController.cpp" line="7842"/>
         <source>Automatic reconnect stopped after %1 attempt(s).</source>
         <translation>自动重连在尝试 %1 次后停止。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7856"/>
+        <location filename="../src/application/AppController.cpp" line="7854"/>
         <source>SSH connection lost. Reconnecting in %1 second(s) (attempt %2 of %3).</source>
         <translation>SSH 连接已中断。将在 %1 秒后重连（第 %2/%3 次）。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7880"/>
+        <location filename="../src/application/AppController.cpp" line="7878"/>
         <source>SSH reconnect stopped because the saved host no longer exists.</source>
         <translation>已保存的主机不存在，SSH 重连已停止。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7887"/>
+        <location filename="../src/application/AppController.cpp" line="7885"/>
         <source>SSH reconnect needs an available saved credential.</source>
         <translation>SSH 重连需要可用的已保存凭据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7897"/>
+        <location filename="../src/application/AppController.cpp" line="7895"/>
         <source>Reconnecting to SSH host...</source>
         <translation>正在重新连接 SSH 主机...</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7905"/>
+        <location filename="../src/application/AppController.cpp" line="7903"/>
         <source>SSH reconnect could not start.</source>
         <translation>无法启动 SSH 重连。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7986"/>
+        <location filename="../src/application/AppController.cpp" line="7984"/>
         <source>Automatic SSH reconnect cancelled.</source>
         <translation>已取消 SSH 自动重连。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8196"/>
+        <location filename="../src/application/AppController.cpp" line="8194"/>
         <source>Transfer recovery unavailable</source>
         <translation>传输恢复不可用</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8199"/>
+        <location filename="../src/application/AppController.cpp" line="8197"/>
         <source>The previous transfer state could not be read. New transfers are still available.</source>
         <translation>无法读取之前的传输状态。仍可创建新传输。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8200"/>
+        <location filename="../src/application/AppController.cpp" line="8198"/>
         <source>Transfer recovery state could not be saved. Active transfers may not be recoverable after exit.</source>
         <translation>无法保存传输恢复状态。退出后可能无法恢复活动传输。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8216"/>
+        <location filename="../src/application/AppController.cpp" line="8214"/>
         <source>Batch transfer recovery unavailable</source>
         <translation>批量传输恢复不可用</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8219"/>
+        <location filename="../src/application/AppController.cpp" line="8217"/>
         <source>Previous batch transfer state could not be read. New transfers remain available.</source>
         <translation>无法读取上次的批量传输状态。仍可创建新的传输。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8220"/>
+        <location filename="../src/application/AppController.cpp" line="8218"/>
         <source>Batch transfer state could not be saved. Active batches may not be recoverable after exit.</source>
         <translation>无法保存批量传输状态。退出后可能无法恢复活动批次。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8260"/>
+        <location filename="../src/application/AppController.cpp" line="8258"/>
         <source>Download complete</source>
         <translation>下载完成</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8260"/>
+        <location filename="../src/application/AppController.cpp" line="8258"/>
         <source>Upload complete</source>
         <translation>上传完成</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8265"/>
+        <location filename="../src/application/AppController.cpp" line="8263"/>
         <source>File transfer failed</source>
         <translation>文件传输失败</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8269"/>
+        <location filename="../src/application/AppController.cpp" line="8267"/>
         <source>File transfer cancelled</source>
         <translation>文件传输已取消</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8337"/>
-        <location filename="../src/application/AppController.cpp" line="9230"/>
+        <location filename="../src/application/AppController.cpp" line="8335"/>
+        <location filename="../src/application/AppController.cpp" line="9228"/>
         <source>Unlock the credential vault to browse remote files.</source>
         <translation>解锁凭据保险库后才能浏览远程文件。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8338"/>
-        <location filename="../src/application/AppController.cpp" line="9231"/>
+        <location filename="../src/application/AppController.cpp" line="8336"/>
+        <location filename="../src/application/AppController.cpp" line="9229"/>
         <source>This SSH session needs a saved credential before remote files can be opened.</source>
         <translation>此 SSH 会话需要已保存的凭据才能打开远程文件。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8354"/>
+        <location filename="../src/application/AppController.cpp" line="8352"/>
         <source>The SFTP session could not be started.</source>
         <translation>无法启动 SFTP 会话。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8524"/>
+        <location filename="../src/application/AppController.cpp" line="8522"/>
         <source>The profile was saved, but the connection could not be started.</source>
         <translation>配置已保存，但无法启动连接。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8565"/>
+        <location filename="../src/application/AppController.cpp" line="8563"/>
         <source>Select an identity that still exists in the keychain.</source>
         <translation>请选择钥匙串中仍然存在的身份。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8601"/>
+        <location filename="../src/application/AppController.cpp" line="8599"/>
         <source>Select up to three distinct saved jump hosts.</source>
         <translation>请选择最多三个互不相同的已保存跳板主机。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8683"/>
+        <location filename="../src/application/AppController.cpp" line="8681"/>
         <source>Create the portable credential vault in Settings &gt; Security before saving a secret.</source>
         <translation>保存凭据前，请先在“设置 &gt; 安全”中创建便携凭据保险库。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8800"/>
+        <location filename="../src/application/AppController.cpp" line="8798"/>
         <source>Remove this host from the jump-host chain of &quot;%1&quot; before deleting it.</source>
         <translation>请先从“%1”的跳板链中移除此主机，然后再删除。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="8806"/>
+        <location filename="../src/application/AppController.cpp" line="8804"/>
         <source>Delete the port forwarding rules that use this host before deleting it.</source>
         <translation>请先删除使用此主机的端口转发规则。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9011"/>
+        <location filename="../src/application/AppController.cpp" line="9009"/>
         <source>This host profile has no saved credential.</source>
         <translation>此主机配置没有已保存的凭据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9034"/>
+        <location filename="../src/application/AppController.cpp" line="9032"/>
         <source>This host profile has no saved proxy credential.</source>
         <translation>此主机配置没有已保存的代理凭据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9065"/>
+        <location filename="../src/application/AppController.cpp" line="9063"/>
         <source>The identity selected by this host is missing or incomplete.</source>
         <translation>此主机选择的身份已丢失或不完整。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9083"/>
+        <location filename="../src/application/AppController.cpp" line="9081"/>
         <source>Enter the credential required by this host.</source>
         <translation>请输入此主机所需的凭据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9100"/>
+        <location filename="../src/application/AppController.cpp" line="9098"/>
         <source>Enter the credential required by this proxy.</source>
         <translation>请输入此代理所需的凭据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9110"/>
+        <location filename="../src/application/AppController.cpp" line="9108"/>
         <source>A configured jump host no longer exists.</source>
         <translation>配置的某个跳板主机已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9118"/>
+        <location filename="../src/application/AppController.cpp" line="9116"/>
         <source>The identity selected by jump host &quot;%1&quot; is missing or incomplete.</source>
         <translation>跳板主机“%1”选择的身份已丢失或不完整。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9137"/>
+        <location filename="../src/application/AppController.cpp" line="9135"/>
         <source>Save the credential for jump host &quot;%1&quot; before using this chain.</source>
         <translation>使用此链路前，请先保存跳板主机“%1”的凭据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9155"/>
+        <location filename="../src/application/AppController.cpp" line="9153"/>
         <source>Save the proxy credential for jump host &quot;%1&quot; before using this chain.</source>
         <translation>使用此链路前，请先保存跳板主机“%1”的代理凭据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9540"/>
+        <location filename="../src/application/AppController.cpp" line="9538"/>
         <source>Off</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9544"/>
+        <location filename="../src/application/AppController.cpp" line="9542"/>
         <source>Low</source>
         <translation>低</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9548"/>
+        <location filename="../src/application/AppController.cpp" line="9546"/>
         <source>Medium</source>
         <translation>中</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9552"/>
+        <location filename="../src/application/AppController.cpp" line="9550"/>
         <source>High</source>
         <translation>高</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9556"/>
+        <location filename="../src/application/AppController.cpp" line="9554"/>
         <source>Maximum</source>
         <translation>最高</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3914"/>
-        <location filename="../src/application/AppController.cpp" line="9560"/>
+        <location filename="../src/application/AppController.cpp" line="3911"/>
+        <location filename="../src/application/AppController.cpp" line="9558"/>
         <source>Automatic</source>
         <translation>自动</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9568"/>
+        <location filename="../src/application/AppController.cpp" line="9566"/>
         <source>Uses this provider&apos;s documented reasoning controls. Unsupported levels are not shown.</source>
         <translation>使用此供应商文档明确支持的推理控制，不显示不受支持的级别。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9569"/>
+        <location filename="../src/application/AppController.cpp" line="9567"/>
         <source>This provider or model does not expose a documented reasoning control; ztermy leaves it unchanged.</source>
         <translation>此供应商或模型未公开受支持的推理控制；ztermy 将保持其默认行为。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9578"/>
-        <location filename="../src/application/AppController.cpp" line="9588"/>
+        <location filename="../src/application/AppController.cpp" line="9576"/>
+        <location filename="../src/application/AppController.cpp" line="9586"/>
         <source>Invalid API address</source>
         <translation>API 地址无效</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9737"/>
+        <location filename="../src/application/AppController.cpp" line="9735"/>
         <source>Choose a supported model provider.</source>
         <translation>请选择受支持的模型供应商。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9863"/>
+        <location filename="../src/application/AppController.cpp" line="9861"/>
         <source>Could not fetch models (HTTP %1).</source>
         <translation>无法获取模型（HTTP %1）。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9864"/>
+        <location filename="../src/application/AppController.cpp" line="9862"/>
         <source>Could not reach the model provider.</source>
         <translation>无法连接模型供应商。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9878"/>
+        <location filename="../src/application/AppController.cpp" line="9876"/>
         <source>The provider model list is too large.</source>
         <translation>供应商返回的模型列表过大。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="9916"/>
+        <location filename="../src/application/AppController.cpp" line="9914"/>
         <source>The provider returned no models.</source>
         <translation>供应商未返回任何模型。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10047"/>
+        <location filename="../src/application/AppController.cpp" line="10045"/>
         <source>Could not open the browser for ChatGPT sign-in.</source>
         <translation>无法打开浏览器完成 ChatGPT 登录。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10193"/>
+        <location filename="../src/application/AppController.cpp" line="10191"/>
         <source>Sign in with ChatGPT to view subscription usage.</source>
         <translation>登录 ChatGPT 后可查看订阅用量。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10271"/>
+        <location filename="../src/application/AppController.cpp" line="10269"/>
         <source>Could not fetch ChatGPT usage (HTTP %1).</source>
         <translation>无法获取 ChatGPT 用量（HTTP %1）。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10272"/>
+        <location filename="../src/application/AppController.cpp" line="10270"/>
         <source>Could not reach ChatGPT usage.</source>
         <translation>无法连接 ChatGPT 用量服务。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10286"/>
+        <location filename="../src/application/AppController.cpp" line="10284"/>
         <source>ChatGPT returned an oversized usage response.</source>
         <translation>ChatGPT 返回的用量响应过大。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10367"/>
+        <location filename="../src/application/AppController.cpp" line="10365"/>
         <source>Encrypted AI history requires Windows Credential Manager or the portable vault.</source>
         <translation>加密 AI 历史需要 Windows 凭据管理器或便携保险库。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10373"/>
+        <location filename="../src/application/AppController.cpp" line="10371"/>
         <source>Unlock the portable credential vault before enabling encrypted AI history.</source>
         <translation>请先解锁便携凭据保险库，再启用加密 AI 历史。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10530"/>
+        <location filename="../src/application/AppController.cpp" line="10528"/>
         <source>No command failure with a reliable exit status is available in this session.</source>
         <translation>此会话中没有包含可靠退出状态的失败命令。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10536"/>
+        <location filename="../src/application/AppController.cpp" line="10534"/>
         <source>Explain the last failed command, identify the likely cause, and suggest the safest next diagnostic step.</source>
         <translation>解释上次失败的命令，判断可能原因，并建议最安全的下一步诊断操作。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10576"/>
+        <location filename="../src/application/AppController.cpp" line="10574"/>
         <source>This terminal is not linked to a saved Profile.</source>
         <translation>此终端未关联已保存的 Profile。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10668"/>
+        <location filename="../src/application/AppController.cpp" line="10666"/>
         <source>Enter a name, a unique slash command, and prompt text.</source>
         <translation>请输入名称、唯一的斜杠命令和提示词。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10688"/>
+        <location filename="../src/application/AppController.cpp" line="10686"/>
         <source>This slash command is already used.</source>
         <translation>此斜杠命令已被使用。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10700"/>
+        <location filename="../src/application/AppController.cpp" line="10698"/>
         <source>The quick message limit has been reached.</source>
         <translation>已达到快捷消息数量上限。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10710"/>
-        <location filename="../src/application/AppController.cpp" line="10737"/>
+        <location filename="../src/application/AppController.cpp" line="10708"/>
+        <location filename="../src/application/AppController.cpp" line="10735"/>
         <source>The quick message no longer exists.</source>
         <translation>此快捷消息已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11062"/>
+        <location filename="../src/application/AppController.cpp" line="11060"/>
         <source>There is no conversation context to compact.</source>
         <translation>没有可压缩的对话上下文。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11082"/>
-        <location filename="../src/application/AppController.cpp" line="11092"/>
+        <location filename="../src/application/AppController.cpp" line="11080"/>
+        <location filename="../src/application/AppController.cpp" line="11090"/>
         <source>The conversation is already compact.</source>
         <translation>当前对话已经足够精简。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11340"/>
+        <location filename="../src/application/AppController.cpp" line="11338"/>
         <source>
 Recent terminal output:
 %1</source>
@@ -11618,259 +11625,259 @@ Recent terminal output:
 %1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11387"/>
+        <location filename="../src/application/AppController.cpp" line="11385"/>
         <source>Attach no more than four text files to one message.</source>
         <translation>一条消息最多附加四个文本文件。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11501"/>
-        <location filename="../src/application/AppController.cpp" line="11621"/>
+        <location filename="../src/application/AppController.cpp" line="11499"/>
+        <location filename="../src/application/AppController.cpp" line="11619"/>
         <source>Attach no more than four images to one message.</source>
         <translation>一条消息最多附加四张图片。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11630"/>
+        <location filename="../src/application/AppController.cpp" line="11628"/>
         <source>Could not attach the clipboard image.</source>
         <translation>无法附加剪贴板图片。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11693"/>
+        <location filename="../src/application/AppController.cpp" line="11691"/>
         <source>Could not attach these images: %1</source>
         <translation>无法附加这些图片：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12267"/>
+        <location filename="../src/application/AppController.cpp" line="12265"/>
         <source>HTTP %1</source>
         <translation>HTTP %1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12271"/>
+        <location filename="../src/application/AppController.cpp" line="12269"/>
         <source>Code: %1</source>
         <translation>错误码：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12275"/>
+        <location filename="../src/application/AppController.cpp" line="12273"/>
         <source>Request: %1</source>
         <translation>请求：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12423"/>
+        <location filename="../src/application/AppController.cpp" line="12421"/>
         <source>Sign in with ChatGPT before starting a conversation.</source>
         <translation>请先登录 ChatGPT，再开始对话。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12463"/>
+        <location filename="../src/application/AppController.cpp" line="12461"/>
         <source>The selected provider protocol does not support native web search.</source>
         <translation>所选供应商协议不支持原生联网检索。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12297"/>
+        <location filename="../src/application/AppController.cpp" line="12295"/>
         <source>Searching the web</source>
         <translation>正在检索网络</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12323"/>
+        <location filename="../src/application/AppController.cpp" line="12321"/>
         <source>Web search</source>
         <translation>联网检索</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16729"/>
+        <location filename="../src/application/AppController.cpp" line="16727"/>
         <source>Assistant permission rules could not be loaded.</source>
         <translation>无法加载助手权限规则。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16735"/>
+        <location filename="../src/application/AppController.cpp" line="16733"/>
         <source>Assistant permission rules are invalid.</source>
         <translation>助手权限规则无效。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16765"/>
+        <location filename="../src/application/AppController.cpp" line="16763"/>
         <source>The assistant permission rule is invalid.</source>
         <translation>此助手权限规则无效。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16783"/>
+        <location filename="../src/application/AppController.cpp" line="16781"/>
         <source>Assistant permission rules could not be saved.</source>
         <translation>无法保存助手权限规则。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16988"/>
+        <location filename="../src/application/AppController.cpp" line="16986"/>
         <source>This terminal was quarantined after a restore failure.</source>
         <translation>此终端在恢复失败后已被隔离。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17002"/>
+        <location filename="../src/application/AppController.cpp" line="17000"/>
         <source>This terminal was quarantined because its restore guard could not be saved.</source>
         <translation>此终端因无法保存恢复保护状态而被隔离。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17234"/>
+        <location filename="../src/application/AppController.cpp" line="17232"/>
         <source>Skill directories and SKILL.md must be regular local entries.</source>
         <translation>技能目录和 SKILL.md 必须是普通本地条目。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17236"/>
+        <location filename="../src/application/AppController.cpp" line="17234"/>
         <source>SKILL.md is missing.</source>
         <translation>缺少 SKILL.md。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17238"/>
+        <location filename="../src/application/AppController.cpp" line="17236"/>
         <source>SKILL.md could not be read.</source>
         <translation>无法读取 SKILL.md。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17240"/>
+        <location filename="../src/application/AppController.cpp" line="17238"/>
         <source>SKILL.md exceeds the 128 KiB limit.</source>
         <translation>SKILL.md 超过 128 KiB 限制。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17242"/>
+        <location filename="../src/application/AppController.cpp" line="17240"/>
         <source>SKILL.md must be valid UTF-8 text.</source>
         <translation>SKILL.md 必须是有效的 UTF-8 文本。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17244"/>
+        <location filename="../src/application/AppController.cpp" line="17242"/>
         <source>SKILL.md needs YAML frontmatter enclosed by --- lines.</source>
         <translation>SKILL.md 需要由 --- 行包围的 YAML 前置元数据。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17246"/>
+        <location filename="../src/application/AppController.cpp" line="17244"/>
         <source>The frontmatter name is missing.</source>
         <translation>前置元数据缺少 name。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17248"/>
+        <location filename="../src/application/AppController.cpp" line="17246"/>
         <source>The skill name must use lowercase letters, numbers, and single hyphens.</source>
         <translation>技能名称只能使用小写字母、数字和单个连字符。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17250"/>
+        <location filename="../src/application/AppController.cpp" line="17248"/>
         <source>The frontmatter name must match the skill directory name.</source>
         <translation>前置元数据中的名称必须与技能目录名一致。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17252"/>
+        <location filename="../src/application/AppController.cpp" line="17250"/>
         <source>The frontmatter description is missing.</source>
         <translation>前置元数据缺少 description。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17254"/>
+        <location filename="../src/application/AppController.cpp" line="17252"/>
         <source>The skill description exceeds 1024 characters.</source>
         <translation>技能描述超过 1024 个字符。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17256"/>
+        <location filename="../src/application/AppController.cpp" line="17254"/>
         <source>The compatibility field exceeds 500 characters.</source>
         <translation>compatibility 字段超过 500 个字符。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17258"/>
+        <location filename="../src/application/AppController.cpp" line="17256"/>
         <source>The skill has no Markdown instructions after its frontmatter.</source>
         <translation>技能在前置元数据之后没有 Markdown 指令。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17260"/>
+        <location filename="../src/application/AppController.cpp" line="17258"/>
         <source>The skill contains unsupported control characters.</source>
         <translation>技能包含不支持的控制字符。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17262"/>
+        <location filename="../src/application/AppController.cpp" line="17260"/>
         <source>Only the first 200 skill directories are loaded.</source>
         <translation>仅加载前 200 个技能目录。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17264"/>
+        <location filename="../src/application/AppController.cpp" line="17262"/>
         <source>The skill could not be loaded.</source>
         <translation>无法加载该技能。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10693"/>
+        <location filename="../src/application/AppController.cpp" line="10691"/>
         <source>The quick message is too long or contains unsupported characters.</source>
         <translation>快捷消息过长或包含不支持的字符。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10718"/>
+        <location filename="../src/application/AppController.cpp" line="10716"/>
         <source>The quick message could not be saved.</source>
         <translation>无法保存快捷消息。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10742"/>
+        <location filename="../src/application/AppController.cpp" line="10740"/>
         <source>The quick message could not be deleted.</source>
         <translation>无法删除快捷消息。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10854"/>
+        <location filename="../src/application/AppController.cpp" line="10852"/>
         <source>The target terminal session changed before approval.</source>
         <translation>终端会话在审批前已发生变化。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10882"/>
-        <location filename="../src/application/AppController.cpp" line="10896"/>
-        <location filename="../src/application/AppController.cpp" line="13689"/>
+        <location filename="../src/application/AppController.cpp" line="10880"/>
+        <location filename="../src/application/AppController.cpp" line="10894"/>
+        <location filename="../src/application/AppController.cpp" line="13687"/>
         <source>The command result could not resume the AI turn.</source>
         <translation>命令结果无法恢复 AI 回合。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10923"/>
+        <location filename="../src/application/AppController.cpp" line="10921"/>
         <source>The user denied this terminal action.</source>
         <translation>用户拒绝了此终端操作。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10930"/>
+        <location filename="../src/application/AppController.cpp" line="10928"/>
         <source>The denied command result could not resume the AI turn.</source>
         <translation>被拒绝的命令结果无法恢复 AI 回合。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10990"/>
+        <location filename="../src/application/AppController.cpp" line="10988"/>
         <source>The user denied this MCP tool call.</source>
         <translation>用户拒绝了此次 MCP 工具调用。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10998"/>
+        <location filename="../src/application/AppController.cpp" line="10996"/>
         <source>The denied MCP tool result could not resume the AI turn.</source>
         <translation>被拒绝的 MCP 工具结果无法恢复 AI 回合。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11030"/>
+        <location filename="../src/application/AppController.cpp" line="11028"/>
         <source>The MCP tool result could not resume the AI turn.</source>
         <translation>MCP 工具结果无法恢复 AI 回合。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11323"/>
+        <location filename="../src/application/AppController.cpp" line="11321"/>
         <source>No recent terminal activity is available to attach.</source>
         <translation>没有可附加的最近终端活动。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11329"/>
+        <location filename="../src/application/AppController.cpp" line="11327"/>
         <source>Approximate terminal context. Command and output boundaries are not available for this shell.</source>
         <translation>近似终端上下文。当前 Shell 无法提供命令与输出的精确边界。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11332"/>
+        <location filename="../src/application/AppController.cpp" line="11330"/>
         <source>
 Recent commands (newest first):</source>
         <translation>
 最近的命令（最新优先）：</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11344"/>
+        <location filename="../src/application/AppController.cpp" line="11342"/>
         <source>Recent terminal activity (approximate)</source>
         <translation>最近终端活动（近似）</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11357"/>
+        <location filename="../src/application/AppController.cpp" line="11355"/>
         <source>Command: %1</source>
         <translation>命令：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11360"/>
+        <location filename="../src/application/AppController.cpp" line="11358"/>
         <source>
 Exit status: %1</source>
         <translation>
 退出状态：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11364"/>
+        <location filename="../src/application/AppController.cpp" line="11362"/>
         <source>
 Output:
 %1</source>
@@ -11879,197 +11886,197 @@ Output:
 %1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11368"/>
+        <location filename="../src/application/AppController.cpp" line="11366"/>
         <source>Terminal command: %1</source>
         <translation>终端命令：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11486"/>
+        <location filename="../src/application/AppController.cpp" line="11484"/>
         <source>Could not attach these text files: %1</source>
         <translation>无法附加这些文本文件：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="11776"/>
-        <location filename="../src/application/AppController.cpp" line="12015"/>
+        <location filename="../src/application/AppController.cpp" line="11774"/>
+        <location filename="../src/application/AppController.cpp" line="12013"/>
         <source>Terminal selection</source>
         <translation>终端选区</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12007"/>
+        <location filename="../src/application/AppController.cpp" line="12005"/>
         <source>Select terminal text before attaching it.</source>
         <translation>请先选择终端文本再附加。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12412"/>
+        <location filename="../src/application/AppController.cpp" line="12410"/>
         <source>Configure an AI provider URL and model before starting a conversation.</source>
         <translation>开始对话前，请先配置 AI 提供商 URL 和模型。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12918"/>
+        <location filename="../src/application/AppController.cpp" line="12916"/>
         <source>The current terminal reconnected during this AI turn.</source>
         <translation>当前终端在此次 AI 对话轮次中已重新连接。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12960"/>
+        <location filename="../src/application/AppController.cpp" line="12958"/>
         <source>The MCP tool cannot be queued for this session.</source>
         <translation>无法为此会话排队执行 MCP 工具。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12993"/>
+        <location filename="../src/application/AppController.cpp" line="12991"/>
         <source>The MCP tool call was duplicated, changed, or exceeded dispatch bounds.</source>
         <translation>MCP 工具调用重复、已更改或超出调度限制。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13010"/>
+        <location filename="../src/application/AppController.cpp" line="13008"/>
         <source>The active mode or permission rule denied the MCP tool call.</source>
         <translation>当前模式或权限规则拒绝了此 MCP 工具调用。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13036"/>
+        <location filename="../src/application/AppController.cpp" line="13034"/>
         <source>The MCP tool dispatch state changed before it could be started.</source>
         <translation>MCP 工具的派发状态在启动前发生了变化。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13112"/>
+        <location filename="../src/application/AppController.cpp" line="13110"/>
         <source>The MCP tool call was cancelled.</source>
         <translation>MCP 工具调用已取消。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12913"/>
-        <location filename="../src/application/AppController.cpp" line="13146"/>
+        <location filename="../src/application/AppController.cpp" line="12911"/>
+        <location filename="../src/application/AppController.cpp" line="13144"/>
         <source>The target terminal session is unavailable.</source>
         <translation>目标终端会话不可用。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3872"/>
+        <location filename="../src/application/AppController.cpp" line="3869"/>
         <source>Paste preference could not be saved</source>
         <translation>无法保存粘贴设置</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="3873"/>
+        <location filename="../src/application/AppController.cpp" line="3870"/>
         <source>The previous confirmation setting has been kept.</source>
         <translation>已保留原来的确认设置。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6811"/>
+        <location filename="../src/application/AppController.cpp" line="6808"/>
         <source>Shell history could not be read through SFTP. Check the connection and history file.</source>
         <translation>无法通过 SFTP 读取 Shell 历史，请检查连接和历史文件。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6849"/>
+        <location filename="../src/application/AppController.cpp" line="6846"/>
         <source>The Shell history file could not be identified. Only this session&apos;s commands are shown; no command will be injected to discover history.</source>
         <translation>无法确定 Shell 历史文件，仅显示本次会话的命令；不会向终端注入命令来查找历史。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="6859"/>
+        <location filename="../src/application/AppController.cpp" line="6856"/>
         <source>Shell history file could not be read.</source>
         <translation>无法读取 Shell 历史文件。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="7961"/>
+        <location filename="../src/application/AppController.cpp" line="7959"/>
         <source>Opening local terminal...</source>
         <translation>正在打开本地终端...</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10789"/>
+        <location filename="../src/application/AppController.cpp" line="10787"/>
         <source>The user skills folder could not be scanned.</source>
         <translation>无法扫描用户技能文件夹。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="10802"/>
-        <location filename="../src/application/AppController.cpp" line="10820"/>
+        <location filename="../src/application/AppController.cpp" line="10800"/>
+        <location filename="../src/application/AppController.cpp" line="10818"/>
         <source>The user skills folder could not be opened.</source>
         <translation>无法打开用户技能文件夹。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12480"/>
+        <location filename="../src/application/AppController.cpp" line="12478"/>
         <source>Select no more than four skills for one request.</source>
         <translation>每次请求最多选择四个技能。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="12491"/>
+        <location filename="../src/application/AppController.cpp" line="12489"/>
         <source>One selected skill is no longer available. Reload User skills and try again.</source>
         <translation>一个已选技能不再可用。请重新加载用户技能后重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13213"/>
+        <location filename="../src/application/AppController.cpp" line="13211"/>
         <source>The pending command was cancelled.</source>
         <translation>待处理的命令已取消。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13249"/>
+        <location filename="../src/application/AppController.cpp" line="13247"/>
         <source>The current terminal changed during the AI turn.</source>
         <translation>当前终端在此次 AI 对话轮次中发生了变化。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13465"/>
+        <location filename="../src/application/AppController.cpp" line="13463"/>
         <source>The terminal-frame wait result could not resume the AI turn.</source>
         <translation>终端帧等待结果无法恢复 AI 对话轮次。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13527"/>
+        <location filename="../src/application/AppController.cpp" line="13525"/>
         <source>The command dispatch did not return an identifier.</source>
         <translation>命令派发未返回标识符。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13562"/>
+        <location filename="../src/application/AppController.cpp" line="13560"/>
         <source>The command was dispatched but no completion observer is available.</source>
         <translation>命令已派发，但没有可用的完成状态观察器。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13642"/>
+        <location filename="../src/application/AppController.cpp" line="13640"/>
         <source>The terminal frame observer is unavailable.</source>
         <translation>终端画面观察器不可用。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13719"/>
+        <location filename="../src/application/AppController.cpp" line="13717"/>
         <source>The command wait was cancelled.</source>
         <translation>命令等待已取消。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13830"/>
+        <location filename="../src/application/AppController.cpp" line="13828"/>
         <source>The command-wait result could not resume the AI turn.</source>
         <translation>命令等待结果无法恢复 AI 对话轮次。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13948"/>
+        <location filename="../src/application/AppController.cpp" line="13946"/>
         <source>The terminal scrollback is unavailable for this session: %1.</source>
         <translation>此会话无法使用终端回滚缓冲区：%1。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13970"/>
+        <location filename="../src/application/AppController.cpp" line="13968"/>
         <source>The terminal action is unsupported.</source>
         <translation>不支持此终端操作。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="13979"/>
+        <location filename="../src/application/AppController.cpp" line="13977"/>
         <source>The proposed runbook is invalid.</source>
         <translation>建议的运行手册无效。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14005"/>
-        <location filename="../src/application/AppController.cpp" line="14011"/>
+        <location filename="../src/application/AppController.cpp" line="14003"/>
+        <location filename="../src/application/AppController.cpp" line="14009"/>
         <source>The runbook could not be saved.</source>
         <translation>无法保存运行手册。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14025"/>
+        <location filename="../src/application/AppController.cpp" line="14023"/>
         <source>SFTP transfer is unavailable.</source>
         <translation>SFTP 传输不可用。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14031"/>
-        <location filename="../src/application/AppController.cpp" line="14039"/>
+        <location filename="../src/application/AppController.cpp" line="14029"/>
+        <location filename="../src/application/AppController.cpp" line="14037"/>
         <source>The SFTP transfer paths are invalid.</source>
         <translation>SFTP 传输路径无效。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14047"/>
+        <location filename="../src/application/AppController.cpp" line="14045"/>
         <source>The local upload source must be a regular non-symlink file.</source>
         <translation>本地上传源必须是常规的非符号链接文件。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14054"/>
+        <location filename="../src/application/AppController.cpp" line="14052"/>
         <source>The local download destination must be a non-symlink file path in an existing directory.</source>
         <translation>本地下载目标必须是现有目录中的非符号链接文件路径。</translation>
     </message>
@@ -12077,242 +12084,243 @@ Output:
         <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="24"/>
         <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="29"/>
         <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="34"/>
-        <location filename="../src/application/AppController.cpp" line="14072"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="39"/>
+        <location filename="../src/application/AppController.cpp" line="14070"/>
         <source>The SFTP transfer could not be queued.</source>
         <translation>无法将 SFTP 传输加入队列。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14086"/>
-        <location filename="../src/application/AppController.cpp" line="14106"/>
+        <location filename="../src/application/AppController.cpp" line="14084"/>
+        <location filename="../src/application/AppController.cpp" line="14104"/>
         <source>The user is typing a command line; wait for it to finish.</source>
         <translation>用户正在输入命令；请等待输入完成。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14153"/>
-        <location filename="../src/application/AppController.cpp" line="14167"/>
+        <location filename="../src/application/AppController.cpp" line="14151"/>
+        <location filename="../src/application/AppController.cpp" line="14165"/>
         <source>The tracked command no longer exists.</source>
         <translation>跟踪的命令已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14157"/>
+        <location filename="../src/application/AppController.cpp" line="14155"/>
         <source>The tracked command scope changed.</source>
         <translation>跟踪命令的作用域已发生变化。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14174"/>
+        <location filename="../src/application/AppController.cpp" line="14172"/>
         <source>The tracked command is no longer running.</source>
         <translation>跟踪的命令已不再运行。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14179"/>
+        <location filename="../src/application/AppController.cpp" line="14177"/>
         <source>The tracked command could not be interrupted.</source>
         <translation>无法中断跟踪的命令。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14298"/>
-        <location filename="../src/application/AppController.cpp" line="14432"/>
+        <location filename="../src/application/AppController.cpp" line="14296"/>
+        <location filename="../src/application/AppController.cpp" line="14430"/>
         <source>Choose system, portable, or session credential storage.</source>
         <translation>请选择系统、便携或仅会话凭据存储。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14310"/>
+        <location filename="../src/application/AppController.cpp" line="14308"/>
         <source>Delete encrypted AI history or keep the previous credential store before moving credentials to session storage.</source>
         <translation>将凭据迁移到会话存储前，请删除加密 AI 历史，或保留先前的凭据存储。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14339"/>
+        <location filename="../src/application/AppController.cpp" line="14337"/>
         <source>Credentials were copied, but the storage preference could not be saved. The old store remains active.</source>
         <translation>凭据已复制，但无法保存存储偏好。原存储仍处于活动状态。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14359"/>
+        <location filename="../src/application/AppController.cpp" line="14357"/>
         <source>Migration succeeded, but credentials remain in the previous store.</source>
         <translation>迁移成功，但凭据仍保留在原存储中。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14417"/>
+        <location filename="../src/application/AppController.cpp" line="14415"/>
         <source>Credentials were restored because host profiles could not be updated.</source>
         <translation>由于无法更新主机配置，凭据已恢复。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14461"/>
+        <location filename="../src/application/AppController.cpp" line="14459"/>
         <source>Choose a valid host profile, forwarding type, and bind port.</source>
         <translation>请选择有效的主机配置、转发类型和监听端口。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14468"/>
+        <location filename="../src/application/AppController.cpp" line="14466"/>
         <source>Enter a destination host and port for this forwarding rule.</source>
         <translation>请输入此转发规则的目标主机和端口。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14488"/>
+        <location filename="../src/application/AppController.cpp" line="14486"/>
         <source>Complete the forwarding rule with valid names and endpoints.</source>
         <translation>请使用有效的名称和端点补全转发规则。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14520"/>
-        <location filename="../src/application/AppController.cpp" line="14585"/>
+        <location filename="../src/application/AppController.cpp" line="14518"/>
+        <location filename="../src/application/AppController.cpp" line="14583"/>
         <source>The forwarding rule no longer exists.</source>
         <translation>此转发规则已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14527"/>
+        <location filename="../src/application/AppController.cpp" line="14525"/>
         <source>%1 copy</source>
         <translation>%1 副本</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14602"/>
+        <location filename="../src/application/AppController.cpp" line="14600"/>
         <source>Stop another forwarding rule before starting this one.</source>
         <translation>请先停止另一条转发规则，再启动此规则。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14610"/>
+        <location filename="../src/application/AppController.cpp" line="14608"/>
         <source>The host profile used by this forwarding rule no longer exists.</source>
         <translation>此转发规则使用的主机配置已不存在。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14633"/>
+        <location filename="../src/application/AppController.cpp" line="14631"/>
         <source>Unable to allocate the forwarding worker.</source>
         <translation>无法分配转发工作线程。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14699"/>
+        <location filename="../src/application/AppController.cpp" line="14697"/>
         <source>Unable to start the forwarding worker.</source>
         <translation>无法启动转发工作线程。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14808"/>
+        <location filename="../src/application/AppController.cpp" line="14806"/>
         <source>Session log failed: %1</source>
         <translation>会话日志失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="14950"/>
+        <location filename="../src/application/AppController.cpp" line="14948"/>
         <source>AI conversation</source>
         <translation>AI 对话</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="15335"/>
+        <location filename="../src/application/AppController.cpp" line="15333"/>
         <source>SSH host key changed; connection blocked</source>
         <translation>SSH 主机密钥已更改；连接已阻止</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="15409"/>
-        <location filename="../src/application/AppController.cpp" line="15817"/>
+        <location filename="../src/application/AppController.cpp" line="15407"/>
+        <location filename="../src/application/AppController.cpp" line="15815"/>
         <source>The dropped files could not be queued for upload.</source>
         <translation>无法将拖放的文件加入上传队列。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="15511"/>
+        <location filename="../src/application/AppController.cpp" line="15509"/>
         <source>This folder could not be expanded.</source>
         <translation>无法展开此文件夹。</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="169"/>
-        <location filename="../src/application/AppController.cpp" line="15600"/>
+        <location filename="../src/application/AppController.cpp" line="15598"/>
         <source>The remote directory could not be loaded.</source>
         <translation>无法加载远程目录。</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="176"/>
-        <location filename="../src/application/AppController.cpp" line="15604"/>
+        <location filename="../src/application/AppController.cpp" line="15602"/>
         <source>The remote file operation failed.</source>
         <translation>远程文件操作失败。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="116"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="121"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="169"/>
-        <location filename="../src/application/AppController.cpp" line="15619"/>
+        <location filename="../src/application/AppController.cpp" line="15617"/>
         <source>The SFTP connection failed.</source>
         <translation>SFTP 连接失败。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="15824"/>
+        <location filename="../src/application/AppController.cpp" line="15822"/>
         <source>Preparing the remote home directory for upload...</source>
         <translation>正在准备远程主目录以进行上传...</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="15828"/>
+        <location filename="../src/application/AppController.cpp" line="15826"/>
         <source>Open SFTP before dropping files on this terminal.</source>
         <translation>请先打开 SFTP，再将文件拖放到此终端。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16296"/>
+        <location filename="../src/application/AppController.cpp" line="16294"/>
         <source>No terminal session</source>
         <translation>没有终端会话</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16456"/>
+        <location filename="../src/application/AppController.cpp" line="16454"/>
         <source>Unable to load the saved port forwarding rules.</source>
         <translation>无法加载已保存的端口转发规则。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16490"/>
+        <location filename="../src/application/AppController.cpp" line="16488"/>
         <source>Unable to save the port forwarding rules.</source>
         <translation>无法保存端口转发规则。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16510"/>
+        <location filename="../src/application/AppController.cpp" line="16508"/>
         <source>The SSH connection for the forwarding rule failed.</source>
         <translation>转发规则的 SSH 连接失败。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16513"/>
+        <location filename="../src/application/AppController.cpp" line="16511"/>
         <source>The local bind address or port is unavailable.</source>
         <translation>本地监听地址或端口不可用。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16516"/>
+        <location filename="../src/application/AppController.cpp" line="16514"/>
         <source>The SSH server rejected the remote listener.</source>
         <translation>SSH 服务器拒绝了远程监听。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16519"/>
+        <location filename="../src/application/AppController.cpp" line="16517"/>
         <source>The forwarding transport was disconnected.</source>
         <translation>转发传输连接已断开。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16522"/>
+        <location filename="../src/application/AppController.cpp" line="16520"/>
         <source>The forwarding worker exhausted an internal resource.</source>
         <translation>转发工作线程耗尽了内部资源。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16752"/>
+        <location filename="../src/application/AppController.cpp" line="16750"/>
         <source>Quick messages could not be loaded.</source>
         <translation>无法加载快捷消息。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16831"/>
+        <location filename="../src/application/AppController.cpp" line="16829"/>
         <source>Saved scripts could not be loaded.</source>
         <translation>无法加载已保存的脚本。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16915"/>
+        <location filename="../src/application/AppController.cpp" line="16913"/>
         <source>A terminal that interrupted startup was quarantined. Retry it from its pane when ready.</source>
         <translation>一个导致启动中断的终端已被隔离。准备好后可在其窗格中重试。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16932"/>
+        <location filename="../src/application/AppController.cpp" line="16930"/>
         <source>Some local settings were recovered from a last-known-good backup. Review them before continuing.</source>
         <translation>部分本地设置已从最后一次有效备份中恢复。请在继续前检查这些设置。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="16973"/>
+        <location filename="../src/application/AppController.cpp" line="16971"/>
         <source>Restoring local terminal...</source>
         <translation>正在恢复本地终端...</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="5604"/>
-        <location filename="../src/application/AppController.cpp" line="17011"/>
+        <location filename="../src/application/AppController.cpp" line="5601"/>
+        <location filename="../src/application/AppController.cpp" line="17009"/>
         <source>Unable to restore local terminal: %1</source>
         <translation>无法恢复本地终端：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17035"/>
+        <location filename="../src/application/AppController.cpp" line="17033"/>
         <source>SSH workspace restored; reconnect when ready.</source>
         <translation>SSH 工作区已恢复；准备好后可重新连接。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="17039"/>
+        <location filename="../src/application/AppController.cpp" line="17037"/>
         <source>The saved SSH host for this workspace no longer exists.</source>
         <translation>此工作区保存的 SSH 主机已不存在。</translation>
     </message>
@@ -12454,7 +12462,7 @@ Output:
 <context>
     <name>ztermy::ssh::SshTerminalSession</name>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2361"/>
+        <location filename="../src/application/AppController.cpp" line="2358"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="279"/>
         <source>Resolving SSH host</source>
         <translation>正在解析 SSH 主机</translation>
@@ -12472,25 +12480,25 @@ Output:
         <translation>SSH 输入队列已满</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2363"/>
+        <location filename="../src/application/AppController.cpp" line="2360"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="780"/>
         <source>Connecting to SSH host</source>
         <translation>正在连接 SSH 主机</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2365"/>
+        <location filename="../src/application/AppController.cpp" line="2362"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="783"/>
         <source>Negotiating SSH connection</source>
         <translation>正在协商 SSH 连接</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2367"/>
+        <location filename="../src/application/AppController.cpp" line="2364"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="786"/>
         <source>Verifying SSH host key</source>
         <translation>正在验证 SSH 主机密钥</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2369"/>
+        <location filename="../src/application/AppController.cpp" line="2366"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="789"/>
         <source>SSH host key confirmation required</source>
         <translation>需要确认 SSH 主机密钥</translation>
@@ -12501,19 +12509,19 @@ Output:
         <translation>无法保存 SSH 主机密钥</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2371"/>
+        <location filename="../src/application/AppController.cpp" line="2368"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="792"/>
         <source>Authenticating SSH session</source>
         <translation>正在验证 SSH 会话身份</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2373"/>
+        <location filename="../src/application/AppController.cpp" line="2370"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="853"/>
         <source>Opening SSH terminal</source>
         <translation>正在打开 SSH 终端</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2375"/>
+        <location filename="../src/application/AppController.cpp" line="2372"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="903"/>
         <source>SSH terminal connected</source>
         <translation>SSH 终端已连接</translation>
@@ -12653,7 +12661,7 @@ Output:
         <translation>SSH 终端已关闭，但通道未完整关闭</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="2380"/>
+        <location filename="../src/application/AppController.cpp" line="2377"/>
         <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1412"/>
         <source>SSH terminal disconnected</source>
         <translation>SSH 终端已断开连接</translation>
@@ -12667,7 +12675,7 @@ Output:
 <context>
     <name>ztermy::terminal::LocalTerminalSession</name>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4732"/>
+        <location filename="../src/application/AppController.cpp" line="4729"/>
         <source>Local PowerShell connected</source>
         <translation>本地 PowerShell 已连接</translation>
     </message>
@@ -12692,7 +12700,7 @@ Output:
         <translation>终端写入线程遇到未知错误</translation>
     </message>
     <message>
-        <location filename="../src/application/AppController.cpp" line="4734"/>
+        <location filename="../src/application/AppController.cpp" line="4731"/>
         <location filename="../src/application/terminal/LocalTerminalSession.cpp" line="244"/>
         <source>Local terminal stopped</source>
         <translation>本地终端已停止</translation>

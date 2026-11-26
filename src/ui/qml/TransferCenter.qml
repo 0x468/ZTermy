@@ -318,7 +318,7 @@ Popup {
                     AppIcon {
                         Layout.preferredWidth: 19
                         Layout.preferredHeight: 19
-                        name: batchDelegate.modelData.direction === "remote-copy" ? "copy" : batchDelegate.modelData.direction === "upload" ? "upload" : "download"
+                        name: batchDelegate.modelData.direction.endsWith("-copy") ? "copy" : batchDelegate.modelData.direction === "upload" ? "upload" : "download"
                         color: batchDelegate.modelData.status === "failed" || batchDelegate.modelData.status === "needs-attention" ? Theme.dangerText : Theme.accent
                     }
 

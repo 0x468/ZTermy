@@ -4,6 +4,9 @@
 #include "application/sftp/TransferBatchMaterializer.h"
 #include "application/sftp/TransferSourceAdapters.h"
 
+#include <QDir>
+#include <QFileInfo>
+
 #include <algorithm>
 #include <limits>
 #include <ranges>
@@ -13,6 +16,31 @@ namespace ztermy::sftp
 {
 namespace
 {
+
+bool permitsLocalCopy(const TransferPlanRequest &request)
+{
+    const QDir root(QString::fromStdString(request.destinationRoot));
+    const QString canonicalRoot = root.canonicalPath();
+    if (!root.isAbsolute() || canonicalRoot.isEmpty())
+        return false;
+#ifdef Q_OS_WIN
+    constexpr auto pathCase = Qt::CaseInsensitive;
+#else
+    constexpr auto pathCase = Qt::CaseSensitive;
+#endif
+    return std::ranges::all_of(request.sourceRoots, [&](const std::string &path) {
+        const QFileInfo source(QString::fromStdString(path));
+        if (!source.isAbsolute())
+            return false;
+        if (source.isSymbolicLink() || source.isJunction() || !source.isDir())
+            return true;
+        const QString folder = source.canonicalFilePath();
+        const QString prefix = folder.endsWith('/') ? folder : folder + '/';
+        const QString target = QFileInfo(root.filePath(source.fileName())).canonicalFilePath();
+        return !folder.isEmpty() && canonicalRoot.compare(folder, pathCase) != 0
+               && !canonicalRoot.startsWith(prefix, pathCase) && target.compare(folder, pathCase) != 0;
+    });
+}
 
 [[nodiscard]] TransferPlanEntryStatus entryStatus(const TransferStatus status) noexcept
 {
@@ -127,7 +155,8 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
                               .sourceRoots = request.sourceRoots,
                               .direction = request.direction,
                               .conflictPolicy = request.conflictPolicy};
-    if (m_stopRequested || !requestProvider || filenameEncoding.empty() || !validTransferBatch(placeholder)
+    if (m_stopRequested || (request.direction != TransferBatchDirection::LocalCopy && !requestProvider)
+        || filenameEncoding.empty() || !validTransferBatch(placeholder)
         || (request.direction == TransferBatchDirection::RemoteCopy
             && (!targetProvider || (targetEncoding != "utf-8" && targetEncoding != "gb18030"))))
     {
@@ -152,7 +181,12 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
         try
         {
             std::unique_ptr<SftpClient> client;
-            if (request.direction != TransferBatchDirection::Upload)
+            const bool localCopy = request.direction == TransferBatchDirection::LocalCopy;
+            if (localCopy && !permitsLocalCopy(request))
+            {
+                outcome->errorCode = "local-copy-target";
+            }
+            else if (request.direction != TransferBatchDirection::Upload && !localCopy)
             {
                 auto connection = requestProvider();
                 if (!connection)
@@ -201,7 +235,7 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
                 }
             }
 
-            if (outcome->batch && request.direction != TransferBatchDirection::Download)
+            if (outcome->batch && request.direction != TransferBatchDirection::Download && !localCopy)
             {
                 const bool remoteCopy = request.direction == TransferBatchDirection::RemoteCopy;
                 client.reset();
@@ -461,7 +495,9 @@ void TransferBatchCoordinator::completePlanning(const TransferBatchPlanningOutco
     for (TransferTask &task : outcome->tasks)
     {
         const std::string childId = task.id;
-        auto queued = task.direction == TransferDirection::RemoteCopy
+        auto queued = task.direction == TransferDirection::LocalCopy
+                          ? m_transferManager.enqueueLocalCopy(std::move(task))
+                      : task.direction == TransferDirection::RemoteCopy
                           ? m_transferManager.enqueueRemoteCopy(std::move(task), outcome->requestProvider,
                                                                 outcome->targetProvider)
                           : m_transferManager.enqueue(std::move(task), outcome->requestProvider, {});

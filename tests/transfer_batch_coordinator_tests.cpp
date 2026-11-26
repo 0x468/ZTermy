@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -334,10 +335,84 @@ class TransferBatchCoordinatorTests final : public QObject
 private slots:
     void plansMaterializesAndCompletesRecursiveUpload();
     void copiesMultipleRemoteRootsIncludingEmptyDirectories();
+    void copiesLocalFolderAndFileRootsWithoutConnecting();
+    void refusesToCopyFolderIntoItself();
     void rejectsInvalidAndDuplicateBatchRequests();
     void recursivelyUploadsAndDownloadsOnRealHost();
     void copiesBetweenLoopbackSftpServers();
 };
+
+void TransferBatchCoordinatorTests::copiesLocalFolderAndFileRootsWithoutConnecting()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const QString source = fixture.filePath(QStringLiteral("from"));
+    const QString target = fixture.filePath(QStringLiteral("to"));
+    QVERIFY(QDir().mkpath(source + QStringLiteral("/项目/empty")));
+    QVERIFY(QDir().mkpath(target + QStringLiteral("/项目")));
+    const auto write = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    const auto read = [](const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    QVERIFY(write(source + QStringLiteral("/项目/资料.txt"), "local fixture"));
+    QVERIFY(write(source + QStringLiteral("/single.txt"), "another root"));
+    QVERIFY(write(target + QStringLiteral("/项目/资料.txt"), "keep original"));
+    std::atomic_int connections = 0;
+    const SftpClientFactory noSsh =
+        [&connections](auto &, const auto &,
+                       const auto &) -> std::expected<std::unique_ptr<SftpClient>, ztermy::ssh::SshBootstrapError> {
+        ++connections;
+        return std::unexpected(ztermy::ssh::SshBootstrapError{});
+    };
+    TransferManager manager(1, noSsh);
+    TransferBatchCoordinator coordinator(manager, noSsh);
+    QSignalSpy conflicts(&manager, &TransferManager::conflictRequired);
+    QVERIFY(coordinator.enqueue({.batchId = "local-batch",
+                                 .displayName = "Copy two roots",
+                                 .destinationRoot = target.toUtf8().toStdString(),
+                                 .sourceRoots = {(source + QStringLiteral("/项目")).toUtf8().toStdString(),
+                                                 (source + QStringLiteral("/single.txt")).toUtf8().toStdString()},
+                                 .direction = TransferBatchDirection::LocalCopy},
+                                {}, "utf-8"));
+    QTRY_COMPARE(conflicts.size(), 1);
+    QCOMPARE(read(target + QStringLiteral("/项目/资料.txt")), QByteArrayLiteral("keep original"));
+    const QString fixed = target + QStringLiteral("/项目/副本.txt");
+    manager.resolveConflict(conflicts.front().at(0).toString(), ConflictAction::Rename, fixed);
+    QTRY_COMPARE(coordinator.snapshot()->front().status, TransferBatchStatus::Completed);
+    QCOMPARE(read(fixed), QByteArrayLiteral("local fixture"));
+    QCOMPARE(read(target + QStringLiteral("/single.txt")), QByteArrayLiteral("another root"));
+    QVERIFY(QDir(target + QStringLiteral("/项目/empty")).exists());
+    QCOMPARE(connections.load(), 0);
+    QCOMPARE(manager.snapshot()->size(), 2U);
+    QCOMPARE(coordinator.snapshot()->front().direction, TransferBatchDirection::LocalCopy);
+}
+
+void TransferBatchCoordinatorTests::refusesToCopyFolderIntoItself()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const QString source = fixture.filePath(QStringLiteral("folder"));
+    const QString target = fixture.filePath(QStringLiteral("folder/sub"));
+    QVERIFY(QDir().mkpath(target));
+    TransferManager manager;
+    TransferBatchCoordinator coordinator(manager);
+    QVERIFY(coordinator.enqueue({.batchId = "self-copy",
+                                 .displayName = "Copy folder",
+                                 .destinationRoot = target.toUtf8().toStdString(),
+                                 .sourceRoots = {source.toUtf8().toStdString()},
+                                 .direction = TransferBatchDirection::LocalCopy},
+                                {}, "utf-8"));
+    QTRY_COMPARE(coordinator.snapshot()->front().status, TransferBatchStatus::Failed);
+    QCOMPARE(coordinator.snapshot()->front().discoveryErrorCode, std::string("local-copy-target"));
+    QVERIFY(manager.snapshot()->empty());
+    QVERIFY(!QFileInfo::exists(target + QStringLiteral("/folder")));
+}
 
 void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirectories()
 {

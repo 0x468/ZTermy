@@ -24,6 +24,11 @@ Rectangle {
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
+    function queueLocalCopy(source, target, paths) {
+        const queued = controller.enqueueSftpWorkspaceLocalCopy(source, target, paths);
+        connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
+    }
+
     function queueRemoteCopy(source, target, path) {
         const queued = controller.enqueueSftpWorkspaceRemoteCopy(source, target, path);
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
@@ -216,9 +221,14 @@ Rectangle {
                 objectName: page.side.leading ? "sftpWorkspaceLeftLocalFiles" : "sftpWorkspaceRightLocalFiles"
                 fileBrowser: endpoint.localBrowser
                 canUpload: endpoint.localReady && page.otherPage?.connection?.status === "Ready"
+                canCopyLocally: endpoint.localReady && (page.otherPage?.localReady ?? false) && endpoint.localBrowser.path !== page.otherPage.localBrowser.path
                 onUploadRequested: path => {
                     if (page.visible)
                         page.side.workspace.queueTransfer(page.otherPage?.connection, endpoint.localBrowser, [path]);
+                }
+                onCopyRequested: path => {
+                    if (page.visible)
+                        page.side.workspace.queueLocalCopy(endpoint.localBrowser, page.otherPage?.localBrowser, [path]);
                 }
                 onInsertRequested: path => {
                     if (page.visible && page.side.workspace.controller.insertLocalFilePath(path))

@@ -16,7 +16,10 @@ enum class TransferBatchDirection : std::uint8_t
     Upload,
     Download,
     RemoteCopy,
+    LocalCopy,
 };
+
+[[nodiscard]] std::string_view transferBatchDirectionToken(TransferBatchDirection direction) noexcept;
 
 enum class TransferPlanEntryKind : std::uint8_t
 {

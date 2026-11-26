@@ -23,5 +23,11 @@ pause or cancellation. It does not scan for or delete untracked files after a
 process crash. The atomic commit wins over a concurrent stop request once the
 final filename has been installed.
 
-This decision does not change the batch recovery format; directory batches
-have a separate compatibility boundary.
+Directory batches have a separate compatibility boundary. Their recovery
+format advances from 2 to 3; versions 1 and 2 retain their existing transfer
+directions and endpoint identities. Local batches reuse the local tree source
+and materializer, have no SSH endpoints, and store the source roots and target
+directory captured on submission. Planning rejects a target inside a selected
+directory before creating files. Windows junctions and symbolic links in
+source trees are not followed, nor are links under an existing target tree
+when merging directories.
