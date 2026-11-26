@@ -12,6 +12,8 @@ Rectangle {
     signal terminalRequested
 
     property string connectionError: ""
+    property var fileDrag: null
+    property var fileDropTarget: null
     readonly property var fileConnection: rightSide.activePage?.connection ?? null
     readonly property var savedHosts: controller.hostProfiles
 
@@ -36,6 +38,42 @@ Rectangle {
 
     function queueRemoteBatch(source, target, paths) {
         const queued = controller.enqueueSftpWorkspaceRemoteBatch(source, target, paths);
+        connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
+    }
+
+    function beginFileDrag(page, paths) {
+        fileDrag = {
+            page,
+            endpoint: page.transferEndpoint,
+            directory: page.browserPath,
+            paths: Array.from(paths)
+        };
+    }
+
+    function updateFileDrag(page, position) {
+        if (fileDrag?.page !== page)
+            return;
+        const destination = page.otherPage;
+        const directory = destination?.dropDirectoryAt(position) ?? "";
+        fileDropTarget = directory ? {
+            page: destination,
+            endpoint: destination.transferEndpoint,
+            directory
+        } : null;
+    }
+
+    function endFileDrag(page, position, canceled) {
+        if (fileDrag?.page !== page)
+            return;
+        if (!canceled)
+            updateFileDrag(page, position);
+        const source = fileDrag;
+        const destination = fileDropTarget;
+        fileDrag = null;
+        fileDropTarget = null;
+        if (canceled || !destination || !page.visible || source.endpoint !== page.transferEndpoint)
+            return;
+        const queued = controller.enqueueSftpWorkspaceDrop(source.endpoint, destination.endpoint, source.directory, destination.directory, source.paths);
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
@@ -174,6 +212,8 @@ Rectangle {
         readonly property var localBrowser: endpoint.localBrowser
         readonly property bool localReady: endpoint.localReady
         readonly property var otherPage: side.opposite.activePage
+        readonly property var transferEndpoint: connection?.status === "Ready" ? connection : localReady ? localBrowser : null
+        readonly property string dropHighlightPath: side.workspace.fileDropTarget?.page === page ? side.workspace.fileDropTarget.directory : ""
         readonly property string browserPath: endpoint.connection?.path ?? (endpoint.showingLocal ? endpoint.localBrowser?.path ?? "" : "")
         readonly property string tabLabel: browserPath.split("/").filter(part => part.length > 0).pop() || endpoint.selectedLabel || (endpoint.showingLocal ? qsTr("Local files") : qsTr("SFTP files"))
         readonly property string tabToolTip: [endpoint.selectedLabel, browserPath].filter(part => part.length > 0).join("\n") || tabLabel
@@ -188,6 +228,26 @@ Rectangle {
             if (connection)
                 return (remoteBrowser.item as SftpWorkspaceRemotePane)?.focusPath() ?? false;
             return (localView.item as LocalFilesPane)?.focusPath() ?? false;
+        }
+
+        function dropDirectoryAt(position) {
+            if (!visible || !transferEndpoint)
+                return "";
+            if (connection)
+                return (remoteBrowser.item as SftpWorkspaceRemotePane)?.dropDirectoryAt(position) ?? "";
+            return (localView.item as LocalFilesPane)?.dropDirectoryAt(position) ?? "";
+        }
+
+        function beginFileDrag(paths) {
+            side.workspace.beginFileDrag(page, paths);
+        }
+
+        function updateFileDrag(position) {
+            side.workspace.updateFileDrag(page, position);
+        }
+
+        function endFileDrag(position, canceled) {
+            side.workspace.endFileDrag(page, position, canceled);
         }
 
         spacing: 6
@@ -220,15 +280,16 @@ Rectangle {
             sourceComponent: LocalFilesPane {
                 objectName: page.side.leading ? "sftpWorkspaceLeftLocalFiles" : "sftpWorkspaceRightLocalFiles"
                 fileBrowser: endpoint.localBrowser
+                workspacePage: page
                 canUpload: endpoint.localReady && page.otherPage?.connection?.status === "Ready"
                 canCopyLocally: endpoint.localReady && (page.otherPage?.localReady ?? false) && endpoint.localBrowser.path !== page.otherPage.localBrowser.path
-                onUploadRequested: path => {
+                onUploadRequested: paths => {
                     if (page.visible)
-                        page.side.workspace.queueTransfer(page.otherPage?.connection, endpoint.localBrowser, [path]);
+                        page.side.workspace.queueTransfer(page.otherPage?.connection, endpoint.localBrowser, paths);
                 }
-                onCopyRequested: path => {
+                onCopyRequested: paths => {
                     if (page.visible)
-                        page.side.workspace.queueLocalCopy(endpoint.localBrowser, page.otherPage?.localBrowser, [path]);
+                        page.side.workspace.queueLocalCopy(endpoint.localBrowser, page.otherPage?.localBrowser, paths);
                 }
                 onInsertRequested: path => {
                     if (page.visible && page.side.workspace.controller.insertLocalFilePath(path))
@@ -247,6 +308,7 @@ Rectangle {
             sourceComponent: SftpWorkspaceRemotePane {
                 objectName: page.side.leading ? "sftpWorkspaceLeftRemoteFiles" : "sftpWorkspaceRightRemoteFiles"
                 connection: endpoint.connection
+                workspacePage: page
                 focusRestoreItem: endpoint.focusItem
                 canDownload: page.otherPage?.localReady ?? false
                 canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"

@@ -227,6 +227,8 @@ private slots:
     void independentBrowsePanesOwnNavigationAndTrust();
     void workspaceTransfersUseThePaneAndDirectorySelectedAtEnqueue();
     void workspaceLocalCopyKeepsTheDestinationAfterPaneNavigation();
+    void workspaceDropUsesTheDragSourceAndDroppedFolder();
+    void workspaceDropsRouteAcrossLoopbackEndpoints();
     void workspaceRemoteCopyKeepsBothEndpointsAndPaths();
     void independentPaneMutationsStayInTheCurrentDirectory();
     void independentPanePresentationSurvivesRefreshWithoutAffectingAnotherPane();
@@ -420,6 +422,129 @@ void SftpSessionTests::workspaceLocalCopyKeepsTheDestinationAfterPaneNavigation(
     QVERIFY(copied.open(QIODevice::ReadOnly));
     QCOMPARE(copied.readAll(), QByteArrayLiteral("fixture"));
     QVERIFY(!QFile::exists(later + QStringLiteral("/file.txt")));
+}
+
+void SftpSessionTests::workspaceDropUsesTheDragSourceAndDroppedFolder()
+{
+    using LocalBrowser = ztermy::workbench::LocalFileBrowserController;
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const QString origin = fixture.filePath(QStringLiteral("origin"));
+    const QString displayed = fixture.filePath(QStringLiteral("displayed"));
+    const QString receiver = fixture.filePath(QStringLiteral("receiver"));
+    const QString folder = receiver + QStringLiteral("/dropped-on");
+    for (const QString &path : {origin, displayed, folder})
+        QVERIFY(QDir().mkpath(path));
+    QFile input(origin + QStringLiteral("/file.txt"));
+    QVERIFY(input.open(QIODevice::WriteOnly));
+    QCOMPARE(input.write("drag"), qint64{4});
+    input.close();
+
+    ztermy::AppController controller(fixture.filePath(QStringLiteral("hosts.json")));
+    QObject owner;
+    auto *source = qobject_cast<LocalBrowser *>(controller.createSftpLocalPane(&owner));
+    auto *target = qobject_cast<LocalBrowser *>(controller.createSftpLocalPane(&owner));
+    QVERIFY(source && target);
+    source->navigate(displayed);
+    target->navigate(receiver);
+    QTRY_VERIFY(!source->busy() && !target->busy());
+    QCOMPARE(source->path(), displayed);
+    QCOMPARE(target->path(), receiver);
+
+    QVERIFY(!controller.enqueueSftpWorkspaceDrop(source, target, displayed, folder, {input.fileName()}));
+    QVERIFY(!controller.enqueueSftpWorkspaceDrop(source, target, origin, displayed, {input.fileName()}));
+    QVERIFY(controller.enqueueSftpWorkspaceDrop(source, target, origin, folder, {input.fileName()}));
+    QTRY_COMPARE(controller.transferBatches().size(), 1);
+    QTRY_COMPARE(controller.transferBatches().front().toMap().value(QStringLiteral("status")).toString(),
+                 QStringLiteral("completed"));
+    QCOMPARE(controller.transferBatches().front().toMap().value(QStringLiteral("destinationRoot")).toString(), folder);
+    QFile copied(folder + QStringLiteral("/file.txt"));
+    QVERIFY(copied.open(QIODevice::ReadOnly));
+    QCOMPARE(copied.readAll(), QByteArrayLiteral("drag"));
+    QVERIFY(!QFile::exists(receiver + QStringLiteral("/file.txt")));
+}
+
+void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
+{
+    using Pane = ztermy::sftp::SftpBrowsePane;
+    using LocalBrowser = ztermy::workbench::LocalFileBrowserController;
+    if (qEnvironmentVariable("ZTERMY_TEST_SFTP_DUAL_LOOPBACK") != QStringLiteral("1"))
+        QSKIP("Run tests/fixtures/sftp_dual_loopback.py with --workspace-test-exe");
+
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto knownHosts = fixture.filePath(QStringLiteral("known_hosts.json"));
+    const auto key = qEnvironmentVariable("ZTERMY_LOOPBACK_CLIENT_KEY");
+    QVERIFY(QFile::exists(key));
+    const auto fromPort = qEnvironmentVariableIntValue("ZTERMY_LOOPBACK_SOURCE_PORT");
+    const auto toPort = qEnvironmentVariableIntValue("ZTERMY_LOOPBACK_TARGET_PORT");
+    QVERIFY(fromPort > 1024 && fromPort <= 65535 && toPort > 1024 && toPort <= 65535 && fromPort != toPort);
+    const auto provider = [&](const int port) -> ztermy::sftp::TransferRequestProvider {
+        return
+            [port, key,
+             knownHosts]() -> std::expected<ztermy::ssh::SshConnectionRequest, ztermy::sftp::TransferCredentialError> {
+                return ztermy::ssh::SshConnectionRequest{
+                    .host = QStringLiteral("127.0.0.1"),
+                    .port = static_cast<std::uint16_t>(port),
+                    .username = QStringLiteral("fixture"),
+                    .authentication = ztermy::ssh::SshAuthenticationMethod::PrivateKey,
+                    .privateKeyPath = key,
+                    .knownHostsPath = knownHosts,
+                };
+            };
+    };
+    const auto fromProvider = provider(fromPort);
+    const auto toProvider = provider(toPort);
+
+    ztermy::AppController controller(fixture.filePath(QStringLiteral("hosts.json")));
+    QObject owner;
+    const auto localDirectory = fixture.filePath(QStringLiteral("local"));
+    const auto localDrop = localDirectory + QStringLiteral("/drop");
+    QVERIFY(QDir().mkpath(localDrop));
+    QFile upload(localDirectory + QStringLiteral("/upload.txt"));
+    QVERIFY(upload.open(QIODevice::WriteOnly));
+    QCOMPARE(upload.write("workspace upload"), qint64{16});
+    upload.close();
+    auto *local = qobject_cast<LocalBrowser *>(controller.createSftpLocalPane(&owner));
+    QVERIFY(local);
+    local->navigate(localDirectory);
+    QTRY_COMPARE(local->path(), localDirectory);
+
+    Pane source({}, &controller);
+    Pane target({}, &controller);
+    source.bindTransferEndpoint({.profileId = QStringLiteral("loopback-source"), .requestProvider = fromProvider});
+    target.bindTransferEndpoint({.profileId = QStringLiteral("loopback-target"), .requestProvider = toProvider});
+    QSignalSpy sourceTrust(&source, &Pane::hostKeyConfirmationRequired);
+    QSignalSpy targetTrust(&target, &Pane::hostKeyConfirmationRequired);
+    QVERIFY(source.open(*fromProvider(), QStringLiteral("/source")));
+    QTRY_COMPARE(sourceTrust.size(), 1);
+    QCOMPARE(sourceTrust.front().at(2).toString(), qEnvironmentVariable("ZTERMY_LOOPBACK_SOURCE_FINGERPRINT"));
+    source.confirmHostKey(true);
+    QTRY_COMPARE(source.state(), Pane::State::Ready);
+    QVERIFY(target.open(*toProvider(), QStringLiteral("/target")));
+    QTRY_COMPARE(targetTrust.size(), 1);
+    QCOMPARE(targetTrust.front().at(2).toString(), qEnvironmentVariable("ZTERMY_LOOPBACK_TARGET_FINGERPRINT"));
+    target.confirmHostKey(true);
+    QTRY_COMPARE(target.state(), Pane::State::Ready);
+
+    const auto remoteFile = QStringLiteral("/source/readme.txt");
+    const auto remoteDrop = QStringLiteral("/target/drop");
+    QVERIFY(controller.enqueueSftpWorkspaceDrop(&source, &target, source.path(), remoteDrop, {remoteFile}));
+    QVERIFY(controller.enqueueSftpWorkspaceDrop(&source, local, source.path(), localDrop, {remoteFile}));
+    QVERIFY(controller.enqueueSftpWorkspaceDrop(local, &target, localDirectory, remoteDrop, {upload.fileName()}));
+    source.close();
+    target.close();
+    QTRY_COMPARE(controller.transferBatches().size(), 3);
+    const auto completed = [&controller] {
+        return std::ranges::all_of(controller.transferBatches(), [](const QVariant &batch) {
+            return batch.toMap().value(QStringLiteral("status")).toString() == QStringLiteral("completed");
+        });
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(completed(), 15'000);
+    QFile downloaded(localDrop + QStringLiteral("/readme.txt"));
+    QVERIFY(downloaded.open(QIODevice::ReadOnly));
+    QCOMPARE(downloaded.readAll(), QByteArrayLiteral("source fixture"));
+    QVERIFY(!QFile::exists(localDirectory + QStringLiteral("/readme.txt")));
 }
 
 void SftpSessionTests::workspaceRemoteCopyKeepsBothEndpointsAndPaths()

@@ -48,6 +48,12 @@ TestCase {
         property string error: ""
         property bool busy: false
         property var entries: []
+        property string openedPath: ""
+
+        function openPath(pathToOpen) {
+            openedPath = pathToOpen;
+            return true;
+        }
     }
 
     Component {
@@ -101,6 +107,7 @@ TestCase {
         property var lastCopyTarget: null
         property string lastCopyPath: ""
         property var lastBatchPaths: []
+        property var lastDrop: null
         property int leftLocalCount: 0
         property int rightLocalCount: 0
         function createSftpLocalPane(owner) {
@@ -149,6 +156,16 @@ TestCase {
             lastCopySource = source;
             lastCopyTarget = target;
             lastBatchPaths = paths;
+            return true;
+        }
+        function enqueueSftpWorkspaceDrop(source, target, directory, destination, paths) {
+            lastDrop = {
+                source,
+                target,
+                directory,
+                destination,
+                paths
+            };
             return true;
         }
     }
@@ -213,6 +230,64 @@ TestCase {
         compare(backend.transfers, 0);
     }
 
+    function test_fileDragUsesTheFolderUnderThePointer() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const right = findChild(workspace, "sftpSavedHostPicker");
+        choose(right, right.indexOfValue("@local"));
+        const leftFiles = findChild(workspace, "sftpWorkspaceLeftLocalFiles");
+        const rightFiles = findChild(workspace, "sftpWorkspaceRightLocalFiles");
+        leftLocal.entries = [
+            {
+                name: "source.txt",
+                path: "C:/left/source.txt",
+                directory: false,
+                size: 4
+            },
+            {
+                name: "second.txt",
+                path: "C:/left/second.txt",
+                directory: false,
+                size: 4
+            }
+        ];
+        rightLocal.entries = [
+            {
+                name: "folder",
+                path: "C:/right/folder",
+                directory: true,
+                size: 0
+            }
+        ];
+        const leftList = findChild(leftFiles, "localFileList");
+        const rightList = findChild(rightFiles, "localFileList");
+        tryVerify(() => !!leftList.itemAtIndex(1) && !!rightList.itemAtIndex(0));
+        const source = leftList.itemAtIndex(0).mapToItem(workspace, 30, 24);
+        const second = leftList.itemAtIndex(1).mapToItem(workspace, 30, 24);
+        const target = rightList.itemAtIndex(0).mapToItem(workspace, 40, 24);
+
+        mouseClick(workspace, source.x, source.y);
+        mouseClick(workspace, second.x, second.y, Qt.LeftButton, Qt.ControlModifier);
+        compare(leftFiles.selectedPaths, ["C:/left/source.txt", "C:/left/second.txt"]);
+        mousePress(workspace, source.x, source.y);
+        mouseMove(workspace, source.x + 30, source.y, 15, Qt.LeftButton);
+        tryVerify(() => workspace.fileDrag !== null);
+        leftFiles.selectRow(1, Qt.NoModifier);
+        mouseMove(workspace, target.x, target.y, 15, Qt.LeftButton);
+        tryCompare(rightFiles.workspacePage, "dropHighlightPath", "C:/right/folder");
+        mouseRelease(workspace, target.x, target.y);
+        tryVerify(() => backend.lastDrop !== null);
+        compare(backend.lastDrop.source, leftLocal);
+        compare(backend.lastDrop.target, rightLocal);
+        compare(backend.lastDrop.directory, "C:/left");
+        compare(backend.lastDrop.destination, "C:/right/folder");
+        compare(backend.lastDrop.paths, ["C:/left/source.txt", "C:/left/second.txt"]);
+        compare(rightFiles.workspacePage.dropHighlightPath, "");
+
+        leftLocal.entries = [];
+        rightLocal.entries = [];
+        choose(right, 0);
+    }
+
     function test_rightLocalOwnsPathAndTransferDirection() {
         failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
         const left = findChild(workspace, "sftpWorkspaceLeftEndpoint");
@@ -234,7 +309,7 @@ TestCase {
         compare(backend.lastTransferRemote, hostA);
         compare(backend.lastTransferLocal, rightLocal);
         compare(backend.lastTransferPaths, []);
-        rightFiles.uploadRequested("C:/right/next/file.txt");
+        rightFiles.uploadRequested(["C:/right/next/file.txt"]);
         compare(backend.lastTransferRemote, hostA);
         compare(backend.lastTransferLocal, rightLocal);
         compare(backend.lastTransferPaths, ["C:/right/next/file.txt"]);
@@ -327,6 +402,57 @@ TestCase {
         compare(backend.lastLocalTarget, leftLocal);
         compare(backend.lastLocalPaths, [rightLocal.path + "/Folder"]);
         closeRows();
+    }
+
+    function test_localSelectionQueuesOnlyTheRequestedGroup() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const left = findChild(workspace, "sftpWorkspaceLeftSide");
+        const right = findChild(workspace, "sftpWorkspaceRightSide");
+        const picker = findChild(right.activePage, "sftpSavedHostPicker");
+        choose(picker, picker.indexOfValue("@local"));
+        const view = findChild(left.activePage, "sftpWorkspaceLeftLocalFiles");
+        const list = findChild(view, "localFileList");
+        const originalDirectory = leftLocal.path;
+        leftLocal.entries = ["a.txt", "b.txt", "c.txt"].map(name => ({
+                    name: name,
+                    path: originalDirectory + "/" + name,
+                    directory: false,
+                    size: 7
+                }));
+        function rowAt(index) {
+            tryVerify(() => !!list.itemAtIndex(index));
+            return list.itemAtIndex(index);
+        }
+        const a = originalDirectory + "/a.txt";
+        const b = originalDirectory + "/b.txt";
+        const c = originalDirectory + "/c.txt";
+
+        mouseClick(rowAt(0), 35, 20);
+        compare(view.selectedPaths, [a]);
+        compare(leftLocal.openedPath, "");
+        mouseClick(rowAt(2), 35, 20, Qt.LeftButton, Qt.ControlModifier);
+        compare(view.selectedPaths, [a, c]);
+        mouseClick(rowAt(1), 35, 20, Qt.LeftButton, Qt.ShiftModifier);
+        compare(view.selectedPaths, [b, c]);
+
+        const selectedCopy = findChild(rowAt(1), "sftpCopyLocalToOtherPane");
+        mouseClick(selectedCopy);
+        compare(backend.lastLocalPaths, [b, c]);
+        mouseClick(findChild(rowAt(0), "sftpCopyLocalToOtherPane"));
+        compare(backend.lastLocalPaths, [a]);
+        compare(view.selectedPaths, [b, c]);
+
+        mouseClick(rowAt(0), 35, 20);
+        keyClick(Qt.Key_A, Qt.ControlModifier);
+        compare(view.selectedPaths, [a, b, c]);
+        mouseDoubleClickSequence(rowAt(1), 35, 20);
+        compare(leftLocal.openedPath, b);
+        leftLocal.path = originalDirectory + "/other";
+        compare(view.selectedPaths, []);
+
+        leftLocal.path = originalDirectory;
+        leftLocal.entries = [];
+        choose(picker, 0);
     }
 
     function test_sshSelectionDoesNotActivateTerminal() {

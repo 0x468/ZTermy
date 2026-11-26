@@ -20,7 +20,8 @@ Item {
     property var pendingDownloadSize: 0
     property var pendingDownloadModified: -1
     property var pendingDownloadPaths: []
-    property int selectionAnchor: -1
+    property var pendingDownloadOrigin: null
+    property var selectionAnchor: null
 
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("SFTP file browser")
@@ -70,6 +71,7 @@ Item {
         pendingDownloadPath = path;
         pendingDownloadSize = size;
         pendingDownloadModified = modified === undefined || modified === null ? -1 : modified;
+        pendingDownloadOrigin = downloadOrigin();
         downloadDialog.currentFile = path.split("/").pop();
         downloadDialog.open();
     }
@@ -78,7 +80,8 @@ Item {
         if (!paths || paths.length === 0) {
             return;
         }
-        pendingDownloadPaths = paths;
+        pendingDownloadPaths = Array.from(paths);
+        pendingDownloadOrigin = downloadOrigin();
         downloadBatchDialog.open();
     }
 
@@ -88,6 +91,35 @@ Item {
         } else {
             beginDownload(path, size, modified);
         }
+    }
+
+    function downloadOrigin() {
+        return {
+            model: directoryModel,
+            session: controller.activeSftpPreviewSession
+        };
+    }
+
+    function isCurrentDownloadOrigin(origin) {
+        return visible && !!origin?.model && origin.model === directoryModel && origin.session === controller.activeSftpPreviewSession;
+    }
+
+    function submitBatchDownload(localFolder) {
+        const queued = isCurrentDownloadOrigin(pendingDownloadOrigin) && controller.enqueueSftpDownloadBatch(pendingDownloadPaths, localFolder);
+        pendingDownloadPaths = [];
+        pendingDownloadOrigin = null;
+        return queued;
+    }
+
+    function rememberSelection(index) {
+        selectionAnchor = {
+            index: index,
+            path: directoryModel?.entry(index)?.remotePath ?? ""
+        };
+    }
+
+    function selectionAnchorFor(index) {
+        return selectionAnchor?.path && directoryModel.entry(selectionAnchor.index)?.remotePath === selectionAnchor.path ? selectionAnchor.index : index;
     }
 
     function sortBy(column) {
@@ -545,14 +577,14 @@ Item {
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
                         browser.directoryModel.selectRange(0, fileList.count - 1, true);
-                        browser.selectionAnchor = fileList.currentIndex >= 0 ? fileList.currentIndex : 0;
+                        browser.rememberSelection(fileList.currentIndex >= 0 ? fileList.currentIndex : 0);
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Space && !fileDelegate.isParent) {
                         browser.directoryModel.setSelected(fileDelegate.index, !fileDelegate.selected);
-                        browser.selectionAnchor = fileDelegate.index;
+                        browser.rememberSelection(fileDelegate.index);
                         event.accepted = true;
                     } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (event.modifiers & Qt.ShiftModifier)) {
-                        const anchor = browser.selectionAnchor >= 0 ? browser.selectionAnchor : fileDelegate.index;
+                        const anchor = browser.selectionAnchorFor(fileDelegate.index);
                         const target = Math.max(0, Math.min(fileList.count - 1, fileDelegate.index + (event.key === Qt.Key_Up ? -1 : 1)));
                         fileList.currentIndex = target;
                         browser.directoryModel.selectRange(anchor, target, (event.modifiers & Qt.ControlModifier) === 0);
@@ -711,7 +743,7 @@ Item {
                         if (browser.directoryModel) {
                             browser.directoryModel.clearSelection();
                             browser.directoryModel.setSelected(fileDelegate.index, true);
-                            browser.selectionAnchor = fileDelegate.index;
+                            browser.rememberSelection(fileDelegate.index);
                         }
                     }
                     onDoubleTapped: {
@@ -732,7 +764,7 @@ Item {
                         }
                         fileList.currentIndex = fileDelegate.index;
                         browser.directoryModel.setSelected(fileDelegate.index, !fileDelegate.selected);
-                        browser.selectionAnchor = fileDelegate.index;
+                        browser.rememberSelection(fileDelegate.index);
                     }
                 }
 
@@ -743,7 +775,7 @@ Item {
                         if (!browser.directoryModel || fileDelegate.isParent) {
                             return;
                         }
-                        const anchor = browser.selectionAnchor >= 0 ? browser.selectionAnchor : fileDelegate.index;
+                        const anchor = browser.selectionAnchorFor(fileDelegate.index);
                         fileList.currentIndex = fileDelegate.index;
                         browser.directoryModel.selectRange(anchor, fileDelegate.index, true);
                     }
@@ -756,7 +788,7 @@ Item {
                         if (!browser.directoryModel || fileDelegate.isParent) {
                             return;
                         }
-                        const anchor = browser.selectionAnchor >= 0 ? browser.selectionAnchor : fileDelegate.index;
+                        const anchor = browser.selectionAnchorFor(fileDelegate.index);
                         fileList.currentIndex = fileDelegate.index;
                         browser.directoryModel.selectRange(anchor, fileDelegate.index, false);
                     }
@@ -768,10 +800,15 @@ Item {
 
                 TapHandler {
                     acceptedButtons: Qt.RightButton
-                    enabled: fileDelegate.entryType === "file" && browser.controller.activeSftpState === "ready"
+                    enabled: !fileDelegate.isParent && (fileDelegate.isDirectory || fileDelegate.entryType === "file") && browser.controller.activeSftpState === "ready"
                     onTapped: {
                         previewMenu.filePath = fileDelegate.remotePath;
                         previewMenu.fileName = fileDelegate.name;
+                        previewMenu.fileIsDirectory = fileDelegate.isDirectory;
+                        previewMenu.fileSize = fileDelegate.size;
+                        previewMenu.fileModified = fileDelegate.modifiedUtcSeconds;
+                        previewMenu.downloadPaths = fileDelegate.selected ? Array.from(browser.directoryModel.selectedPaths()) : [fileDelegate.remotePath];
+                        previewMenu.origin = browser.downloadOrigin();
                         previewMenu.popup();
                     }
                 }
@@ -1032,19 +1069,36 @@ Item {
     AppMenu {
         id: previewMenu
 
+        objectName: "sftpSidebarEntryMenu"
         property string filePath: ""
         property string fileName: ""
-        onAboutToShow: previewMenu.fileSession = previewDialog.session
-        property var fileSession: null
+        property bool fileIsDirectory: false
+        property var fileSize: 0
+        property var fileModified: -1
+        property var downloadPaths: []
+        property var origin: null
+
+        AppMenuItem {
+            text: qsTr("Download")
+            enabled: browser.isCurrentDownloadOrigin(previewMenu.origin)
+            onTriggered: {
+                if (previewMenu.downloadPaths.length > 1 || previewMenu.fileIsDirectory)
+                    browser.beginBatchDownload(previewMenu.downloadPaths);
+                else
+                    browser.beginDownload(previewMenu.filePath, previewMenu.fileSize, previewMenu.fileModified);
+            }
+        }
 
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")
-            enabled: previewMenu.fileSession === previewDialog.session
+            visible: !previewMenu.fileIsDirectory
+            enabled: browser.isCurrentDownloadOrigin(previewMenu.origin) && previewMenu.origin.session === previewDialog.session
             onTriggered: previewDialog.present(previewMenu.filePath, previewMenu.fileName)
         }
         AppMenuItem {
             text: qsTranslate("SftpTextEditDialog", "Edit remote text")
-            enabled: previewMenu.fileSession === editorDialog.session
+            visible: !previewMenu.fileIsDirectory
+            enabled: browser.isCurrentDownloadOrigin(previewMenu.origin) && previewMenu.origin.session === editorDialog.session
             onTriggered: editorDialog.present(previewMenu.filePath, previewMenu.fileName)
         }
     }
@@ -1107,15 +1161,18 @@ Item {
         title: qsTr("Save remote file")
         fileMode: FileDialog.SaveFile
         onAccepted: {
-            browser.controller.enqueueSftpDownload(browser.pendingDownloadPath, selectedFile.toString(), browser.pendingDownloadSize, browser.pendingDownloadModified);
+            if (browser.isCurrentDownloadOrigin(browser.pendingDownloadOrigin))
+                browser.controller.enqueueSftpDownload(browser.pendingDownloadPath, selectedFile.toString(), browser.pendingDownloadSize, browser.pendingDownloadModified);
             browser.pendingDownloadPath = "";
             browser.pendingDownloadSize = 0;
             browser.pendingDownloadModified = -1;
+            browser.pendingDownloadOrigin = null;
         }
         onRejected: {
             browser.pendingDownloadPath = "";
             browser.pendingDownloadSize = 0;
             browser.pendingDownloadModified = -1;
+            browser.pendingDownloadOrigin = null;
         }
     }
 
@@ -1123,10 +1180,10 @@ Item {
         id: downloadBatchDialog
 
         title: qsTr("Choose download folder")
-        onAccepted: {
-            browser.controller.enqueueSftpDownloadBatch(browser.pendingDownloadPaths, selectedFolder.toString());
+        onAccepted: browser.submitBatchDownload(selectedFolder.toString())
+        onRejected: {
             browser.pendingDownloadPaths = [];
+            browser.pendingDownloadOrigin = null;
         }
-        onRejected: browser.pendingDownloadPaths = []
     }
 }

@@ -1,0 +1,280 @@
+import QtQuick
+import QtTest
+import Ztermy
+
+TestCase {
+    id: fixture
+
+    name: "SftpWorkspaceSelection"
+    visible: true
+    width: 640
+    height: 450
+    when: windowShown
+
+    ListModel {
+        id: files
+
+        property bool canGoBack: false
+        property bool canGoForward: false
+        property bool directoriesFirst: true
+        property bool showHidden: false
+        property bool sortAscending: true
+        property string sortColumn: "name"
+        property string filterText: ""
+        property int selectedCount: 0
+
+        function entry(index) {
+            return index >= 0 && index < count ? get(index) : {};
+        }
+
+        function selectedPaths() {
+            const result = [];
+            for (let row = 0; row < count; ++row) {
+                if (get(row).selected)
+                    result.push(get(row).remotePath);
+            }
+            return result;
+        }
+
+        function setSelected(index, selected) {
+            if (entry(index).name === "..")
+                return;
+            setProperty(index, "selected", selected);
+            selectedCount = selectedPaths().length;
+        }
+
+        function selectRange(first, last, clear) {
+            const low = Math.min(first, last);
+            const high = Math.max(first, last);
+            for (let row = 1; row < count; ++row) {
+                if (row >= low && row <= high)
+                    setProperty(row, "selected", true);
+                else if (clear)
+                    setProperty(row, "selected", false);
+            }
+            selectedCount = selectedPaths().length;
+        }
+
+        ListElement {
+            name: ".."
+            remotePath: "/"
+            entryType: "directory"
+            selected: false
+            size: 0
+            modifiedUtcSeconds: 0
+            depth: 0
+            expanded: false
+            expandable: false
+            loading: false
+            loadError: ""
+        }
+        ListElement {
+            name: "a"
+            remotePath: "/fixture/a"
+            entryType: "file"
+            selected: false
+            size: 1
+            modifiedUtcSeconds: 0
+            depth: 0
+            expanded: false
+            expandable: false
+            loading: false
+            loadError: ""
+        }
+        ListElement {
+            name: "b"
+            remotePath: "/fixture/b"
+            entryType: "directory"
+            selected: false
+            size: 0
+            modifiedUtcSeconds: 0
+            depth: 0
+            expanded: false
+            expandable: false
+            loading: false
+            loadError: ""
+        }
+        ListElement {
+            name: "c"
+            remotePath: "/fixture/c"
+            entryType: "file"
+            selected: false
+            size: 1
+            modifiedUtcSeconds: 0
+            depth: 0
+            expanded: false
+            expandable: false
+            loading: false
+            loadError: ""
+        }
+    }
+
+    QtObject {
+        id: mockConnection
+        property var directoryModel: files
+        property var previewSession: null
+        property string status: "Ready"
+        property string path: "/fixture"
+        property string homePath: "/fixture"
+        property bool mutationFailed: false
+        property bool mutationPending: false
+        signal hostKeyConfirmationRequired(string endpoint, string algorithm, string fingerprint)
+        signal hostKeyChanged(string endpoint, string algorithm, string fingerprint)
+    }
+
+    SftpWorkspaceRemotePane {
+        id: remote
+        anchors.fill: parent
+        connection: mockConnection
+        canCopyToOtherPane: true
+    }
+
+    ListModel {
+        id: otherModel
+
+        property bool canGoBack: false
+        property bool canGoForward: false
+        property bool showHidden: false
+        property string filterText: ""
+        property int selectedCount: 0
+    }
+
+    QtObject {
+        id: sidebarBackend
+
+        property var activeSftpDirectoryModel: files
+        property var activeSftpPreviewSession: null
+        property string activeSftpState: "ready"
+        property string activeSftpPath: "/fixture"
+        property string activeSftpHomePath: "/fixture"
+        property string activeSftpError: ""
+        property string activeSftpFilenameEncoding: "utf-8"
+        property bool activeSftpDirectoriesFirst: true
+        property bool activeSftpFollowTerminalDirectory: false
+        property bool activeSftpPathBookmarked: false
+        property bool activeSftpShowModifiedColumn: false
+        property bool activeSftpShowSizeColumn: false
+        property bool activeSftpShowTypeColumn: false
+        property bool activeSftpSortAscending: true
+        property string activeSftpSortColumn: "name"
+        property string activeSftpViewMode: "list"
+        property string activeTerminalWorkingDirectory: "/fixture"
+        property var bookmarkedSftpPaths: []
+        property var recentSftpPaths: []
+        property bool sftpConfirmDelete: true
+        property int downloadCalls: 0
+        property var lastDownloadPaths: []
+        signal sftpChanged
+
+        function enqueueSftpDownloadBatch(paths, destination) {
+            ++downloadCalls;
+            lastDownloadPaths = Array.from(paths);
+            return true;
+        }
+    }
+
+    SftpBrowser {
+        id: sidebar
+
+        anchors.fill: parent
+        controller: sidebarBackend
+        visible: false
+    }
+
+    SignalSpy {
+        id: copyBatch
+        target: remote
+        signalName: "copyBatchToOtherPaneRequested"
+    }
+
+    SignalSpy {
+        id: copyOne
+        target: remote
+        signalName: "copyToOtherPaneRequested"
+    }
+
+    function rowAt(index) {
+        const list = findChild(remote, "sftpWorkspaceRemoteList");
+        tryVerify(() => !!list.itemAtIndex(index));
+        return list.itemAtIndex(index);
+    }
+
+    function test_modifiersAndContextMenuRespectTheSelectedRows() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        mouseClick(rowAt(1), 60, 15);
+        compare(files.selectedPaths(), ["/fixture/a"]);
+        mouseClick(rowAt(3), 60, 15, Qt.LeftButton, Qt.ControlModifier);
+        compare(files.selectedPaths(), ["/fixture/a", "/fixture/c"]);
+        mouseClick(rowAt(2), 60, 15, Qt.LeftButton, Qt.ShiftModifier);
+        compare(files.selectedPaths(), ["/fixture/b", "/fixture/c"]);
+        keyClick(Qt.Key_A, Qt.ControlModifier);
+        compare(files.selectedPaths(), ["/fixture/a", "/fixture/b", "/fixture/c"]);
+        verify(!files.get(0).selected);
+
+        const menu = findChild(remote, "sftpWorkspaceEntryMenu");
+        const action = findChild(remote, "sftpWorkspaceCopyEntry");
+        mouseClick(rowAt(3), 60, 15, Qt.RightButton);
+        tryCompare(menu, "visible", true);
+        action.triggered();
+        compare(copyBatch.count, 1);
+        compare(copyBatch.signalArguments[0][0], ["/fixture/a", "/fixture/b", "/fixture/c"]);
+        menu.close();
+        tryCompare(menu, "visible", false);
+
+        files.setSelected(3, false);
+        mouseClick(rowAt(3), 60, 15, Qt.RightButton);
+        tryCompare(menu, "visible", true);
+        action.triggered();
+        compare(copyOne.count, 1);
+        compare(copyOne.signalArguments[0][0], "/fixture/c");
+        compare(files.selectedPaths(), ["/fixture/a", "/fixture/b"]);
+        menu.close();
+    }
+
+    function test_sortingCannotExtendFromAnUnrelatedRow() {
+        mouseClick(rowAt(1), 60, 15);
+        files.move(1, 3, 1);
+        const list = findChild(remote, "sftpWorkspaceRemoteList");
+        tryVerify(() => list.itemAtIndex(2)?.remotePath === "/fixture/c");
+        mouseClick(rowAt(2), 60, 15, Qt.LeftButton, Qt.ShiftModifier);
+        compare(files.selectedPaths(), ["/fixture/c"]);
+    }
+
+    function test_terminalSidebarKeepsContextSelectionAndDownloadOrigin() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        remote.visible = false;
+        sidebar.visible = true;
+        files.selectRange(1, 2, true);
+        const list = findChild(sidebar, "sftpFileList");
+        const menu = findChild(sidebar, "sftpSidebarEntryMenu");
+        tryVerify(() => list.visible && !!list.itemAtIndex(1));
+        mouseClick(list.itemAtIndex(1), 60, 15, Qt.RightButton);
+        tryCompare(menu, "visible", true);
+        compare(menu.downloadPaths, files.selectedPaths());
+        const captured = menu.downloadPaths;
+        const origin = menu.origin;
+        menu.close();
+        tryCompare(menu, "visible", false);
+
+        mouseClick(list.itemAtIndex(3), 60, 15, Qt.RightButton);
+        tryCompare(menu, "visible", true);
+        compare(menu.downloadPaths, [files.get(3).remotePath]);
+        compare(files.selectedPaths(), captured);
+        menu.close();
+        tryCompare(menu, "visible", false);
+
+        sidebar.pendingDownloadPaths = captured;
+        sidebar.pendingDownloadOrigin = origin;
+        sidebarBackend.activeSftpDirectoryModel = otherModel;
+        verify(!sidebar.submitBatchDownload("file:///C:/fixture"));
+        compare(sidebarBackend.downloadCalls, 0);
+        sidebarBackend.activeSftpDirectoryModel = files;
+        sidebar.pendingDownloadPaths = captured;
+        sidebar.pendingDownloadOrigin = sidebar.downloadOrigin();
+        verify(sidebar.submitBatchDownload("file:///C:/fixture"));
+        compare(sidebarBackend.downloadCalls, 1);
+        compare(sidebarBackend.lastDownloadPaths, captured);
+        sidebar.visible = false;
+        remote.visible = true;
+    }
+}

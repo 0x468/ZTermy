@@ -8,17 +8,29 @@ Item {
     id: pane
 
     required property var connection
+    property var workspacePage: null
     property string endpointLabel: ""
     property Item focusRestoreItem: null
     property bool canDownload: false
     property bool canCopyToOtherPane: false
     property bool filterVisible: false
     property bool compactRows: false
+    property string selectionAnchorPath: ""
+    property int selectionAnchorRow: -1
     readonly property bool wideList: width >= 480
     signal downloadRequested
     signal copyToOtherPaneRequested(string path)
     signal copyBatchToOtherPaneRequested(var paths)
     readonly property var directoryModel: connection ? connection.directoryModel : null
+
+    function dropDirectoryAt(position) {
+        const point = fileList.mapFromItem(null, position);
+        if (!fileList.contains(point))
+            return "";
+        const content = fileList.mapToItem(fileList.contentItem, point);
+        const entry = directoryModel.entry(fileList.indexAt(content.x, content.y));
+        return entry?.name === ".." ? "" : entry?.entryType === "directory" ? entry.remotePath : connection.path;
+    }
     readonly property string status: connection ? connection.status : ""
     readonly property bool canNavigate: status === "Ready" || status === "DirectoryError"
     readonly property bool canChangeFiles: status === "Ready" && !connection.mutationPending
@@ -29,6 +41,31 @@ Item {
         pathField.forceActiveFocus(Qt.ShortcutFocusReason);
         pathField.selectAll();
         return true;
+    }
+
+    function rememberAnchor(index, path) {
+        selectionAnchorRow = index;
+        selectionAnchorPath = path;
+    }
+
+    function selectRow(index, path, modifiers) {
+        fileList.currentIndex = index;
+        const entry = directoryModel.entry(index);
+        if (!entry || entry.name === "..")
+            return;
+        if (modifiers & Qt.ShiftModifier) {
+            // A sort, filter or refresh may have moved the previous anchor.
+            const anchor = directoryModel.entry(selectionAnchorRow)?.remotePath === selectionAnchorPath ? selectionAnchorRow : index;
+            directoryModel.selectRange(anchor, index, !(modifiers & Qt.ControlModifier));
+            if (anchor === index)
+                rememberAnchor(index, path);
+        } else {
+            if (modifiers & Qt.ControlModifier)
+                directoryModel.setSelected(index, !entry.selected);
+            else
+                directoryModel.selectRange(index, index, true);
+            rememberAnchor(index, path);
+        }
     }
 
     QtObject {
@@ -75,6 +112,7 @@ Item {
         deleteDialog.close();
         viewMenu.close();
         filterVisible = false;
+        rememberAnchor(-1, "");
     }
 
     function toggleFilter() {
@@ -259,6 +297,15 @@ Item {
             model: pane.directoryModel
             ScrollBar.vertical: ScrollBar {}
 
+            Rectangle {
+                parent: fileList
+                anchors.fill: parent
+                z: 1
+                visible: !!pane.connection?.path && pane.workspacePage?.dropHighlightPath === pane.connection.path
+                color: "transparent"
+                border.color: Theme.accent
+            }
+
             delegate: ItemDelegate {
                 id: row
 
@@ -274,7 +321,7 @@ Item {
                 height: pane.compactRows ? 30 : 38
                 text: name
                 rightPadding: selectionBox.visible ? selectionBox.width + menuButton.width + 16 : 12
-                highlighted: selected
+                highlighted: selected || pane.workspacePage?.dropHighlightPath === remotePath
                 enabled: pane.canNavigate
                 onDoubleClicked: openDirectory()
                 Keys.onReturnPressed: openDirectory()
@@ -282,6 +329,62 @@ Item {
                 function openDirectory() {
                     if (isDirectory)
                         pane.connection.navigate(remotePath);
+                }
+
+                function selectHere(modifiers) {
+                    forceActiveFocus(Qt.MouseFocusReason);
+                    pane.selectRow(index, remotePath, modifiers);
+                }
+
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_A && event.modifiers === Qt.ControlModifier) {
+                        pane.directoryModel.selectRange(0, fileList.count - 1, true);
+                        pane.rememberAnchor(index, remotePath);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Space && name !== "..") {
+                        pane.selectRow(index, remotePath, Qt.ControlModifier);
+                        event.accepted = true;
+                    } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (event.modifiers & Qt.ShiftModifier)) {
+                        const target = Math.max(0, Math.min(fileList.count - 1, index + (event.key === Qt.Key_Up ? -1 : 1)));
+                        pane.selectRow(target, pane.directoryModel.entry(target).remotePath, event.modifiers);
+                        fileList.currentItem?.forceActiveFocus(Qt.ShortcutFocusReason);
+                        event.accepted = true;
+                    }
+                }
+
+                DragHandler {
+                    enabled: !!pane.workspacePage?.transferEndpoint && row.name !== ".." && (row.isDirectory || row.entryType === "file")
+                    acceptedDevices: PointerDevice.Mouse
+                    target: null
+                    cursorShape: Qt.DragCopyCursor
+                    onGrabChanged: (transition, point) => {
+                        if (transition === PointerDevice.GrabExclusive)
+                            pane.workspacePage.beginFileDrag(row.selected ? pane.directoryModel.selectedPaths() : [row.remotePath]);
+                        else if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive)
+                            pane.workspacePage.endFileDrag(point.scenePosition, transition === PointerDevice.CancelGrabExclusive);
+                    }
+                    onActiveTranslationChanged: pane.workspacePage?.updateFileDrag(centroid.scenePosition)
+                }
+
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.NoModifier
+                    onTapped: row.selectHere(Qt.NoModifier)
+                }
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.ControlModifier
+                    onTapped: row.selectHere(Qt.ControlModifier)
+                }
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.ShiftModifier
+                    onTapped: row.selectHere(Qt.ShiftModifier)
+                }
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.ControlModifier | Qt.ShiftModifier
+                    onTapped: row.selectHere(Qt.ControlModifier | Qt.ShiftModifier)
                 }
 
                 contentItem: RowLayout {
@@ -342,6 +445,7 @@ Item {
                     entryMenu.entryName = name;
                     entryMenu.entryPath = remotePath;
                     entryMenu.entryType = entryType;
+                    entryMenu.copyPaths = selected ? pane.directoryModel.selectedPaths() : [remotePath];
                     entryMenu.popup(menuButton, 0, menuButton.height);
                 }
 
@@ -359,7 +463,10 @@ Item {
                     visible: row.name !== ".."
                     checked: row.selected
                     Accessible.name: row.name
-                    onToggled: pane.directoryModel.setSelected(row.index, checked)
+                    onToggled: {
+                        pane.directoryModel.setSelected(row.index, checked);
+                        pane.rememberAnchor(row.index, row.remotePath);
+                    }
                 }
             }
         }
@@ -429,9 +536,11 @@ Item {
     AppMenu {
         id: entryMenu
 
+        objectName: "sftpWorkspaceEntryMenu"
         property string entryName: ""
         property string entryPath: ""
         property string entryType: ""
+        property var copyPaths: []
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")
             enabled: pane.status === "Ready" && entryMenu.entryType === "file"
@@ -443,14 +552,15 @@ Item {
             onTriggered: editorDialog.present(entryMenu.entryPath, entryMenu.entryName)
         }
         AppMenuItem {
+            objectName: "sftpWorkspaceCopyEntry"
             text: qsTr("Copy to other pane")
             visible: pane.canCopyToOtherPane
             enabled: pane.status === "Ready" && (entryMenu.entryType === "file" || entryMenu.entryType === "directory")
             onTriggered: {
-                if (entryMenu.entryType === "file")
+                if (entryMenu.copyPaths.length === 1 && entryMenu.entryType === "file")
                     pane.copyToOtherPaneRequested(entryMenu.entryPath);
                 else
-                    pane.copyBatchToOtherPaneRequested([entryMenu.entryPath]);
+                    pane.copyBatchToOtherPaneRequested(entryMenu.copyPaths);
             }
         }
         AppMenuItem {

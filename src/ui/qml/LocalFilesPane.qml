@@ -8,11 +8,86 @@ Rectangle {
     id: pane
 
     required property var fileBrowser
+    property var workspacePage: null
     property bool canUpload: false
     property bool canCopyLocally: false
+    property var selection: new Set()
+    property string selectionAnchor: ""
+    readonly property var selectedPaths: Array.from(selection)
+    readonly property var entries: fileBrowser?.entries ?? []
+    readonly property string directoryPath: fileBrowser?.path ?? ""
     signal insertRequested(string path)
-    signal uploadRequested(string path)
-    signal copyRequested(string path)
+    signal uploadRequested(var paths)
+    signal copyRequested(var paths)
+
+    onDirectoryPathChanged: {
+        selection = new Set();
+        selectionAnchor = "";
+    }
+    onEntriesChanged: {
+        if (selection.size === 0 && !selectionAnchor)
+            return;
+        const available = new Set(entries.map(entry => entry.path));
+        selection = new Set(selectedPaths.filter(path => available.has(path)));
+        if (!available.has(selectionAnchor))
+            selectionAnchor = "";
+    }
+
+    function selectRow(index, modifiers) {
+        const entry = entries[index];
+        if (!entry)
+            return;
+        localFileList.currentIndex = index;
+        const keep = (modifiers & Qt.ControlModifier) !== 0;
+        const next = keep ? new Set(selection) : new Set();
+        if (modifiers & Qt.ShiftModifier) {
+            const anchor = entries.findIndex(item => item.path === selectionAnchor);
+            const start = anchor < 0 ? index : Math.min(anchor, index);
+            const end = anchor < 0 ? index : Math.max(anchor, index);
+            for (let row = start; row <= end; ++row)
+                next.add(entries[row].path);
+            if (anchor < 0)
+                selectionAnchor = entry.path;
+        } else {
+            if (keep && next.has(entry.path))
+                next.delete(entry.path);
+            else
+                next.add(entry.path);
+            selectionAnchor = entry.path;
+        }
+        selection = next;
+    }
+
+    function handleSelectionKey(event) {
+        const index = localFileList.currentIndex;
+        if (event.key === Qt.Key_A && event.modifiers === Qt.ControlModifier) {
+            selection = new Set(entries.map(entry => entry.path));
+            selectionAnchor = entries[index]?.path ?? "";
+        } else if (event.key === Qt.Key_Space && index >= 0) {
+            selectRow(index, Qt.ControlModifier);
+        } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (event.modifiers & Qt.ShiftModifier) && entries.length > 0) {
+            const target = Math.max(0, Math.min(entries.length - 1, index + (event.key === Qt.Key_Up ? -1 : 1)));
+            selectRow(target, event.modifiers);
+            localFileList.positionViewAtIndex(target, ListView.Contain);
+            localFileList.currentItem?.focusRow(Qt.ShortcutFocusReason);
+        } else {
+            return;
+        }
+        event.accepted = true;
+    }
+
+    function pathsForEntry(path) {
+        return selection.has(path) ? selectedPaths : [path];
+    }
+
+    function dropDirectoryAt(position) {
+        const point = localFileList.mapFromItem(null, position);
+        if (!localFileList.contains(point))
+            return "";
+        const content = localFileList.mapToItem(localFileList.contentItem, point);
+        const entry = entries[localFileList.indexAt(content.x, content.y)];
+        return entry?.directory ? entry.path : directoryPath;
+    }
 
     function focusPath() {
         pathField.forceActiveFocus(Qt.ShortcutFocusReason);
@@ -61,6 +136,20 @@ Rectangle {
                 accessibleName: qsTr("Refresh local directory")
                 onClicked: pane.fileBrowser.refresh()
             }
+
+            AppIconButton {
+                objectName: "sftpWorkspaceLocalTransferSelected"
+                visible: pane.canCopyLocally || pane.canUpload
+                enabled: pane.selectedPaths.length > 0
+                label: pane.canCopyLocally ? qsTranslate("SftpWorkspaceRemotePane", "Copy selected to other pane") : qsTranslate("SftpBrowser", "Upload")
+                iconName: pane.canCopyLocally ? "copy" : "upload"
+                onClicked: {
+                    if (pane.canCopyLocally)
+                        pane.copyRequested(pane.selectedPaths);
+                    else
+                        pane.uploadRequested(pane.selectedPaths);
+                }
+            }
         }
 
         StatusMessage {
@@ -77,17 +166,45 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             spacing: 4
-            model: pane.fileBrowser.entries
+            model: pane.entries
+            Keys.onPressed: event => pane.handleSelectionKey(event)
+
+            Rectangle {
+                parent: localFileList
+                anchors.fill: parent
+                z: 1
+                visible: !!pane.directoryPath && pane.workspacePage?.dropHighlightPath === pane.directoryPath
+                color: "transparent"
+                border.color: Theme.accent
+            }
 
             delegate: Rectangle {
                 id: fileRow
 
                 required property var modelData
+                required property int index
+                readonly property bool selected: pane.selection.has(modelData.path)
                 width: localFileList.width
                 height: 48
                 radius: Theme.radiusSmall
-                color: rowAction.hovered ? Theme.controlHover : Theme.controlBackground
-                border.color: Theme.border
+                color: selected ? Theme.withAlpha(Theme.accent, 0.13) : rowAction.hovered ? Theme.controlHover : Theme.controlBackground
+                border.color: pane.workspacePage?.dropHighlightPath === modelData.path ? Theme.accent : rowAction.visualFocus ? Theme.focus : Theme.border
+
+                function focusRow(reason) {
+                    rowAction.forceActiveFocus(reason);
+                }
+
+                function selectHere(modifiers) {
+                    focusRow(Qt.MouseFocusReason);
+                    pane.selectRow(index, modifiers);
+                }
+
+                function openEntry() {
+                    if (modelData.directory)
+                        pane.fileBrowser.navigate(modelData.path);
+                    else
+                        pane.fileBrowser.openPath(modelData.path);
+                }
 
                 RowLayout {
                     id: rowContents
@@ -138,7 +255,7 @@ Rectangle {
                             accessibleName: pane.canUpload ? text : qsTr("Insert local file path")
                             onClicked: {
                                 if (pane.canUpload)
-                                    pane.uploadRequested(fileRow.modelData.path);
+                                    pane.uploadRequested(pane.pathsForEntry(fileRow.modelData.path));
                                 else
                                     pane.insertRequested(fileRow.modelData.path);
                             }
@@ -149,32 +266,61 @@ Rectangle {
                             visible: pane.canCopyLocally
                             label: qsTranslate("SftpWorkspaceRemotePane", "Copy to other pane")
                             iconName: "copy"
-                            onClicked: pane.copyRequested(fileRow.modelData.path)
+                            onClicked: pane.copyRequested(pane.pathsForEntry(fileRow.modelData.path))
                         }
 
                         ActionButton {
                             text: fileRow.modelData.directory ? qsTr("Open") : qsTr("System open")
                             accessibleName: fileRow.modelData.directory ? qsTr("Open local directory") : qsTr("Open local file with the system")
-                            onClicked: {
-                                if (fileRow.modelData.directory)
-                                    pane.fileBrowser.navigate(fileRow.modelData.path);
-                                else
-                                    pane.fileBrowser.openPath(fileRow.modelData.path);
-                            }
+                            onClicked: fileRow.openEntry()
                         }
                     }
                 }
 
-                KeyboardAction {
+                ItemDelegate {
                     id: rowAction
                     anchors.fill: parent
                     anchors.rightMargin: fileRow.width - rowContents.x - fileActions.x
-                    accessibleName: fileRow.modelData.name
-                    onActivated: {
-                        if (fileRow.modelData.directory)
-                            pane.fileBrowser.navigate(fileRow.modelData.path);
-                        else
-                            pane.insertRequested(fileRow.modelData.path);
+                    background: null
+                    focusPolicy: Qt.StrongFocus
+                    Accessible.name: fileRow.modelData.name
+                    onDoubleClicked: fileRow.openEntry()
+                    Keys.onReturnPressed: fileRow.openEntry()
+                    Keys.onPressed: event => pane.handleSelectionKey(event)
+
+                    DragHandler {
+                        enabled: !!pane.workspacePage?.transferEndpoint
+                        acceptedDevices: PointerDevice.Mouse
+                        target: null
+                        cursorShape: Qt.DragCopyCursor
+                        onGrabChanged: (transition, point) => {
+                            if (transition === PointerDevice.GrabExclusive)
+                                pane.workspacePage.beginFileDrag(pane.pathsForEntry(fileRow.modelData.path));
+                            else if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive)
+                                pane.workspacePage.endFileDrag(point.scenePosition, transition === PointerDevice.CancelGrabExclusive);
+                        }
+                        onActiveTranslationChanged: pane.workspacePage?.updateFileDrag(centroid.scenePosition)
+                    }
+
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        acceptedModifiers: Qt.NoModifier
+                        onTapped: fileRow.selectHere(Qt.NoModifier)
+                    }
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        acceptedModifiers: Qt.ControlModifier
+                        onTapped: fileRow.selectHere(Qt.ControlModifier)
+                    }
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        acceptedModifiers: Qt.ShiftModifier
+                        onTapped: fileRow.selectHere(Qt.ShiftModifier)
+                    }
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        acceptedModifiers: Qt.ControlModifier | Qt.ShiftModifier
+                        onTapped: fileRow.selectHere(Qt.ControlModifier | Qt.ShiftModifier)
                     }
                 }
             }

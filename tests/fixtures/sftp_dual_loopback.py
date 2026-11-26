@@ -14,12 +14,15 @@ class NoAtomicRenameServer(asyncssh.SFTPServer):
         raise asyncssh.SFTPOpUnsupported("Atomic replacement disabled by fixture")
 
 
-async def run(test: Path, scratch: Path, atomic_rename: bool) -> None:
+async def run(
+    test: Path, scratch: Path, atomic_rename: bool, workspace_test: Path | None = None
+) -> None:
     source = scratch / "a"
     target = scratch / "b"
     project = source / "source" / "项目"
     (project / "empty").mkdir(parents=True)
     (target / "target").mkdir(parents=True)
+    (target / "target" / "drop").mkdir()
     payload = bytes(range(256)) * 2700
     (project / "数据.bin").write_bytes(payload)
     (source / "source" / "readme.txt").write_bytes(b"source fixture")
@@ -57,20 +60,25 @@ async def run(test: Path, scratch: Path, atomic_rename: bool) -> None:
             ZTERMY_LOOPBACK_TARGET_FINGERPRINT=target_key.get_fingerprint("sha256"),
             ZTERMY_LOOPBACK_NO_ATOMIC_RENAME="0" if atomic_rename else "1",
         )
-        report = scratch / "qt-test.txt"
-        process = await asyncio.create_subprocess_exec(
-            test, "copiesBetweenLoopbackSftpServers", "-o", f"{report},txt", env=environment
-        )
-        try:
-            code = await asyncio.wait_for(process.wait(), timeout=45)
-        except TimeoutError:
-            process.kill()
-            await process.wait()
-            raise
-        if report.exists():
-            print(report.read_text(encoding="utf-8"))
-        if code:
-            raise SystemExit(code)
+        async def check(executable: Path, function: str) -> None:
+            report = scratch / f"{function}.txt"
+            process = await asyncio.create_subprocess_exec(
+                executable, function, "-o", f"{report},txt", env=environment
+            )
+            try:
+                code = await asyncio.wait_for(process.wait(), timeout=45)
+            except TimeoutError:
+                process.kill()
+                await process.wait()
+                raise
+            if report.exists():
+                print(report.read_text(encoding="utf-8"))
+            if code:
+                raise SystemExit(code)
+
+        await check(test, "copiesBetweenLoopbackSftpServers")
+        if workspace_test:
+            await check(workspace_test, "workspaceDropsRouteAcrossLoopbackEndpoints")
 
     received = target / "target"
     assert (received / "项目" / "数据.bin").read_bytes() == payload
@@ -85,15 +93,22 @@ async def run(test: Path, scratch: Path, atomic_rename: bool) -> None:
     assert not list(received.rglob("*.ztermy-part-*"))
     assert not list(received.rglob(".ztermy-edit-*"))
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
+    if workspace_test:
+        assert (received / "drop" / "readme.txt").read_bytes() == b"source fixture"
+        assert (received / "drop" / "upload.txt").read_bytes() == b"workspace upload"
+        assert not (received / "upload.txt").exists()
+        print("Verified workspace drops wrote to the requested remote subdirectory.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("test_exe", type=Path)
+    parser.add_argument("--workspace-test-exe", type=Path)
     options = parser.parse_args()
     executable = options.test_exe.resolve(strict=True)
+    workspace = options.workspace_test_exe.resolve(strict=True) if options.workspace_test_exe else None
     with tempfile.TemporaryDirectory(prefix="sftp-dual-", dir=executable.parent) as scratch:
-        asyncio.run(run(executable, Path(scratch) / "supported", True))
+        asyncio.run(run(executable, Path(scratch) / "supported", True, workspace))
         asyncio.run(run(executable, Path(scratch) / "unsupported", False))
 
 

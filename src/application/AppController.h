@@ -455,6 +455,8 @@ public:
     Q_INVOKABLE bool enqueueSftpWorkspaceLocalCopy(QObject *source, QObject *target, const QStringList &paths);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteBatch(QObject *source, QObject *target, const QStringList &paths);
+    Q_INVOKABLE bool enqueueSftpWorkspaceDrop(QObject *source, QObject *target, const QString &sourceDirectory,
+                                              const QString &destinationDirectory, const QStringList &paths);
     Q_INVOKABLE QString startLocalTerminal();
     [[nodiscard]] QString openLocalDirectory(const QString &directory, const QString &shellId = {});
     [[nodiscard]] bool openLaunchRequest(const config::ApplicationLaunchRequest &request);

@@ -62,83 +62,19 @@ bool AppController::enqueueSftpWorkspaceTransfer(QObject *connection, QObject *l
 {
     auto *pane = readyPane(connection, this);
     const auto *local = readyLocalPane(localBrowser);
-    if (!pane || !local || !m_transferBatchCoordinator)
+    if (!pane || !local)
         return false;
-    const QString localDirectory = local->path();
-
-    const auto &endpoint = pane->transferEndpoint();
-    if (endpoint.profileId.isEmpty() || !endpoint.requestProvider)
-        return false;
-    const bool uploading = !localSources.isEmpty();
-    const QStringList selection = uploading ? localSources : pane->directoryModel()->selectedPaths();
-    if (selection.isEmpty() || selection.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
-        return false;
-
-    const auto remoteDirectory = sftp::normalizeRemotePath(utf8String(pane->path()));
-    if (!remoteDirectory)
-        return false;
-
-    std::vector<std::string> roots;
-    roots.reserve(static_cast<std::size_t>(selection.size()));
-    for (const QString &path : selection)
-    {
-        if (uploading)
-        {
-            if (!directLocalChild(localDirectory, path))
-                return false;
-            roots.push_back(utf8String(path));
-        }
-        else
-        {
-            auto normalized = sftp::normalizeRemotePath(utf8String(path));
-            if (!normalized || *normalized == "/")
-                return false;
-            roots.push_back(std::move(*normalized));
-        }
-    }
-
-    const auto count = static_cast<qulonglong>(roots.size());
-    const QString label = uploading ? tr("Upload %1 items").arg(count) : tr("Download %1 items").arg(count);
-    sftp::TransferPlanRequest request{
-        .batchId = utf8String(QUuid::createUuid().toString(QUuid::WithoutBraces)),
-        .endpointId = utf8String(endpoint.profileId),
-        .displayName = utf8String(label),
-        .destinationRoot = uploading ? *remoteDirectory : utf8String(localDirectory),
-        .sourceRoots = std::move(roots),
-        .direction = uploading ? sftp::TransferBatchDirection::Upload : sftp::TransferBatchDirection::Download,
-    };
-    return m_transferBatchCoordinator
-        ->enqueue(std::move(request), endpoint.requestProvider, utf8String(endpoint.filenameEncoding))
-        .has_value();
+    if (!localSources.isEmpty())
+        return enqueueSftpWorkspaceDrop(localBrowser, connection, local->path(), pane->path(), localSources);
+    return enqueueSftpWorkspaceDrop(connection, localBrowser, pane->path(), local->path(),
+                                    pane->directoryModel()->selectedPaths());
 }
 
 bool AppController::enqueueSftpWorkspaceLocalCopy(QObject *source, QObject *target, const QStringList &paths)
 {
     const auto *from = readyLocalPane(source);
     const auto *to = readyLocalPane(target);
-    if (!from || !to || !m_transferBatchCoordinator || paths.isEmpty()
-        || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
-        return false;
-    const QString sourceDirectory = from->path();
-    const QString targetDirectory = to->path();
-    if (sourceDirectory == targetDirectory)
-        return false;
-    std::vector<std::string> roots;
-    roots.reserve(static_cast<std::size_t>(paths.size()));
-    for (const QString &path : paths)
-    {
-        if (!directLocalChild(sourceDirectory, path))
-            return false;
-        roots.push_back(utf8String(path));
-    }
-    sftp::TransferPlanRequest request{
-        .batchId = utf8String(QUuid::createUuid().toString(QUuid::WithoutBraces)),
-        .displayName = utf8String(tr("Copy %1 items").arg(paths.size())),
-        .destinationRoot = utf8String(targetDirectory),
-        .sourceRoots = std::move(roots),
-        .direction = sftp::TransferBatchDirection::LocalCopy,
-    };
-    return m_transferBatchCoordinator->enqueue(std::move(request), {}, "utf-8").has_value();
+    return from && to && enqueueSftpWorkspaceDrop(source, target, from->path(), to->path(), paths);
 }
 
 bool AppController::enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path)
@@ -174,41 +110,108 @@ bool AppController::enqueueSftpWorkspaceRemoteBatch(QObject *source, QObject *ta
 {
     const auto *from = readyPane(source, this);
     const auto *to = readyPane(target, this);
-    if (!from || !to || from == to || !m_transferBatchCoordinator || paths.isEmpty()
+    return from && to && enqueueSftpWorkspaceDrop(source, target, from->path(), to->path(), paths);
+}
+
+bool AppController::enqueueSftpWorkspaceDrop(QObject *source, QObject *target, const QString &sourceDirectory,
+                                             const QString &destinationDirectory, const QStringList &paths)
+{
+    if (source == target || !m_transferBatchCoordinator || paths.isEmpty()
         || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
         return false;
-    const auto &origin = from->transferEndpoint();
-    const auto &recipient = to->transferEndpoint();
-    const auto targetDirectory = sftp::normalizeRemotePath(utf8String(to->path()));
-    if (!targetDirectory)
+
+    const auto *fromRemote = readyPane(source, this);
+    const auto *toRemote = readyPane(target, this);
+    const auto *fromLocal = readyLocalPane(source);
+    const auto *toLocal = readyLocalPane(target);
+    if ((!fromRemote && !fromLocal) || (!toRemote && !toLocal))
+        return false;
+    const auto *origin = fromRemote ? &fromRemote->transferEndpoint() : nullptr;
+    const auto *recipient = toRemote ? &toRemote->transferEndpoint() : nullptr;
+    if ((origin && (origin->profileId.isEmpty() || !origin->requestProvider))
+        || (recipient && (recipient->profileId.isEmpty() || !recipient->requestProvider)))
+        return false;
+
+    std::string remoteSource;
+    if (fromRemote)
+    {
+        const auto normalized = sftp::normalizeRemotePath(utf8String(sourceDirectory));
+        if (!normalized)
+            return false;
+        remoteSource = *normalized;
+    }
+    else if (!QDir::isAbsolutePath(sourceDirectory) || sourceDirectory.contains(QChar::Null))
+    {
+        return false;
+    }
+    std::string targetDirectory;
+    if (toRemote)
+    {
+        const auto normalized = sftp::normalizeRemotePath(utf8String(destinationDirectory));
+        const auto current = utf8String(toRemote->path());
+        if (!normalized || (*normalized != current && sftp::parentRemotePath(*normalized) != current))
+            return false;
+        targetDirectory = *normalized;
+    }
+    else
+    {
+        const QString current = toLocal->path();
+        if (destinationDirectory != current && !directLocalChild(current, destinationDirectory))
+            return false;
+        targetDirectory = utf8String(QDir::cleanPath(destinationDirectory));
+    }
+    const QString localSource = fromLocal ? QDir::cleanPath(sourceDirectory) : QString{};
+    if (fromLocal && toLocal && utf8String(localSource) == targetDirectory)
         return false;
 
     std::vector<std::string> roots;
     roots.reserve(static_cast<std::size_t>(paths.size()));
-    const auto currentSource = utf8String(from->path());
     for (const auto &path : paths)
     {
+        if (fromLocal)
+        {
+            if (!directLocalChild(localSource, path))
+                return false;
+            roots.push_back(utf8String(path));
+            continue;
+        }
+
         auto root = sftp::normalizeRemotePath(utf8String(path));
-        if (!root || *root == "/" || sftp::parentRemotePath(*root) != currentSource)
+        if (!root || *root == "/" || sftp::parentRemotePath(*root) != remoteSource)
             return false;
-        if (origin.profileId == recipient.profileId
-            && (*targetDirectory == currentSource || *targetDirectory == *root
-                || targetDirectory->starts_with(*root + '/')))
+        if (recipient && origin->profileId == recipient->profileId
+            && (targetDirectory == remoteSource || targetDirectory == *root
+                || targetDirectory.starts_with(*root + '/')))
             return false;
         roots.push_back(std::move(*root));
     }
+
+    using Direction = sftp::TransferBatchDirection;
+    const auto direction = origin ? (recipient ? Direction::RemoteCopy : Direction::Download)
+                                  : (recipient ? Direction::Upload : Direction::LocalCopy);
+    const auto count = paths.size();
+    const QString label = direction == Direction::Upload     ? tr("Upload %1 items").arg(count)
+                          : direction == Direction::Download ? tr("Download %1 items").arg(count)
+                                                             : tr("Copy %1 items").arg(count);
+    const auto *primary = origin ? origin : recipient;
     sftp::TransferPlanRequest request{
         .batchId = utf8String(QUuid::createUuid().toString(QUuid::WithoutBraces)),
-        .endpointId = utf8String(origin.profileId),
-        .destinationEndpointId = utf8String(recipient.profileId),
-        .displayName = utf8String(tr("Copy %1 items").arg(static_cast<qulonglong>(roots.size()))),
-        .destinationRoot = *targetDirectory,
+        .endpointId = primary ? utf8String(primary->profileId) : std::string{},
+        .destinationEndpointId = origin && recipient ? utf8String(recipient->profileId) : std::string{},
+        .displayName = utf8String(label),
+        .destinationRoot = std::move(targetDirectory),
         .sourceRoots = std::move(roots),
-        .direction = sftp::TransferBatchDirection::RemoteCopy,
+        .direction = direction,
     };
+    if (!primary)
+        return m_transferBatchCoordinator->enqueue(std::move(request), {}, "utf-8").has_value();
+    if (origin && recipient)
+        return m_transferBatchCoordinator
+            ->enqueue(std::move(request), origin->requestProvider, utf8String(origin->filenameEncoding),
+                      recipient->requestProvider, utf8String(recipient->filenameEncoding))
+            .has_value();
     return m_transferBatchCoordinator
-        ->enqueue(std::move(request), origin.requestProvider, utf8String(origin.filenameEncoding),
-                  recipient.requestProvider, utf8String(recipient.filenameEncoding))
+        ->enqueue(std::move(request), primary->requestProvider, utf8String(primary->filenameEncoding))
         .has_value();
 }
 
