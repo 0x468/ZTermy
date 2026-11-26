@@ -2,6 +2,7 @@
 #include "application/sftp/TransferExecutor.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
@@ -303,10 +304,124 @@ private slots:
     void streamsRemoteCopyAndOnlyReplacesWithPermission();
     void cancelledRemoteCopyRemovesOnlyItsPartial();
     void remoteCopyDoesNotReplaceDestinationCreatedDuringTransfer();
+    void localCopyWaitsForExplicitReplacementOrRename();
+    void localCopyDoesNotOverwriteLateConflicts();
+    void localCopyInterruptionsRemoveTheStagedFile();
     void savesRemoteUtf8WithoutChangingMode();
     void refusesToOverwriteChangedRemoteText();
     void failedAtomicTextSaveKeepsOriginal();
 };
+
+void TransferExecutorTests::localCopyWaitsForExplicitReplacementOrRename()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString source = directory.filePath(QStringLiteral("原文.bin"));
+    const QString target = directory.filePath(QStringLiteral("target.bin"));
+    const QString alternate = directory.filePath(QStringLiteral("copy.bin"));
+    const QByteArray contents(600'000, 'x');
+    QVERIFY(writeLocal(source, contents));
+    QVERIFY(writeLocal(target, QByteArrayLiteral("original")));
+    LocalCopyFile file{.id = "local-copy",
+                       .sourcePath = source.toUtf8().toStdString(),
+                       .destinationPath = target.toUtf8().toStdString()};
+    const auto pending = executeLocalCopy(file, {}, {}, {});
+    QCOMPARE(pending.kind, TransferExecutionResultKind::NeedsAttention);
+    const auto size = pending.conflict.transform([](const FileConflict &conflict) {
+        return conflict.destinationSize;
+    });
+    QCOMPARE(size, std::optional<std::uint64_t>{8});
+    QCOMPARE(readLocal(target), QByteArrayLiteral("original"));
+
+    const auto renamed = executeLocalCopy(
+        file, {.conflictAction = ConflictAction::Rename, .renamedDestinationPath = alternate.toUtf8().toStdString()},
+        {}, {});
+    QCOMPARE(renamed.kind, TransferExecutionResultKind::Completed);
+    QCOMPARE(readLocal(alternate), contents);
+    QCOMPARE(readLocal(target), QByteArrayLiteral("original"));
+    const auto replaced = executeLocalCopy(file, {.conflictAction = ConflictAction::Replace}, {}, {});
+    QCOMPARE(replaced.kind, TransferExecutionResultKind::Completed);
+    QCOMPARE(readLocal(target), contents);
+
+    file.destinationPath = file.sourcePath;
+    QCOMPARE(executeLocalCopy(file, {.conflictAction = ConflictAction::Replace}, {}, {}).error,
+             std::optional{TransferExecutionErrorKind::InvalidTask});
+    QCOMPARE(readLocal(source), contents);
+}
+
+void TransferExecutorTests::localCopyDoesNotOverwriteLateConflicts()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString source = directory.filePath(QStringLiteral("source.bin"));
+    const QString target = directory.filePath(QStringLiteral("target.bin"));
+    QVERIFY(writeLocal(source, QByteArray(600'000, 'x')));
+    const LocalCopyFile file{.id = "local-late-conflict",
+                             .sourcePath = source.toUtf8().toStdString(),
+                             .destinationPath = target.toUtf8().toStdString()};
+    const auto first = executeLocalCopy(file, {},
+                                        [&](std::uint64_t written, std::uint64_t total, std::uint64_t) {
+                                            if (written == total)
+                                                QVERIFY(writeLocal(target, QByteArrayLiteral("created while copying")));
+                                        },
+                                        {});
+    QCOMPARE(first.kind, TransferExecutionResultKind::NeedsAttention);
+    QCOMPARE(readLocal(target), QByteArrayLiteral("created while copying"));
+    const auto retry = executeLocalCopy(file, {.conflictAction = ConflictAction::Replace},
+                                        [&](std::uint64_t written, std::uint64_t total, std::uint64_t) {
+                                            if (written == total)
+                                                QVERIFY(writeLocal(target, QByteArrayLiteral("changed again")));
+                                        },
+                                        {});
+    QCOMPARE(retry.kind, TransferExecutionResultKind::NeedsAttention);
+    QCOMPARE(readLocal(target), QByteArrayLiteral("changed again"));
+    QVERIFY(QDir(directory.path())
+                .entryList({QStringLiteral(".ztermy-local-copy-*")}, QDir::Files | QDir::Hidden)
+                .isEmpty());
+}
+
+void TransferExecutorTests::localCopyInterruptionsRemoveTheStagedFile()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString source = directory.filePath(QStringLiteral("source.bin"));
+    const QString target = directory.filePath(QStringLiteral("target.bin"));
+    const QByteArray contents(600'000, 'x');
+    QVERIFY(writeLocal(source, contents));
+    const LocalCopyFile file{.id = "local-interruption",
+                             .sourcePath = source.toUtf8().toStdString(),
+                             .destinationPath = target.toUtf8().toStdString()};
+    std::stop_source stop;
+    const auto cancelled = executeLocalCopy(
+        file, {},
+        [&](std::uint64_t, std::uint64_t, std::uint64_t) {
+            stop.request_stop();
+        },
+        stop.get_token());
+    QCOMPARE(cancelled.kind, TransferExecutionResultKind::Cancelled);
+    QVERIFY(!QFile::exists(target));
+
+    bool pause = false;
+    const auto paused = executeLocalCopy(
+        file, {},
+        [&](std::uint64_t, std::uint64_t, std::uint64_t) {
+            pause = true;
+        },
+        {},
+        [&] {
+            return pause;
+        });
+    QCOMPARE(paused.kind, TransferExecutionResultKind::Paused);
+    QCOMPARE(paused.transferredBytes, std::uint64_t{0});
+    QVERIFY(!QFile::exists(target));
+    QCOMPARE(readLocal(source), contents);
+    QVERIFY(QDir(directory.path())
+                .entryList({QStringLiteral(".ztermy-local-copy-*")}, QDir::Files | QDir::Hidden)
+                .isEmpty());
+}
 
 void TransferExecutorTests::savesRemoteUtf8WithoutChangingMode()
 {

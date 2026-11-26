@@ -830,6 +830,7 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/SftpTextEdit.h
     src/application/sftp/TransferExecutor.cpp
     src/application/sftp/TransferExecutor.h
+    src/application/sftp/LocalTransferExecutor.cpp
     src/application/sftp/TransferManager.cpp
     src/application/sftp/TransferManager.h
     src/application/sftp/TransferSourceAdapters.cpp

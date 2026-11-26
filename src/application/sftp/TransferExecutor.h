@@ -64,6 +64,21 @@ struct RemoteCopyFile final
     bool restart = false;
 };
 
+struct LocalCopyFile final
+{
+    std::string id;
+    std::string sourcePath;
+    std::string destinationPath;
+    std::optional<std::uint64_t> expectedSize;
+    std::optional<std::int64_t> expectedModifiedUtcSeconds;
+};
+
+[[nodiscard]] TransferExecutionResult executeLocalCopy(const LocalCopyFile &file,
+                                                       const TransferExecutionOptions &options,
+                                                       const TransferProgressCallback &progress,
+                                                       const std::stop_token &stopToken,
+                                                       const TransferPauseRequestedCallback &pauseRequested = {});
+
 // Both clients are already authenticated and can hold their file handles concurrently.
 [[nodiscard]] TransferExecutionResult executeRemoteCopy(SftpClient &source, SftpClient &target,
                                                         const RemoteCopyFile &file,
