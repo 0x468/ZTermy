@@ -292,6 +292,17 @@ void SftpSession::requestRenameEntry(const quint64 requestId, const QString &sou
     }
 }
 
+bool SftpSession::setEntryMode(const QString &remotePath, const int mode)
+{
+    auto path = normalizedPath(remotePath);
+    if (!path || *path == "/" || mode < 0 || mode > 0777)
+        return false;
+    return enqueue(SetEntryModeCommand{.requestId = nextFileReadRequestId(),
+                                       .remotePath = std::move(*path),
+                                       .mode = static_cast<std::uint32_t>(mode)})
+           == EnqueueResult::Accepted;
+}
+
 void SftpSession::requestRemoveEntry(const quint64 requestId, const QString &remotePath, const bool directory)
 {
     auto path = normalizedPath(remotePath);
@@ -552,6 +563,11 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
                 auto result = client.removeEntry(remove.remotePath, remove.directory, stopToken);
                 result ? postOperationSucceeded(remove.requestId, operation)
                        : postOperationFailed(remove.requestId, operation, result.error().kind);
+            },
+            [this, &client, &stopToken](const SetEntryModeCommand &change) {
+                auto result = client.setEntryMode(change.remotePath, change.mode, stopToken);
+                result ? postOperationSucceeded(change.requestId, SftpOperationKind::SetEntryMode)
+                       : postOperationFailed(change.requestId, SftpOperationKind::SetEntryMode, result.error().kind);
             },
             [this, &client, &stopToken](const LoadTextCommand &load) {
                 loadTextOnWorker(client, load, stopToken);

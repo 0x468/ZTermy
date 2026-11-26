@@ -29,6 +29,23 @@ async def run(
     (target / "target" / "readme.txt").write_bytes(b"existing destination")
     (target / "target" / "replace.txt").write_bytes(b"existing replacement target")
     (target / "target" / "notes.txt").write_bytes(b"\xef\xbb\xbforiginal note\r\n")
+    (target / "target" / "mode.txt").write_bytes(b"mode fixture")
+    (target / "target" / "mode-link").write_bytes(b"link fixture")
+    mode_updates = []
+
+    class TrackingModeServer(asyncssh.SFTPServer):
+        def lstat(self, path):
+            if path == b"/target/mode.txt":
+                return asyncssh.SFTPAttrs(permissions=0o104640)
+            if path == b"/target/mode-link":
+                return asyncssh.SFTPAttrs(permissions=0o120777)
+            return super().lstat(path)
+
+        def setstat(self, path, attrs):
+            if path in (b"/target/mode.txt", b"/target/mode-link"):
+                mode_updates.append((path, attrs.permissions, attrs.uid, attrs.gid))
+                return
+            return super().setstat(path, attrs)
 
     client_key = asyncssh.generate_private_key("ssh-ed25519")
     key_path = scratch / "fixture_client_key"
@@ -47,7 +64,7 @@ async def run(
             sftp_factory=lambda chan: server(chan, chroot=os.fsencode(root)),
         )
 
-    target_server = asyncssh.SFTPServer if atomic_rename else NoAtomicRenameServer
+    target_server = TrackingModeServer if atomic_rename else NoAtomicRenameServer
     async with await listen(source, source_key) as left, await listen(target, target_key, target_server) as right:
         environment = dict(
             os.environ,
@@ -99,7 +116,9 @@ async def run(
         assert (received / "drop" / "外部 drop.txt").read_bytes() == b"explorer upload"
         assert not (received / "upload.txt").exists()
         assert not (received / "外部 drop.txt").exists()
+        assert mode_updates == [(b"/target/mode.txt", 0o4600, None, None)]
         print("Verified workspace drops wrote to the requested remote subdirectory.")
+        print("Verified SFTP permission update preserved the special bit and skipped the symlink.")
 
 
 def main() -> None:

@@ -7880,6 +7880,49 @@
     </message>
 </context>
 <context>
+    <name>SftpPermissionsDialog</name>
+    <message>
+        <source>Permissions</source>
+        <translation>权限</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>所有者</translation>
+    </message>
+    <message>
+        <source>Group</source>
+        <translation>所属组</translation>
+    </message>
+    <message>
+        <source>Others</source>
+        <translation>其他用户</translation>
+    </message>
+    <message>
+        <source>Read</source>
+        <translation>读取</translation>
+    </message>
+    <message>
+        <source>Write</source>
+        <translation>写入</translation>
+    </message>
+    <message>
+        <source>Execute</source>
+        <translation>执行</translation>
+    </message>
+    <message>
+        <source>Octal permissions</source>
+        <translation>八进制权限</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>应用</translation>
+    </message>
+</context>
+<context>
     <name>SftpTextEditDialog</name>
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1046"/>

@@ -1,0 +1,92 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+Item {
+    id: actions
+
+    required property var fileBrowser
+    readonly property var session: fileBrowser.controller.activeSftpPreviewSession
+    readonly property bool available: fileBrowser.visible && fileBrowser.controller.activeSftpState === "ready"
+
+    function present(entry, paths, origin) {
+        menu.filePath = entry.remotePath;
+        menu.fileName = entry.name;
+        menu.fileIsDirectory = entry.entryType === "directory";
+        menu.fileSize = entry.size;
+        menu.fileModified = entry.modifiedUtcSeconds;
+        menu.fileMode = entry.permissions ?? 0;
+        menu.downloadPaths = paths;
+        menu.origin = origin;
+        menu.popup();
+    }
+
+    function closePreview() {
+        previewDialog.close();
+    }
+
+    AppMenu {
+        id: menu
+
+        objectName: "sftpSidebarEntryMenu"
+        property string filePath: ""
+        property string fileName: ""
+        property bool fileIsDirectory: false
+        property var fileSize: 0
+        property var fileModified: -1
+        property int fileMode: 0
+        property var downloadPaths: []
+        property var origin: null
+        readonly property bool sourceAvailable: actions.available && actions.fileBrowser.isCurrentDownloadOrigin(origin)
+
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Download")
+            enabled: menu.sourceAvailable
+            onTriggered: {
+                if (menu.downloadPaths.length > 1 || menu.fileIsDirectory)
+                    actions.fileBrowser.beginBatchDownload(menu.downloadPaths);
+                else
+                    actions.fileBrowser.beginDownload(menu.filePath, menu.fileSize, menu.fileModified);
+            }
+        }
+
+        AppMenuItem {
+            text: qsTranslate("SftpTextPreviewDialog", "Preview text")
+            visible: !menu.fileIsDirectory
+            enabled: menu.sourceAvailable && menu.origin.session === previewDialog.session
+            onTriggered: previewDialog.present(menu.filePath, menu.fileName)
+        }
+
+        AppMenuItem {
+            text: qsTranslate("SftpTextEditDialog", "Edit remote text")
+            visible: !menu.fileIsDirectory
+            enabled: menu.sourceAvailable && menu.origin.session === editorDialog.session
+            onTriggered: editorDialog.present(menu.filePath, menu.fileName)
+        }
+
+        AppMenuItem {
+            text: qsTranslate("SftpPermissionsDialog", "Permissions")
+            enabled: menu.sourceAvailable && !!actions.session
+            onTriggered: permissionsDialog.present(menu.filePath, menu.fileName, menu.fileMode)
+        }
+    }
+
+    SftpTextPreviewDialog {
+        id: previewDialog
+
+        session: actions.session
+    }
+
+    SftpTextEditDialog {
+        id: editorDialog
+
+        session: actions.session
+    }
+
+    SftpPermissionsDialog {
+        id: permissionsDialog
+
+        target: actions.session
+        available: actions.available
+    }
+}

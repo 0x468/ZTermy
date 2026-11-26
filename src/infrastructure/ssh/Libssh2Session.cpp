@@ -1,5 +1,6 @@
 #include "infrastructure/ssh/Libssh2Session.h"
 #include "infrastructure/ssh/Libssh2ErrorMapping.h"
+#include "infrastructure/ssh/Libssh2IoWait.h"
 
 #include <libssh2.h>
 #include <libssh2_sftp.h>
@@ -25,22 +26,8 @@ using ztermy::ssh::detail::mapHandshakeError;
 using ztermy::ssh::detail::mapPrivateKeyAuthenticationError;
 using ztermy::ssh::detail::mapSftpError;
 
-[[nodiscard]] ztermy::ssh::SocketIoInterest blockedInterest(LIBSSH2_SESSION *session) noexcept
-{
-    const int directions = libssh2_session_block_directions(session);
-    const bool wantsRead = (directions & LIBSSH2_SESSION_BLOCK_INBOUND) != 0;
-    const bool wantsWrite = (directions & LIBSSH2_SESSION_BLOCK_OUTBOUND) != 0;
-
-    if (wantsRead && !wantsWrite)
-    {
-        return ztermy::ssh::SocketIoInterest::Read;
-    }
-    if (wantsWrite && !wantsRead)
-    {
-        return ztermy::ssh::SocketIoInterest::Write;
-    }
-    return wantsRead && wantsWrite ? ztermy::ssh::SocketIoInterest::ReadWrite : ztermy::ssh::SocketIoInterest::Read;
-}
+using ztermy::ssh::detail::blockedInterest;
+using ztermy::ssh::detail::waitForSessionIo;
 
 [[nodiscard]] ztermy::ssh::SshByteTransport *callbackTransport(void **abstract) noexcept
 {
@@ -99,38 +86,6 @@ ssize_t transportReceive(libssh2_socket_t, void *buffer, const size_t length, in
         return -EAGAIN;
     }
     return received.error().kind == ztermy::ssh::SshByteTransportErrorKind::Closed ? 0 : -1;
-}
-
-[[nodiscard]] std::expected<void, ztermy::ssh::SshTransportError>
-waitForSessionIo(ztermy::ssh::SshByteTransport &transport, LIBSSH2_SESSION *session,
-                 const std::chrono::steady_clock::time_point deadline, const std::stop_token &stopToken,
-                 const std::uintptr_t interruptEvent = 0) noexcept
-{
-    using ztermy::ssh::SshByteTransportErrorKind;
-    using ztermy::ssh::SshTransportError;
-    using ztermy::ssh::SshTransportErrorKind;
-
-    auto ready = transport.waitUntilReady(blockedInterest(session), deadline, stopToken, interruptEvent);
-    if (ready)
-    {
-        return {};
-    }
-
-    switch (ready.error().kind)
-    {
-        case SshByteTransportErrorKind::TimedOut:
-            return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::TimedOut});
-        case SshByteTransportErrorKind::Cancelled:
-            return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::Cancelled});
-        case SshByteTransportErrorKind::WouldBlock:
-        case SshByteTransportErrorKind::Closed:
-        case SshByteTransportErrorKind::SystemError:
-            return std::unexpected(SshTransportError{
-                .kind = SshTransportErrorKind::ConnectionLost,
-                .nativeCode = ready.error().nativeCode,
-            });
-    }
-    return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::ConnectionLost});
 }
 
 [[nodiscard]] bool validSftpPath(const std::string_view path) noexcept
@@ -2135,6 +2090,42 @@ std::expected<void, SshTransportError> Libssh2Session::setOpenSftpFilePermission
     attributes.flags = LIBSSH2_SFTP_ATTR_PERMISSIONS;
     attributes.permissions = permissions & 0777;
     return update(true);
+}
+
+std::expected<void, SshTransportError>
+Libssh2Session::setSftpEntryMode(SshByteTransport &transport, const std::string_view path, const std::uint32_t mode,
+                                 const std::chrono::milliseconds timeout, const std::stop_token &stopToken) noexcept
+{
+    if (!validSftpPath(path) || path == "/" || mode > 0777)
+        return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::InvalidArgument});
+    if (m_session == nullptr || m_sftp == nullptr || m_sftpFile != nullptr || !usesTransport(transport))
+        return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::InvalidState});
+    auto *session = static_cast<LIBSSH2_SESSION *>(m_session);
+    auto *sftpHandle = static_cast<LIBSSH2_SFTP *>(m_sftp);
+    LIBSSH2_SFTP_ATTRIBUTES attributes{};
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    const auto stat = [&](const int operation) -> std::expected<void, SshTransportError> {
+        while (!stopToken.stop_requested())
+        {
+            const int result = libssh2_sftp_stat_ex(sftpHandle, path.data(), static_cast<unsigned int>(path.size()),
+                                                    operation, &attributes);
+            if (result == 0)
+                return {};
+            if (result != LIBSSH2_ERROR_EAGAIN)
+                return std::unexpected(mapSftpError(session, sftpHandle, result));
+            if (const auto ready = waitForSessionIo(transport, session, deadline, stopToken); !ready)
+                return std::unexpected(ready.error());
+        }
+        return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::Cancelled});
+    };
+    if (auto read = stat(LIBSSH2_SFTP_LSTAT); !read)
+        return read;
+    const auto type = entryType(attributes);
+    if (type != sftp::EntryType::RegularFile && type != sftp::EntryType::Directory)
+        return std::unexpected(SshTransportError{.kind = SshTransportErrorKind::InvalidArgument});
+    attributes.flags = LIBSSH2_SFTP_ATTR_PERMISSIONS;
+    attributes.permissions = (attributes.permissions & 07000) | mode;
+    return stat(LIBSSH2_SFTP_SETSTAT);
 }
 
 std::expected<std::size_t, SshTransportError> Libssh2Session::readSftpFile(SshByteTransport &transport,

@@ -191,6 +191,19 @@ bool SftpBrowsePane::removeEntry(const QString &path, const bool directory)
     return true;
 }
 
+bool SftpBrowsePane::setEntryMode(const QString &path, const int mode)
+{
+    if (m_state != State::Ready || mutationPending())
+        return false;
+    const auto target = directChild(path);
+    if (!target || !m_session.setEntryMode(QString::fromStdString(*target), mode))
+        return false;
+    m_mutationDirectory = m_path;
+    m_mutationFailed = false;
+    emit changed();
+    return true;
+}
+
 void SftpBrowsePane::finishMutation(const bool succeeded)
 {
     if (!mutationPending())

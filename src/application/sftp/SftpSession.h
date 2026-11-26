@@ -30,6 +30,7 @@ enum class SftpOperationKind : std::uint8_t
     RenameEntry,
     RemoveFile,
     RemoveDirectory,
+    SetEntryMode,
 };
 
 using DirectoryListing = std::vector<DirectoryEntry>;
@@ -60,6 +61,7 @@ public:
     Q_INVOKABLE bool beginTextEdit(const QString &path);
     Q_INVOKABLE bool saveTextEdit(const QString &text);
     Q_INVOKABLE void closeTextEdit();
+    Q_INVOKABLE bool setEntryMode(const QString &remotePath, int mode);
 
 public slots:
     void confirmHostKey(bool remember);
@@ -159,6 +161,12 @@ private:
         std::string remotePath;
         bool directory = false;
     };
+    struct SetEntryModeCommand final
+    {
+        quint64 requestId = 0;
+        std::string remotePath;
+        std::uint32_t mode = 0;
+    };
     struct ReadFileCommand final
     {
         quint64 requestId = 0;
@@ -178,9 +186,9 @@ private:
         SftpTextSnapshotPtr original;
         QByteArray edited;
     };
-    using Command =
-        std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand, CreateFileCommand,
-                     RenameEntryCommand, RemoveEntryCommand, ReadFileCommand, LoadTextCommand, SaveTextCommand>;
+    using Command = std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand,
+                                 CreateFileCommand, RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand,
+                                 ReadFileCommand, LoadTextCommand, SaveTextCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);

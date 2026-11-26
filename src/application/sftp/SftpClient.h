@@ -39,6 +39,11 @@ public:
                                                                                   const std::stop_token &stopToken) = 0;
     [[nodiscard]] virtual std::expected<void, ssh::SshTransportError>
     removeEntry(std::string_view remotePath, bool directory, const std::stop_token &stopToken) = 0;
+    [[nodiscard]] virtual std::expected<void, ssh::SshTransportError> setEntryMode(std::string_view, std::uint32_t,
+                                                                                   const std::stop_token &)
+    {
+        return std::unexpected(ssh::SshTransportError{.kind = ssh::SshTransportErrorKind::InvalidState});
+    }
     [[nodiscard]] virtual std::expected<void, ssh::SshTransportError>
     openFileForRead(std::string_view remotePath, const std::stop_token &stopToken) = 0;
     [[nodiscard]] virtual std::expected<void, ssh::SshTransportError>

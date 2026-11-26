@@ -146,6 +146,12 @@ public:
         auto wire = toWire(path, m_encoding);
         return wire ? m_client->removeEntry(*wire, directory, token) : std::unexpected(wire.error());
     }
+    std::expected<void, ssh::SshTransportError> setEntryMode(const std::string_view path, const std::uint32_t mode,
+                                                             const std::stop_token &token) override
+    {
+        auto wire = toWire(path, m_encoding);
+        return wire ? m_client->setEntryMode(*wire, mode, token) : std::unexpected(wire.error());
+    }
     std::expected<void, ssh::SshTransportError> renameEntry(const std::string_view source,
                                                             const std::string_view destination, const bool replace,
                                                             const std::stop_token &token) override

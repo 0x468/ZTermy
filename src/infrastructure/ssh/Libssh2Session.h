@@ -213,6 +213,10 @@ public:
     renameSftpEntry(SshByteTransport &transport, std::string_view sourcePath, std::string_view destinationPath,
                     SftpRenameDisposition disposition, std::chrono::milliseconds timeout,
                     const std::stop_token &stopToken = {}) noexcept;
+    [[nodiscard]] std::expected<void, SshTransportError> setSftpEntryMode(SshByteTransport &transport,
+                                                                          std::string_view path, std::uint32_t mode,
+                                                                          std::chrono::milliseconds timeout,
+                                                                          const std::stop_token &stopToken) noexcept;
     [[nodiscard]] std::expected<void, SshTransportError> removeSftpFile(SshByteTransport &transport,
                                                                         std::string_view remotePath,
                                                                         std::chrono::milliseconds timeout,

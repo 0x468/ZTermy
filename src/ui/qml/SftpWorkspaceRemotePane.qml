@@ -463,6 +463,8 @@ Item {
                     entryMenu.entryName = name;
                     entryMenu.entryPath = remotePath;
                     entryMenu.entryType = entryType;
+                    entryMenu.entryMode = pane.directoryModel.entry(index).permissions ?? 0;
+                    entryMenu.sourceConnection = pane.connection;
                     entryMenu.copyPaths = selected ? pane.directoryModel.selectedPaths() : [remotePath];
                     entryMenu.popup(menuButton, 0, menuButton.height);
                 }
@@ -558,6 +560,8 @@ Item {
         property string entryName: ""
         property string entryPath: ""
         property string entryType: ""
+        property int entryMode: 0
+        property var sourceConnection: null
         property var copyPaths: []
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")
@@ -588,6 +592,11 @@ Item {
                 namePopup.renamePath = entryMenu.entryPath;
                 namePopup.present("rename", qsTranslate("SftpBrowser", "Rename %1").arg(entryMenu.entryName), entryMenu.entryName);
             }
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpPermissionsDialog", "Permissions")
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && (entryMenu.entryType === "file" || entryMenu.entryType === "directory")
+            onTriggered: permissionsDialog.present(entryMenu.entryPath, entryMenu.entryName, entryMenu.entryMode)
         }
         AppMenuItem {
             text: qsTranslate("SftpBrowser", "Delete")
@@ -622,6 +631,13 @@ Item {
         id: editorDialog
 
         session: previewDialog.session
+    }
+
+    SftpPermissionsDialog {
+        id: permissionsDialog
+
+        target: pane.connection
+        available: pane.visible && pane.canChangeFiles
     }
 
     SftpEntryNamePopup {

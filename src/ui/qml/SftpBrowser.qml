@@ -29,7 +29,7 @@ Item {
     Accessible.name: qsTr("SFTP file browser")
     onVisibleChanged: {
         if (!visible) {
-            previewDialog.close();
+            entryActions.closePreview();
             uploadDropFailed = false;
         }
     }
@@ -816,14 +816,8 @@ Item {
                     acceptedButtons: Qt.RightButton
                     enabled: !fileDelegate.isParent && (fileDelegate.isDirectory || fileDelegate.entryType === "file") && browser.controller.activeSftpState === "ready"
                     onTapped: {
-                        previewMenu.filePath = fileDelegate.remotePath;
-                        previewMenu.fileName = fileDelegate.name;
-                        previewMenu.fileIsDirectory = fileDelegate.isDirectory;
-                        previewMenu.fileSize = fileDelegate.size;
-                        previewMenu.fileModified = fileDelegate.modifiedUtcSeconds;
-                        previewMenu.downloadPaths = fileDelegate.selected ? Array.from(browser.directoryModel.selectedPaths()) : [fileDelegate.remotePath];
-                        previewMenu.origin = browser.downloadOrigin();
-                        previewMenu.popup();
+                        const paths = fileDelegate.selected ? Array.from(browser.directoryModel.selectedPaths()) : [fileDelegate.remotePath];
+                        entryActions.present(browser.directoryModel.entry(fileDelegate.index), paths, browser.downloadOrigin());
                     }
                 }
             }
@@ -1076,53 +1070,10 @@ Item {
         }
     }
 
-    AppMenu {
-        id: previewMenu
-
-        objectName: "sftpSidebarEntryMenu"
-        property string filePath: ""
-        property string fileName: ""
-        property bool fileIsDirectory: false
-        property var fileSize: 0
-        property var fileModified: -1
-        property var downloadPaths: []
-        property var origin: null
-
-        AppMenuItem {
-            text: qsTr("Download")
-            enabled: browser.isCurrentDownloadOrigin(previewMenu.origin)
-            onTriggered: {
-                if (previewMenu.downloadPaths.length > 1 || previewMenu.fileIsDirectory)
-                    browser.beginBatchDownload(previewMenu.downloadPaths);
-                else
-                    browser.beginDownload(previewMenu.filePath, previewMenu.fileSize, previewMenu.fileModified);
-            }
-        }
-
-        AppMenuItem {
-            text: qsTranslate("SftpTextPreviewDialog", "Preview text")
-            visible: !previewMenu.fileIsDirectory
-            enabled: browser.isCurrentDownloadOrigin(previewMenu.origin) && previewMenu.origin.session === previewDialog.session
-            onTriggered: previewDialog.present(previewMenu.filePath, previewMenu.fileName)
-        }
-        AppMenuItem {
-            text: qsTranslate("SftpTextEditDialog", "Edit remote text")
-            visible: !previewMenu.fileIsDirectory
-            enabled: browser.isCurrentDownloadOrigin(previewMenu.origin) && previewMenu.origin.session === editorDialog.session
-            onTriggered: editorDialog.present(previewMenu.filePath, previewMenu.fileName)
-        }
-    }
-
-    SftpTextPreviewDialog {
-        id: previewDialog
-
-        session: browser.controller.activeSftpPreviewSession
-    }
-
-    SftpTextEditDialog {
-        id: editorDialog
-
-        session: previewDialog.session
+    SftpSidebarEntryActions {
+        id: entryActions
+        anchors.fill: parent
+        fileBrowser: browser
     }
 
     ConfirmationDialog {

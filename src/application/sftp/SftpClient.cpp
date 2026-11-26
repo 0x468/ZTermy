@@ -90,6 +90,12 @@ public:
     }
 
     [[nodiscard]] std::expected<void, ssh::SshTransportError>
+    setEntryMode(const std::string_view path, const std::uint32_t mode, const std::stop_token &token) noexcept override
+    {
+        return m_connection.session->setSftpEntryMode(*m_connection.transport, path, mode, operationTimeout, token);
+    }
+
+    [[nodiscard]] std::expected<void, ssh::SshTransportError>
     openFileForRead(const std::string_view remotePath, const std::stop_token &stopToken) noexcept override
     {
         return m_connection.session->openSftpFileForRead(*m_connection.transport, remotePath, operationTimeout,

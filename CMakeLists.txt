@@ -1355,6 +1355,14 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpBrowser.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpPermissionsDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpPermissionsDialog.qml
+)
+set_source_files_properties(
+    src/ui/qml/SftpSidebarEntryActions.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpSidebarEntryActions.qml
+)
+set_source_files_properties(
     src/ui/qml/SftpUploadDropArea.qml
     PROPERTIES QT_RESOURCE_ALIAS SftpUploadDropArea.qml
 )
@@ -1638,6 +1646,8 @@ qt_add_qml_module(ztermy
         src/ui/qml/AboutSettingsPage.qml
         src/ui/qml/CredentialStorageChoices.js
         src/ui/qml/SftpBrowser.qml
+        src/ui/qml/SftpPermissionsDialog.qml
+        src/ui/qml/SftpSidebarEntryActions.qml
         src/ui/qml/SftpUploadDropArea.qml
         src/ui/qml/SftpWorkspacePane.qml
         src/ui/qml/SftpWorkspaceRemotePane.qml

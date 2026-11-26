@@ -58,6 +58,7 @@ public:
     Q_INVOKABLE bool createEntry(const QString &name, bool directory);
     Q_INVOKABLE bool renameEntry(const QString &path, const QString &newName);
     Q_INVOKABLE bool removeEntry(const QString &path, bool directory);
+    Q_INVOKABLE bool setEntryMode(const QString &path, int mode);
     Q_INVOKABLE void confirmHostKey(bool remember);
     Q_INVOKABLE void rejectHostKey();
     Q_INVOKABLE void close();

@@ -38,6 +38,7 @@ struct FakeState final
     std::vector<std::string> createdFiles;
     std::vector<std::pair<std::string, std::string>> renamed;
     std::vector<std::pair<std::string, bool>> removed;
+    std::vector<std::pair<std::string, std::uint32_t>> changedModes;
     std::string openedPath;
     std::string fileContents = "hello world";
     std::map<std::string, std::string> historyFiles;
@@ -118,6 +119,14 @@ public:
     {
         std::scoped_lock lock(m_state->mutex);
         m_state->removed.emplace_back(remotePath, directory);
+        return {};
+    }
+
+    std::expected<void, ztermy::ssh::SshTransportError>
+    setEntryMode(const std::string_view path, const std::uint32_t mode, const std::stop_token &) override
+    {
+        std::scoped_lock lock(m_state->mutex);
+        m_state->changedModes.emplace_back(path, mode);
         return {};
     }
 
@@ -232,9 +241,30 @@ private slots:
     void workspaceDropsRouteAcrossLoopbackEndpoints();
     void workspaceRemoteCopyKeepsBothEndpointsAndPaths();
     void independentPaneMutationsStayInTheCurrentDirectory();
+    void independentPaneQueuesModeChangeAndRefreshesItsDirectory();
     void independentPanePresentationSurvivesRefreshWithoutAffectingAnotherPane();
     void previewsBoundedUtf8WithoutConsumingOtherReads();
 };
+
+void SftpSessionTests::independentPaneQueuesModeChangeAndRefreshesItsDirectory()
+{
+    using Pane = ztermy::sftp::SftpBrowsePane;
+    const auto state = std::make_shared<FakeState>();
+    Pane pane(fakeFactory(state));
+    QVERIFY(pane.open(validRequest(), QStringLiteral("/fixture")));
+    QTRY_COMPARE(pane.state(), Pane::State::Ready);
+    QVERIFY(!pane.setEntryMode(QStringLiteral("/elsewhere/entry"), 0750));
+    QVERIFY(!pane.setEntryMode(QStringLiteral("/fixture/entry"), 01750));
+    QVERIFY(pane.setEntryMode(QStringLiteral("/fixture/entry"), 0750));
+    QVERIFY(pane.mutationPending());
+    QTRY_VERIFY(!pane.mutationPending() && pane.state() == Pane::State::Ready);
+    QVERIFY(!pane.mutationFailed());
+    const std::scoped_lock lock(state->mutex);
+    QCOMPARE(state->changedModes.size(), std::size_t{1});
+    QCOMPARE(state->changedModes.front().first, std::string("/fixture/entry"));
+    QCOMPARE(state->changedModes.front().second, std::uint32_t{0750});
+    QCOMPARE(std::ranges::count(state->listed, "/fixture"), std::ptrdiff_t{2});
+}
 
 void SftpSessionTests::independentPaneMutationsStayInTheCurrentDirectory()
 {
@@ -531,6 +561,13 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QCOMPARE(targetTrust.front().at(2).toString(), qEnvironmentVariable("ZTERMY_LOOPBACK_TARGET_FINGERPRINT"));
     target.confirmHostKey(true);
     QTRY_COMPARE(target.state(), Pane::State::Ready);
+
+    QVERIFY(target.setEntryMode(QStringLiteral("/target/mode-link"), 0600));
+    QTRY_VERIFY(!target.mutationPending() && target.mutationFailed());
+    QCOMPARE(target.state(), Pane::State::Ready);
+    QVERIFY(target.setEntryMode(QStringLiteral("/target/mode.txt"), 0600));
+    QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
+    QVERIFY(!target.mutationFailed());
 
     const auto remoteFile = QStringLiteral("/source/readme.txt");
     const auto remoteDrop = QStringLiteral("/target/drop");
