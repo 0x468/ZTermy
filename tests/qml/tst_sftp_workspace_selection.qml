@@ -118,8 +118,17 @@ TestCase {
         property string homePath: "/fixture"
         property bool mutationFailed: false
         property bool mutationPending: false
+        property var lastMove: null
         signal hostKeyConfirmationRequired(string endpoint, string algorithm, string fingerprint)
         signal hostKeyChanged(string endpoint, string algorithm, string fingerprint)
+
+        function moveEntriesToParent(paths, anchor) {
+            lastMove = {
+                paths: Array.from(paths),
+                anchor
+            };
+            return true;
+        }
     }
 
     SftpWorkspaceRemotePane {
@@ -301,6 +310,40 @@ TestCase {
         compare(copyOne.signalArguments[0][0], "/fixture/c");
         compare(files.selectedPaths(), ["/fixture/a", "/fixture/b"]);
         menu.close();
+    }
+
+    function test_moveToParentUsesTheContextGroupInBothBrowsers() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        files.selectRange(1, 2, true);
+        const menu = findChild(remote, "sftpWorkspaceEntryMenu");
+        const action = findChild(remote, "sftpWorkspaceMoveToParent");
+        mouseClick(rowAt(2), 60, 15, Qt.RightButton);
+        tryCompare(menu, "visible", true);
+        verify(action.enabled);
+        action.triggered();
+        compare(mockConnection.lastMove.paths, ["/fixture/a", "/fixture/b"]);
+        compare(mockConnection.lastMove.anchor, "/fixture/b");
+        menu.close();
+        tryCompare(menu, "visible", false);
+
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        const sidebarList = findChild(sidebar, "sftpFileList");
+        const sidebarMenu = findChild(sidebar, "sftpSidebarEntryMenu");
+        const sidebarAction = findChild(sidebar, "sftpSidebarMoveToParent");
+        tryVerify(() => sidebarList.visible && !!sidebarList.itemAtIndex(3));
+        mouseClick(sidebarList.itemAtIndex(3), 60, 15, Qt.RightButton);
+        tryCompare(sidebarMenu, "visible", true);
+        verify(sidebarAction.enabled);
+        sidebarAction.triggered();
+        compare(mockConnection.lastMove.paths, ["/fixture/c"]);
+        compare(mockConnection.lastMove.anchor, "/fixture/c");
+        sidebarMenu.close();
+        tryCompare(sidebarMenu, "visible", false);
+        sidebarBackend.activeSftpPreviewSession = null;
+        sidebar.visible = false;
+        remote.visible = true;
     }
 
     function test_sortingCannotExtendFromAnUnrelatedRow() {

@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QMetaEnum>
 
+#include <algorithm>
 #include <utility>
 
 namespace ztermy::sftp
@@ -35,7 +36,7 @@ SftpBrowsePane::SftpBrowsePane(SftpClientFactory factory, QObject *parent)
                 if (operation == SftpOperationKind::ListDirectory && request == m_generation)
                     setState(State::DirectoryError);
                 else if (operation != SftpOperationKind::ListDirectory)
-                    finishMutation(false);
+                    finishMutation(false, operation == SftpOperationKind::MoveEntries);
             });
     connect(&m_session, &SftpSession::operationSucceeded, this, [this] {
         finishMutation(true);
@@ -204,13 +205,33 @@ bool SftpBrowsePane::setEntryMode(const QString &path, const int mode)
     return true;
 }
 
-void SftpBrowsePane::finishMutation(const bool succeeded)
+bool SftpBrowsePane::moveEntriesToParent(const QStringList &paths, const QString &anchorPath)
+{
+    if (m_state != State::Ready || mutationPending() || !directChild(anchorPath))
+        return false;
+    if (!std::ranges::all_of(paths,
+                             [this](const QString &path) {
+                                 return directChild(path).has_value();
+                             })
+        || !m_session.moveEntriesToParent(paths, anchorPath))
+    {
+        m_mutationFailed = true;
+        emit changed();
+        return false;
+    }
+    m_mutationDirectory = m_path;
+    m_mutationFailed = false;
+    emit changed();
+    return true;
+}
+
+void SftpBrowsePane::finishMutation(const bool succeeded, const bool refreshOnFailure)
 {
     if (!mutationPending())
         return;
     const auto directory = std::exchange(m_mutationDirectory, {});
     m_mutationFailed = !succeeded;
-    if (succeeded && m_state == State::Ready && m_path == directory)
+    if ((succeeded || refreshOnFailure) && m_state == State::Ready && m_path == directory)
         requestDirectory(m_path);
     else
         emit changed();

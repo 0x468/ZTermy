@@ -570,6 +570,20 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
     QVERIFY(!target.mutationFailed());
 
+    const auto collision = QStringLiteral("/target/occupied.txt");
+    const auto moveFile = QStringLiteral("/target/move-me.txt");
+    const auto moveDirectory = QStringLiteral("/target/to move");
+    QVERIFY(!target.moveEntriesToParent({QStringLiteral("/outside/file")}, collision));
+    QVERIFY(target.moveEntriesToParent({collision, moveFile, moveDirectory}, collision));
+    QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
+    QVERIFY(target.mutationFailed());
+    QStringList visibleAfterMove;
+    for (int row = 0; row < target.directoryModel()->rowCount(); ++row)
+        visibleAfterMove.push_back(target.directoryModel()->entry(row).value(QStringLiteral("remotePath")).toString());
+    QVERIFY(visibleAfterMove.contains(collision));
+    QVERIFY(!visibleAfterMove.contains(moveFile));
+    QVERIFY(!visibleAfterMove.contains(moveDirectory));
+
     const auto remoteFile = QStringLiteral("/source/readme.txt");
     const auto remoteDrop = QStringLiteral("/target/drop");
     QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, &target, source.path(), remoteDrop, {remoteFile}));

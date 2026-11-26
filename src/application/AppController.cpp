@@ -15425,7 +15425,6 @@ void AppController::connectSftpTabSignals(TerminalTab &tab)
                          updated->sftpPath = remotePath;
                          updated->sftpRequestedPath = remotePath;
                          updated->sftpState = QStringLiteral("ready");
-                         updated->sftpError.clear();
                          updated->sftpHasListing = true;
                          updated->sftpModel->setEntries(entries, remotePath);
                          updated->sftpModel->acceptDirectoryVisit(remotePath);
@@ -15596,6 +15595,12 @@ void AppController::connectSftpTabSignals(TerminalTab &tab)
                              updated->sftpState =
                                  updated->sftpHasListing ? QStringLiteral("ready") : QStringLiteral("error");
                              updated->sftpError = tr("The remote directory could not be loaded.");
+                         }
+                         else if (operation == sftp::SftpOperationKind::MoveEntries)
+                         {
+                             if (updated->sftpState == QStringLiteral("ready"))
+                                 requestSftpDirectory(*updated, updated->sftpPath);
+                             updated->sftpError = tr("One or more remote items could not be moved.");
                          }
                          else
                          {

@@ -599,6 +599,13 @@ Item {
             onTriggered: permissionsDialog.present(entryMenu.entryPath, entryMenu.entryName, entryMenu.entryMode)
         }
         AppMenuItem {
+            objectName: "sftpWorkspaceMoveToParent"
+            text: qsTranslate("SftpSidebarEntryActions", "Move to parent folder")
+            visible: entryMenu.entryPath.lastIndexOf("/") > 0
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
+            onTriggered: pane.connection.moveEntriesToParent(entryMenu.copyPaths, entryMenu.entryPath)
+        }
+        AppMenuItem {
             text: qsTranslate("SftpBrowser", "Delete")
             enabled: pane.canChangeFiles
             onTriggered: deleteDialog.open()

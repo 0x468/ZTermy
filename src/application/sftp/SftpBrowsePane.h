@@ -59,6 +59,7 @@ public:
     Q_INVOKABLE bool renameEntry(const QString &path, const QString &newName);
     Q_INVOKABLE bool removeEntry(const QString &path, bool directory);
     Q_INVOKABLE bool setEntryMode(const QString &path, int mode);
+    Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
     Q_INVOKABLE void confirmHostKey(bool remember);
     Q_INVOKABLE void rejectHostKey();
     Q_INVOKABLE void close();
@@ -72,7 +73,7 @@ signals:
 private:
     void requestDirectory(const QString &path, int historyStep = 0);
     void setState(State state);
-    void finishMutation(bool succeeded);
+    void finishMutation(bool succeeded, bool refreshOnFailure = false);
     [[nodiscard]] std::optional<std::string> directChild(const QString &path) const;
 
     SftpDirectoryModel m_model;

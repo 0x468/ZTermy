@@ -2,6 +2,7 @@
 
 #include <QStringConverter>
 #include "application/sftp/SftpFilenameCodec.h"
+#include "domain/sftp/TransferBatch.h"
 
 #include <QByteArray>
 #include <QDebug>
@@ -12,6 +13,7 @@
 #include <array>
 #include <system_error>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 
 namespace ztermy::sftp
@@ -303,6 +305,33 @@ bool SftpSession::setEntryMode(const QString &remotePath, const int mode)
            == EnqueueResult::Accepted;
 }
 
+bool SftpSession::moveEntriesToParent(const QStringList &paths, const QString &anchorPath)
+{
+    const auto anchor = normalizedPath(anchorPath);
+    if (!anchor || paths.isEmpty() || paths.size() > static_cast<qsizetype>(maximumTransferSourceRoots))
+        return false;
+    const auto current = parentRemotePath(*anchor);
+    if (current == "/")
+        return false;
+    const auto targetDirectory = parentRemotePath(current);
+    MoveEntriesCommand command{.requestId = nextFileReadRequestId()};
+    command.moves.reserve(static_cast<std::size_t>(paths.size()));
+    std::unordered_set<std::string> seen;
+    for (const auto &path : paths)
+    {
+        auto source = normalizedPath(path);
+        if (!source || *source == "/" || *source == targetDirectory || targetDirectory.starts_with(*source + '/'))
+            return false;
+        if (parentRemotePath(*source) == targetDirectory || !seen.insert(*source).second)
+            continue;
+        auto target = joinRemotePath(targetDirectory, std::string_view(*source).substr(source->find_last_of('/') + 1));
+        if (!target)
+            return false;
+        command.moves.emplace_back(std::move(*source), std::move(*target));
+    }
+    return !command.moves.empty() && enqueue(std::move(command)) == EnqueueResult::Accepted;
+}
+
 void SftpSession::requestRemoveEntry(const quint64 requestId, const QString &remotePath, const bool directory)
 {
     auto path = normalizedPath(remotePath);
@@ -568,6 +597,29 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
                 auto result = client.setEntryMode(change.remotePath, change.mode, stopToken);
                 result ? postOperationSucceeded(change.requestId, SftpOperationKind::SetEntryMode)
                        : postOperationFailed(change.requestId, SftpOperationKind::SetEntryMode, result.error().kind);
+            },
+            [this, &client, &stopToken](const MoveEntriesCommand &move) {
+                std::optional<ssh::SshTransportErrorKind> error;
+                for (const auto &[source, target] : move.moves)
+                {
+                    if (stopToken.stop_requested())
+                    {
+                        error = ssh::SshTransportErrorKind::Cancelled;
+                        break;
+                    }
+                    if (const auto result = client.renameEntry(source, target, false, stopToken); !result)
+                    {
+                        error = result.error().kind;
+                        if (*error == ssh::SshTransportErrorKind::ConnectionLost
+                            || *error == ssh::SshTransportErrorKind::TimedOut
+                            || *error == ssh::SshTransportErrorKind::Cancelled)
+                            break;
+                    }
+                }
+                if (error)
+                    postOperationFailed(move.requestId, SftpOperationKind::MoveEntries, *error);
+                else
+                    postOperationSucceeded(move.requestId, SftpOperationKind::MoveEntries);
             },
             [this, &client, &stopToken](const LoadTextCommand &load) {
                 loadTextOnWorker(client, load, stopToken);

@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <atomic>
 #include <condition_variable>
@@ -31,6 +32,7 @@ enum class SftpOperationKind : std::uint8_t
     RemoveFile,
     RemoveDirectory,
     SetEntryMode,
+    MoveEntries,
 };
 
 using DirectoryListing = std::vector<DirectoryEntry>;
@@ -62,6 +64,7 @@ public:
     Q_INVOKABLE bool saveTextEdit(const QString &text);
     Q_INVOKABLE void closeTextEdit();
     Q_INVOKABLE bool setEntryMode(const QString &remotePath, int mode);
+    Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
 
 public slots:
     void confirmHostKey(bool remember);
@@ -167,6 +170,11 @@ private:
         std::string remotePath;
         std::uint32_t mode = 0;
     };
+    struct MoveEntriesCommand final
+    {
+        quint64 requestId = 0;
+        std::vector<std::pair<std::string, std::string>> moves;
+    };
     struct ReadFileCommand final
     {
         quint64 requestId = 0;
@@ -188,7 +196,7 @@ private:
     };
     using Command = std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand,
                                  CreateFileCommand, RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand,
-                                 ReadFileCommand, LoadTextCommand, SaveTextCommand>;
+                                 MoveEntriesCommand, ReadFileCommand, LoadTextCommand, SaveTextCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);

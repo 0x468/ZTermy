@@ -31,6 +31,11 @@ async def run(
     (target / "target" / "notes.txt").write_bytes(b"\xef\xbb\xbforiginal note\r\n")
     (target / "target" / "mode.txt").write_bytes(b"mode fixture")
     (target / "target" / "mode-link").write_bytes(b"link fixture")
+    (target / "occupied.txt").write_bytes(b"existing parent file")
+    (target / "target" / "occupied.txt").write_bytes(b"keep source on conflict")
+    (target / "target" / "move-me.txt").write_bytes(b"move without copying")
+    (target / "target" / "to move").mkdir()
+    (target / "target" / "to move" / "inside.txt").write_bytes(b"inside folder")
     mode_updates = []
 
     class TrackingModeServer(asyncssh.SFTPServer):
@@ -117,8 +122,15 @@ async def run(
         assert not (received / "upload.txt").exists()
         assert not (received / "外部 drop.txt").exists()
         assert mode_updates == [(b"/target/mode.txt", 0o4600, None, None)]
+        assert (target / "occupied.txt").read_bytes() == b"existing parent file"
+        assert (received / "occupied.txt").read_bytes() == b"keep source on conflict"
+        assert (target / "move-me.txt").read_bytes() == b"move without copying"
+        assert (target / "to move" / "inside.txt").read_bytes() == b"inside folder"
+        assert not (received / "move-me.txt").exists()
+        assert not (received / "to move").exists()
         print("Verified workspace drops wrote to the requested remote subdirectory.")
         print("Verified SFTP permission update preserved the special bit and skipped the symlink.")
+        print("Verified SFTP moved a file and directory after a conflict without replacing either copy of the conflicting file.")
 
 
 def main() -> None:

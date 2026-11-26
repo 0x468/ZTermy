@@ -8,6 +8,13 @@ Item {
     required property var fileBrowser
     readonly property var session: fileBrowser.controller.activeSftpPreviewSession
     readonly property bool available: fileBrowser.visible && fileBrowser.controller.activeSftpState === "ready"
+    property bool moveRejected: false
+
+    onAvailableChanged: {
+        if (!available)
+            moveRejected = false;
+    }
+    onSessionChanged: moveRejected = false
 
     function present(entry, paths, origin) {
         menu.filePath = entry.remotePath;
@@ -68,6 +75,14 @@ Item {
             text: qsTranslate("SftpPermissionsDialog", "Permissions")
             enabled: menu.sourceAvailable && !!actions.session
             onTriggered: permissionsDialog.present(menu.filePath, menu.fileName, menu.fileMode)
+        }
+
+        AppMenuItem {
+            objectName: "sftpSidebarMoveToParent"
+            text: qsTr("Move to parent folder")
+            visible: menu.filePath.lastIndexOf("/") > 0
+            enabled: menu.sourceAvailable && !!actions.session
+            onTriggered: actions.moveRejected = !actions.session.moveEntriesToParent(menu.downloadPaths, menu.filePath)
         }
     }
 
