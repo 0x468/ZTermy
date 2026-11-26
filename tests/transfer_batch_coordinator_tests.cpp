@@ -1,3 +1,4 @@
+#include "application/sftp/SftpArchive.h"
 #include "application/sftp/SftpClient.h"
 #include "application/sftp/SftpExternalEdit.h"
 #include "application/sftp/SftpSession.h"
@@ -735,6 +736,20 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     QVERIFY(editRequest);
     auto editing = targetFactory(*editRequest, {}, {});
     QVERIFY(editing);
+    const std::vector<std::string> archiveSources{"/target/archive-input", "/target/readme.txt"};
+    const auto outside = createRemoteSftpTar(**editing, archiveSources, "/outside.tar", {});
+    QVERIFY(!outside);
+    QCOMPARE(outside.error(), SftpArchiveError::InvalidSelection);
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    const auto notStarted =
+        createRemoteSftpTar(**editing, archiveSources, "/target/cancelled.tar", cancelled.get_token());
+    QVERIFY(!notStarted);
+    QCOMPARE(notStarted.error(), SftpArchiveError::Cancelled);
+    QVERIFY(createRemoteSftpTar(**editing, archiveSources, "/target/selection.tar", {}));
+    const auto duplicateArchive = createRemoteSftpTar(**editing, archiveSources, "/target/selection.tar", {});
+    QVERIFY(!duplicateArchive);
+    QCOMPARE(duplicateArchive.error(), SftpArchiveError::DestinationExists);
     const auto original = loadSftpText(**editing, "/target/notes.txt", {});
     QVERIFY(original);
     SftpSession editor(targetFactory);

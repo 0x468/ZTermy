@@ -812,6 +812,8 @@ add_library(ztermy_ssh_connection STATIC
 )
 
 add_library(ztermy_sftp_session STATIC
+    src/application/sftp/SftpArchive.cpp
+    src/application/sftp/SftpArchive.h
     src/application/sftp/SftpBrowsePane.cpp
     src/application/sftp/SftpBrowsePane.h
     src/application/sftp/TransferBatchCoordinator.cpp

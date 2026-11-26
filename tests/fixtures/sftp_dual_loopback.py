@@ -1,6 +1,7 @@
 """Run the real SFTP batch test against two isolated, local-only SSH servers."""
 
 import argparse
+import tarfile
 import asyncio
 import os
 from pathlib import Path
@@ -32,6 +33,10 @@ async def run(
     binary = bytes(range(256)) * 384
     (target / "target" / "external.bin").write_bytes(binary)
     (target / "target" / "blocked.exe").write_bytes(b"fixture only; not executable")
+    archive_input = target / "target" / "archive-input"
+    (archive_input / "empty").mkdir(parents=True)
+    long_leaf = "归档-" + "long-" * 23 + ".bin"
+    (archive_input / long_leaf).write_bytes(binary)
     (target / "target" / "mode.txt").write_bytes(b"mode fixture")
     (target / "target" / "mode-link").write_bytes(b"link fixture")
     (target / "occupied.txt").write_bytes(b"existing parent file")
@@ -119,6 +124,17 @@ async def run(
     assert (project / "数据.bin").read_bytes() == payload
     assert not list(received.rglob("*.ztermy-part-*"))
     assert not list(received.rglob(".ztermy-edit-*"))
+    assert not list(received.rglob(".ztermy-archive-*"))
+    assert not (received / "cancelled.tar").exists()
+    assert not (target / "outside.tar").exists()
+    with tarfile.open(received / "selection.tar", "r:") as archive:
+        assert set(archive.getnames()) == {
+            "archive-input", "archive-input/empty", f"archive-input/{long_leaf}", "readme.txt"
+        }
+        assert archive.getmember("archive-input/empty").isdir()
+        assert archive.extractfile(f"archive-input/{long_leaf}").read() == binary
+        assert archive.extractfile("readme.txt").read() == b"existing destination"
+    print("Verified TAR from the SFTP-only connection with long Unicode paths and binary content.")
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
     if workspace_test:
         assert (project.parent / "readme.txt").read_bytes() == b"source fixture"
