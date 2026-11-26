@@ -823,7 +823,10 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/SftpClient.h
     src/application/sftp/SftpDirectoryModel.cpp
     src/application/sftp/SftpDirectoryModel.h
+    src/application/sftp/SftpExternalEdit.cpp
+    src/application/sftp/SftpExternalEdit.h
     src/application/sftp/SftpSession.cpp
+    src/application/sftp/SftpSessionExternalEdit.cpp
     src/application/sftp/SftpSessionTextEdit.cpp
     src/application/sftp/SftpSession.h
     src/application/sftp/SftpTextEdit.cpp

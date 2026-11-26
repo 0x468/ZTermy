@@ -1,4 +1,5 @@
 #include "application/sftp/SftpClient.h"
+#include "application/sftp/SftpExternalEdit.h"
 #include "application/sftp/SftpSession.h"
 #include "application/sftp/SftpTextEdit.h"
 #include "application/sftp/TransferBatchCoordinator.h"
@@ -760,6 +761,51 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     QCOMPARE(latest->metadata.permissions, original->metadata.permissions);
     QCOMPARE(latest->metadata.ownerId, original->metadata.ownerId);
     QCOMPARE(latest->metadata.groupId, original->metadata.groupId);
+
+    const auto workingCopy = temporary.filePath(QStringLiteral("external-copy.bin"));
+    std::optional<SftpExternalResult> openedExternal;
+    QVERIFY(
+        editor.loadExternalFile(QStringLiteral("/target/external.bin"), workingCopy, [&](SftpExternalResult result) {
+            openedExternal.emplace(std::move(result));
+        }));
+    QTRY_VERIFY(openedExternal.has_value());
+    const auto &external = *openedExternal;
+    QVERIFY(external);
+    QFile binary(workingCopy);
+    QVERIFY(binary.open(QIODevice::ReadOnly));
+    QByteArray file = binary.readAll();
+    QCOMPARE(file.size(), 96 * 1024);
+    QCOMPARE(file.front(), '\0');
+    binary.close();
+    QVERIFY(!copySftpFileForExternalOpen(**editing, "/target/external.bin", workingCopy, {}));
+    file[0] = 'Z';
+    QVERIFY(binary.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(binary.write(file), file.size());
+    binary.close();
+
+    std::optional<SftpExternalResult> savedExternal;
+    QVERIFY(editor.saveExternalFile(*external, workingCopy, [&](SftpExternalResult result) {
+        savedExternal.emplace(std::move(result));
+    }));
+    QTRY_VERIFY(savedExternal.has_value());
+    const auto &saved = *savedExternal;
+    if (qEnvironmentVariable("ZTERMY_LOOPBACK_NO_ATOMIC_RENAME") == QStringLiteral("1"))
+    {
+        QVERIFY(!saved);
+        QCOMPARE(saved.error(), SftpExternalEditError::RemoteIo);
+    }
+    else
+    {
+        QVERIFY(saved);
+        QCOMPARE(saved->metadata.permissions, external->metadata.permissions);
+        QCOMPARE(saved->metadata.ownerId, external->metadata.ownerId);
+        QCOMPARE(saved->metadata.groupId, external->metadata.groupId);
+        auto stale = *external;
+        stale.metadata = saved->metadata; // Force the same-metadata, changed-content case.
+        const auto conflict = saveSftpExternalFile(**editing, stale, workingCopy, {});
+        QVERIFY(!conflict);
+        QCOMPARE(conflict.error(), SftpExternalEditError::Changed);
+    }
 }
 
 QTEST_GUILESS_MAIN(TransferBatchCoordinatorTests)

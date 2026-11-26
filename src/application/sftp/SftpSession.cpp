@@ -624,6 +624,9 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
             [this, &client, &stopToken](const LoadTextCommand &load) {
                 loadTextOnWorker(client, load, stopToken);
             },
+            [this, &client, &stopToken](ExternalFileCommand &file) {
+                externalFileOnWorker(client, std::move(file), stopToken);
+            },
             [this, &client, &stopToken](const SaveTextCommand &save) {
                 saveTextOnWorker(client, save, stopToken);
             },

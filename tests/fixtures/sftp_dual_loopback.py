@@ -29,6 +29,8 @@ async def run(
     (target / "target" / "readme.txt").write_bytes(b"existing destination")
     (target / "target" / "replace.txt").write_bytes(b"existing replacement target")
     (target / "target" / "notes.txt").write_bytes(b"\xef\xbb\xbforiginal note\r\n")
+    binary = bytes(range(256)) * 384
+    (target / "target" / "external.bin").write_bytes(binary)
     (target / "target" / "mode.txt").write_bytes(b"mode fixture")
     (target / "target" / "mode-link").write_bytes(b"link fixture")
     (target / "occupied.txt").write_bytes(b"existing parent file")
@@ -112,6 +114,7 @@ async def run(
     assert (received / "replace.txt").read_bytes() == expected_replacement
     expected_note = "编辑后的内容\r\n".encode() if atomic_rename else b"original note\r\n"
     assert (received / "notes.txt").read_bytes() == b"\xef\xbb\xbf" + expected_note
+    assert (received / "external.bin").read_bytes() == (b"Z" + binary[1:] if atomic_rename else binary)
     assert (project / "数据.bin").read_bytes() == payload
     assert not list(received.rglob("*.ztermy-part-*"))
     assert not list(received.rglob(".ztermy-edit-*"))

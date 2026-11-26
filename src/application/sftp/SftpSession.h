@@ -1,5 +1,6 @@
 #pragma once
 
+#include "application/sftp/SftpExternalEdit.h"
 #include "application/sftp/SftpTextEdit.h"
 
 #include <QByteArray>
@@ -39,6 +40,8 @@ using DirectoryListing = std::vector<DirectoryEntry>;
 using DirectoryListingPtr = std::shared_ptr<const DirectoryListing>;
 using FileReadBytesPtr = std::shared_ptr<const QByteArray>;
 using SftpTextSnapshotPtr = std::shared_ptr<const SftpTextSnapshot>;
+using SftpExternalResult = std::expected<SftpExternalSnapshot, SftpExternalEditError>;
+using SftpExternalCompletion = std::function<void(SftpExternalResult)>;
 
 class SftpSession final : public QObject
 {
@@ -58,6 +61,10 @@ public:
     [[nodiscard]] bool running() const noexcept;
     [[nodiscard]] bool workerFinished() const noexcept;
     [[nodiscard]] static quint64 nextFileReadRequestId() noexcept;
+    [[nodiscard]] bool loadExternalFile(const QString &remotePath, const QString &localPath,
+                                        SftpExternalCompletion completion);
+    [[nodiscard]] bool saveExternalFile(const SftpExternalSnapshot &original, const QString &localPath,
+                                        SftpExternalCompletion completion);
     Q_INVOKABLE bool requestPreview(const QString &path);
     Q_INVOKABLE void cancelPreview();
     Q_INVOKABLE bool beginTextEdit(const QString &path);
@@ -194,14 +201,22 @@ private:
         SftpTextSnapshotPtr original;
         QByteArray edited;
     };
-    using Command = std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand,
-                                 CreateFileCommand, RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand,
-                                 MoveEntriesCommand, ReadFileCommand, LoadTextCommand, SaveTextCommand>;
+    struct ExternalFileCommand final
+    {
+        QString localPath;
+        std::variant<std::string, SftpExternalSnapshot> operation;
+        SftpExternalCompletion completion;
+    };
+    using Command =
+        std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand, CreateFileCommand,
+                     RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand, MoveEntriesCommand, ReadFileCommand,
+                     LoadTextCommand, SaveTextCommand, ExternalFileCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);
     void loadTextOnWorker(SftpClient &client, const LoadTextCommand &command, const std::stop_token &token);
     void saveTextOnWorker(SftpClient &client, const SaveTextCommand &command, const std::stop_token &token);
+    void externalFileOnWorker(SftpClient &client, ExternalFileCommand command, const std::stop_token &token);
     enum class EnqueueResult : std::uint8_t
     {
         Accepted,
