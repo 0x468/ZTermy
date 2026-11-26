@@ -96,18 +96,11 @@ TestCase {
         property string credentialOperationError: ""
         property string lastOpened: ""
         property bool lastFromTerminal: false
-        property int transfers: 0
-        property var lastTransferLocal: null
-        property var lastTransferRemote: null
-        property var lastTransferPaths: []
-        property var lastLocalSource: null
-        property var lastLocalTarget: null
-        property var lastLocalPaths: []
+        property int batches: 0
         property var lastCopySource: null
         property var lastCopyTarget: null
         property string lastCopyPath: ""
-        property var lastBatchPaths: []
-        property var lastDrop: null
+        property var lastBatch: null
         property int leftLocalCount: 0
         property int rightLocalCount: 0
         function createSftpLocalPane(owner) {
@@ -133,33 +126,15 @@ TestCase {
             activeTerminalTabId = id;
         }
 
-        function enqueueSftpWorkspaceTransfer(connection, local, sources) {
-            ++transfers;
-            lastTransferRemote = connection;
-            lastTransferLocal = local;
-            lastTransferPaths = sources;
-            return true;
-        }
-        function enqueueSftpWorkspaceLocalCopy(source, target, paths) {
-            lastLocalSource = source;
-            lastLocalTarget = target;
-            lastLocalPaths = paths;
-            return true;
-        }
         function enqueueSftpWorkspaceRemoteCopy(source, target, path) {
             lastCopySource = source;
             lastCopyTarget = target;
             lastCopyPath = path;
             return true;
         }
-        function enqueueSftpWorkspaceRemoteBatch(source, target, paths) {
-            lastCopySource = source;
-            lastCopyTarget = target;
-            lastBatchPaths = paths;
-            return true;
-        }
-        function enqueueSftpWorkspaceDrop(source, target, directory, destination, paths) {
-            lastDrop = {
+        function enqueueSftpWorkspaceBatch(source, target, directory, destination, paths) {
+            ++batches;
+            lastBatch = {
                 source,
                 target,
                 directory,
@@ -203,10 +178,11 @@ TestCase {
         compare(backend.lastCopySource, hostA);
         compare(backend.lastCopyTarget, hostB);
         compare(backend.lastCopyPath, "/from/fixture.txt");
-        workspace.queueRemoteBatch(hostB, hostA, ["/from/fixture.txt", "/from/folder"]);
-        compare(backend.lastCopySource, hostB);
-        compare(backend.lastCopyTarget, hostA);
-        compare(backend.lastBatchPaths, ["/from/fixture.txt", "/from/folder"]);
+        const batchesBefore = backend.batches;
+        workspace.queueBatch(hostB, hostA, "/from", "/to", ["/from/fixture.txt", "/from/folder"]);
+        compare(backend.lastBatch.source, hostB);
+        compare(backend.lastBatch.target, hostA);
+        compare(backend.lastBatch.paths, ["/from/fixture.txt", "/from/folder"]);
 
         choose(left, 3);
         compare(backend.lastOpened, "fail");
@@ -227,7 +203,7 @@ TestCase {
         choose(right, 0);
         compare(workspace.fileConnection, null);
         compare(handoff.closeCount, 1);
-        compare(backend.transfers, 0);
+        compare(backend.batches, batchesBefore + 1);
     }
 
     function test_fileDragUsesTheFolderUnderThePointer() {
@@ -275,12 +251,12 @@ TestCase {
         mouseMove(workspace, target.x, target.y, 15, Qt.LeftButton);
         tryCompare(rightFiles.workspacePage, "dropHighlightPath", "C:/right/folder");
         mouseRelease(workspace, target.x, target.y);
-        tryVerify(() => backend.lastDrop !== null);
-        compare(backend.lastDrop.source, leftLocal);
-        compare(backend.lastDrop.target, rightLocal);
-        compare(backend.lastDrop.directory, "C:/left");
-        compare(backend.lastDrop.destination, "C:/right/folder");
-        compare(backend.lastDrop.paths, ["C:/left/source.txt", "C:/left/second.txt"]);
+        tryVerify(() => backend.lastBatch !== null);
+        compare(backend.lastBatch.source, leftLocal);
+        compare(backend.lastBatch.target, rightLocal);
+        compare(backend.lastBatch.directory, "C:/left");
+        compare(backend.lastBatch.destination, "C:/right/folder");
+        compare(backend.lastBatch.paths, ["C:/left/source.txt", "C:/left/second.txt"]);
         compare(rightFiles.workspacePage.dropHighlightPath, "");
 
         leftLocal.entries = [];
@@ -302,17 +278,20 @@ TestCase {
         rightLocal.path = "C:/right/next";
         compare(leftFiles.fileBrowser.path, "C:/left");
 
+        hostA.path = "/remote";
         choose(left, left.indexOfValue("a"));
         const remoteFiles = findChild(workspace, "sftpWorkspaceLeftRemoteFiles");
         verify(remoteFiles?.canDownload);
-        remoteFiles.downloadRequested();
-        compare(backend.lastTransferRemote, hostA);
-        compare(backend.lastTransferLocal, rightLocal);
-        compare(backend.lastTransferPaths, []);
+        remoteFiles.downloadRequested(["/remote/file.txt"]);
+        compare(backend.lastBatch.source, hostA);
+        compare(backend.lastBatch.target, rightLocal);
+        compare(backend.lastBatch.destination, "C:/right/next");
+        compare(backend.lastBatch.paths, ["/remote/file.txt"]);
         rightFiles.uploadRequested(["C:/right/next/file.txt"]);
-        compare(backend.lastTransferRemote, hostA);
-        compare(backend.lastTransferLocal, rightLocal);
-        compare(backend.lastTransferPaths, ["C:/right/next/file.txt"]);
+        compare(backend.lastBatch.source, rightLocal);
+        compare(backend.lastBatch.target, hostA);
+        compare(backend.lastBatch.destination, "/remote");
+        compare(backend.lastBatch.paths, ["C:/right/next/file.txt"]);
 
         choose(right, 0);
         verify(!rightFiles.visible);
@@ -393,14 +372,14 @@ TestCase {
         };
 
         clickCopy(left.activePage);
-        compare(backend.lastLocalSource, leftLocal);
-        compare(backend.lastLocalTarget, rightLocal);
-        compare(backend.lastLocalPaths, [leftLocal.path + "/fixture.txt"]);
+        compare(backend.lastBatch.source, leftLocal);
+        compare(backend.lastBatch.target, rightLocal);
+        compare(backend.lastBatch.paths, [leftLocal.path + "/fixture.txt"]);
 
         clickCopy(right.activePage);
-        compare(backend.lastLocalSource, rightLocal);
-        compare(backend.lastLocalTarget, leftLocal);
-        compare(backend.lastLocalPaths, [rightLocal.path + "/Folder"]);
+        compare(backend.lastBatch.source, rightLocal);
+        compare(backend.lastBatch.target, leftLocal);
+        compare(backend.lastBatch.paths, [rightLocal.path + "/Folder"]);
         closeRows();
     }
 
@@ -437,9 +416,9 @@ TestCase {
 
         const selectedCopy = findChild(rowAt(1), "sftpCopyLocalToOtherPane");
         mouseClick(selectedCopy);
-        compare(backend.lastLocalPaths, [b, c]);
+        compare(backend.lastBatch.paths, [b, c]);
         mouseClick(findChild(rowAt(0), "sftpCopyLocalToOtherPane"));
-        compare(backend.lastLocalPaths, [a]);
+        compare(backend.lastBatch.paths, [a]);
         compare(view.selectedPaths, [b, c]);
 
         mouseClick(rowAt(0), 35, 20);

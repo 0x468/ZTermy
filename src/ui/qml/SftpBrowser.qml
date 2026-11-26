@@ -848,7 +848,7 @@ Item {
                 visible: browser.controller.activeSftpState === "ready" && !!browser.controller.activeSftpPreviewSession
                 resolveDirectory: point => browser.uploadDirectoryAt(point)
                 enqueueUpload: (urls, directory) => {
-                    const queued = browser.controller.enqueueSftpSidebarUploadDrop(browser.controller.activeSftpPreviewSession, directory, urls);
+                    const queued = browser.controller.enqueueSftpUploadDrop(browser.controller.activeSftpPreviewSession, directory, urls);
                     browser.uploadDropFailed = !queued;
                     return queued;
                 }

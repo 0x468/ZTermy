@@ -396,9 +396,10 @@ void SftpSessionTests::workspaceTransfersUseThePaneAndDirectorySelectedAtEnqueue
     QTRY_COMPARE(pane.state(), Pane::State::Ready);
     QCOMPARE(pane.directoryModel()->rowCount(), 2);
     QVERIFY(pane.directoryModel()->setSelected(1, true));
-    QVERIFY(!controller.enqueueSftpWorkspaceTransfer(&pane, downloadTo, {uploadRoot}));
-    QVERIFY(controller.enqueueSftpWorkspaceTransfer(&pane, downloadTo, {}));
-    QVERIFY(controller.enqueueSftpWorkspaceTransfer(&pane, uploadFrom, {uploadRoot}));
+    QVERIFY(!controller.enqueueSftpWorkspaceBatch(downloadTo, &pane, localDestination, pane.path(), {uploadRoot}));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(&pane, downloadTo, pane.path(), localDestination,
+                                                 pane.directoryModel()->selectedPaths()));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(uploadFrom, &pane, localSource, pane.path(), {uploadRoot}));
     uploadFrom->navigate(fixture.path());
     downloadTo->navigate(fixture.path());
     pane.navigate(QStringLiteral("/changed"));
@@ -439,8 +440,8 @@ void SftpSessionTests::workspaceLocalCopyKeepsTheDestinationAfterPaneNavigation(
     left->navigate(source);
     right->navigate(target);
     QTRY_VERIFY(!left->busy() && !right->busy());
-    QVERIFY(!controller.enqueueSftpWorkspaceLocalCopy(left, right, {later + QStringLiteral("/outside")}));
-    QVERIFY(controller.enqueueSftpWorkspaceLocalCopy(left, right, {input.fileName()}));
+    QVERIFY(!controller.enqueueSftpWorkspaceBatch(left, right, source, target, {later + QStringLiteral("/outside")}));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(left, right, source, target, {input.fileName()}));
     left->navigate(later);
     right->navigate(later);
     QTRY_COMPARE(controller.transferBatches().size(), 1);
@@ -482,9 +483,9 @@ void SftpSessionTests::workspaceDropUsesTheDragSourceAndDroppedFolder()
     QCOMPARE(source->path(), displayed);
     QCOMPARE(target->path(), receiver);
 
-    QVERIFY(!controller.enqueueSftpWorkspaceDrop(source, target, displayed, folder, {input.fileName()}));
-    QVERIFY(!controller.enqueueSftpWorkspaceDrop(source, target, origin, displayed, {input.fileName()}));
-    QVERIFY(controller.enqueueSftpWorkspaceDrop(source, target, origin, folder, {input.fileName()}));
+    QVERIFY(!controller.enqueueSftpWorkspaceBatch(source, target, displayed, folder, {input.fileName()}));
+    QVERIFY(!controller.enqueueSftpWorkspaceBatch(source, target, origin, displayed, {input.fileName()}));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(source, target, origin, folder, {input.fileName()}));
     QTRY_COMPARE(controller.transferBatches().size(), 1);
     QTRY_COMPARE(controller.transferBatches().front().toMap().value(QStringLiteral("status")).toString(),
                  QStringLiteral("completed"));
@@ -571,15 +572,15 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
 
     const auto remoteFile = QStringLiteral("/source/readme.txt");
     const auto remoteDrop = QStringLiteral("/target/drop");
-    QVERIFY(controller.enqueueSftpWorkspaceDrop(&source, &target, source.path(), remoteDrop, {remoteFile}));
-    QVERIFY(controller.enqueueSftpWorkspaceDrop(&source, local, source.path(), localDrop, {remoteFile}));
-    QVERIFY(controller.enqueueSftpWorkspaceDrop(local, &target, localDirectory, remoteDrop, {upload.fileName()}));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, &target, source.path(), remoteDrop, {remoteFile}));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, local, source.path(), localDrop, {remoteFile}));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(local, &target, localDirectory, remoteDrop, {upload.fileName()}));
     const auto fileUrl = QUrl::fromLocalFile(explorerFile.fileName()).toString(QUrl::FullyEncoded);
-    QVERIFY(!controller.enqueueSftpWorkspaceUploadDrop(&target, QStringLiteral("/outside"), {fileUrl}));
-    QVERIFY(!controller.enqueueSftpWorkspaceUploadDrop(&target, remoteDrop,
-                                                       {fileUrl, QStringLiteral("https://example.invalid/file")}));
-    QVERIFY(!controller.enqueueSftpSidebarUploadDrop(&target, remoteDrop, {fileUrl}));
-    QVERIFY(controller.enqueueSftpWorkspaceUploadDrop(&target, remoteDrop, {fileUrl}));
+    QVERIFY(!controller.enqueueSftpUploadDrop(&target, QStringLiteral("/outside"), {fileUrl}));
+    QVERIFY(!controller.enqueueSftpUploadDrop(&target, remoteDrop,
+                                              {fileUrl, QStringLiteral("https://example.invalid/file")}));
+    QVERIFY(!controller.enqueueSftpUploadDrop(target.previewSession(), remoteDrop, {fileUrl}));
+    QVERIFY(controller.enqueueSftpUploadDrop(&target, remoteDrop, {fileUrl}));
     source.close();
     target.close();
     QTRY_COMPARE(controller.transferBatches().size(), 4);

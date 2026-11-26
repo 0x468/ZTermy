@@ -178,7 +178,7 @@ TestCase {
             return true;
         }
 
-        function enqueueSftpSidebarUploadDrop(session, directory, urls) {
+        function enqueueSftpUploadDrop(session, directory, urls) {
             return recordUpload(session, directory, urls);
         }
 

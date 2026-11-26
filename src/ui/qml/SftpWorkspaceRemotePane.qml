@@ -19,7 +19,7 @@ Item {
     property string selectionAnchorPath: ""
     property int selectionAnchorRow: -1
     readonly property bool wideList: width >= 480
-    signal downloadRequested
+    signal downloadRequested(var paths)
     signal copyToOtherPaneRequested(string path)
     signal copyBatchToOtherPaneRequested(var paths)
     readonly property var directoryModel: connection ? connection.directoryModel : null
@@ -254,7 +254,7 @@ Item {
                 label: qsTranslate("SftpBrowser", "Download selected")
                 iconName: "download"
                 enabled: pane.status === "Ready" && pane.canDownload && pane.directoryModel.selectedCount > 0
-                onClicked: pane.downloadRequested()
+                onClicked: pane.downloadRequested(pane.directoryModel.selectedPaths())
             }
             AppIconButton {
                 objectName: "sftpWorkspaceCopySelected"

@@ -21,28 +21,18 @@ Rectangle {
         rightSide.activePage?.openEndpoint(sessionId, true, label);
     }
 
-    function queueTransfer(connection, localBrowser, localSources) {
-        const queued = controller.enqueueSftpWorkspaceTransfer(connection, localBrowser, localSources);
-        connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
-    }
-
-    function queueLocalCopy(source, target, paths) {
-        const queued = controller.enqueueSftpWorkspaceLocalCopy(source, target, paths);
-        connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
-    }
-
     function queueRemoteCopy(source, target, path) {
         const queued = controller.enqueueSftpWorkspaceRemoteCopy(source, target, path);
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
-    function queueRemoteBatch(source, target, paths) {
-        const queued = controller.enqueueSftpWorkspaceRemoteBatch(source, target, paths);
+    function queueBatch(source, target, fromDirectory, toDirectory, paths) {
+        const queued = controller.enqueueSftpWorkspaceBatch(source, target, fromDirectory, toDirectory, paths);
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
     function queueExternalUpload(connection, directory, urls) {
-        const queued = controller.enqueueSftpWorkspaceUploadDrop(connection, directory, urls);
+        const queued = controller.enqueueSftpUploadDrop(connection, directory, urls);
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
         return queued;
     }
@@ -79,8 +69,7 @@ Rectangle {
         fileDropTarget = null;
         if (canceled || !destination || !page.visible || source.endpoint !== page.transferEndpoint)
             return;
-        const queued = controller.enqueueSftpWorkspaceDrop(source.endpoint, destination.endpoint, source.directory, destination.directory, source.paths);
-        connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
+        queueBatch(source.endpoint, destination.endpoint, source.directory, destination.directory, source.paths);
     }
 
     component EndpointPicker: RowLayout {
@@ -236,6 +225,12 @@ Rectangle {
             return (localView.item as LocalFilesPane)?.focusPath() ?? false;
         }
 
+        function queueSelection(paths) {
+            const other = otherPage;
+            if (visible && other)
+                side.workspace.queueBatch(connection ?? localBrowser, other.connection ?? other.localBrowser, browserPath, other.browserPath, paths);
+        }
+
         function dropDirectoryAt(position) {
             if (!visible || !transferEndpoint)
                 return "";
@@ -289,14 +284,8 @@ Rectangle {
                 workspacePage: page
                 canUpload: endpoint.localReady && page.otherPage?.connection?.status === "Ready"
                 canCopyLocally: endpoint.localReady && (page.otherPage?.localReady ?? false) && endpoint.localBrowser.path !== page.otherPage.localBrowser.path
-                onUploadRequested: paths => {
-                    if (page.visible)
-                        page.side.workspace.queueTransfer(page.otherPage?.connection, endpoint.localBrowser, paths);
-                }
-                onCopyRequested: paths => {
-                    if (page.visible)
-                        page.side.workspace.queueLocalCopy(endpoint.localBrowser, page.otherPage?.localBrowser, paths);
-                }
+                onUploadRequested: paths => page.queueSelection(paths)
+                onCopyRequested: paths => page.queueSelection(paths)
                 onInsertRequested: path => {
                     if (page.visible && page.side.workspace.controller.insertLocalFilePath(path))
                         page.side.workspace.terminalRequested();
@@ -319,18 +308,12 @@ Rectangle {
                 enqueueExternalUpload: (urls, directory) => page.visible && page.side.workspace.queueExternalUpload(endpoint.connection, directory, urls)
                 canDownload: page.otherPage?.localReady ?? false
                 canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"
-                onDownloadRequested: {
-                    if (page.visible)
-                        page.side.workspace.queueTransfer(endpoint.connection, page.otherPage?.localBrowser, []);
-                }
+                onDownloadRequested: paths => page.queueSelection(paths)
                 onCopyToOtherPaneRequested: path => {
                     if (page.visible)
                         page.side.workspace.queueRemoteCopy(endpoint.connection, page.otherPage?.connection, path);
                 }
-                onCopyBatchToOtherPaneRequested: paths => {
-                    if (page.visible)
-                        page.side.workspace.queueRemoteBatch(endpoint.connection, page.otherPage?.connection, paths);
-                }
+                onCopyBatchToOtherPaneRequested: paths => page.queueSelection(paths)
             }
         }
 
