@@ -3242,64 +3242,64 @@
 <context>
     <name>HostKeyPrompt</name>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="57"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="67"/>
         <source>SSH endpoint being verified</source>
         <translation>正在验证的 SSH 端点</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="71"/>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="89"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="81"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="99"/>
         <source>Host identity changed</source>
         <translation>主机身份已更改</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="71"/>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="89"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="81"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="99"/>
         <source>Verify host identity</source>
         <translation>验证主机身份</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="98"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="108"/>
         <source>The saved host key does not match. The connection was blocked. Verify the server outside ztermy before changing trust.</source>
         <translation>保存的主机密钥不匹配，连接已被阻止。更改信任前，请在 ztermy 之外验证服务器。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="98"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="108"/>
         <source>This host is not trusted yet. Compare the fingerprint with a value obtained from the server administrator.</source>
         <translation>尚未信任此主机。请将该指纹与服务器管理员提供的值进行比对。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="134"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="144"/>
         <source>Observed SSH host fingerprint</source>
         <translation>检测到的 SSH 主机指纹</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="151"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="161"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="151"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="161"/>
         <source>Reject</source>
         <translation>拒绝</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="163"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="173"/>
         <source>Trust once</source>
         <translation>仅信任一次</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="164"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="174"/>
         <source>Trust this host once</source>
         <translation>仅本次信任此主机</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="175"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="185"/>
         <source>Trust and remember</source>
         <translation>信任并记住</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="176"/>
+        <location filename="../src/ui/qml/HostKeyPrompt.qml" line="186"/>
         <source>Trust and remember this host</source>
         <translation>信任并记住此主机</translation>
     </message>
@@ -7966,34 +7966,46 @@
 <context>
     <name>SftpWorkspacePane</name>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="227"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="379"/>
+        <source>New file tab</source>
+        <translation>新建文件标签页</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="368"/>
+        <source>Close file tab</source>
+        <translation>关闭文件标签页</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="188"/>
         <source>Left file endpoint</source>
         <translation>左侧文件端点</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="291"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="188"/>
         <source>Right file endpoint</source>
         <translation>右侧文件端点</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="70"/>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="228"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="173"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="189"/>
         <source>Local files</source>
         <translation>本地文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="292"/>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="342"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="189"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="256"/>
         <source>Select a file endpoint</source>
         <translation>选择文件来源</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="176"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="173"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="414"/>
         <source>SFTP files</source>
         <translation>SFTP 文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="188"/>
+        <location filename="../src/ui/qml/SftpWorkspacePane.qml" line="426"/>
         <source>Browse hosts</source>
         <translation>浏览主机</translation>
     </message>

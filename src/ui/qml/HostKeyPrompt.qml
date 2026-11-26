@@ -26,10 +26,20 @@ Item {
 
     onEnabledChanged: {
         if (enabled) {
-            Qt.callLater(rejectButton.forceActiveFocus);
+            Qt.callLater(focusReject);
         } else if (focusRestoreItem && focusRestoreItem.visible && focusRestoreItem.enabled) {
             Qt.callLater(focusRestoreItem.forceActiveFocus);
         }
+    }
+
+    onVisibleChanged: {
+        if (visible && enabled)
+            Qt.callLater(focusReject);
+    }
+
+    function focusReject() {
+        if (visible && enabled)
+            rejectButton.forceActiveFocus();
     }
 
     Keys.onEscapePressed: event => {

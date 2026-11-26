@@ -12,11 +12,11 @@ Rectangle {
     signal terminalRequested
 
     property string connectionError: ""
-    readonly property var fileConnection: rightEndpoint.connection
+    readonly property var fileConnection: rightSide.activePage?.connection ?? null
     readonly property var savedHosts: controller.hostProfiles
 
     function openFromTerminal(sessionId, label) {
-        rightEndpoint.openEndpoint(sessionId, true, label);
+        rightSide.activePage?.openEndpoint(sessionId, true, label);
     }
 
     function queueTransfer(connection, localBrowser, localSources) {
@@ -161,6 +161,245 @@ Rectangle {
         }
     }
 
+    component BrowserPage: ColumnLayout {
+        id: page
+
+        required property var side
+        readonly property var connection: endpoint.connection
+        readonly property var localBrowser: endpoint.localBrowser
+        readonly property bool localReady: endpoint.localReady
+        readonly property var otherPage: side.opposite.activePage
+        readonly property string browserPath: endpoint.connection?.path ?? (endpoint.showingLocal ? endpoint.localBrowser?.path ?? "" : "")
+        readonly property string tabLabel: browserPath.split("/").filter(part => part.length > 0).pop() || endpoint.selectedLabel || (endpoint.showingLocal ? qsTr("Local files") : qsTr("SFTP files"))
+        readonly property string tabToolTip: [endpoint.selectedLabel, browserPath].filter(part => part.length > 0).join("\n") || tabLabel
+
+        function openEndpoint(sessionId, fromTerminal, label) {
+            endpoint.openEndpoint(sessionId, fromTerminal, label);
+        }
+
+        spacing: 6
+
+        EndpointPicker {
+            id: endpoint
+
+            Layout.fillWidth: true
+            workspace: page.side.workspace
+            selectorName: page.side.leading ? "sftpWorkspaceLeftEndpoint" : "sftpSavedHostPicker"
+            accessibleName: page.side.leading ? qsTr("Left file endpoint") : qsTr("Right file endpoint")
+            defaultLabel: page.side.leading ? qsTr("Local files") : qsTr("Select a file endpoint")
+            defaultLocal: page.side.leading
+        }
+
+        StatusMessage {
+            Layout.fillWidth: true
+            visible: endpoint.error.length > 0
+            kind: "error"
+            text: endpoint.error
+        }
+
+        Loader {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: !!endpoint.localBrowser
+            visible: endpoint.showingLocal
+            sourceComponent: LocalFilesPane {
+                objectName: page.side.leading ? "sftpWorkspaceLeftLocalFiles" : "sftpWorkspaceRightLocalFiles"
+                fileBrowser: endpoint.localBrowser
+                canUpload: endpoint.localReady && page.otherPage?.connection?.status === "Ready"
+                onUploadRequested: path => {
+                    if (page.visible)
+                        page.side.workspace.queueTransfer(page.otherPage?.connection, endpoint.localBrowser, [path]);
+                }
+                onInsertRequested: path => {
+                    if (page.visible && page.side.workspace.controller.insertLocalFilePath(path))
+                        page.side.workspace.terminalRequested();
+                }
+            }
+        }
+
+        Loader {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            active: !!endpoint.connection
+            visible: active
+            sourceComponent: SftpWorkspaceRemotePane {
+                objectName: page.side.leading ? "sftpWorkspaceLeftRemoteFiles" : "sftpWorkspaceRightRemoteFiles"
+                connection: endpoint.connection
+                focusRestoreItem: endpoint.focusItem
+                canDownload: page.otherPage?.localReady ?? false
+                canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"
+                onDownloadRequested: {
+                    if (page.visible)
+                        page.side.workspace.queueTransfer(endpoint.connection, page.otherPage?.localBrowser, []);
+                }
+                onCopyToOtherPaneRequested: path => {
+                    if (page.visible)
+                        page.side.workspace.queueRemoteCopy(endpoint.connection, page.otherPage?.connection, path);
+                }
+                onCopyBatchToOtherPaneRequested: paths => {
+                    if (page.visible)
+                        page.side.workspace.queueRemoteBatch(endpoint.connection, page.otherPage?.connection, paths);
+                }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: !endpoint.connection && !endpoint.showingLocal
+
+            StatePanel {
+                anchors.centerIn: parent
+                width: Math.min(420, parent.width - 12)
+                kind: "empty"
+                centered: true
+                heading: qsTr("Select a file endpoint")
+            }
+        }
+    }
+
+    component BrowserSide: Rectangle {
+        id: browserSide
+
+        required property var workspace
+        required property var opposite
+        property bool leading: false
+        property int nextTabKey: 0
+        property int activeTabKey: 0
+        readonly property int tabCount: tabs.count
+        readonly property int activeIndex: indexForKey(activeTabKey, tabs.count)
+        readonly property var activePage: pageItems.itemAt(indexForKey(activeTabKey, pageItems.count))
+
+        function indexForKey(key, count) {
+            for (let i = 0; i < Math.min(count, tabs.count); ++i) {
+                if (tabs.get(i).tabKey === key)
+                    return i;
+            }
+            return -1;
+        }
+
+        function selectTab(index) {
+            activeTabKey = tabs.get(index).tabKey;
+        }
+
+        function addTab() {
+            const key = ++nextTabKey;
+            tabs.append({
+                tabKey: key
+            });
+            activeTabKey = key;
+        }
+
+        function closeTab(index) {
+            const closingActive = index === activeIndex;
+            tabs.remove(index);
+            if (tabs.count === 0)
+                addTab();
+            else if (closingActive)
+                selectTab(Math.min(index, tabs.count - 1));
+        }
+
+        function revealActiveTab() {
+            const button = tabButtons.itemAt(activeIndex);
+            if (!button)
+                return;
+            if (button.x < tabStrip.contentX)
+                tabStrip.contentX = button.x;
+            else if (button.x + button.width > tabStrip.contentX + tabStrip.width)
+                tabStrip.contentX = Math.max(0, button.x + button.width - tabStrip.width);
+        }
+
+        onActiveIndexChanged: Qt.callLater(revealActiveTab)
+        Component.onCompleted: addTab()
+        color: Theme.raisedBackground
+        border.color: Theme.border
+        radius: Theme.radiusPanel
+
+        ListModel {
+            id: tabs
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Flickable {
+                    id: tabStrip
+
+                    objectName: "sftpFileTabStrip"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: tabRow.implicitHeight
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    contentWidth: tabRow.implicitWidth
+                    clip: true
+
+                    Row {
+                        id: tabRow
+
+                        onImplicitWidthChanged: Qt.callLater(browserSide.revealActiveTab)
+
+                        Repeater {
+                            id: tabButtons
+
+                            model: tabs
+
+                            delegate: Row {
+                                id: tab
+                                required property int index
+                                required property int tabKey
+                                readonly property BrowserPage filePage: pageItems.count > index ? pageItems.itemAt(index) as BrowserPage : null
+
+                                TitleTab {
+                                    width: 136
+                                    title: tab.filePage?.tabLabel ?? ""
+                                    toolTip: tab.filePage?.tabToolTip ?? ""
+                                    selected: tab.tabKey === browserSide.activeTabKey
+                                    onActivated: browserSide.selectTab(tab.index)
+                                }
+
+                                AppIconButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    objectName: "sftpCloseFileTab" + tab.index
+                                    label: qsTr("Close file tab")
+                                    iconName: "close"
+                                    onClicked: browserSide.closeTab(tab.index)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AppIconButton {
+                    objectName: "sftpNewFileTab"
+                    label: qsTr("New file tab")
+                    iconName: "plus"
+                    onClicked: browserSide.addTab()
+                }
+            }
+
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: browserSide.activeIndex
+
+                Repeater {
+                    id: pageItems
+                    model: tabs
+
+                    delegate: BrowserPage {
+                        side: browserSide
+                    }
+                }
+            }
+        }
+    }
+
     color: Theme.contentBackground
 
     ColumnLayout {
@@ -202,147 +441,28 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             orientation: Qt.Horizontal
-            leadingPane: localPane
-            trailingPane: remotePane
+            leadingPane: leftSide
+            trailingPane: rightSide
             onRatioEdited: value => ratio = value
 
-            Rectangle {
-                id: localPane
+            BrowserSide {
+                id: leftSide
+
+                objectName: "sftpWorkspaceLeftSide"
                 SplitView.minimumWidth: 280
-                color: Theme.raisedBackground
-                border.color: Theme.border
-                radius: Theme.radiusPanel
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    spacing: 6
-
-                    EndpointPicker {
-                        id: leftEndpoint
-
-                        Layout.fillWidth: true
-                        workspace: pane
-                        selectorName: "sftpWorkspaceLeftEndpoint"
-                        accessibleName: qsTr("Left file endpoint")
-                        defaultLabel: qsTr("Local files")
-                        defaultLocal: true
-                    }
-                    StatusMessage {
-                        Layout.fillWidth: true
-                        visible: leftEndpoint.error.length > 0
-                        kind: "error"
-                        text: leftEndpoint.error
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        active: !!leftEndpoint.localBrowser
-                        visible: leftEndpoint.showingLocal
-                        sourceComponent: LocalFilesPane {
-                            objectName: "sftpWorkspaceLeftLocalFiles"
-                            fileBrowser: leftEndpoint.localBrowser
-                            canUpload: leftEndpoint.localReady && rightEndpoint.connection?.status === "Ready"
-                            onUploadRequested: path => pane.queueTransfer(rightEndpoint.connection, leftEndpoint.localBrowser, [path])
-                            onInsertRequested: path => {
-                                if (pane.controller.insertLocalFilePath(path))
-                                    pane.terminalRequested();
-                            }
-                        }
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        active: !!leftEndpoint.connection
-                        visible: active
-                        sourceComponent: SftpWorkspaceRemotePane {
-                            objectName: "sftpWorkspaceLeftRemoteFiles"
-                            connection: leftEndpoint.connection
-                            focusRestoreItem: leftEndpoint.focusItem
-                            canDownload: rightEndpoint.localReady
-                            onDownloadRequested: pane.queueTransfer(leftEndpoint.connection, rightEndpoint.localBrowser, [])
-                            canCopyToOtherPane: rightEndpoint.connection?.status === "Ready"
-                            onCopyToOtherPaneRequested: path => pane.queueRemoteCopy(leftEndpoint.connection, rightEndpoint.connection, path)
-                            onCopyBatchToOtherPaneRequested: paths => pane.queueRemoteBatch(leftEndpoint.connection, rightEndpoint.connection, paths)
-                        }
-                    }
-                }
+                workspace: pane
+                opposite: rightSide
+                leading: true
             }
 
-            Rectangle {
-                id: remotePane
+            BrowserSide {
+                id: rightSide
+
+                objectName: "sftpWorkspaceRightSide"
                 SplitView.minimumWidth: 280
                 SplitView.fillWidth: true
-                color: Theme.raisedBackground
-                border.color: Theme.border
-                radius: Theme.radiusPanel
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    spacing: 6
-
-                    EndpointPicker {
-                        id: rightEndpoint
-
-                        Layout.fillWidth: true
-                        workspace: pane
-                        selectorName: "sftpSavedHostPicker"
-                        accessibleName: qsTr("Right file endpoint")
-                        defaultLabel: qsTr("Select a file endpoint")
-                    }
-                    StatusMessage {
-                        Layout.fillWidth: true
-                        visible: rightEndpoint.error.length > 0
-                        kind: "error"
-                        text: rightEndpoint.error
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        active: !!rightEndpoint.localBrowser
-                        visible: rightEndpoint.showingLocal
-                        sourceComponent: LocalFilesPane {
-                            objectName: "sftpWorkspaceRightLocalFiles"
-                            fileBrowser: rightEndpoint.localBrowser
-                            canUpload: rightEndpoint.localReady && leftEndpoint.connection?.status === "Ready"
-                            onUploadRequested: path => pane.queueTransfer(leftEndpoint.connection, rightEndpoint.localBrowser, [path])
-                            onInsertRequested: path => {
-                                if (pane.controller.insertLocalFilePath(path))
-                                    pane.terminalRequested();
-                            }
-                        }
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        active: !!pane.fileConnection
-                        visible: active
-                        sourceComponent: SftpWorkspaceRemotePane {
-                            connection: pane.fileConnection
-                            focusRestoreItem: rightEndpoint.focusItem
-                            canDownload: leftEndpoint.localReady
-                            onDownloadRequested: pane.queueTransfer(rightEndpoint.connection, leftEndpoint.localBrowser, [])
-                            canCopyToOtherPane: leftEndpoint.connection?.status === "Ready"
-                            onCopyToOtherPaneRequested: path => pane.queueRemoteCopy(rightEndpoint.connection, leftEndpoint.connection, path)
-                            onCopyBatchToOtherPaneRequested: paths => pane.queueRemoteBatch(rightEndpoint.connection, leftEndpoint.connection, paths)
-                        }
-                    }
-
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        visible: !pane.fileConnection && !rightEndpoint.showingLocal
-
-                        StatePanel {
-                            anchors.centerIn: parent
-                            width: Math.min(420, parent.width - 12)
-                            kind: "empty"
-                            centered: true
-                            heading: qsTr("Select a file endpoint")
-                        }
-                    }
-                }
+                workspace: pane
+                opposite: leftSide
             }
         }
     }

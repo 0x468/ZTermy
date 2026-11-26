@@ -50,6 +50,11 @@ TestCase {
         property var entries: []
     }
 
+    Component {
+        id: localFactory
+        MockLocalBrowser {}
+    }
+
     MockLocalBrowser {
         id: leftLocal
         path: "C:/left"
@@ -93,8 +98,16 @@ TestCase {
         property var lastCopyTarget: null
         property string lastCopyPath: ""
         property var lastBatchPaths: []
+        property int leftLocalCount: 0
+        property int rightLocalCount: 0
         function createSftpLocalPane(owner) {
-            return owner.selectorName === "sftpWorkspaceLeftEndpoint" ? leftLocal : rightLocal;
+            const left = owner.selectorName === "sftpWorkspaceLeftEndpoint";
+            const count = left ? ++leftLocalCount : ++rightLocalCount;
+            if (count === 1)
+                return left ? leftLocal : rightLocal;
+            return localFactory.createObject(owner, {
+                path: "C:/fresh"
+            });
         }
 
         function openSftpBrowsePane(id, fromTerminal) {
@@ -264,5 +277,60 @@ TestCase {
         choose(right, 0);
         compare(terminalB.closeCount, 1);
         backend.sftpTerminalSources = [];
+    }
+
+    function test_tabsKeepTheirOwnConnectionsAndTrustPrompt() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const left = findChild(workspace, "sftpWorkspaceLeftSide");
+        const right = findChild(workspace, "sftpWorkspaceRightSide");
+        const first = left.activePage;
+        const firstPicker = findChild(first, "sftpWorkspaceLeftEndpoint");
+        const firstLocal = first.localBrowser;
+        const originalPath = firstLocal.path;
+        const rightBefore = right.activePage;
+        const oldA = hostA.closeCount;
+        const oldB = hostB.closeCount;
+        choose(firstPicker, firstPicker.indexOfValue("a"));
+
+        const newTabButton = findChild(left, "sftpNewFileTab");
+        verify(newTabButton && newTabButton.visible);
+        mouseClick(newTabButton);
+        compare(left.tabCount, 2);
+        const second = left.activePage;
+        verify(second !== first && second.localBrowser !== firstLocal);
+        compare(second.localBrowser.path, "C:/fresh");
+        compare(first.localBrowser.path, originalPath);
+        compare(first.visible, false);
+        compare(right.activePage, rightBefore);
+        const secondPicker = findChild(second, "sftpWorkspaceLeftEndpoint");
+        choose(secondPicker, secondPicker.indexOfValue("b"));
+
+        hostA.hostKeyConfirmationRequired("a.invalid", "mock", "fixture fingerprint");
+        const prompt = findChild(first, "hostKeyPromptPanel");
+        verify(prompt);
+        compare(prompt.visible, false);
+        compare(hostA.closeCount, oldA);
+        left.selectTab(0);
+        compare(left.activePage, first);
+        tryCompare(prompt, "visible", true);
+        compare(second.visible, false);
+        compare(hostB.closeCount, oldB);
+
+        tryCompare(findChild(left, "sftpFileTabStrip"), "contentX", 0);
+        const closeFirst = findChild(left, "sftpCloseFileTab0");
+        verify(closeFirst && closeFirst.visible);
+        const closeSecond = findChild(left, "sftpCloseFileTab1");
+        verify(closeSecond && closeSecond.visible);
+        tryVerify(() => closeSecond.mapToItem(fixture, 14, 14).x > closeFirst.mapToItem(fixture, 14, 14).x);
+        mouseClick(closeFirst);
+        tryCompare(hostA, "closeCount", oldA + 1);
+        compare(hostB.closeCount, oldB);
+        compare(left.activePage, second);
+        mouseClick(findChild(left, "sftpCloseFileTab0"));
+        compare(left.tabCount, 1);
+        verify(left.activePage !== second);
+        compare(left.activePage.connection, null);
+        tryCompare(hostB, "closeCount", oldB + 1);
+        compare(right.activePage, rightBefore);
     }
 }
