@@ -25,7 +25,7 @@ public:
     explicit SftpInternalClipboard(QObject *parent = nullptr);
     Q_INVOKABLE bool captureCut(QObject *session, const QString &directory, const QStringList &paths);
     Q_INVOKABLE bool captureCopy(QObject *owner, QObject *session, const QString &directory, const QStringList &paths);
-    Q_INVOKABLE QVariantMap copySelection() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap copySelection() const;
     Q_INVOKABLE QString pasteCut(QObject *session, const QString &target);
 
 signals:
