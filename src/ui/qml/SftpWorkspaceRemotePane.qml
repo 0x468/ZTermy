@@ -20,6 +20,7 @@ Item {
     property int selectionAnchorRow: -1
     readonly property bool wideList: width >= 480
     signal downloadRequested(var paths)
+    signal packedDownloadRequested(var paths)
     signal duplicateRequested(var paths)
     signal copyToOtherPaneRequested(string path)
     signal copyBatchToOtherPaneRequested(var paths)
@@ -600,6 +601,13 @@ Item {
                 else
                     pane.copyBatchToOtherPaneRequested(entryMenu.copyPaths);
             }
+        }
+        AppMenuItem {
+            objectName: "sftpWorkspacePackedDownload"
+            text: qsTranslate("SftpSidebarEntryActions", "Packed download")
+            visible: pane.canDownload && (entryMenu.entryType === "directory" || entryMenu.copyPaths.length > 1)
+            enabled: pane.status === "Ready" && entryMenu.sourceConnection === pane.connection
+            onTriggered: pane.packedDownloadRequested(entryMenu.copyPaths)
         }
         AppMenuItem {
             text: qsTranslate("SftpBrowser", "Rename")

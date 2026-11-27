@@ -32,6 +32,7 @@ struct TransferBatchPlanningOutcome final
     TransferRequestProvider requestProvider;
     TransferRequestProvider targetProvider;
     std::string errorCode;
+    bool packedFinished = false;
 };
 
 using TransferBatchPlanningOutcomePtr = std::shared_ptr<TransferBatchPlanningOutcome>;

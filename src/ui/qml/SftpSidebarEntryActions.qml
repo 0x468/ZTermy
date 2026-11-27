@@ -58,6 +58,13 @@ Item {
                     actions.fileBrowser.beginDownload(menu.filePath, menu.fileSize, menu.fileModified);
             }
         }
+        AppMenuItem {
+            objectName: "sftpSidebarPackedDownload"
+            text: qsTr("Packed download")
+            visible: menu.fileIsDirectory || menu.downloadPaths.length > 1
+            enabled: menu.sourceAvailable
+            onTriggered: actions.fileBrowser.beginBatchDownload(menu.downloadPaths, true)
+        }
 
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")

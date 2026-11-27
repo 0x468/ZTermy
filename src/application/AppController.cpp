@@ -7284,7 +7284,8 @@ bool AppController::enqueueSftpUploadBatchForTab(const TerminalTab &tab, const Q
         .has_value();
 }
 
-bool AppController::enqueueSftpDownloadBatch(const QStringList &remotePaths, const QString &localDirectoryUrl)
+bool AppController::enqueueSftpDownloadBatch(const QStringList &remotePaths, const QString &localDirectoryUrl,
+                                             const bool preferPacked)
 {
     const TerminalTab *tab = activeTab();
     if (tab == nullptr || tab->kind != TerminalTabKind::Ssh || tab->sourceProfileId.isEmpty()
@@ -7319,6 +7320,7 @@ bool AppController::enqueueSftpDownloadBatch(const QStringList &remotePaths, con
         .destinationRoot = utf8String(QFileInfo(destinationPath).absoluteFilePath()),
         .sourceRoots = std::move(roots),
         .direction = sftp::TransferBatchDirection::Download,
+        .preferPacked = preferPacked,
     };
     return m_transferBatchCoordinator
         ->enqueue(std::move(request), terminalTransferRequestProvider(*tab), utf8String(tab->sftpFilenameEncoding))

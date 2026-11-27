@@ -821,6 +821,16 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/ArchiveReader.h
     src/application/sftp/LocalArchiveExtract.cpp
     src/application/sftp/LocalArchiveExtract.h
+    src/application/sftp/PackedArchivePublish.cpp
+    src/application/sftp/PackedArchivePublish.h
+    src/application/sftp/PackedArchiveReceive.cpp
+    src/application/sftp/PackedArchiveReceive.h
+    src/application/sftp/PackedBatchManifest.cpp
+    src/application/sftp/PackedBatchManifest.h
+    src/application/sftp/PackedDownloadBatch.cpp
+    src/application/sftp/PackedDownloadBatch.h
+    src/application/sftp/PackedDownloadPlan.cpp
+    src/application/sftp/PackedDownloadPlan.h
     src/application/sftp/SftpExtract.cpp
     src/application/sftp/SftpExtract.h
     src/platform/windows/WindowsArchiveConversion.cpp

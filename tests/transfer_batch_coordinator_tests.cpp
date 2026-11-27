@@ -342,6 +342,7 @@ private slots:
     void rejectsInvalidAndDuplicateBatchRequests();
     void recursivelyUploadsAndDownloadsOnRealHost();
     void copiesBetweenLoopbackSftpServers();
+    void packedDownloadsUseExistingBatchQueue();
 };
 
 void TransferBatchCoordinatorTests::copiesLocalFolderAndFileRootsWithoutConnecting()
@@ -881,6 +882,72 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     QTRY_COMPARE(externalError.size(), 1);
     QCOMPARE(externalError.value(0).value(0).toString(), QStringLiteral("blocked"));
     QCOMPARE(externalReady.size(), 1);
+}
+
+void TransferBatchCoordinatorTests::packedDownloadsUseExistingBatchQueue()
+{
+    using namespace ztermy::sftp;
+    const auto trust = qEnvironmentVariable("ZTERMY_PACKED_FIXTURE_TRUST");
+    if (trust.isEmpty())
+        QSKIP("Run tests/fixtures/sftp_packed_loopback.py to start the isolated endpoint");
+    const auto port = qEnvironmentVariableIntValue("ZTERMY_PACKED_FIXTURE_PORT");
+    QVERIFY(port > 1024 && port <= 65'535);
+    const RealHostConfiguration source{.host = QStringLiteral("127.0.0.1"),
+                                       .username = QStringLiteral("fixture"),
+                                       .privateKeyPath = qEnvironmentVariable("ZTERMY_PACKED_FIXTURE_KEY"),
+                                       .port = static_cast<std::uint16_t>(port)};
+    QVERIFY(QFile::exists(source.privateKeyPath));
+    QVERIFY(QFile::exists(trust));
+
+    for (const std::string mode : {"complete", "no-tar", "extra", "extra-empty", "ordinary"})
+    {
+        QTemporaryDir target;
+        QVERIFY(target.isValid());
+        TransferManager manager(2);
+        TransferBatchCoordinator coordinator(manager);
+        const auto parent = "/fixture/" + mode;
+        TransferPlanRequest request{.batchId = mode,
+                                    .endpointId = "fixture",
+                                    .displayName = "Packed fixture",
+                                    .destinationRoot = target.path().toStdString(),
+                                    .sourceRoots = {parent + "/folder", parent + "/note"},
+                                    .direction = TransferBatchDirection::Download};
+        request.preferPacked = mode != "ordinary";
+        if (mode == "extra-empty")
+            request.sourceRoots.pop_back();
+        QVERIFY(coordinator.enqueue(std::move(request), realHostProvider(source, trust), "utf-8"));
+        const auto status = waitForBatchTerminalStatus(coordinator, mode, 10'000);
+        const auto batch = coordinator.snapshot()->front();
+        QVERIFY(validTransferBatch(batch));
+        if (mode == "extra" || mode == "extra-empty")
+        {
+            QCOMPARE(status, TransferBatchStatus::Failed);
+            QCOMPARE(batch.discoveryErrorCode, std::string("packed-archive"));
+            QVERIFY(manager.snapshot()->empty());
+            QVERIFY(QDir(target.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).empty());
+            emit manager.tasksChanged(manager.snapshot());
+            QCOMPARE(coordinator.snapshot()->front().status, TransferBatchStatus::Failed);
+            continue;
+        }
+        if (status != TransferBatchStatus::Completed)
+            reportBatchFailure(coordinator, mode);
+        QCOMPARE(status, TransferBatchStatus::Completed);
+        const auto summary = summarizeTransferBatch(batch);
+        QCOMPARE(summary.entryCount, 4U);
+        QCOMPARE(summary.completedCount, 4U);
+        QCOMPARE(summary.transferredBytes, 7U);
+        QCOMPARE(manager.snapshot()->size(), mode == "complete" ? 0U : 2U);
+        QCOMPARE(QDir(target.filePath(QStringLiteral("folder"))).entryList(QDir::AllEntries | QDir::NoDotAndDotDot),
+                 QStringList({QStringLiteral("data.bin"), QStringLiteral("empty")}));
+        QFile data(target.filePath(QStringLiteral("folder/data.bin")));
+        QFile note(target.filePath(QStringLiteral("note")));
+        QVERIFY(data.open(QIODevice::ReadOnly));
+        QVERIFY(note.open(QIODevice::ReadOnly));
+        QCOMPARE(data.readAll(), QByteArray("abc"));
+        QCOMPARE(note.readAll(), QByteArray("tail"));
+        QCOMPARE(QDir(target.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList({QStringLiteral("folder"), QStringLiteral("note")}));
+    }
 }
 
 QTEST_GUILESS_MAIN(TransferBatchCoordinatorTests)

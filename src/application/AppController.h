@@ -452,7 +452,8 @@ public:
     Q_INVOKABLE QObject *openSftpBrowsePane(const QString &sourceId, bool fromTerminal = false);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path);
     Q_INVOKABLE bool enqueueSftpWorkspaceBatch(QObject *source, QObject *target, const QString &sourceDirectory,
-                                               const QString &destinationDirectory, const QStringList &paths);
+                                               const QString &destinationDirectory, const QStringList &paths,
+                                               bool preferPacked = false);
     Q_INVOKABLE bool enqueueSftpUploadDrop(QObject *target, const QString &directory, const QStringList &urls);
     Q_INVOKABLE bool enqueueSftpDuplicate(QObject *target, const QStringList &paths);
     Q_INVOKABLE QString startLocalTerminal();
@@ -572,7 +573,7 @@ public:
                                          qlonglong modifiedUtcSeconds = -1);
     Q_INVOKABLE bool enqueueSftpUpload(const QString &localFileUrl);
     Q_INVOKABLE bool enqueueSftpUploadBatch(const QStringList &localFileUrls);
-    Q_INVOKABLE bool enqueueSftpDownloadBatch(const QStringList &remotePaths, const QString &localDirectoryUrl);
+    Q_INVOKABLE bool enqueueSftpDownloadBatch(const QStringList &paths, const QString &folder, bool packed = false);
     Q_INVOKABLE void cancelTransferBatch(const QString &batchId);
     Q_INVOKABLE void pauseTransferBatch(const QString &batchId);
     Q_INVOKABLE void resumeTransferBatch(const QString &batchId);

@@ -26,8 +26,8 @@ Rectangle {
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
-    function queueBatch(source, target, fromDirectory, toDirectory, paths) {
-        const queued = controller.enqueueSftpWorkspaceBatch(source, target, fromDirectory, toDirectory, paths);
+    function queueBatch(source, target, fromDirectory, toDirectory, paths, preferPacked) {
+        const queued = preferPacked === true ? controller.enqueueSftpWorkspaceBatch(source, target, fromDirectory, toDirectory, paths, true) : controller.enqueueSftpWorkspaceBatch(source, target, fromDirectory, toDirectory, paths);
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
@@ -229,10 +229,10 @@ Rectangle {
             return (localView.item as LocalFilesPane)?.focusPath() ?? false;
         }
 
-        function queueSelection(paths) {
+        function queueSelection(paths, preferPacked) {
             const other = otherPage;
             if (visible && other)
-                side.workspace.queueBatch(connection ?? localBrowser, other.connection ?? other.localBrowser, browserPath, other.browserPath, paths);
+                side.workspace.queueBatch(connection ?? localBrowser, other.connection ?? other.localBrowser, browserPath, other.browserPath, paths, preferPacked);
         }
 
         function dropDirectoryAt(position) {
@@ -315,6 +315,7 @@ Rectangle {
                 canDownload: page.otherPage?.localReady ?? false
                 canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"
                 onDownloadRequested: paths => page.queueSelection(paths)
+                onPackedDownloadRequested: paths => page.queueSelection(paths, true)
                 onDuplicateRequested: paths => page.side.workspace.queueDuplicate(endpoint.connection, paths)
                 onCopyToOtherPaneRequested: path => {
                     if (page.visible)

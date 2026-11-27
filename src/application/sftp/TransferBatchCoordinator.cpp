@@ -1,5 +1,6 @@
 #include "application/sftp/TransferBatchCoordinator.h"
 
+#include "application/sftp/PackedDownloadBatch.h"
 #include "application/sftp/SftpFilenameCodec.h"
 #include "application/sftp/TransferBatchMaterializer.h"
 #include "application/sftp/TransferSourceAdapters.h"
@@ -269,6 +270,14 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
                     }
                 }
             }
+            if (outcome->batch && request.preferPacked && filenameEncoding == "utf-8"
+                && tryPackedDownloadBatch(*outcome->batch, requestProvider, stopToken)
+                       == PackedBatchDisposition::Finished)
+            {
+                outcome->packedFinished = true;
+                emit planningCompleted(std::move(outcome));
+                return;
+            }
             if (outcome->batch)
             {
                 auto tasks = materializeTransferBatch(*outcome->batch, client.get(), filenameEncoding, stopToken,
@@ -479,7 +488,7 @@ void TransferBatchCoordinator::completePlanning(const TransferBatchPlanningOutco
 {
     m_planners.erase(outcome->batchId);
     TransferBatch *placeholder = findBatch(outcome->batchId);
-    if (placeholder == nullptr || placeholder->status == TransferBatchStatus::Cancelled)
+    if (placeholder == nullptr || (placeholder->status == TransferBatchStatus::Cancelled && !outcome->packedFinished))
     {
         return;
     }
@@ -529,6 +538,7 @@ void TransferBatchCoordinator::applyTaskSnapshot(const TransferTasksPtr &tasks)
             continue;
         }
         std::uint64_t bytesPerSecond = 0;
+        bool matchedTask = false;
         for (TransferPlanEntry &entry : batch.entries)
         {
             if (entry.childTaskId.empty())
@@ -540,6 +550,7 @@ void TransferBatchCoordinator::applyTaskSnapshot(const TransferTasksPtr &tasks)
             {
                 continue;
             }
+            matchedTask = true;
             const TransferPlanEntryStatus status = entryStatus(task->status);
             bytesPerSecond = task->bytesPerSecond > std::numeric_limits<std::uint64_t>::max() - bytesPerSecond
                                  ? std::numeric_limits<std::uint64_t>::max()
@@ -558,6 +569,10 @@ void TransferBatchCoordinator::applyTaskSnapshot(const TransferTasksPtr &tasks)
         {
             batch.bytesPerSecond = bytesPerSecond;
             changed = true;
+        }
+        if (!matchedTask)
+        {
+            continue;
         }
         const TransferBatchStatus previous = batch.status;
         updateBatchStatus(batch);

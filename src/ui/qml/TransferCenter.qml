@@ -101,8 +101,14 @@ Popup {
             return qsTr("Interrupted · retry to continue");
         case "failed":
         default:
+            if (batch.errorCode?.startsWith("packed-"))
+                return qsTr("Packed download failed. Try Download instead.");
             return batch.errorMessage || qsTr("Failed");
         }
+    }
+
+    function batchCanRetry(batch) {
+        return (batch.status === "failed" && !batch.errorCode?.startsWith("packed-")) || batch.status === "needs-attention" || batch.status === "interrupted";
     }
 
     function formatDuration(seconds) {
@@ -297,7 +303,7 @@ Popup {
                 readonly property bool pausable: modelData.status === "discovering" || modelData.status === "ready" || modelData.status === "running"
                 readonly property bool resumable: modelData.status === "paused"
                 readonly property bool cancellable: pausable || resumable || modelData.status === "needs-attention" || modelData.status === "interrupted"
-                readonly property bool retryable: modelData.status === "failed" || modelData.status === "needs-attention" || modelData.status === "interrupted"
+                readonly property bool retryable: center.batchCanRetry(modelData)
                 readonly property bool dismissible: modelData.status === "completed" || modelData.status === "failed" || modelData.status === "cancelled"
 
                 width: ListView.view.width

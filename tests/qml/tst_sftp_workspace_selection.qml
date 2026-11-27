@@ -165,6 +165,7 @@ TestCase {
         id: remote
         anchors.fill: parent
         connection: mockConnection
+        canDownload: true
         canCopyToOtherPane: true
         enqueueExternalUpload: (urls, directory) => sidebarBackend.recordUpload(mockConnection, directory, urls)
         onDuplicateRequested: paths => sidebarBackend.enqueueSftpDuplicate(mockConnection, paths)
@@ -209,13 +210,15 @@ TestCase {
         property bool sftpConfirmDelete: true
         property int downloadCalls: 0
         property var lastDownloadPaths: []
+        property bool lastDownloadPacked: false
         property var lastUpload: null
         property var lastDuplicate: null
         signal sftpChanged
 
-        function enqueueSftpDownloadBatch(paths, destination) {
+        function enqueueSftpDownloadBatch(paths, destination, preferPacked) {
             ++downloadCalls;
             lastDownloadPaths = Array.from(paths);
+            lastDownloadPacked = preferPacked === true;
             return true;
         }
 
@@ -253,6 +256,12 @@ TestCase {
         id: copyBatch
         target: remote
         signalName: "copyBatchToOtherPaneRequested"
+    }
+
+    SignalSpy {
+        id: packedDownload
+        target: remote
+        signalName: "packedDownloadRequested"
     }
 
     SignalSpy {
@@ -484,6 +493,50 @@ TestCase {
         tryVerify(() => list.itemAtIndex(2)?.remotePath === "/fixture/c");
         mouseClick(rowAt(2), 60, 15, Qt.LeftButton, Qt.ShiftModifier);
         compare(files.selectedPaths(), ["/fixture/c"]);
+    }
+
+    function test_workspaceAndSidebarOfferPackedDownloadForTheSameSelection() {
+        files.selectRange(1, 2, true);
+        const selection = files.selectedPaths();
+        const remoteMenu = findChild(remote, "sftpWorkspaceEntryMenu");
+        const remoteItem = findChild(remote, "sftpWorkspacePackedDownload");
+        mouseClick(rowAt(1), 60, 15, Qt.RightButton);
+        tryCompare(remoteMenu, "visible", true);
+        verify(remoteItem.visible && remoteItem.enabled);
+        remoteItem.triggered();
+        compare(packedDownload.count, 1);
+        compare(packedDownload.signalArguments[0][0], selection);
+        remoteMenu.close();
+        tryCompare(remoteMenu, "visible", false);
+
+        remote.visible = false;
+        sidebar.visible = true;
+        const list = findChild(sidebar, "sftpFileList");
+        const menu = findChild(sidebar, "sftpSidebarEntryMenu");
+        const chooser = findChild(sidebar, "sftpSidebarDownloadFolder");
+        verify(chooser);
+        const initialCalls = sidebarBackend.downloadCalls;
+        try {
+            tryVerify(() => list.visible && !!list.itemAtIndex(1));
+            mouseClick(list.itemAtIndex(1), 60, 15, Qt.RightButton);
+            tryCompare(menu, "visible", true);
+            const item = findChild(sidebar, "sftpSidebarPackedDownload");
+            verify(item.visible && item.enabled);
+            item.triggered();
+            compare(sidebar.pendingDownloadPaths, selection);
+            verify(sidebar.pendingPackedDownload);
+            verify(sidebar.submitBatchDownload("file:///C:/fixture"));
+            compare(sidebarBackend.lastDownloadPaths, selection);
+            verify(sidebarBackend.lastDownloadPacked);
+            verify(!sidebar.pendingPackedDownload);
+        } finally {
+            chooser.close();
+            menu.close();
+            sidebarBackend.downloadCalls = initialCalls;
+            files.clearSelection();
+            sidebar.visible = false;
+            remote.visible = true;
+        }
     }
 
     function test_terminalSidebarKeepsContextSelectionAndDownloadOrigin() {

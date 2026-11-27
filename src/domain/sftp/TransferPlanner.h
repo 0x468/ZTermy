@@ -68,6 +68,7 @@ struct TransferPlanRequest final
     TransferBatchDirection direction = TransferBatchDirection::Upload;
     TransferConflictPolicy conflictPolicy = TransferConflictPolicy::Ask;
     bool duplicateInPlace = false;
+    bool preferPacked = false;
 };
 
 [[nodiscard]] std::expected<TransferBatch, TransferPlanningError>

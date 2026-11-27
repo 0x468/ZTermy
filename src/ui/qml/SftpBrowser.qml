@@ -21,6 +21,7 @@ Item {
     property var pendingDownloadSize: 0
     property var pendingDownloadModified: -1
     property var pendingDownloadPaths: []
+    property bool pendingPackedDownload: false
     property var pendingDownloadOrigin: null
     property var selectionAnchor: null
     property bool transferQueueRejected: false
@@ -90,11 +91,12 @@ Item {
         downloadDialog.open();
     }
 
-    function beginBatchDownload(paths) {
+    function beginBatchDownload(paths, preferPacked) {
         if (!paths || paths.length === 0) {
             return;
         }
         pendingDownloadPaths = Array.from(paths);
+        pendingPackedDownload = preferPacked === true;
         pendingDownloadOrigin = downloadOrigin();
         downloadBatchDialog.open();
     }
@@ -119,8 +121,9 @@ Item {
     }
 
     function submitBatchDownload(localFolder) {
-        const queued = isCurrentDownloadOrigin(pendingDownloadOrigin) && controller.enqueueSftpDownloadBatch(pendingDownloadPaths, localFolder);
+        const queued = isCurrentDownloadOrigin(pendingDownloadOrigin) && (pendingPackedDownload ? controller.enqueueSftpDownloadBatch(pendingDownloadPaths, localFolder, true) : controller.enqueueSftpDownloadBatch(pendingDownloadPaths, localFolder));
         pendingDownloadPaths = [];
+        pendingPackedDownload = false;
         pendingDownloadOrigin = null;
         return queued;
     }
@@ -1140,10 +1143,12 @@ Item {
     FolderDialog {
         id: downloadBatchDialog
 
+        objectName: "sftpSidebarDownloadFolder"
         title: qsTr("Choose download folder")
         onAccepted: browser.submitBatchDownload(selectedFolder.toString())
         onRejected: {
             browser.pendingDownloadPaths = [];
+            browser.pendingPackedDownload = false;
             browser.pendingDownloadOrigin = null;
         }
     }

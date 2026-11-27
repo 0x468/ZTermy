@@ -230,7 +230,8 @@ bool AppController::enqueueSftpDuplicate(QObject *target, const QStringList &pat
 }
 
 bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, const QString &sourceDirectory,
-                                              const QString &destinationDirectory, const QStringList &paths)
+                                              const QString &destinationDirectory, const QStringList &paths,
+                                              const bool preferPacked)
 {
     if (source == target || !m_transferBatchCoordinator || paths.isEmpty()
         || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
@@ -318,6 +319,7 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
         .destinationRoot = std::move(targetDirectory),
         .sourceRoots = std::move(roots),
         .direction = direction,
+        .preferPacked = preferPacked && direction == Direction::Download,
     };
     if (!primary)
         return m_transferBatchCoordinator->enqueue(std::move(request), {}, "utf-8").has_value();
