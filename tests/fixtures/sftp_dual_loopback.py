@@ -61,6 +61,7 @@ async def run(
     (target / "occupied.txt").write_bytes(b"existing parent file")
     (target / "target" / "occupied.txt").write_bytes(b"keep source on conflict")
     (target / "target" / "move-me.txt").write_bytes(b"move without copying")
+    (target / "target" / "move-to-path.txt").write_bytes(b"move to an explicit folder")
     (target / "target" / "to move").mkdir()
     (target / "target" / "to move" / "inside.txt").write_bytes(b"inside folder")
     mode_updates = []
@@ -242,6 +243,8 @@ async def run(
         assert (target / "move-me.txt").read_bytes() == b"move without copying"
         assert (target / "to move" / "inside.txt").read_bytes() == b"inside folder"
         assert not (received / "move-me.txt").exists()
+        assert not (received / "move-to-path.txt").exists()
+        assert (received / "drop" / "move-to-path.txt").read_bytes() == b"move to an explicit folder"
         assert not (received / "to move").exists()
         print("Verified workspace drops wrote to the requested remote subdirectory.")
         print("Verified SFTP permission update preserved the special bit and skipped the symlink.")

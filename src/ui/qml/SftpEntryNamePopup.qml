@@ -9,12 +9,16 @@ Popup {
 
     property string mode: ""
     property string heading: ""
+    property string inputPlaceholder: qsTranslate("SftpBrowser", "Name")
+    property string acceptLabel: control.mode === "rename" ? qsTranslate("SftpBrowser", "Rename") : qsTranslate("SftpBrowser", "Create")
+    property string errorMessage: ""
     signal nameSubmitted(string name)
 
     function present(mode, heading, value) {
         control.mode = mode;
         control.heading = heading;
         nameField.text = value;
+        errorMessage = "";
         open();
     }
 
@@ -58,10 +62,18 @@ Popup {
         AppTextField {
             id: nameField
 
+            objectName: "sftpEntryNameInput"
             Layout.fillWidth: true
-            placeholderText: qsTranslate("SftpBrowser", "Name")
+            placeholderText: control.inputPlaceholder
             accessibleName: control.heading
+            onTextEdited: control.errorMessage = ""
             onAccepted: control.submit()
+        }
+
+        StatusMessage {
+            Layout.fillWidth: true
+            kind: "error"
+            text: control.errorMessage
         }
 
         RowLayout {
@@ -74,7 +86,7 @@ Popup {
                 onClicked: control.close()
             }
             ActionButton {
-                text: control.mode === "rename" ? qsTranslate("SftpBrowser", "Rename") : qsTranslate("SftpBrowser", "Create")
+                text: control.acceptLabel
                 variant: "primary"
                 enabled: nameField.text.trim().length > 0
                 onClicked: control.submit()

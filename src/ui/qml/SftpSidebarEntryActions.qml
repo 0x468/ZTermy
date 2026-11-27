@@ -11,10 +11,15 @@ Item {
     property bool moveRejected: false
 
     onAvailableChanged: {
-        if (!available)
+        if (!available) {
             moveRejected = false;
+            movePopup.close();
+        }
     }
-    onSessionChanged: moveRejected = false
+    onSessionChanged: {
+        moveRejected = false;
+        movePopup.close();
+    }
 
     function present(entry, paths, origin) {
         menu.filePath = entry.remotePath;
@@ -26,6 +31,7 @@ Item {
         menu.fileMode = entry.permissions ?? 0;
         menu.downloadPaths = paths;
         menu.origin = origin;
+        menu.sourceDirectory = actions.fileBrowser.directoryPath;
         menu.popup();
     }
 
@@ -46,6 +52,7 @@ Item {
         property int fileMode: 0
         property var downloadPaths: []
         property var origin: null
+        property string sourceDirectory: ""
         readonly property bool sourceAvailable: actions.available && actions.fileBrowser.isCurrentDownloadOrigin(origin)
 
         AppMenuItem {
@@ -115,6 +122,17 @@ Item {
         }
 
         AppMenuItem {
+            objectName: "sftpSidebarMoveToFolder"
+            text: qsTr("Move to folder…")
+            enabled: menu.sourceAvailable && !!actions.session && menu.sourceDirectory === actions.fileBrowser.directoryPath
+            onTriggered: {
+                movePopup.source = actions.session;
+                movePopup.sourceDirectory = menu.sourceDirectory;
+                movePopup.paths = menu.downloadPaths.slice();
+                movePopup.present("move", text, movePopup.sourceDirectory);
+            }
+        }
+        AppMenuItem {
             objectName: "sftpSidebarMoveToParent"
             text: qsTr("Move to parent folder")
             visible: menu.filePath.lastIndexOf("/") > 0
@@ -143,6 +161,29 @@ Item {
             visible: menu.regularFile && menu.downloadPaths.length === 1 && archiveDialog.isExtractableName(menu.fileName)
             enabled: menu.sourceAvailable && !!actions.session
             onTriggered: archiveDialog.presentExtraction(menu.filePath, menu.fileName)
+        }
+    }
+
+    SftpEntryNamePopup {
+        id: movePopup
+
+        objectName: "sftpSidebarMoveToFolderPopup"
+        property var source: null
+        property string sourceDirectory: ""
+        property var paths: []
+        inputPlaceholder: qsTr("Absolute remote folder path")
+        acceptLabel: qsTr("Move")
+        onNameSubmitted: destination => {
+            if (!actions.available || source !== actions.session || sourceDirectory !== actions.fileBrowser.directoryPath) {
+                close();
+                return;
+            }
+            if (source.beginMoveEntries(paths, sourceDirectory, destination)) {
+                actions.moveRejected = false;
+                close();
+            } else {
+                errorMessage = qsTr("The move could not be queued. Check the destination folder.");
+            }
         }
     }
 

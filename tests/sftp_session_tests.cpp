@@ -688,6 +688,13 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(!visibleAfterMove.contains(moveFile));
     QVERIFY(!visibleAfterMove.contains(moveDirectory));
 
+    const auto explicitMove = QStringLiteral("/target/move-to-path.txt");
+    const auto selectedFolder = QStringLiteral("/target/drop");
+    QVERIFY(!target.moveEntriesToDirectory({explicitMove}, QStringLiteral("/stale"), selectedFolder));
+    QVERIFY(target.moveEntriesToDirectory({explicitMove}, target.path(), selectedFolder));
+    QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
+    QVERIFY(!target.mutationFailed());
+
     const auto remoteFile = QStringLiteral("/source/readme.txt");
     const auto remoteDrop = QStringLiteral("/target/drop");
     QVERIFY(!controller.enqueueSftpDuplicate(&source, {QStringLiteral("/outside/file")}));

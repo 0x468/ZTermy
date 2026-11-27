@@ -135,6 +135,15 @@ TestCase {
             };
             return true;
         }
+
+        function moveEntriesToDirectory(paths, origin, destination) {
+            lastMove = { paths: Array.from(paths), origin, destination };
+            return destination.startsWith("/");
+        }
+
+        function beginMoveEntries(paths, origin, destination) {
+            return moveEntriesToDirectory(paths, origin, destination) ? 1 : 0;
+        }
     }
 
     QtObject {
@@ -450,6 +459,74 @@ TestCase {
         compare(copyOne.signalArguments[0][0], "/fixture/c");
         compare(files.selectedPaths(), ["/fixture/a", "/fixture/b"]);
         menu.close();
+    }
+
+    function test_moveToFolderCapturesSelectionAndOriginInBothBrowsers() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        files.selectRange(1, 2, true);
+        const menu = findChild(remote, "sftpWorkspaceEntryMenu");
+        const action = findChild(remote, "sftpWorkspaceMoveToFolder");
+        const popup = findChild(remote, "sftpWorkspaceMoveToFolderPopup");
+        mouseClick(rowAt(2), 60, 15, Qt.RightButton);
+        tryCompare(menu, "visible", true);
+        verify(action.enabled);
+        mockConnection.path = "/another-directory";
+        compare(action.enabled, false);
+        mockConnection.path = "/fixture";
+        verify(action.enabled);
+        action.triggered();
+        menu.close();
+        tryCompare(popup, "opened", true);
+        popup.nameSubmitted("relative");
+        verify(popup.errorMessage.length > 0);
+        popup.nameSubmitted("/destination");
+        compare(mockConnection.lastMove.paths, ["/fixture/a", "/fixture/b"]);
+        compare(mockConnection.lastMove.origin, "/fixture");
+        compare(mockConnection.lastMove.destination, "/destination");
+        tryCompare(popup, "visible", false);
+
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        const sidebarList = findChild(sidebar, "sftpFileList");
+        const sidebarMenu = findChild(sidebar, "sftpSidebarEntryMenu");
+        const sidebarAction = findChild(sidebar, "sftpSidebarMoveToFolder");
+        const sidebarPopup = findChild(sidebar, "sftpSidebarMoveToFolderPopup");
+        try {
+            tryVerify(() => sidebarList.visible && !!sidebarList.itemAtIndex(3));
+            mouseClick(sidebarList.itemAtIndex(3), 60, 15, Qt.RightButton);
+            tryCompare(sidebarMenu, "visible", true);
+            verify(sidebarAction.enabled);
+            sidebarBackend.activeSftpPath = "/another-directory";
+            compare(sidebarAction.enabled, false);
+            sidebarBackend.activeSftpPath = "/fixture";
+            verify(sidebarAction.enabled);
+            sidebarAction.triggered();
+            sidebarMenu.close();
+            tryCompare(sidebarPopup, "opened", true);
+            sidebarPopup.nameSubmitted("/other");
+            compare(mockConnection.lastMove.paths, ["/fixture/c"]);
+            compare(mockConnection.lastMove.origin, "/fixture");
+            compare(mockConnection.lastMove.destination, "/other");
+            tryCompare(sidebarPopup, "visible", false);
+
+            mouseClick(sidebarList.itemAtIndex(3), 60, 15, Qt.RightButton);
+            tryCompare(sidebarMenu, "visible", true);
+            sidebarAction.triggered();
+            sidebarMenu.close();
+            tryCompare(sidebarPopup, "opened", true);
+            mockConnection.lastMove = null;
+            sidebarBackend.activeSftpPreviewSession = null;
+            tryCompare(sidebarPopup, "visible", false);
+            sidebarPopup.nameSubmitted("/wrong-origin");
+            compare(mockConnection.lastMove, null);
+        } finally {
+            sidebarMenu.close();
+            sidebarPopup.close();
+            sidebarBackend.activeSftpPreviewSession = null;
+            sidebar.visible = false;
+            remote.visible = true;
+        }
     }
 
     function test_moveToParentUsesTheContextGroupInBothBrowsers() {

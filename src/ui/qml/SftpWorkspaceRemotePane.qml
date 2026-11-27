@@ -121,10 +121,16 @@ Item {
         trustPrompt.hostKeyPromptVisible = false;
         entryMenu.close();
         namePopup.close();
+        movePopup.close();
         deleteDialog.close();
         viewMenu.close();
         filterVisible = false;
         rememberAnchor(-1, "");
+    }
+
+    onVisibleChanged: {
+        if (!visible)
+            movePopup.close();
     }
 
     function toggleFilter() {
@@ -485,6 +491,7 @@ Item {
                     entryMenu.entryType = entryType;
                     entryMenu.entryMode = pane.directoryModel.entry(index).permissions ?? 0;
                     entryMenu.sourceConnection = pane.connection;
+                    entryMenu.sourceDirectory = pane.connection.path;
                     entryMenu.copyPaths = selected ? pane.directoryModel.selectedPaths() : [remotePath];
                     entryMenu.popup(menuButton, 0, menuButton.height);
                 }
@@ -590,6 +597,7 @@ Item {
         property string entryType: ""
         property int entryMode: 0
         property var sourceConnection: null
+        property string sourceDirectory: ""
         property var copyPaths: []
         readonly property bool canOpenExternal: pane.status === "Ready" && entryType === "file" && !!sourceConnection && sourceConnection === pane.connection
         AppMenuItem {
@@ -666,6 +674,17 @@ Item {
             onTriggered: permissionsDialog.present(entryMenu.entryPath, entryMenu.entryName, entryMenu.entryMode)
         }
         AppMenuItem {
+            objectName: "sftpWorkspaceMoveToFolder"
+            text: qsTranslate("SftpSidebarEntryActions", "Move to folder…")
+            enabled: pane.visible && pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path
+            onTriggered: {
+                movePopup.source = pane.connection;
+                movePopup.sourceDirectory = entryMenu.sourceDirectory;
+                movePopup.paths = entryMenu.copyPaths.slice();
+                movePopup.present("move", text, movePopup.sourceDirectory);
+            }
+        }
+        AppMenuItem {
             objectName: "sftpWorkspaceMoveToParent"
             text: qsTranslate("SftpSidebarEntryActions", "Move to parent folder")
             visible: entryMenu.entryPath.lastIndexOf("/") > 0
@@ -696,6 +715,27 @@ Item {
             text: qsTranslate("SftpBrowser", "Delete")
             enabled: pane.canChangeFiles
             onTriggered: deleteDialog.open()
+        }
+    }
+
+    SftpEntryNamePopup {
+        id: movePopup
+
+        objectName: "sftpWorkspaceMoveToFolderPopup"
+        property var source: null
+        property string sourceDirectory: ""
+        property var paths: []
+        inputPlaceholder: qsTranslate("SftpSidebarEntryActions", "Absolute remote folder path")
+        acceptLabel: qsTranslate("SftpSidebarEntryActions", "Move")
+        onNameSubmitted: destination => {
+            if (!pane.visible || !pane.canChangeFiles || source !== pane.connection || sourceDirectory !== pane.connection.path) {
+                close();
+                return;
+            }
+            if (source.moveEntriesToDirectory(paths, sourceDirectory, destination))
+                close();
+            else
+                errorMessage = qsTranslate("SftpSidebarEntryActions", "The move could not be queued. Check the destination folder.");
         }
     }
 

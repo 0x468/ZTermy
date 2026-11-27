@@ -87,8 +87,8 @@ public:
     Q_INVOKABLE void closeExternalEdit();
     Q_INVOKABLE bool setEntryMode(const QString &remotePath, int mode);
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
-    [[nodiscard]] quint64 beginMoveEntries(const QStringList &paths, const QString &sourceDirectory,
-                                           const QString &destinationDirectory);
+    Q_INVOKABLE quint64 beginMoveEntries(const QStringList &paths, const QString &sourceDirectory,
+                                         const QString &destinationDirectory);
     [[nodiscard]] quint64 finishTransferredMove(std::shared_ptr<const SftpTransferredMoveRequest> request,
                                                 quint64 requestId = 0);
     [[nodiscard]] quint64 connectionEpoch() const noexcept;

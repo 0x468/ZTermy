@@ -225,6 +225,18 @@ bool SftpBrowsePane::moveEntriesToParent(const QStringList &paths, const QString
     return true;
 }
 
+bool SftpBrowsePane::moveEntriesToDirectory(const QStringList &paths, const QString &sourceDirectory,
+                                            const QString &targetDirectory)
+{
+    if (m_state != State::Ready || mutationPending() || sourceDirectory != m_path
+        || m_session.beginMoveEntries(paths, sourceDirectory, targetDirectory) == 0)
+        return false;
+    m_mutationDirectory = m_path;
+    m_mutationFailed = false;
+    emit changed();
+    return true;
+}
+
 void SftpBrowsePane::finishMutation(const bool succeeded, const bool refreshOnFailure)
 {
     if (!mutationPending())

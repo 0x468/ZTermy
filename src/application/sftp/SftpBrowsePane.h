@@ -60,6 +60,8 @@ public:
     Q_INVOKABLE bool removeEntry(const QString &path, bool directory);
     Q_INVOKABLE bool setEntryMode(const QString &path, int mode);
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
+    Q_INVOKABLE bool moveEntriesToDirectory(const QStringList &paths, const QString &sourceDirectory,
+                                            const QString &targetDirectory);
     Q_INVOKABLE void confirmHostKey(bool remember);
     Q_INVOKABLE void rejectHostKey();
     Q_INVOKABLE void close();
