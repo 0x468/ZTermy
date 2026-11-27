@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSignalSpy>
+#include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QtTest/QTest>
@@ -237,6 +238,8 @@ private slots:
     void independentBrowsePanesOwnNavigationAndTrust();
     void workspaceTransfersUseThePaneAndDirectorySelectedAtEnqueue();
     void workspaceLocalCopyKeepsTheDestinationAfterPaneNavigation();
+    void workspaceLocalCutDoesNotReplaceAConflict();
+    void workspaceLocalCutUsesVerifiedCopyAcrossVolumes();
     void workspaceDropUsesTheDragSourceAndDroppedFolder();
     void workspaceDropsRouteAcrossLoopbackEndpoints();
     void workspaceRemoteCopyKeepsBothEndpointsAndPaths();
@@ -456,6 +459,87 @@ void SftpSessionTests::workspaceLocalCopyKeepsTheDestinationAfterPaneNavigation(
     QVERIFY(!QFile::exists(later + QStringLiteral("/file.txt")));
 }
 
+void SftpSessionTests::workspaceLocalCutDoesNotReplaceAConflict()
+{
+    using Browser = ztermy::workbench::LocalFileBrowserController;
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto origin = fixture.filePath(QStringLiteral("source"));
+    const auto destination = fixture.filePath(QStringLiteral("target"));
+    QVERIFY(QDir().mkpath(origin + QStringLiteral("/empty")));
+    QVERIFY(QDir().mkpath(destination));
+    const auto write = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    const auto collision = origin + QStringLiteral("/same.txt");
+    const auto file = origin + QStringLiteral("/中文.txt");
+    QVERIFY(write(collision, "source"));
+    QVERIFY(write(destination + QStringLiteral("/same.txt"), "target"));
+    QVERIFY(write(file, "native move"));
+    ztermy::AppController controller(fixture.filePath(QStringLiteral("hosts.json")));
+    QObject owner;
+    auto *left = qobject_cast<Browser *>(controller.createSftpLocalPane(&owner));
+    auto *right = qobject_cast<Browser *>(controller.createSftpLocalPane(&owner));
+    QVERIFY(left && right);
+    left->navigate(origin);
+    right->navigate(destination);
+    QTRY_VERIFY(!left->busy() && !right->busy());
+    QSignalSpy finished(left, &Browser::transferredMoveFinished);
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(left, right, origin, destination,
+                                                 {file, collision, origin + QStringLiteral("/empty")}, false, 1));
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(finished.front().at(1).toStringList(), (QStringList{file, origin + QStringLiteral("/empty")}));
+    QVERIFY(finished.front().at(2).toStringList().isEmpty());
+    QVERIFY(!QFile::exists(file) && QFile::exists(collision));
+    QVERIFY(QDir(destination + QStringLiteral("/empty")).exists());
+    QVERIFY(!QDir(origin + QStringLiteral("/empty")).exists());
+    QFile retained(destination + QStringLiteral("/same.txt"));
+    QVERIFY(retained.open(QIODevice::ReadOnly));
+    QCOMPARE(retained.readAll(), QByteArray("target"));
+    QFile moved(destination + QStringLiteral("/中文.txt"));
+    QVERIFY(moved.open(QIODevice::ReadOnly));
+    QCOMPARE(moved.readAll(), QByteArray("native move"));
+    QVERIFY(controller.transferBatches().empty());
+}
+
+void SftpSessionTests::workspaceLocalCutUsesVerifiedCopyAcrossVolumes()
+{
+    using Browser = ztermy::workbench::LocalFileBrowserController;
+    const auto extra = qEnvironmentVariable("ZTERMY_TEST_LOCAL_MOVE_OTHER_VOLUME");
+    if (extra.isEmpty())
+        QSKIP("No disposable second volume requested");
+    QTemporaryDir from;
+    QTemporaryDir to(QDir(extra).filePath(QStringLiteral("ztermy-cross-volume-XXXXXX")));
+    QVERIFY(from.isValid() && to.isValid());
+    if (QStorageInfo(from.path()).device() == QStorageInfo(to.path()).device())
+        QSKIP("The disposable roots are on the same volume");
+    const auto original = from.filePath(QStringLiteral("cross-volume.txt"));
+    QFile input(original);
+    QVERIFY(input.open(QIODevice::WriteOnly));
+    QCOMPARE(input.write("cross-volume fixture"), qint64{20});
+    input.close();
+
+    ztermy::AppController controller(from.filePath(QStringLiteral("hosts.json")));
+    QObject owner;
+    auto *left = qobject_cast<Browser *>(controller.createSftpLocalPane(&owner));
+    auto *right = qobject_cast<Browser *>(controller.createSftpLocalPane(&owner));
+    QVERIFY(left && right);
+    left->navigate(from.path());
+    right->navigate(to.path());
+    QTRY_VERIFY(!left->busy() && !right->busy());
+    QSignalSpy finished(left, &Browser::transferredMoveFinished);
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(left, right, from.path(), to.path(), {original}, false, 1));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 15'000);
+    QCOMPARE(finished.front().at(1).toStringList(), QStringList{original});
+    QVERIFY(finished.front().at(2).toStringList().isEmpty());
+    QCOMPARE(controller.transferBatches().size(), 1);
+    QVERIFY(!QFile::exists(original));
+    QFile moved(to.filePath(QStringLiteral("cross-volume.txt")));
+    QVERIFY(moved.open(QIODevice::ReadOnly));
+    QCOMPARE(moved.readAll(), QByteArray("cross-volume fixture"));
+}
+
 void SftpSessionTests::workspaceDropUsesTheDragSourceAndDroppedFolder()
 {
     using LocalBrowser = ztermy::workbench::LocalFileBrowserController;
@@ -541,6 +625,10 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(explorerFile.open(QIODevice::WriteOnly));
     QCOMPARE(explorerFile.write("explorer upload"), qint64{15});
     explorerFile.close();
+    QFile outgoingMove(localDirectory + QStringLiteral("/upload-cut.txt"));
+    QVERIFY(outgoingMove.open(QIODevice::WriteOnly));
+    QCOMPARE(outgoingMove.write("upload move fixture"), qint64{19});
+    outgoingMove.close();
     auto *local = qobject_cast<LocalBrowser *>(controller.createSftpLocalPane(&owner));
     QVERIFY(local);
     local->navigate(localDirectory);
@@ -636,9 +724,18 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QFile localMoved(localDrop + QStringLiteral("/routed-local.txt"));
     QVERIFY(localMoved.open(QIODevice::ReadOnly));
     QCOMPARE(localMoved.readAll(), QByteArrayLiteral("local move fixture"));
+    QSignalSpy uploadedMove(local, &LocalBrowser::transferredMoveFinished);
+    const auto uploadMove = ztermy::sftp::SftpSession::nextFileReadRequestId();
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(local, &target, localDirectory, remoteDrop, {outgoingMove.fileName()},
+                                                 false, uploadMove));
+    QTRY_COMPARE_WITH_TIMEOUT(uploadedMove.size(), 1, 15'000);
+    QCOMPARE(uploadedMove.front().at(0).toULongLong(), uploadMove);
+    QCOMPARE(uploadedMove.front().at(1).toStringList(), QStringList{outgoingMove.fileName()});
+    QVERIFY(uploadedMove.front().at(2).toStringList().isEmpty());
+    QVERIFY(!QFile::exists(outgoingMove.fileName()));
     source.close();
     target.close();
-    QTRY_COMPARE(controller.transferBatches().size(), 9);
+    QTRY_COMPARE(controller.transferBatches().size(), 10);
     const auto completed = [&controller] {
         return std::ranges::all_of(controller.transferBatches(), [](const QVariant &batch) {
             return batch.toMap().value(QStringLiteral("status")).toString() == QStringLiteral("completed");

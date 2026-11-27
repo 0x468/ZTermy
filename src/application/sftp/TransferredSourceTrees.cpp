@@ -2,9 +2,12 @@
 
 #include "application/sftp/SftpExternalEdit.h"
 #include "application/sftp/TransferSourceAdapters.h"
+#include "platform/windows/WindowsFileMove.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QUuid>
 
 #include <algorithm>
@@ -164,23 +167,49 @@ std::vector<MatchingTransferredSourceTree> verifyWrittenTransferTrees(const Tran
         return {};
     return candidates;
 }
-SftpMoveCleanupResult finishTransferredRemoteMove(const TransferBatchReceipt &receipt, SftpClient &source,
-                                                  SftpClient *target, const std::stop_token &stopToken)
+namespace
+{
+SftpMoveCleanupResult finishTransferredMove(const TransferBatchReceipt &receipt, SftpClient *source, SftpClient *target,
+                                            const std::stop_token &stopToken)
 {
     SftpMoveCleanupResult result;
-    if ((target && receipt.batch.direction != TransferBatchDirection::RemoteCopy)
-        || (!target && receipt.batch.direction != TransferBatchDirection::Download))
+    const auto direction = source ? (target ? TransferBatchDirection::RemoteCopy : TransferBatchDirection::Download)
+                                  : (target ? TransferBatchDirection::Upload : TransferBatchDirection::LocalCopy);
+    if (receipt.batch.direction != direction)
         return result;
 
-    RemoteTransferSourceTree original(source);
-    for (auto &tree : matchingTransferredSourceTrees(receipt.batch, original, stopToken))
+    auto original = fileTree(source);
+    const auto rename = [source](const std::string &from, const std::string &to, const std::stop_token &token) {
+        using Error = ssh::SshTransportErrorKind;
+        if (source)
+            return source->renameEntry(from, to, false, token);
+        if (token.stop_requested())
+            return std::expected<void, ssh::SshTransportError>(
+                std::unexpected(ssh::SshTransportError{.kind = Error::Cancelled}));
+        if (platform::renameWindowsFileNoReplace(QString::fromStdString(from), QString::fromStdString(to))
+            != platform::FileRenameResult::Moved)
+            return std::expected<void, ssh::SshTransportError>(
+                std::unexpected(ssh::SshTransportError{.kind = Error::ProtocolError}));
+        return std::expected<void, ssh::SshTransportError>{};
+    };
+    for (auto &tree : matchingTransferredSourceTrees(receipt.batch, *original, stopToken))
     {
         if (stopToken.stop_requested())
             break;
-        const auto parked =
-            joinRemotePath(parentRemotePath(tree.root),
-                           ".ztermy-move-" + QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString());
-        if (!parked)
+        const auto name = ".ztermy-move-" + QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+        std::string parked;
+        if (source)
+        {
+            const auto joined = joinRemotePath(parentRemotePath(tree.root), name);
+            if (joined)
+                parked = *joined;
+        }
+        else
+        {
+            parked =
+                QFileInfo(QString::fromStdString(tree.root)).dir().filePath(QString::fromStdString(name)).toStdString();
+        }
+        if (parked.empty())
             continue;
         const auto prefix = tree.root + '/';
         if (!std::ranges::all_of(tree.entries, [&](const auto &entry) {
@@ -194,55 +223,105 @@ SftpMoveCleanupResult finishTransferredRemoteMove(const TransferBatchReceipt &re
                       .destinationEndpointId = receipt.batch.destinationEndpointId,
                       .displayName = receipt.batch.displayName,
                       .destinationRoot = receipt.batch.destinationRoot,
-                      .sourceRoots = {*parked},
+                      .sourceRoots = {parked},
                       .direction = receipt.batch.direction,
                       .status = TransferBatchStatus::Completed},
         };
         for (auto &entry : tree.entries | std::views::reverse)
         {
-            entry.sourcePath = *parked + entry.sourcePath.substr(tree.root.size());
+            entry.sourcePath = parked + entry.sourcePath.substr(tree.root.size());
             if (const auto written = receipt.writtenFiles.find(entry.childTaskId);
                 written != receipt.writtenFiles.end())
                 staged.writtenFiles.emplace(*written);
             staged.batch.entries.push_back(std::move(entry));
         }
 
-        const auto renamed = source.renameEntry(tree.root, *parked, false, stopToken);
+        const auto renamed = rename(tree.root, parked, stopToken);
         if (!renamed)
         {
             using Error = ssh::SshTransportErrorKind;
             if (renamed.error().kind == Error::ConnectionLost || renamed.error().kind == Error::TimedOut
                 || renamed.error().kind == Error::Cancelled)
-                result.recoveryPaths.push_back(*parked);
+                result.recoveryPaths.push_back(parked);
             continue;
         }
         // Two endpoints can be aliases. Verify after parking: if the destination
         // disappears along with the source pathname, there was only one copy.
-        const auto verified = verifyWrittenTransferTrees(staged, &source, target, stopToken);
+        const auto verified = verifyWrittenTransferTrees(staged, source, target, stopToken);
         const bool removed = !verified.empty() && std::ranges::all_of(verified.front().entries, [&](const auto &entry) {
             if (stopToken.stop_requested())
                 return false;
             const bool isDirectory = entry.kind == TransferPlanEntryKind::Directory;
             auto parent = entry.sourcePath;
-            while (parent != *parked)
+            while (parent != parked)
             {
                 parent = parentRemotePath(parent);
-                const auto ancestor = original.stat(parent, stopToken);
+                const auto ancestor = original->stat(parent, stopToken);
                 if (!ancestor || ancestor->type != EntryType::Directory)
                     return false;
             }
-            const auto observed = original.stat(entry.sourcePath, stopToken);
+            const auto observed = original->stat(entry.sourcePath, stopToken);
             if (!observed || observed->type != (isDirectory ? EntryType::Directory : EntryType::RegularFile)
                 || (!isDirectory
                     && (observed->size != entry.totalBytes
                         || observed->modifiedUtcSeconds != entry.sourceModifiedUtcSeconds)))
                 return false;
-            return source.removeEntry(entry.sourcePath, isDirectory, stopToken).has_value();
+            if (source)
+                return source->removeEntry(entry.sourcePath, isDirectory, stopToken).has_value();
+            const auto localPath = QString::fromStdString(entry.sourcePath);
+            return isDirectory ? QDir().rmdir(localPath) : QFile::remove(localPath);
         });
         if (removed)
             result.removedRoots.push_back(std::move(tree.root));
-        else if (!source.renameEntry(*parked, tree.root, false, {}))
-            result.recoveryPaths.push_back(*parked);
+        else if (!rename(parked, tree.root, {}))
+            result.recoveryPaths.push_back(std::move(parked));
+    }
+    return result;
+}
+} // namespace
+
+SftpMoveCleanupResult finishTransferredRemoteMove(const TransferBatchReceipt &receipt, SftpClient &source,
+                                                  SftpClient *target, const std::stop_token &stopToken)
+{
+    return finishTransferredMove(receipt, &source, target, stopToken);
+}
+
+SftpMoveCleanupResult finishTransferredLocalMove(const TransferBatchReceipt &receipt, SftpClient *target,
+                                                 const std::stop_token &stopToken)
+{
+    return finishTransferredMove(receipt, nullptr, target, stopToken);
+}
+
+LocalRenameResult renameLocalMoveCandidates(const QStringList &paths, const QString &sourceDirectory,
+                                            const QString &targetDirectory, const std::stop_token &stopToken)
+{
+    LocalRenameResult result;
+    const QDir destination(targetDirectory);
+    if (!destination.isAbsolute() || !destination.exists()
+        || sourceDirectory.compare(targetDirectory, Qt::CaseInsensitive) == 0)
+        return result;
+    LocalTransferSourceTree original;
+    for (const auto &path : paths)
+    {
+        if (stopToken.stop_requested())
+            break;
+        const QFileInfo entry(path);
+        if (!entry.isAbsolute() || entry.absolutePath().compare(sourceDirectory, Qt::CaseInsensitive) != 0)
+            continue;
+        const auto observed = original.stat(path.toStdString(), stopToken);
+        if (!observed || (observed->type != EntryType::RegularFile && observed->type != EntryType::Directory))
+            continue;
+        switch (platform::renameWindowsFileNoReplace(path, destination.filePath(entry.fileName())))
+        {
+            case platform::FileRenameResult::Moved:
+                result.moved.push_back(path);
+                break;
+            case platform::FileRenameResult::DifferentVolume:
+                result.needsCopy.push_back(path);
+                break;
+            case platform::FileRenameResult::Failed:
+                break;
+        }
     }
     return result;
 }

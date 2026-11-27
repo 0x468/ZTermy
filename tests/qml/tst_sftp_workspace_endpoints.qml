@@ -164,6 +164,8 @@ TestCase {
         id: internalFileClipboard
 
         property var copied: ({})
+        property var cut: ({})
+        property var pastedCut: ({})
         signal cutFinished(var owner, string source, string target, bool complete)
         signal crossCutFinished(var owner, string directory, bool complete, var paths)
 
@@ -171,7 +173,15 @@ TestCase {
             copied = { owner, session, directory, paths };
             return true;
         }
-        function pasteCut(owner, target) {
+        function captureCut(owner, session, directory, paths) {
+            cut = { owner, session, directory, paths };
+            return true;
+        }
+        function pasteCut(owner, target, destination, controller) {
+            if (cut.owner) {
+                pastedCut = { destination, target, controller };
+                return "";
+            }
             return copied.owner ? "copy" : "native";
         }
         function copySelection() {
@@ -326,6 +336,7 @@ TestCase {
         leftClipboard.internalClipboard = internalFileClipboard;
         rightClipboard.internalClipboard = internalFileClipboard;
         internalFileClipboard.copied = ({});
+        internalFileClipboard.cut = ({});
         leftLocal.entries = [{ name: "file.txt", path: "C:/left/file.txt", directory: false, size: 4 }];
         rightLocal.entries = [{ name: "folder", path: "C:/right/folder", directory: true, size: 0 }];
         const leftList = findChild(leftFiles, "localFileList");
@@ -336,7 +347,9 @@ TestCase {
             leftInput.forceActiveFocus();
             tryCompare(leftInput, "activeFocus", true);
             keyClick(Qt.Key_C, Qt.ControlModifier);
+            keyClick(Qt.Key_X, Qt.ControlModifier);
             verify(!internalFileClipboard.copied.owner);
+            verify(!internalFileClipboard.cut.owner);
             mouseClick(leftList.itemAtIndex(0), 28, 24);
             keyClick(Qt.Key_C, Qt.ControlModifier);
             compare(internalFileClipboard.copied.owner, leftLocal);
@@ -348,10 +361,22 @@ TestCase {
             compare(backend.lastBatch.target, rightLocal);
             compare(backend.lastBatch.destination, "C:/right/folder");
             compare(backend.lastBatch.paths, ["C:/left/file.txt"]);
+            mouseClick(leftList.itemAtIndex(0), 28, 24);
+            keyClick(Qt.Key_X, Qt.ControlModifier);
+            compare(internalFileClipboard.cut.owner, leftLocal);
+            compare(internalFileClipboard.cut.session, null);
+            compare(internalFileClipboard.cut.paths, ["C:/left/file.txt"]);
+            mouseClick(rightList.itemAtIndex(0), 28, 24);
+            keyClick(Qt.Key_V, Qt.ControlModifier);
+            compare(internalFileClipboard.pastedCut.destination, rightLocal);
+            compare(internalFileClipboard.pastedCut.target, "C:/right/folder");
+            compare(internalFileClipboard.pastedCut.controller, backend);
         } finally {
             leftClipboard.internalClipboard = SftpInternalClipboard;
             rightClipboard.internalClipboard = SftpInternalClipboard;
             internalFileClipboard.copied = ({});
+            internalFileClipboard.cut = ({});
+            internalFileClipboard.pastedCut = ({});
             leftLocal.entries = [];
             rightLocal.entries = [];
             choose(right, 0);

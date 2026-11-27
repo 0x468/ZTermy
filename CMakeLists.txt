@@ -842,6 +842,8 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/TransferBatchCoordinator.cpp
     src/application/sftp/TransferredSourceTrees.cpp
     src/application/sftp/TransferredSourceTrees.h
+    src/platform/windows/WindowsFileMove.cpp
+    src/platform/windows/WindowsFileMove.h
     src/application/sftp/TransferBatchCoordinator.h
     src/application/sftp/TransferBatchMaterializer.cpp
     src/application/sftp/TransferBatchMaterializer.h

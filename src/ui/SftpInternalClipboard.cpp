@@ -38,9 +38,7 @@ bool SftpInternalClipboard::capture(QObject *owner, QObject *session, const QStr
                                     const QStringList &paths, sftp::FileClipboardOperation operation)
 {
     auto *source = qobject_cast<sftp::SftpSession *>(session);
-    const auto *local = session == nullptr && operation == sftp::FileClipboardOperation::Copy
-                            ? qobject_cast<workbench::LocalFileBrowserController *>(owner)
-                            : nullptr;
+    const auto *local = session == nullptr ? qobject_cast<workbench::LocalFileBrowserController *>(owner) : nullptr;
     if (!owner
         || (local ? local->path() != directory || local->busy() || !local->error().isEmpty()
                   : !source || !source->running())
@@ -94,7 +92,7 @@ QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target,
         return QStringLiteral("cut-expired");
     if (selection->selection.operation == sftp::FileClipboardOperation::Copy)
         return QStringLiteral("copy");
-    const bool cross = m_source.data() != session;
+    const bool cross = m_sourceIsLocal || m_source.data() != session;
     auto *controller = qobject_cast<AppController *>(transferController);
     if (cross && (!controller || !destinationOwner))
         return QStringLiteral("cut-endpoint");
@@ -119,32 +117,38 @@ QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target,
         return QStringLiteral("cut-rejected");
     }
 
+    auto *local =
+        m_sourceIsLocal ? qobject_cast<workbench::LocalFileBrowserController *>(m_sourceOwner.data()) : nullptr;
+    const auto delivered = [this, request, count = paths.size()](quint64 id, const QStringList &moved,
+                                                                 const QStringList &recovery) {
+        if (id == request)
+            finishMove(nullptr, moved, moved.size() == count && recovery.empty(), recovery);
+    };
+    auto resultConnection =
+        local   ? connect(local, &workbench::LocalFileBrowserController::transferredMoveFinished, this, delivered)
+        : cross ? connect(m_source.data(), &sftp::SftpSession::transferredMoveFinished, this, delivered)
+                : connect(m_source.data(), &sftp::SftpSession::moveEntriesFinished, this,
+                          [this, session, request](quint64 id, const QStringList &moved, bool complete) {
+                              if (id == request)
+                                  finishMove(session, moved, complete);
+                          });
+    QObject *origin = local ? static_cast<QObject *>(local) : m_source.data();
     m_move.emplace(Move{
         .ticket = *ticket,
         .source = sourceDirectory,
         .target = target,
         .sourceOwner = cross ? m_sourceOwner.data() : nullptr,
         .destinationOwner = cross ? destinationOwner : nullptr,
-        .result = cross ? connect(m_source.data(), &sftp::SftpSession::transferredMoveFinished, this,
-                                  [this, request, count = paths.size()](quint64 id, const QStringList &moved,
-                                                                        const QStringList &recovery) {
-                                      if (id == request)
-                                          finishMove(nullptr, moved, moved.size() == count && recovery.empty(),
-                                                     recovery);
-                                  })
-                        : connect(m_source.data(), &sftp::SftpSession::moveEntriesFinished, this,
-                                  [this, session, request](quint64 id, const QStringList &moved, bool complete) {
-                                      if (id == request)
-                                          finishMove(session, moved, complete);
-                                  }),
-        .stopped = connect(
-            m_source.data(), &sftp::SftpSession::runningChanged, this,
-            [this, session](bool running) {
-                if (!running)
-                    finishMove(session, {}, false);
-            },
-            Qt::QueuedConnection),
-        .destroyed = connect(m_source.data(), &QObject::destroyed, this,
+        .result = std::move(resultConnection),
+        .stopped = local ? QMetaObject::Connection{}
+                         : connect(
+                               m_source.data(), &sftp::SftpSession::runningChanged, this,
+                               [this, session](bool running) {
+                                   if (!running)
+                                       finishMove(session, {}, false);
+                               },
+                               Qt::QueuedConnection),
+        .destroyed = connect(origin, &QObject::destroyed, this,
                              [this] {
                                  finishMove(nullptr, {}, false);
                              }),

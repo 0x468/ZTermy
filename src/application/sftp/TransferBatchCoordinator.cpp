@@ -569,8 +569,7 @@ void TransferBatchCoordinator::applyTaskSnapshot(const TransferTasksPtr &tasks)
                                  : bytesPerSecond + task->bytesPerSecond;
             const std::string errorCode = status == TransferPlanEntryStatus::Failed ? task->errorCode : std::string{};
             const auto transferred = status == TransferPlanEntryStatus::Skipped ? 0 : task->transferredBytes;
-            if (entry.status != status || entry.transferredBytes != transferred
-                || entry.errorCode != errorCode)
+            if (entry.status != status || entry.transferredBytes != transferred || entry.errorCode != errorCode)
             {
                 entry.status = status;
                 entry.transferredBytes = transferred;

@@ -418,6 +418,12 @@ void TransferBatchCoordinatorTests::copiesLocalFolderAndFileRootsWithoutConnecti
     QVERIFY(write(fixed, "local fixture"));
     QVERIFY(QDir().rmdir(target + QStringLiteral("/项目/empty")));
     QCOMPARE(verifyWrittenTransferTrees(receipt, nullptr, nullptr, {}).size(), 1U);
+    const auto cleanup = finishTransferredLocalMove(receipt, nullptr, {});
+    QCOMPARE(cleanup.removedRoots, std::vector<std::string>{(source + QStringLiteral("/single.txt")).toStdString()});
+    QVERIFY(cleanup.recoveryPaths.empty());
+    QVERIFY(QFile::exists(source + QStringLiteral("/项目/资料.txt")));
+    QVERIFY(!QFile::exists(source + QStringLiteral("/single.txt")));
+    QCOMPARE(read(target + QStringLiteral("/single.txt")), QByteArrayLiteral("another root"));
 }
 
 void TransferBatchCoordinatorTests::deliversCancellationOnceForTheRequestedBatch()

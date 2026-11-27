@@ -9,6 +9,7 @@ Dialog {
 
     property var session: null
     property var cutSession: session
+    property bool localCutEnabled: false
     property var transferController: null
     property var recoveryPaths: []
     property var internalClipboard: SftpInternalClipboard
@@ -29,7 +30,7 @@ Dialog {
     signal directoryMoved
 
     function acceptsShortcut(event) {
-        return ready && event.modifiers === Qt.ControlModifier && (event.key === Qt.Key_V || (cutSession && event.key === Qt.Key_X) || (enqueueCopy && event.key === Qt.Key_C));
+        return ready && event.modifiers === Qt.ControlModifier && (event.key === Qt.Key_V || ((cutSession || localCutEnabled) && event.key === Qt.Key_X) || (enqueueCopy && event.key === Qt.Key_C));
     }
 
     function handleShortcut(event, model, currentIndex, label) {
@@ -51,7 +52,7 @@ Dialog {
     }
 
     function captureCut(paths) {
-        if (!ready || !cutSession || !paths.length)
+        if (!ready || !(cutSession || localCutEnabled) || !paths.length)
             return;
         readFailed(internalClipboard.captureCut(session, cutSession, directory, paths) ? "" : "cut-rejected");
     }

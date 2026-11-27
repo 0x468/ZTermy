@@ -32,4 +32,8 @@ symlinks. On verification or removal failure it tries to restore the staged
 root without replacing an existing original. If rollback cannot be confirmed,
 the result reports the possible recovery path. Cross-endpoint moves are not
 atomic: external changes and disconnects can leave data on both ends.
-Locally sourced moves follow a separate implementation path.
+Locally sourced uploads use the same receipt and verification on the source
+pane's worker. Local-to-local moves first attempt a native Windows rename
+without replacing or copying. Only a different-volume result schedules the
+copy-and-verify path for that root; conflicts retain the source. Local staging
+uses a no-replace rename in the source parent and removes only checked paths.

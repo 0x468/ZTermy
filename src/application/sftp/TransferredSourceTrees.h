@@ -35,8 +35,21 @@ struct SftpTransferredMoveRequest final
     TransferBatchReceipt receipt;
     TransferRequestProvider target;
     std::string targetEncoding = "utf-8";
+    QStringList completedDirectly;
 };
 
 [[nodiscard]] SftpMoveCleanupResult finishTransferredRemoteMove(const TransferBatchReceipt &receipt, SftpClient &source,
                                                                 SftpClient *target, const std::stop_token &stopToken);
+[[nodiscard]] SftpMoveCleanupResult finishTransferredLocalMove(const TransferBatchReceipt &receipt, SftpClient *target,
+                                                               const std::stop_token &stopToken);
+
+struct LocalRenameResult final
+{
+    QStringList moved;
+    QStringList needsCopy;
+};
+
+[[nodiscard]] LocalRenameResult renameLocalMoveCandidates(const QStringList &paths, const QString &sourceDirectory,
+                                                          const QString &targetDirectory,
+                                                          const std::stop_token &stopToken);
 } // namespace ztermy::sftp

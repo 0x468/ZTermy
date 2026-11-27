@@ -215,6 +215,7 @@ async def run(
         assert not (cut_root / "routed-remote.txt").exists()
         assert not (cut_root / "routed-local.txt").exists()
         assert (received / "drop" / "routed-remote.txt").read_bytes() == b"remote move fixture"
+        assert (received / "drop" / "upload-cut.txt").read_bytes() == b"upload move fixture"
         print("Verified workspace cross-endpoint cut retained the requested destinations.")
         assert (cut_root / "cut-conflict.txt").read_bytes() == b"original source"
         assert (cut_destination / "cut-conflict.txt").read_bytes() == b"original destination"

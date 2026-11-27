@@ -1,5 +1,7 @@
 #include "application/workbench/LocalFileBrowserController.h"
 #include "application/sftp/LocalArchiveExtract.h"
+#include "application/sftp/SftpFilenameCodec.h"
+#include "application/sftp/TransferredSourceTrees.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -62,6 +64,7 @@ LocalFileBrowserController::LocalFileBrowserController(QObject *parent) : QObjec
 
 LocalFileBrowserController::~LocalFileBrowserController()
 {
+    m_moveCancellation.request_stop();
     m_extractionCancellation.request_stop();
     m_worker.clear();
     m_worker.waitForDone();
@@ -145,6 +148,67 @@ void LocalFileBrowserController::refresh()
         }
         if (self)
             emit self->listingReady(generation, requested, std::move(entries), std::move(error));
+    });
+}
+
+void LocalFileBrowserController::renameMoveEntries(QStringList paths, QString source, QString target,
+                                                   std::function<void(const sftp::LocalRenameResult &)> completed)
+{
+    const QPointer<LocalFileBrowserController> self(this);
+    m_worker.start([self, token = m_moveCancellation.get_token(), paths = std::move(paths), source = std::move(source),
+                    target = std::move(target), completed = std::move(completed)] {
+        auto result = sftp::renameLocalMoveCandidates(paths, source, target, token);
+        if (self)
+            QMetaObject::invokeMethod(
+                self.data(),
+                [completed, result = std::move(result)] {
+                    completed(result);
+                },
+                Qt::QueuedConnection);
+    });
+}
+
+void LocalFileBrowserController::finishTransferredMove(std::shared_ptr<const sftp::SftpTransferredMoveRequest> request,
+                                                       const quint64 id)
+{
+    const QPointer<LocalFileBrowserController> self(this);
+    m_worker.start([self, token = m_moveCancellation.get_token(), request = std::move(request), id] {
+        sftp::SftpMoveCleanupResult result;
+        if (!token.stop_requested() && request->receipt.batch.direction == sftp::TransferBatchDirection::LocalCopy)
+        {
+            result = sftp::finishTransferredLocalMove(request->receipt, nullptr, token);
+        }
+        else if (!token.stop_requested() && request->target
+                 && !sftp::deliveredTransferSourceRoots(request->receipt.batch).empty())
+        {
+            auto endpoint = request->target();
+            if (endpoint)
+            {
+                const ssh::SshConnectionCallbacks callbacks{
+                    .confirmUnknownHostKey =
+                        [](const QString &, const QString &, const QString &) {
+                            return ssh::UnknownHostKeyDecision::Reject;
+                        },
+                };
+                auto client = sftp::createSftpClient(*endpoint, callbacks, token);
+                endpoint->secret.clear();
+                if (client)
+                {
+                    *client = sftp::withFilenameEncoding(std::move(*client), request->targetEncoding);
+                    result = sftp::finishTransferredLocalMove(request->receipt, client->get(), token);
+                }
+            }
+        }
+        if (self)
+        {
+            QStringList moved = request->completedDirectly;
+            QStringList recovery;
+            for (const auto &path : result.removedRoots)
+                moved.push_back(QString::fromStdString(path));
+            for (const auto &path : result.recoveryPaths)
+                recovery.push_back(QString::fromStdString(path));
+            emit self->transferredMoveFinished(id, moved, recovery);
+        }
     });
 }
 

@@ -72,6 +72,8 @@ Rectangle {
             const entry = entries[index];
             if (event.key === Qt.Key_C)
                 clipboard.captureCopy(selectedPaths.length > 0 ? selectedPaths : entry ? [entry.path] : []);
+            else if (event.key === Qt.Key_X)
+                clipboard.captureCut(selectedPaths.length > 0 ? selectedPaths : entry ? [entry.path] : []);
             else
                 clipboard.requestPaste(entry?.directory && selectedPaths.length === 1 && selection.has(entry.path) ? entry.path : directoryPath, "");
             return;
@@ -130,6 +132,11 @@ Rectangle {
             onTriggered: clipboard.captureCopy(entryMenu.paths)
         }
         AppMenuItem {
+            text: qsTranslate("SftpClipboardUploadDialog", "Cut")
+            enabled: clipboard.ready && clipboard.localCutEnabled && entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
+            onTriggered: clipboard.captureCut(entryMenu.paths)
+        }
+        AppMenuItem {
             text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
             enabled: clipboard.ready && entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
             onTriggered: clipboard.requestPaste(entryMenu.pasteDirectory, "")
@@ -156,6 +163,7 @@ Rectangle {
         transferController: pane.workspacePage?.side?.workspace?.controller ?? null
         session: pane.fileBrowser
         cutSession: null
+        localCutEnabled: !!transferController
         directory: pane.directoryPath
         ready: pane.visible && pane.canDuplicate && !!pane.enqueueClipboardCopy
         enqueueCopy: pane.enqueueClipboardCopy

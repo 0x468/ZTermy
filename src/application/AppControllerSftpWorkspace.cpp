@@ -29,9 +29,9 @@ sftp::SftpBrowsePane *readyPane(QObject *object, const QObject *owner)
     return pane && pane->parent() == owner && pane->state() == sftp::SftpBrowsePane::State::Ready ? pane : nullptr;
 }
 
-const workbench::LocalFileBrowserController *readyLocalPane(QObject *object)
+workbench::LocalFileBrowserController *readyLocalPane(QObject *object)
 {
-    const auto *pane = qobject_cast<workbench::LocalFileBrowserController *>(object);
+    auto *pane = qobject_cast<workbench::LocalFileBrowserController *>(object);
     return pane && !pane->busy() && pane->error().isEmpty() && QDir::isAbsolutePath(pane->path()) ? pane : nullptr;
 }
 
@@ -270,13 +270,14 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
     };
     const auto fromRemote = remoteEndpoint(source);
     const auto toRemote = remoteEndpoint(target);
-    const auto *fromLocal = readyLocalPane(source);
+    auto *fromLocal = readyLocalPane(source);
     const auto *toLocal = readyLocalPane(target);
     if ((!fromRemote && !fromLocal) || (!toRemote && !toLocal))
         return false;
     if (moveRequestId
-        && (!fromRemote || !fromRemote->session->running() || preferPacked
-            || (toRemote && toRemote->session == fromRemote->session)))
+        && (preferPacked
+            || (fromRemote
+                && (!fromRemote->session->running() || (toRemote && toRemote->session == fromRemote->session)))))
         return false;
     const auto *origin = fromRemote ? &fromRemote->transfer : nullptr;
     const auto *recipient = toRemote ? &toRemote->transfer : nullptr;
@@ -358,7 +359,7 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
         .preferPacked = preferPacked && direction == Direction::Download,
     };
     sftp::TransferBatchCompletion completion;
-    if (moveRequestId)
+    if (moveRequestId && fromRemote)
     {
         const QPointer<sftp::SftpSession> session(fromRemote->session);
         const auto epoch = session->connectionEpoch();
@@ -379,6 +380,50 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
                                                  .targetEncoding = encoding});
             if (!session->finishTransferredMove(std::move(cleanup), moveRequestId))
                 emit session->transferredMoveFinished(moveRequestId, {}, {});
+        };
+    }
+    else if (moveRequestId && fromLocal)
+    {
+        const QPointer<workbench::LocalFileBrowserController> local(fromLocal);
+        if (toLocal)
+        {
+            const QPointer<sftp::TransferBatchCoordinator> coordinator(m_transferBatchCoordinator.get());
+            fromLocal->renameMoveEntries(
+                paths, localSource, destinationDirectory,
+                [local, coordinator, moveRequestId,
+                 request = std::move(request)](const sftp::LocalRenameResult &direct) mutable {
+                    if (!local)
+                        return;
+                    if (direct.needsCopy.empty() || !coordinator)
+                    {
+                        emit local->transferredMoveFinished(moveRequestId, direct.moved, {});
+                        return;
+                    }
+                    request.sourceRoots.clear();
+                    for (const auto &path : direct.needsCopy)
+                        request.sourceRoots.push_back(utf8String(path));
+                    if (!coordinator->enqueue(
+                            std::move(request), {}, "utf-8", {}, "utf-8",
+                            [local, moveRequestId, moved = direct.moved](const sftp::TransferBatchReceipt &receipt) {
+                                if (local)
+                                    local->finishTransferredMove(
+                                        std::make_shared<sftp::SftpTransferredMoveRequest>(
+                                            sftp::SftpTransferredMoveRequest{.receipt = receipt,
+                                                                             .completedDirectly = moved}),
+                                        moveRequestId);
+                            }))
+                        emit local->transferredMoveFinished(moveRequestId, direct.moved, {});
+                });
+            return true;
+        }
+        completion = [local, moveRequestId, provider = recipient->requestProvider,
+                      encoding = utf8String(recipient->filenameEncoding)](const sftp::TransferBatchReceipt &receipt) {
+            if (local)
+                local->finishTransferredMove(std::make_shared<sftp::SftpTransferredMoveRequest>(
+                                                 sftp::SftpTransferredMoveRequest{.receipt = receipt,
+                                                                                  .target = provider,
+                                                                                  .targetEncoding = encoding}),
+                                             moveRequestId);
         };
     }
     if (!primary)
