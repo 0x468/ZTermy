@@ -58,6 +58,7 @@ public:
     Q_INVOKABLE bool createEntry(const QString &name, bool directory);
     Q_INVOKABLE bool renameEntry(const QString &path, const QString &newName);
     Q_INVOKABLE bool removeEntry(const QString &path, bool directory);
+    Q_INVOKABLE bool removeSelection(const QString &directory, const QStringList &paths);
     Q_INVOKABLE bool setEntryMode(const QString &path, int mode);
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
     Q_INVOKABLE bool moveEntriesToDirectory(const QStringList &paths, const QString &sourceDirectory,

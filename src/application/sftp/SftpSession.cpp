@@ -437,15 +437,16 @@ void SftpSession::requestRemoveEntry(const quint64 requestId, const QString &rem
     }
 }
 
-bool SftpSession::beginRemoveTree(const QString &remotePath)
+bool SftpSession::beginRemoveSelection(const QString &directory, const QStringList &paths)
 {
-    auto path = normalizedPath(remotePath);
-    return path && *path != "/"
-           && enqueue(RemoveEntryCommand{.requestId = nextFileReadRequestId(),
-                                         .remotePath = std::move(*path),
-                                         .directory = true,
-                                         .recursive = true})
-                  == EnqueueResult::Accepted;
+    auto origin = normalizedPath(directory);
+    if (!origin || paths.isEmpty() || paths.size() > static_cast<qsizetype>(maximumTransferSourceRoots))
+        return false;
+    RemoveSelectionCommand command{.requestId = nextFileReadRequestId(), .directory = std::move(*origin)};
+    command.paths.reserve(static_cast<std::size_t>(paths.size()));
+    for (const auto &path : paths)
+        command.paths.push_back(path.toUtf8().toStdString());
+    return enqueue(std::move(command)) == EnqueueResult::Accepted;
 }
 
 quint64 SftpSession::nextFileReadRequestId() noexcept
@@ -688,10 +689,14 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
             [this, &client, &stopToken](const RemoveEntryCommand &remove) {
                 const auto operation =
                     remove.directory ? SftpOperationKind::RemoveDirectory : SftpOperationKind::RemoveFile;
-                auto result = remove.recursive ? removeRemoteTree(client, remove.remotePath, stopToken)
-                                               : client.removeEntry(remove.remotePath, remove.directory, stopToken);
+                const auto result = client.removeEntry(remove.remotePath, remove.directory, stopToken);
                 result ? postOperationSucceeded(remove.requestId, operation)
                        : postOperationFailed(remove.requestId, operation, result.error().kind);
+            },
+            [this, &client, &stopToken](const RemoveSelectionCommand &remove) {
+                const auto result = removeRemoteSelection(client, remove.directory, remove.paths, stopToken);
+                result ? postOperationSucceeded(remove.requestId, SftpOperationKind::RemoveDirectory)
+                       : postOperationFailed(remove.requestId, SftpOperationKind::RemoveDirectory, result.error().kind);
             },
             [this, &client, &stopToken](const SetEntryModeCommand &change) {
                 auto result = client.setEntryMode(change.remotePath, change.mode, stopToken);

@@ -84,12 +84,14 @@ Item {
         nameDialog.present("rename", qsTr("Rename %1").arg(name), name);
     }
 
-    function requestDelete(path, name, directory, sourceItem) {
-        if (!directory && !controller.sftpConfirmDelete) {
+    function requestDelete(path, name, directory, sourceItem, capturedPaths) {
+        const selected = capturedPaths ?? directoryModel?.selectedPaths() ?? [];
+        const paths = selected.includes(path) ? selected : [path];
+        if (paths.length === 1 && !directory && !controller.sftpConfirmDelete) {
             controller.removeSftpEntry(path, directory);
             return;
         }
-        deleteDialog.present(path, name, directory, sourceItem);
+        deleteDialog.present(paths, name, directory, sourceItem);
     }
 
     function beginDownload(path, size, modified) {
@@ -1130,11 +1132,11 @@ Item {
         session: browser.controller.activeSftpPreviewSession
         directory: browser.directoryPath
         ready: browser.visible && browser.controller.activeSftpState === "ready"
-        onRemovalRequested: (path, folder) => {
-            if (folder)
-                session.beginRemoveTree(path);
+        onRemovalRequested: (paths, folder) => {
+            if (folder || paths.length > 1)
+                session.beginRemoveSelection(directory, paths);
             else
-                browser.controller.removeSftpEntry(path, false);
+                browser.controller.removeSftpEntry(paths[0], false);
         }
     }
 

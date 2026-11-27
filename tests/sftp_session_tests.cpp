@@ -263,30 +263,37 @@ private slots:
 void SftpSessionTests::removesDirectoryTreesWithoutFollowingLinksOrEscapingTheSelection()
 {
     using ztermy::sftp::EntryType;
-    using ztermy::sftp::removeRemoteTree;
+    using ztermy::sftp::removeRemoteSelection;
     auto state = std::make_shared<FakeState>();
+    state->listings["/fixture"] = {{.name = "remove", .type = EntryType::Directory},
+                                   {.name = "single", .type = EntryType::RegularFile}};
     state->listings["/fixture/remove"] = {
         {.name = "nested", .type = EntryType::Directory},
         {.name = "link", .remotePath = "/outside/important", .type = EntryType::SymbolicLink}};
     state->listings["/fixture/remove/nested"] = {{.name = "data", .type = EntryType::RegularFile}};
     FakeSftpClient client(state);
-    QVERIFY(!removeRemoteTree(client, "/", {}));
+    const std::vector<std::string> paths{"/fixture/remove", "/fixture/single", "/fixture/remove/nested/data"};
+    const std::vector<std::string> outside{"/outside/file"};
+    const std::vector<std::string> self{"/"};
+    QVERIFY(!removeRemoteSelection(client, "/", self, {}));
+    QVERIFY(!removeRemoteSelection(client, "/fixture", outside, {}));
     state->canonicalPaths["/fixture/remove/nested"] = "/outside";
-    QVERIFY(!removeRemoteTree(client, "/fixture/remove", {}));
+    QVERIFY(!removeRemoteSelection(client, "/fixture", paths, {}));
     QVERIFY(state->removed.empty());
     state->canonicalPaths.clear();
     state->listings["/fixture/remove/nested"].push_back({.name = "../escape", .type = EntryType::RegularFile});
-    QVERIFY(!removeRemoteTree(client, "/fixture/remove", {}));
+    QVERIFY(!removeRemoteSelection(client, "/fixture", paths, {}));
     QVERIFY(state->removed.empty());
     state->listings["/fixture/remove/nested"].pop_back();
     state->listed.clear();
-    QVERIFY(removeRemoteTree(client, "/fixture/remove", {}).has_value());
+    QVERIFY(removeRemoteSelection(client, "/fixture", paths, {}).has_value());
     const std::vector<std::pair<std::string, bool>> expected{{"/fixture/remove/nested/data", false},
                                                              {"/fixture/remove/nested", true},
                                                              {"/fixture/remove/link", false},
-                                                             {"/fixture/remove", true}};
+                                                             {"/fixture/remove", true},
+                                                             {"/fixture/single", false}};
     QVERIFY(state->removed == expected);
-    QCOMPARE(state->listed.size(), std::size_t{2});
+    QCOMPARE(state->listed.size(), std::size_t{3});
 }
 
 void SftpSessionTests::independentPaneQueuesModeChangeAndRefreshesItsDirectory()
@@ -757,7 +764,9 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(target.moveEntriesToDirectory({explicitMove}, target.path(), selectedFolder));
     QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
     QVERIFY(!target.mutationFailed());
-    QVERIFY(target.removeEntry(QStringLiteral("/target/delete-fixture"), true));
+    QVERIFY(target.removeSelection(target.path(), {QStringLiteral("/target/delete-fixture"),
+                                                   QStringLiteral("/target/delete-fixture/nested/数据.txt"),
+                                                   QStringLiteral("/target/delete-batch-file.txt")}));
     QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
     QVERIFY(!target.mutationFailed());
 

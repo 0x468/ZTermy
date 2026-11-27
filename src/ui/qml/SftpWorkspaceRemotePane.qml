@@ -720,7 +720,7 @@ Item {
             objectName: "sftpWorkspaceDeleteEntry"
             text: qsTranslate("SftpBrowser", "Delete")
             enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path
-            onTriggered: deleteDialog.present(entryMenu.entryPath, entryMenu.entryName, entryMenu.entryType === "directory", null)
+            onTriggered: deleteDialog.present(entryMenu.copyPaths, entryMenu.entryName, entryMenu.entryType === "directory", null)
         }
     }
 
@@ -752,7 +752,12 @@ Item {
         directory: pane.connection?.path ?? ""
         session: pane.connection
         ready: pane.visible && pane.canChangeFiles
-        onRemovalRequested: (path, folder) => session.removeEntry(path, folder)
+        onRemovalRequested: (paths, folder) => {
+            if (folder || paths.length > 1)
+                session.removeSelection(directory, paths);
+            else
+                session.removeEntry(paths[0], false);
+        }
     }
 
     SftpTextPreviewDialog {

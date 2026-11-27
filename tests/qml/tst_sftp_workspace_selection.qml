@@ -149,8 +149,12 @@ TestCase {
             lastRemoval = { path, folder };
             return true;
         }
-        function beginRemoveTree(path) {
-            return removeEntry(path, true);
+        function removeSelection(directory, paths) {
+            lastRemoval = { directory, paths: Array.from(paths) };
+            return true;
+        }
+        function beginRemoveSelection(directory, paths) {
+            return removeSelection(directory, paths);
         }
     }
 
@@ -523,6 +527,7 @@ TestCase {
     function test_removeTreeAlwaysConfirmsAndKeepsItsOriginalPane() {
         failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
         mockConnection.lastRemoval = null;
+        files.selectRange(1, 2, true);
         const remoteMenu = findChild(remote, "sftpWorkspaceEntryMenu");
         const remoteDialog = findChild(remote, "sftpWorkspaceDeleteDialog");
         mouseClick(rowAt(2), 60, 15, Qt.RightButton);
@@ -531,6 +536,7 @@ TestCase {
         remoteMenu.close();
         tryCompare(remoteDialog, "opened", true);
         verify(remoteDialog.acceptEnabled);
+        compare(remoteDialog.selection.paths, ["/fixture/a", "/fixture/b"]);
         mockConnection.path = "/different";
         verify(!remoteDialog.acceptEnabled);
         remoteDialog.accept();
@@ -549,8 +555,8 @@ TestCase {
             verify(sidebarDialog.acceptEnabled);
             compare(mockConnection.lastRemoval, null);
             sidebarDialog.accept();
-            compare(mockConnection.lastRemoval.path, "/fixture/b");
-            verify(mockConnection.lastRemoval.folder);
+            compare(mockConnection.lastRemoval.directory, "/fixture");
+            compare(mockConnection.lastRemoval.paths, ["/fixture/a", "/fixture/b"]);
             tryCompare(sidebarDialog, "visible", false);
         } finally {
             sidebarDialog.close();

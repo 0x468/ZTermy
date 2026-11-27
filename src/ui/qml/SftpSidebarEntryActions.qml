@@ -169,6 +169,12 @@ Item {
             enabled: menu.sourceAvailable && !!actions.session
             onTriggered: archiveDialog.presentExtraction(menu.filePath, menu.fileName)
         }
+        AppMenuItem {
+            objectName: "sftpSidebarDeleteSelection"
+            text: qsTranslate("SftpBrowser", "Delete")
+            enabled: menu.sourceAvailable && menu.sourceDirectory === actions.fileBrowser.directoryPath
+            onTriggered: actions.fileBrowser.requestDelete(menu.filePath, menu.fileName, menu.fileIsDirectory, null, menu.downloadPaths)
+        }
     }
 
     SftpEntryNamePopup {

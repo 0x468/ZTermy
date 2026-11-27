@@ -184,12 +184,24 @@ bool SftpBrowsePane::removeEntry(const QString &path, const bool directory)
     if (m_state != State::Ready || mutationPending())
         return false;
     const auto target = directChild(path);
-    if (!target || (directory && !m_session.beginRemoveTree(QString::fromStdString(*target))))
+    if (!target)
+        return false;
+    if (directory)
+        return removeSelection(m_path, {QString::fromStdString(*target)});
+    m_mutationDirectory = m_path;
+    m_mutationFailed = false;
+    m_session.requestRemoveEntry(0, QString::fromStdString(*target), false);
+    emit changed();
+    return true;
+}
+
+bool SftpBrowsePane::removeSelection(const QString &directory, const QStringList &paths)
+{
+    if (m_state != State::Ready || mutationPending() || directory != m_path
+        || !m_session.beginRemoveSelection(directory, paths))
         return false;
     m_mutationDirectory = m_path;
     m_mutationFailed = false;
-    if (!directory)
-        m_session.requestRemoveEntry(0, QString::fromStdString(*target), false);
     emit changed();
     return true;
 }

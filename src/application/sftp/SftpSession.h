@@ -105,7 +105,7 @@ public slots:
     void requestCreateFile(quint64 requestId, const QString &remotePath);
     void requestRenameEntry(quint64 requestId, const QString &sourcePath, const QString &destinationPath);
     void requestRemoveEntry(quint64 requestId, const QString &remotePath, bool directory);
-    Q_INVOKABLE bool beginRemoveTree(const QString &remotePath);
+    Q_INVOKABLE bool beginRemoveSelection(const QString &directory, const QStringList &paths);
     void requestReadFile(quint64 requestId, quint64 generation, const QString &remotePath, quint32 maximumBytes);
     void cancelReadFile(quint64 requestId);
 
@@ -202,7 +202,12 @@ private:
         quint64 requestId = 0;
         std::string remotePath;
         bool directory = false;
-        bool recursive = false;
+    };
+    struct RemoveSelectionCommand final
+    {
+        quint64 requestId = 0;
+        std::string directory;
+        std::vector<std::string> paths;
     };
     struct SetEntryModeCommand final
     {
@@ -255,9 +260,9 @@ private:
         std::shared_ptr<std::stop_source> cancellation;
     };
     using Command = std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand,
-                                 CreateFileCommand, RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand,
-                                 MoveEntriesCommand, FinishTransferredMoveCommand, ReadFileCommand, LoadTextCommand,
-                                 SaveTextCommand, ExternalFileCommand, ArchiveCommand>;
+                                 CreateFileCommand, RenameEntryCommand, RemoveEntryCommand, RemoveSelectionCommand,
+                                 SetEntryModeCommand, MoveEntriesCommand, FinishTransferredMoveCommand, ReadFileCommand,
+                                 LoadTextCommand, SaveTextCommand, ExternalFileCommand, ArchiveCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);

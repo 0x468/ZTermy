@@ -66,6 +66,7 @@ async def run(
     (disposable / "nested" / "empty").mkdir(parents=True)
     (disposable / "nested" / "数据.txt").write_bytes(b"remove this fixture")
     (target / "target" / "outside-delete-fixture.txt").write_bytes(b"keep this sibling")
+    (target / "target" / "delete-batch-file.txt").write_bytes(b"remove this selected sibling")
     (target / "target" / "to move").mkdir()
     (target / "target" / "to move" / "inside.txt").write_bytes(b"inside folder")
     mode_updates = []
@@ -250,6 +251,7 @@ async def run(
         assert not (received / "move-to-path.txt").exists()
         assert (received / "drop" / "move-to-path.txt").read_bytes() == b"move to an explicit folder"
         assert not (received / "delete-fixture").exists()
+        assert not (received / "delete-batch-file.txt").exists()
         assert (received / "outside-delete-fixture.txt").read_bytes() == b"keep this sibling"
         assert not (received / "to move").exists()
         print("Verified workspace drops wrote to the requested remote subdirectory.")
