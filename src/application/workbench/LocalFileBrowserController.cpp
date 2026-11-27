@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QPointer>
+#include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
@@ -126,19 +127,14 @@ bool LocalFileBrowserController::queueMutation(const QString &directory,
             reason = QStringLiteral("failed");
         }
         if (self)
-            QMetaObject::invokeMethod(
-                self.data(),
-                [self, directory, reason = std::move(reason)] {
-                    if (!self)
-                        return;
-                    self->m_mutationPending = false;
-                    if (directory == self->m_path)
-                        self->refresh();
-                    else
-                        emit self->changed();
-                    emit self->mutationFinished(directory, reason);
-                },
-                Qt::QueuedConnection);
+            QTimer::singleShot(0, self.data(), [self, directory, reason = std::move(reason)] {
+                self->m_mutationPending = false;
+                if (directory == self->m_path)
+                    self->refresh();
+                else
+                    emit self->changed();
+                emit self->mutationFinished(directory, reason);
+            });
     });
     return true;
 }
@@ -259,12 +255,9 @@ void LocalFileBrowserController::renameMoveEntries(QStringList paths, QString so
                     target = std::move(target), completed = std::move(completed)] {
         auto result = sftp::renameLocalMoveCandidates(paths, source, target, token);
         if (self)
-            QMetaObject::invokeMethod(
-                self.data(),
-                [completed, result = std::move(result)] {
-                    completed(result);
-                },
-                Qt::QueuedConnection);
+            QTimer::singleShot(0, self.data(), [completed, result = std::move(result)] {
+                completed(result);
+            });
     });
 }
 
