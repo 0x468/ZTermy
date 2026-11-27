@@ -563,6 +563,22 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     target.confirmHostKey(true);
     QTRY_COMPARE(target.state(), Pane::State::Ready);
 
+    auto *sourceSession = qobject_cast<ztermy::sftp::SftpSession *>(source.previewSession());
+    QVERIFY(sourceSession);
+    QSignalSpy moves(sourceSession, &ztermy::sftp::SftpSession::moveEntriesFinished);
+    const auto sourceDirectory = QStringLiteral("/source");
+    const auto cutFolder = QStringLiteral("/source/cut-folder");
+    const auto cutFile = QStringLiteral("/source/cut-éxample.txt");
+    QVERIFY(sourceSession->beginMoveEntries({cutFolder}, sourceDirectory, cutFolder) == 0);
+    const auto moveId = sourceSession->beginMoveEntries(
+        {QStringLiteral("/source/cut-conflict.txt"), cutFolder + QStringLiteral("/child.txt"), cutFolder, cutFile},
+        sourceDirectory, QStringLiteral("/source/cut-destination"));
+    QVERIFY(moveId != 0);
+    QTRY_COMPARE_WITH_TIMEOUT(moves.size(), 1, 8000);
+    QCOMPARE(moves.front().at(0).toULongLong(), moveId);
+    QCOMPARE(moves.front().at(1).toStringList(), (QStringList{cutFolder, cutFile}));
+    QVERIFY(!moves.front().at(2).toBool());
+
     QVERIFY(target.setEntryMode(QStringLiteral("/target/mode-link"), 0600));
     QTRY_VERIFY(!target.mutationPending() && target.mutationFailed());
     QCOMPARE(target.state(), Pane::State::Ready);

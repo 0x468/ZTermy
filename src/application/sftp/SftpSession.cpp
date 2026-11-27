@@ -330,9 +330,27 @@ bool SftpSession::moveEntriesToParent(const QStringList &paths, const QString &a
         auto target = joinRemotePath(targetDirectory, std::string_view(*source).substr(source->find_last_of('/') + 1));
         if (!target)
             return false;
-        command.moves.emplace_back(std::move(*source), std::move(*target));
+        command.moves.push_back({.source = std::move(*source), .destination = std::move(*target)});
     }
     return !command.moves.empty() && enqueue(std::move(command)) == EnqueueResult::Accepted;
+}
+
+quint64 SftpSession::beginMoveEntries(const QStringList &paths, const QString &sourceDirectory,
+                                      const QString &destinationDirectory)
+{
+    if (paths.size() > static_cast<qsizetype>(maximumTransferSourceRoots))
+        return 0;
+    std::vector<std::string> sources;
+    sources.reserve(static_cast<std::size_t>(paths.size()));
+    for (const auto &path : paths)
+        sources.push_back(path.toUtf8().toStdString());
+    auto planned =
+        planRemoteMove(sourceDirectory.toUtf8().toStdString(), destinationDirectory.toUtf8().toStdString(), sources);
+    if (!planned)
+        return 0;
+    const auto id = nextFileReadRequestId();
+    return enqueue(MoveEntriesCommand{.requestId = id, .moves = std::move(*planned)}) == EnqueueResult::Accepted ? id
+                                                                                                                 : 0;
 }
 
 void SftpSession::requestRemoveEntry(const quint64 requestId, const QString &remotePath, const bool directory)
@@ -603,6 +621,7 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
             },
             [this, &client, &stopToken](const MoveEntriesCommand &move) {
                 std::optional<ssh::SshTransportErrorKind> error;
+                QStringList movedSources;
                 for (const auto &[source, target] : move.moves)
                 {
                     if (stopToken.stop_requested())
@@ -618,7 +637,17 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
                             || *error == ssh::SshTransportErrorKind::Cancelled)
                             break;
                     }
+                    else
+                    {
+                        movedSources.push_back(QString::fromStdString(source));
+                    }
                 }
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, id = move.requestId, delivered = std::move(movedSources), complete = !error] {
+                        emit moveEntriesFinished(id, delivered, complete);
+                    },
+                    Qt::QueuedConnection);
                 if (error)
                     postOperationFailed(move.requestId, SftpOperationKind::MoveEntries, *error);
                 else

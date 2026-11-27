@@ -30,6 +30,23 @@ TestCase {
             return true;
         }
     }
+    QtObject {
+        id: cut
+
+        property string result: "native"
+        property string requestedTarget: ""
+        property var capturedPaths: []
+        signal cutFinished(var owner, string source, string target, bool complete)
+
+        function captureCut(owner, directory, paths) {
+            capturedPaths = paths;
+            return true;
+        }
+        function pasteCut(owner, target) {
+            requestedTarget = target;
+            return result;
+        }
+    }
     MouseArea {
         anchors.fill: parent
         onClicked: ++fixture.backgroundClicks
@@ -38,6 +55,7 @@ TestCase {
         id: dialog
 
         fileClipboard: clipboard
+        internalClipboard: cut
         enqueueUpload: (session, target, urls) => {
             fixture.requests.push({
                 session,
@@ -53,6 +71,12 @@ TestCase {
         target: dialog
         signalName: "readFailed"
     }
+    SignalSpy {
+        id: directoryMoves
+
+        target: dialog
+        signalName: "directoryMoved"
+    }
 
     function init() {
         failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
@@ -64,6 +88,10 @@ TestCase {
         fixture.backgroundClicks = 0;
         clipboard.reads = 0;
         readErrors.clear();
+        directoryMoves.clear();
+        cut.result = "native";
+        cut.requestedTarget = "";
+        cut.capturedPaths = [];
     }
 
     function snapshot() {
@@ -165,5 +193,30 @@ TestCase {
         compare(readErrors.signalArguments[1][0], "unavailable");
         verify(!dialog.visible);
         compare(fixture.requests.length, 0);
+    }
+
+    function test_cutConsumesPasteWithoutNativeUpload() {
+        dialog.captureCut(["/test/a.txt"]);
+        compare(cut.capturedPaths, ["/test/a.txt"]);
+        cut.result = "";
+        verify(dialog.requestPaste("/test/target", ""));
+        compare(cut.requestedTarget, "/test/target");
+        compare(clipboard.reads, 0);
+        cut.result = "cut-endpoint";
+        verify(!dialog.requestPaste("/test/target", ""));
+        compare(clipboard.reads, 0);
+        compare(readErrors.signalArguments[readErrors.count - 1][0], "cut-endpoint");
+    }
+
+    function test_refreshOnlyAffectsMovedDirectoriesOnOriginalConnection() {
+        cut.cutFinished(replacement, "/test", "/new", true);
+        cut.cutFinished(original, "/other", "/new", true);
+        compare(directoryMoves.count, 0);
+        cut.cutFinished(original, "/test", "/new", false);
+        compare(directoryMoves.count, 1);
+        compare(readErrors.signalArguments[0][0], "cut-incomplete");
+        dialog.directory = "/new";
+        cut.cutFinished(original, "/test", "/new", true);
+        compare(directoryMoves.count, 2);
     }
 }

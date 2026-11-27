@@ -41,8 +41,11 @@ Item {
     }
 
     function requestClipboardUpload() {
-        clipboardReadError = "";
-        return clipboardUpload.requestUpload(clipboardUpload.targetForSelection(directoryModel, fileList.currentIndex), "");
+        return clipboardUpload.requestPaste(clipboardUpload.targetForSelection(directoryModel, fileList.currentIndex), "");
+    }
+
+    function cutFileEntries(paths) {
+        clipboardUpload.captureCut(paths);
     }
 
     function uploadDirectoryAt(point) {
@@ -576,16 +579,10 @@ Item {
             activeFocusOnTab: true
             keyNavigationEnabled: true
             Keys.onShortcutOverride: event => {
-                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event))
+                if (clipboardUpload.acceptsShortcut(event))
                     event.accepted = true;
             }
-            Keys.onPressed: event => {
-                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event)) {
-                    event.accepted = true;
-                    if (!event.isAutoRepeat)
-                        browser.requestClipboardUpload();
-                }
-            }
+            Keys.onPressed: event => clipboardUpload.handleShortcut(event, browser.directoryModel, fileList.currentIndex, "")
 
             delegate: Rectangle {
                 id: fileDelegate
@@ -1017,7 +1014,7 @@ Item {
         }
         AppMenuItem {
             objectName: "sftpSidebarPasteFiles"
-            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
             enabled: clipboardUpload.ready
             onTriggered: browser.requestClipboardUpload()
         }
@@ -1094,7 +1091,7 @@ Item {
             onTriggered: pickers.uploadFolder.open()
         }
         AppMenuItem {
-            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
             enabled: clipboardUpload.ready
             onTriggered: browser.requestClipboardUpload()
         }
@@ -1113,6 +1110,7 @@ Item {
         enqueueUpload: (owner, target, urls) => browser.controller.enqueueSftpUploadDrop(owner, target, urls)
         onSessionChanged: browser.clipboardReadError = ""
         onReadFailed: code => browser.clipboardReadError = clipboardUpload.messageForError(code)
+        onDirectoryMoved: browser.controller.refreshSftpDirectory()
     }
 
     SftpEntryNamePopup {

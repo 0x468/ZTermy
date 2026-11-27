@@ -19,9 +19,10 @@ $qmldir = Join-Path $module 'qmldir'
 Copy-Item -LiteralPath (Join-Path $module 'src/ui/qml/LocalFilesPane.qml') -Destination $module
 Copy-Item -LiteralPath (Join-Path $tests 'FixtureSplitHandleObserver.qml') -Destination $module
 Copy-Item -LiteralPath (Join-Path $tests 'FixtureSftpFileClipboard.qml') -Destination $module
+Copy-Item -LiteralPath (Join-Path $tests 'FixtureSftpInternalClipboard.qml') -Destination $module
 $manifest = Get-Content -LiteralPath $qmldir | Where-Object { $_ -notmatch '^prefer ' }
 $manifest = $manifest -replace '^LocalFilesPane 1\.0 src/ui/qml/LocalFilesPane\.qml$', 'LocalFilesPane 1.0 LocalFilesPane.qml'
-Set-Content -LiteralPath $qmldir -Value ($manifest + 'SplitHandleObserver 1.0 FixtureSplitHandleObserver.qml' + 'SftpFileClipboard 1.0 FixtureSftpFileClipboard.qml') -Encoding utf8
+Set-Content -LiteralPath $qmldir -Value ($manifest + 'SplitHandleObserver 1.0 FixtureSplitHandleObserver.qml' + 'SftpFileClipboard 1.0 FixtureSftpFileClipboard.qml' + 'singleton SftpInternalClipboard 1.0 FixtureSftpInternalClipboard.qml') -Encoding utf8
 
 $oldPlatform = $env:QT_QPA_PLATFORM
 $oldBackend = $env:QT_QUICK_BACKEND

@@ -29,6 +29,14 @@ async def run(
     payload = bytes(range(256)) * 2700
     (project / "数据.bin").write_bytes(payload)
     (source / "source" / "readme.txt").write_bytes(b"source fixture")
+    cut_root = source / "source"
+    cut_destination = cut_root / "cut-destination"
+    cut_destination.mkdir()
+    (cut_destination / "cut-conflict.txt").write_bytes(b"original destination")
+    (cut_root / "cut-conflict.txt").write_bytes(b"original source")
+    (cut_root / "cut-folder").mkdir()
+    (cut_root / "cut-folder" / "child.txt").write_bytes(b"folder payload")
+    (cut_root / "cut-éxample.txt").write_bytes(b"file payload")
     (target / "target" / "readme.txt").write_bytes(b"existing destination")
     (target / "target" / "replace.txt").write_bytes(b"existing replacement target")
     (target / "target" / "notes.txt").write_bytes(b"\xef\xbb\xbforiginal note\r\n")
@@ -54,14 +62,35 @@ async def run(
     mode_updates = []
 
     class ArchiveCollisionMixin:
-        def rename(self, oldpath, newpath):
+        async def rename(self, oldpath, newpath):
             if newpath == b"/target/archive-race.tar":
                 (target / "target" / "archive-race.tar").write_bytes(b"concurrent fixture file")
             if newpath == b"/target/extract-race":
                 competing = target / "target" / "extract-race"
                 competing.mkdir()
                 (competing / "original").write_bytes(b"concurrent fixture directory")
-            return super().rename(oldpath, newpath)
+            rename = super().rename
+            try:
+                return rename(oldpath, newpath)
+            except PermissionError as exc:
+                if (
+                    os.name != "nt"
+                    or getattr(exc, "winerror", None) != 5
+                    or not oldpath.startswith(b"/target/.ztermy-extract-")
+                ):
+                    raise
+
+            # Fresh test directories can briefly refuse Windows rename even
+            # after all file handles close. Keep the same no-replace operation
+            # and propagate durable permission failures.
+            print("Windows fixture: retrying transient extraction staging rename")
+            for delay in (0.03, 0.075):
+                await asyncio.sleep(delay)
+                try:
+                    return rename(oldpath, newpath)
+                except PermissionError as exc:
+                    if getattr(exc, "winerror", None) != 5 or delay == 0.075:
+                        raise
 
     class TrackingModeServer(ArchiveCollisionMixin, asyncssh.SFTPServer):
         def lstat(self, path):
@@ -174,6 +203,13 @@ async def run(
     print("Verified the extraction session command for all three formats, including late unsafe-member cleanup.")
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
     if workspace_test:
+        assert (cut_root / "cut-conflict.txt").read_bytes() == b"original source"
+        assert (cut_destination / "cut-conflict.txt").read_bytes() == b"original destination"
+        assert (cut_destination / "cut-folder" / "child.txt").read_bytes() == b"folder payload"
+        assert (cut_destination / "cut-éxample.txt").read_bytes() == b"file payload"
+        assert not (cut_root / "cut-folder").exists()
+        assert not (cut_root / "cut-éxample.txt").exists()
+        print("Verified same-endpoint cut moved only reported roots without overwriting a conflict.")
         assert (project.parent / "readme.txt").read_bytes() == b"source fixture"
         assert (project.parent / "readme (copy).txt").read_bytes() == b"existing sibling"
         assert (project.parent / "readme (copy 2).txt").read_bytes() == b"source fixture"

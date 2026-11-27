@@ -8018,8 +8018,32 @@
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1097"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="526"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="603"/>
-        <source>Paste files to upload</source>
-        <translation>粘贴文件上传</translation>
+        <source>Paste files</source>
+        <translation>粘贴文件</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>剪切</translation>
+    </message>
+    <message>
+        <source>The connection that supplied these files has closed.</source>
+        <translation>剪切这些文件的连接已关闭。</translation>
+    </message>
+    <message>
+        <source>Paste cut files within the same connection.</source>
+        <translation>请在同一连接内粘贴剪切的文件。</translation>
+    </message>
+    <message>
+        <source>A move is already in progress.</source>
+        <translation>正在移动文件。</translation>
+    </message>
+    <message>
+        <source>Cannot move the selected files here.</source>
+        <translation>无法将选中的文件移到此处。</translation>
+    </message>
+    <message>
+        <source>Some files could not be moved.</source>
+        <translation>部分文件未能移动。</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="101"/>

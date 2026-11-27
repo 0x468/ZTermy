@@ -8,6 +8,8 @@ Dialog {
     id: dialog
 
     property var session: null
+    property var cutSession: session
+    property var internalClipboard: SftpInternalClipboard
     property string directory: ""
     property bool ready: false
     property var ownerSession: null
@@ -21,9 +23,42 @@ Dialog {
     readonly property bool originAvailable: ready && !!ownerSession && ownerSession === session && ownerDirectory === directory
     required property var enqueueUpload
     signal readFailed(string errorCode)
+    signal directoryMoved
 
-    function isPasteKey(event) {
-        return event.key === Qt.Key_V && event.modifiers === Qt.ControlModifier;
+    function acceptsShortcut(event) {
+        return ready && event.modifiers === Qt.ControlModifier && (event.key === Qt.Key_V || (cutSession && event.key === Qt.Key_X));
+    }
+
+    function handleShortcut(event, model, currentIndex, label) {
+        if (!acceptsShortcut(event))
+            return;
+        event.accepted = true;
+        if (event.isAutoRepeat)
+            return;
+        if (event.key === Qt.Key_V) {
+            requestPaste(targetForSelection(model, currentIndex), label);
+        } else {
+            const entry = model?.entry(currentIndex);
+            captureCut(model?.selectedCount > 0 ? model.selectedPaths() : entry?.name !== ".." && entry?.remotePath ? [entry.remotePath] : []);
+        }
+    }
+
+    function captureCut(paths) {
+        if (!ready || !cutSession || !paths.length)
+            return;
+        readFailed(internalClipboard.captureCut(cutSession, directory, paths) ? "" : "cut-rejected");
+    }
+
+    function requestPaste(target, label) {
+        if (!ready || !target || visible)
+            return false;
+        const result = internalClipboard.pasteCut(cutSession, target);
+        if (result === "native") {
+            readFailed("");
+            return requestUpload(target, label);
+        }
+        readFailed(result);
+        return !result;
     }
 
     function targetForSelection(model, currentIndex) {
@@ -32,6 +67,18 @@ Dialog {
     }
 
     function messageForError(code) {
+        if (!code)
+            return "";
+        if (code === "cut-expired")
+            return qsTr("The connection that supplied these files has closed.");
+        if (code === "cut-endpoint")
+            return qsTr("Paste cut files within the same connection.");
+        if (code === "cut-pending")
+            return qsTr("A move is already in progress.");
+        if (code === "cut-rejected")
+            return qsTr("Cannot move the selected files here.");
+        if (code === "cut-incomplete")
+            return qsTr("Some files could not be moved.");
         if (code === "empty")
             return qsTr("The clipboard contains no files.");
         if (code === "limit")
@@ -52,6 +99,17 @@ Dialog {
             return true;
         pendingRead = null;
         return false;
+    }
+
+    Connections {
+        target: dialog.internalClipboard
+
+        function onCutFinished(owner, source, target, complete) {
+            if (!dialog.ready || !owner || owner !== dialog.cutSession || (dialog.directory !== source && dialog.directory !== target))
+                return;
+            dialog.readFailed(complete ? "" : "cut-incomplete");
+            dialog.directoryMoved();
+        }
     }
 
     Connections {

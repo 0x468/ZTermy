@@ -1,5 +1,7 @@
 #pragma once
 
+#include "domain/sftp/RemoteMovePlan.h"
+
 #include "application/sftp/SftpExternalEdit.h"
 #include "application/sftp/SftpTextEdit.h"
 
@@ -84,6 +86,8 @@ public:
     Q_INVOKABLE void closeExternalEdit();
     Q_INVOKABLE bool setEntryMode(const QString &remotePath, int mode);
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
+    [[nodiscard]] quint64 beginMoveEntries(const QStringList &paths, const QString &sourceDirectory,
+                                           const QString &destinationDirectory);
     Q_INVOKABLE quint64 beginArchive(const QStringList &paths, const QString &name);
     Q_INVOKABLE quint64 beginExtraction(const QString &path, const QString &name);
     Q_INVOKABLE void cancelArchive(quint64 requestId);
@@ -102,6 +106,7 @@ public slots:
 
 signals:
     void archiveFinished(quint64 requestId, const QString &reason);
+    void moveEntriesFinished(quint64 requestId, const QStringList &movedSources, bool complete);
     void previewReady(const QString &text, bool truncated);
     void previewFailed();
     void textEditReady(const QString &text);
@@ -201,7 +206,7 @@ private:
     struct MoveEntriesCommand final
     {
         quint64 requestId = 0;
-        std::vector<std::pair<std::string, std::string>> moves;
+        std::vector<RemoteMoveEntry> moves;
     };
     struct ReadFileCommand final
     {

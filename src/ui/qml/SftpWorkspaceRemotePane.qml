@@ -32,8 +32,7 @@ Item {
     }
 
     function requestClipboardUpload(target) {
-        clipboardReadError = "";
-        return clipboardUpload.requestUpload(target || clipboardUpload.targetForSelection(directoryModel, fileList.currentIndex), endpointLabel);
+        return clipboardUpload.requestPaste(target || clipboardUpload.targetForSelection(directoryModel, fileList.currentIndex), endpointLabel);
     }
 
     function uploadDirectoryAt(point) {
@@ -315,16 +314,10 @@ Item {
             model: pane.directoryModel
             activeFocusOnTab: true
             Keys.onShortcutOverride: event => {
-                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event))
+                if (clipboardUpload.acceptsShortcut(event))
                     event.accepted = true;
             }
-            Keys.onPressed: event => {
-                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event)) {
-                    event.accepted = true;
-                    if (!event.isAutoRepeat)
-                        pane.requestClipboardUpload();
-                }
-            }
+            Keys.onPressed: event => clipboardUpload.handleShortcut(event, pane.directoryModel, fileList.currentIndex, pane.endpointLabel)
             ScrollBar.vertical: ScrollBar {}
 
             SftpUploadDropArea {
@@ -523,7 +516,7 @@ Item {
 
         AppMenuItem {
             objectName: "sftpWorkspacePasteFiles"
-            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
             enabled: clipboardUpload.ready
             onTriggered: pane.requestClipboardUpload()
         }
@@ -600,10 +593,15 @@ Item {
         readonly property bool canOpenExternal: pane.status === "Ready" && entryType === "file" && !!sourceConnection && sourceConnection === pane.connection
         AppMenuItem {
             objectName: "sftpWorkspacePasteFilesHere"
-            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
             visible: entryMenu.entryType === "directory"
             enabled: clipboardUpload.ready && entryMenu.sourceConnection === pane.connection
             onTriggered: pane.requestClipboardUpload(entryMenu.entryPath)
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpClipboardUploadDialog", "Cut")
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
+            onTriggered: clipboardUpload.captureCut(entryMenu.copyPaths)
         }
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")
@@ -742,6 +740,7 @@ Item {
 
         objectName: "sftpWorkspaceClipboardUpload"
         session: pane.connection
+        cutSession: pane.connection?.previewSession ?? null
         directory: pane.connection?.path ?? ""
         ready: pane.visible && pane.status === "Ready" && !!pane.enqueueExternalUpload
         fileClipboard: SftpFileClipboard {
@@ -754,6 +753,7 @@ Item {
         onSessionChanged: pane.clipboardReadError = ""
         onDirectoryChanged: pane.clipboardReadError = ""
         onReadFailed: code => pane.clipboardReadError = clipboardUpload.messageForError(code)
+        onDirectoryMoved: pane.connection?.navigate(clipboardUpload.directory)
     }
 
     SftpPermissionsDialog {

@@ -11,6 +11,11 @@
 
 namespace ztermy::platform
 {
+std::uint32_t windowsClipboardSequence() noexcept
+{
+    return GetClipboardSequenceNumber();
+}
+
 FileClipboardResult decodeWindowsFileDrop(void *const handle, const unsigned maximumFiles)
 {
     const auto drop = static_cast<HDROP>(handle);

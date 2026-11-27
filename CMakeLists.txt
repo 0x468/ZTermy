@@ -336,6 +336,8 @@ add_library(ztermy_remote_telemetry STATIC
 )
 
 add_library(ztermy_sftp_domain STATIC
+    src/domain/sftp/RemoteMovePlan.cpp
+    src/domain/sftp/RemoteMovePlan.h
     src/domain/sftp/SftpTypes.cpp
     src/domain/sftp/SftpTypes.h
     src/domain/sftp/TransferBatch.cpp
@@ -1113,6 +1115,8 @@ qt_add_executable(ztermy WIN32
     src/ui/ApplicationInfo.h
     src/ui/SftpFileClipboard.cpp
     src/ui/SftpFileClipboard.h
+    src/ui/SftpInternalClipboard.cpp
+    src/ui/SftpInternalClipboard.h
     src/ui/TerminalTabListModel.cpp
     src/ui/TerminalTabListModel.h
     src/ui/WindowStatusRuntimeSmoke.cpp

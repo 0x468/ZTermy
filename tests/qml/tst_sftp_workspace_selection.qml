@@ -495,6 +495,26 @@ TestCase {
         compare(files.selectedPaths(), ["/fixture/c"]);
     }
 
+    QtObject {
+        id: fileCut
+
+        property var paths: []
+        property string destination: ""
+        signal cutFinished(var owner, string source, string target, bool complete)
+
+        function captureCut(owner, source, selection) {
+            paths = selection;
+            return true;
+        }
+
+        function pasteCut(owner, target) {
+            if (!paths.length)
+                return "native";
+            destination = target;
+            return "";
+        }
+    }
+
     function exerciseClipboardRouting(pane, listName, editorName, readerName, dialogName) {
         const reader = findChild(pane, readerName);
         const dialog = findChild(pane, dialogName);
@@ -530,6 +550,59 @@ TestCase {
         compare(sidebarBackend.lastUpload.directory, "/fixture/b");
         compare(sidebarBackend.lastUpload.urls, ["file:///C:/fixture/local.txt"]);
         tryCompare(dialog, "visible", false);
+    }
+
+    function exerciseCutRouting(pane, listName, editorName, readerName, dialogName) {
+        const reader = findChild(pane, readerName);
+        const dialog = findChild(pane, dialogName);
+        const input = findChild(pane, editorName);
+        const list = findChild(pane, listName);
+        dialog.cutSession = mockConnection;
+        dialog.internalClipboard = fileCut;
+        fileCut.paths = [];
+        fileCut.destination = "";
+        files.clearSelection();
+        const initialReads = reader.reads;
+        const fileRow = Array.from({ length: files.count }, (_, index) => files.get(index).remotePath).indexOf("/fixture/a");
+        const targetRow = Array.from({ length: files.count }, (_, index) => files.get(index).remotePath).indexOf("/fixture/b");
+        verify(fileRow >= 0 && targetRow >= 0);
+        try {
+            files.setSelected(fileRow, true);
+            list.currentIndex = fileRow;
+            input.forceActiveFocus();
+            tryCompare(input, "activeFocus", true);
+            keyClick(Qt.Key_X, Qt.ControlModifier);
+            compare(fileCut.paths, []);
+            list.forceActiveFocus();
+            tryCompare(list, "activeFocus", true);
+            keyClick(Qt.Key_X, Qt.ControlModifier);
+            compare(fileCut.paths, ["/fixture/a"]);
+            files.clearSelection();
+            files.setSelected(targetRow, true);
+            list.currentIndex = targetRow;
+            keyClick(Qt.Key_V, Qt.ControlModifier);
+            compare(fileCut.destination, "/fixture/b");
+            compare(reader.reads, initialReads);
+            verify(!dialog.visible);
+        } finally {
+            dialog.cutSession = Qt.binding(() => pane === remote ? mockConnection.previewSession ?? null : dialog.session);
+            dialog.internalClipboard = SftpInternalClipboard;
+            files.clearSelection();
+        }
+    }
+
+    function test_cutShortcutsOnlyActInFocusedFileList() {
+        exerciseCutRouting(remote, "sftpWorkspaceRemoteList", "sftpWorkspaceRemotePath", "sftpWorkspaceFileClipboard", "sftpWorkspaceClipboardUpload");
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        try {
+            exerciseCutRouting(sidebar, "sftpFileList", "sftpPathField", "sftpSidebarFileClipboard", "sftpSidebarClipboardUpload");
+        } finally {
+            sidebarBackend.activeSftpPreviewSession = null;
+            sidebar.visible = false;
+            remote.visible = true;
+        }
     }
 
     function test_workspaceAndSidebarFilePasteOnlyActsInTheFileList() {
