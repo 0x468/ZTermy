@@ -423,7 +423,7 @@ TestCase {
         try {
             tryVerify(() => !!leftList.itemAtIndex(0) && !!rightList.itemAtIndex(0));
             const leftInput = findChild(leftFiles, "sftpWorkspaceLocalPath");
-            leftInput.forceActiveFocus();
+            verify(leftFiles.focusPath());
             tryCompare(leftInput, "activeFocus", true);
             keyClick(Qt.Key_C, Qt.ControlModifier);
             keyClick(Qt.Key_X, Qt.ControlModifier);

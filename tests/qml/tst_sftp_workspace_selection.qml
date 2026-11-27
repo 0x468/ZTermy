@@ -601,7 +601,7 @@ TestCase {
         verify(reader && dialog && input && list);
         sidebarBackend.lastUpload = null;
         const initialReads = reader.reads;
-        input.forceActiveFocus();
+        mouseClick(findChild(input.parent, input.objectName + "Edit"));
         tryCompare(input, "activeFocus", true);
         keyClick(Qt.Key_V, Qt.ControlModifier);
         compare(reader.reads, initialReads);
@@ -647,7 +647,7 @@ TestCase {
         try {
             files.setSelected(fileRow, true);
             list.currentIndex = fileRow;
-            input.forceActiveFocus();
+            mouseClick(findChild(input.parent, input.objectName + "Edit"));
             tryCompare(input, "activeFocus", true);
             keyClick(Qt.Key_X, Qt.ControlModifier);
             compare(fileCut.paths, []);

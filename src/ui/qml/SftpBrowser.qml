@@ -222,24 +222,8 @@ Item {
                 onClicked: browser.controller.navigateSftpParent()
             }
 
-            AppTextField {
-                id: pathField
-
-                objectName: "sftpPathField"
-
+            Item {
                 Layout.fillWidth: true
-                compact: true
-                text: browser.controller.activeSftpPath
-                accessibleName: qsTr("Remote path")
-                onAccepted: browser.controller.navigateSftpDirectory(text)
-                Connections {
-                    target: browser.controller
-                    function onSftpChanged() {
-                        if (!pathField.activeFocus) {
-                            pathField.text = browser.controller.activeSftpPath;
-                        }
-                    }
-                }
             }
 
             BrowserToolButton {
@@ -420,6 +404,16 @@ Item {
                     text: qsTr("More actions")
                 }
             }
+        }
+
+        SftpPathBar {
+            Layout.fillWidth: true
+            path: browser.directoryPath
+            inputObjectName: "sftpPathField"
+            inputLabel: qsTr("Remote path")
+            enabled: browser.controller.activeSftpState === "ready"
+            onNavigate: value => browser.controller.navigateSftpDirectory(value)
+            onEditingCancelled: fileList.forceActiveFocus(Qt.ShortcutFocusReason)
         }
 
         RowLayout {

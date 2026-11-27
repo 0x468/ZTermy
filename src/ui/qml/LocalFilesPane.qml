@@ -121,9 +121,7 @@ Rectangle {
     }
 
     function focusPath() {
-        pathField.forceActiveFocus(Qt.ShortcutFocusReason);
-        pathField.selectAll();
-        return true;
+        return pathBar.focusPath();
     }
 
     function toggleFilter() {
@@ -354,21 +352,16 @@ Rectangle {
                 onClicked: pane.fileBrowser.navigateUp()
             }
 
-            AppTextField {
-                id: pathField
+            SftpPathBar {
+                id: pathBar
 
-                objectName: "sftpWorkspaceLocalPath"
                 Layout.fillWidth: true
-                compact: true
-                text: pane.fileBrowser.path
-                accessibleName: qsTr("Local directory path")
-                selectByMouse: true
-                onAccepted: pane.fileBrowser.navigate(text)
-                Keys.onEscapePressed: event => {
-                    pathField.text = Qt.binding(() => pane.fileBrowser.path);
-                    localFileList.forceActiveFocus(Qt.ShortcutFocusReason);
-                    event.accepted = true;
-                }
+                localPath: true
+                path: pane.directoryPath
+                inputObjectName: "sftpWorkspaceLocalPath"
+                inputLabel: qsTr("Local directory path")
+                onNavigate: value => pane.fileBrowser.navigate(value)
+                onEditingCancelled: localFileList.forceActiveFocus(Qt.ShortcutFocusReason)
             }
         }
 

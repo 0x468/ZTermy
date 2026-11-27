@@ -50,9 +50,7 @@ Item {
     function focusPath() {
         if (!canNavigate || trustPrompt.hostKeyPromptVisible)
             return false;
-        pathField.forceActiveFocus(Qt.ShortcutFocusReason);
-        pathField.selectAll();
-        return true;
+        return pathBar.focusPath();
     }
 
     function rememberAnchor(index, path) {
@@ -200,21 +198,16 @@ Item {
                 enabled: pane.canNavigate && pane.connection.homePath.length > 0
                 onClicked: pane.connection.navigate(pane.connection.homePath)
             }
-            AppTextField {
-                id: pathField
+            SftpPathBar {
+                id: pathBar
 
-                objectName: "sftpWorkspaceRemotePath"
                 Layout.fillWidth: true
-                compact: true
-                text: pane.connection ? pane.connection.path : ""
-                accessibleName: qsTranslate("SftpBrowser", "Remote path")
+                path: pane.connection?.path ?? ""
+                inputObjectName: "sftpWorkspaceRemotePath"
+                inputLabel: qsTranslate("SftpBrowser", "Remote path")
                 enabled: pane.canNavigate
-                onAccepted: pane.connection.navigate(text)
-                Keys.onEscapePressed: event => {
-                    pathField.text = Qt.binding(() => pane.connection?.path ?? "");
-                    fileList.forceActiveFocus(Qt.ShortcutFocusReason);
-                    event.accepted = true;
-                }
+                onNavigate: value => pane.connection.navigate(value)
+                onEditingCancelled: fileList.forceActiveFocus(Qt.ShortcutFocusReason)
             }
         }
 
