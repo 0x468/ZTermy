@@ -296,7 +296,7 @@ bool AppController::insertSftpPath(QObject *source, const QString &directory, co
         return false;
 
     const QByteArray &draft = tab->inputHistoryBuffer;
-    constexpr std::string_view plainWordCharacters =
+    static constexpr std::string_view plainWordCharacters =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 /._-@%+:=";
     if (!draft.isEmpty() && (!draft.endsWith(' ') || !std::ranges::all_of(draft, [](const char character) {
             return plainWordCharacters.contains(character);

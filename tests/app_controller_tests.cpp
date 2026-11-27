@@ -20,6 +20,7 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
@@ -248,6 +249,7 @@ private slots:
     void freezesEndedSessionClock_data();
     void freezesEndedSessionClock();
     void sidebarRefreshRestoresTreeOnlyInTheSameDirectory();
+    void sidebarPathInsertionStaysWithTheOriginatingSshSession();
     void persistsMultipleShortcutBindings();
     void scopesMultilinePasteConfirmationWithoutLosingSettings();
     void preservesPasteConfirmationWhenSavingFails();
@@ -364,6 +366,62 @@ void AppControllerTests::sidebarRefreshRestoresTreeOnlyInTheSameDirectory()
     publishDirectory(QStringLiteral("/other"), std::make_shared<const DirectoryListing>());
     publishDirectory(QStringLiteral("/"), listing);
     QVERIFY(requests.isEmpty());
+}
+
+void AppControllerTests::sidebarPathInsertionStaysWithTheOriginatingSshSession()
+{
+    const QString python = qEnvironmentVariable("ZTERMY_TEST_SSH_FIXTURE_PYTHON");
+    if (python.isEmpty())
+        QSKIP("Set ZTERMY_TEST_SSH_FIXTURE_PYTHON to a Python environment with AsyncSSH");
+    QProcess server;
+    server.start(python, {QFINDTESTDATA("fixtures/sftp_path_paste_ssh_server.py")});
+    QVERIFY(server.waitForStarted(5000));
+    QByteArray serverEvents;
+    connect(&server, &QProcess::readyReadStandardOutput, this, [&] {
+        serverEvents += server.readAllStandardOutput();
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(serverEvents.contains('\n'), 10000);
+    bool portValid = false;
+    const auto port = serverEvents.split('\n').first().toUShort(&portValid);
+    QVERIFY(portValid && port != 0);
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto knownHosts = directory.filePath(QStringLiteral("known_hosts.json"));
+    ztermy::AppController controller(directory.filePath(QStringLiteral("profiles.json")), knownHosts,
+                                     directory.filePath(QStringLiteral("settings.json")));
+    controller.setTerminalTelemetryVisible(false);
+    using Access = ztermy::AppControllerTestAccess;
+    QVERIFY(Access::start(controller,
+                          {.host = QStringLiteral("127.0.0.1"),
+                           .port = port,
+                           .username = QStringLiteral("fixture"),
+                           .authentication = ztermy::ssh::SshAuthenticationMethod::Password,
+                           .secret = ztermy::security::SensitiveByteArray(QByteArrayLiteral("fixture-only")),
+                           .knownHostsPath = knownHosts},
+                          {}));
+    QTRY_VERIFY_WITH_TIMEOUT(controller.hostKeyPromptVisible(), 10000);
+    controller.acceptHostKey(false);
+    auto &tab = Access::active(controller);
+    QTRY_VERIFY_WITH_TIMEOUT(tab.running && tab.semanticObserver && tab.semanticObserver->promptInputMarked(), 10000);
+    // The loopback server only implements the terminal stream. Simulate a
+    // populated file sidebar without opening an additional SSH connection.
+    auto closedSidebar = std::make_unique<ztermy::sftp::SftpSession>();
+    tab.sftpSession = std::make_unique<ztermy::sftp::SftpSession>();
+    tab.sftpState = QStringLiteral("ready");
+    tab.sftpPath = QStringLiteral("/fixture");
+    const QString path = QStringLiteral("/fixture/file name");
+    QVERIFY(!controller.insertSftpPath(closedSidebar.get(), tab.sftpPath, path));
+    QVERIFY(!controller.insertSftpPath(tab.sftpSession.get(), QStringLiteral("/old-directory"), path));
+    QVERIFY(!controller.insertSftpPath(tab.sftpSession.get(), tab.sftpPath, QStringLiteral("/outside/file")));
+    tab.inputHistoryBuffer = QByteArrayLiteral("open 'unfinished ");
+    QVERIFY(!controller.insertSftpPath(tab.sftpSession.get(), tab.sftpPath, path));
+    tab.inputHistoryBuffer = QByteArrayLiteral("open ");
+    QVERIFY(controller.insertSftpPath(tab.sftpSession.get(), tab.sftpPath, path));
+    QTRY_VERIFY_WITH_TIMEOUT(serverEvents.contains("PASTE_VERIFIED_NO_RETURN"), 10000);
+    tab.ssh->stop();
+    QTRY_VERIFY_WITH_TIMEOUT(server.state() == QProcess::NotRunning, 10000);
+    QVERIFY2(server.exitCode() == 0, server.readAllStandardError().constData());
 }
 
 void AppControllerTests::freezesEndedSessionClock_data()
