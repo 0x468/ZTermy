@@ -129,7 +129,7 @@ bool LocalFileBrowserController::queueMutation(const QString &directory,
         if (self)
             QTimer::singleShot(0, self.data(), [self, directory, reason = std::move(reason)] {
                 self->m_mutationPending = false;
-                if (directory == self->m_path)
+                if (directory == self->m_path && !self->m_busy)
                     self->refresh();
                 else
                     emit self->changed();
@@ -188,32 +188,55 @@ bool LocalFileBrowserController::trashEntries(const QString &directory, const QS
 
 void LocalFileBrowserController::navigate(const QString &pathOrUrl)
 {
-    const QString requested = localPath(pathOrUrl);
-    const QFileInfo info(requested);
-    if (!info.exists() || !info.isDir())
-    {
-        m_error = tr("The local directory is unavailable.");
-        emit changed();
-        return;
-    }
-    m_path = info.absoluteFilePath();
-    refresh();
+    requestListing(QDir::cleanPath(QDir(m_path).absoluteFilePath(localPath(pathOrUrl))));
 }
 
 void LocalFileBrowserController::navigateUp()
 {
-    navigate(QFileInfo(m_path).dir().absolutePath() + QStringLiteral("/.."));
+    navigate(QStringLiteral(".."));
+}
+
+bool LocalFileBrowserController::canGoBack() const noexcept
+{
+    return m_historyIndex > 0;
+}
+
+bool LocalFileBrowserController::canGoForward() const noexcept
+{
+    return m_historyIndex + 1 < m_history.size();
+}
+
+void LocalFileBrowserController::goBack()
+{
+    if (canGoBack())
+        requestListing(m_history.at(m_historyIndex - 1), m_historyIndex - 1);
+}
+
+void LocalFileBrowserController::goForward()
+{
+    if (canGoForward())
+        requestListing(m_history.at(m_historyIndex + 1), m_historyIndex + 1);
+}
+
+void LocalFileBrowserController::goHome()
+{
+    navigate(QDir::homePath());
 }
 
 void LocalFileBrowserController::refresh()
 {
+    requestListing(m_path);
+}
+
+void LocalFileBrowserController::requestListing(QString requested, const qsizetype historyIndex)
+{
     const quint64 generation = ++m_generation;
-    const QString requested = m_path;
+    m_requestedHistoryIndex = historyIndex;
     m_busy = true;
     m_error.clear();
     emit changed();
     const QPointer<LocalFileBrowserController> self(this);
-    m_worker.start([self, generation, requested]() noexcept {
+    m_worker.start([self, generation, requested = std::move(requested)]() noexcept {
         QVariantList entries;
         QString error;
         try
@@ -233,6 +256,7 @@ void LocalFileBrowserController::refresh()
                         QVariantMap{{QStringLiteral("name"), entry.fileName()},
                                     {QStringLiteral("path"), entry.absoluteFilePath()},
                                     {QStringLiteral("directory"), entry.isDir()},
+                                    {QStringLiteral("hidden"), entry.isHidden() || entry.fileName().startsWith(u'.')},
                                     {QStringLiteral("size"), entry.size()},
                                     {QStringLiteral("modifiedUtcMs"), entry.lastModified().toMSecsSinceEpoch()}});
                 }
@@ -353,9 +377,27 @@ void LocalFileBrowserController::applyListing(const quint64 generation, QString 
 {
     if (generation != m_generation)
         return;
-    m_path = std::move(path);
-    m_entries = std::move(entries);
-    m_error = error.isEmpty() ? QString{} : tr("The local directory could not be read.");
+    if (error.isEmpty())
+    {
+        if (m_requestedHistoryIndex >= 0)
+            m_historyIndex = m_requestedHistoryIndex;
+        else if (m_historyIndex < 0 || m_history.at(m_historyIndex) != path)
+        {
+            constexpr qsizetype maximumHistory = 64;
+            while (m_history.size() > m_historyIndex + 1)
+                m_history.removeLast();
+            if (m_history.size() == maximumHistory)
+                m_history.removeFirst();
+            m_history.append(path);
+            m_historyIndex = m_history.size() - 1;
+        }
+        m_path = std::move(path);
+        m_entries = std::move(entries);
+        m_error.clear();
+    }
+    else
+        m_error = error == QStringLiteral("unavailable") ? tr("The local directory is unavailable.")
+                                                         : tr("The local directory could not be read.");
     m_busy = false;
     emit changed();
 }

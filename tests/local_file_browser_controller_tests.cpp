@@ -11,6 +11,7 @@ class LocalFileBrowserControllerTests final : public QObject
 private slots:
     void listsDirectoriesAndFilesWithoutBlocking();
     void reportsUnavailableDirectories();
+    void navigatesOnlyCommittedDirectoriesInEachBrowser();
     void extractsIntoTheOriginFolderWithoutReplacing();
     void editsOnlyDirectChildrenWithoutReplacingExistingFiles();
 };
@@ -24,22 +25,63 @@ void LocalFileBrowserControllerTests::listsDirectoriesAndFilesWithoutBlocking()
     QVERIFY(file.open(QIODevice::WriteOnly));
     QCOMPARE(file.write("ztermy"), qint64{6});
     file.close();
+    QFile dotfile(directory.filePath(QStringLiteral(".hidden")));
+    QVERIFY(dotfile.open(QIODevice::WriteOnly));
+    dotfile.close();
 
     ztermy::workbench::LocalFileBrowserController controller;
     controller.navigate(directory.path());
     QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 2'000);
     QCOMPARE(controller.error(), QString{});
     QCOMPARE(controller.path(), QDir::cleanPath(directory.path()));
-    QCOMPARE(controller.entries().size(), 2);
+    QCOMPARE(controller.entries().size(), 3);
     QCOMPARE(controller.entries().front().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("folder"));
     QVERIFY(controller.entries().front().toMap().value(QStringLiteral("directory")).toBool());
+    QVERIFY(controller.entries().at(1).toMap().value(QStringLiteral("hidden")).toBool());
 }
 
 void LocalFileBrowserControllerTests::reportsUnavailableDirectories()
 {
     ztermy::workbench::LocalFileBrowserController controller;
     controller.navigate(QStringLiteral("Z:/ztermy-path-that-does-not-exist"));
+    QTRY_VERIFY(!controller.busy());
     QVERIFY(!controller.error().isEmpty());
+}
+
+void LocalFileBrowserControllerTests::navigatesOnlyCommittedDirectoriesInEachBrowser()
+{
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    QVERIFY(QDir(fixture.path()).mkpath(QStringLiteral("a")));
+    QVERIFY(QDir(fixture.path()).mkpath(QStringLiteral("b")));
+    const auto a = fixture.filePath(QStringLiteral("a"));
+    const auto b = fixture.filePath(QStringLiteral("b"));
+    using ztermy::workbench::LocalFileBrowserController;
+    LocalFileBrowserController left, right;
+    left.navigate(a);
+    right.navigate(b);
+    QTRY_COMPARE(left.path(), a);
+    QTRY_COMPARE(right.path(), b);
+    left.navigate(QStringLiteral("../b"));
+    QTRY_COMPARE(left.path(), b);
+    QVERIFY(left.canGoBack());
+    left.refresh();
+    QTRY_VERIFY(!left.busy());
+    left.goBack();
+    QTRY_COMPARE(left.path(), a);
+    QVERIFY(left.canGoForward());
+    left.navigate(fixture.filePath(QStringLiteral("missing")));
+    QTRY_VERIFY(!left.busy());
+    QVERIFY(!left.error().isEmpty());
+    QCOMPARE(left.path(), a);
+    QVERIFY(left.canGoForward());
+    left.goForward();
+    QTRY_COMPARE(left.path(), b);
+    QVERIFY(!left.canGoForward());
+    left.navigateUp();
+    QTRY_COMPARE(left.path(), fixture.path());
+    QCOMPARE(right.path(), b);
+    QVERIFY(!right.canGoForward());
 }
 
 void LocalFileBrowserControllerTests::extractsIntoTheOriginFolderWithoutReplacing()
@@ -64,6 +106,7 @@ void LocalFileBrowserControllerTests::extractsIntoTheOriginFolderWithoutReplacin
     LocalFileBrowserController browser;
     QSignalSpy extracted(&browser, &LocalFileBrowserController::archiveFinished);
     browser.navigate(origin);
+    QTRY_COMPARE(browser.path(), origin);
     const auto id = browser.beginExtraction(inputPath, QStringLiteral("unpacked"));
     QVERIFY(id != 0);
     QCOMPARE(browser.beginExtraction(inputPath, QStringLiteral("another")), quint64{0});
@@ -71,7 +114,7 @@ void LocalFileBrowserControllerTests::extractsIntoTheOriginFolderWithoutReplacin
     QTRY_COMPARE(extracted.size(), 1);
     QCOMPARE(extracted.front().at(0).toULongLong(), id);
     QCOMPARE(extracted.takeFirst().at(1).toString(), QString{});
-    QCOMPARE(browser.path(), other);
+    QTRY_COMPARE(browser.path(), other);
     QVERIFY(!QFileInfo::exists(QDir(other).filePath(QStringLiteral("unpacked"))));
     QFile result(QDir(origin).filePath(QStringLiteral("unpacked/dir/note.txt")));
     QVERIFY(result.open(QIODevice::ReadOnly));
@@ -80,6 +123,7 @@ void LocalFileBrowserControllerTests::extractsIntoTheOriginFolderWithoutReplacin
 
     QCOMPARE(browser.beginExtraction(inputPath, QStringLiteral("elsewhere")), quint64{0});
     browser.navigate(origin);
+    QTRY_COMPARE(browser.path(), origin);
     const auto conflict = browser.beginExtraction(inputPath, QStringLiteral("unpacked"));
     QVERIFY(conflict != 0);
     QTRY_COMPARE(extracted.size(), 1);
@@ -139,7 +183,7 @@ void LocalFileBrowserControllerTests::editsOnlyDirectChildrenWithoutReplacingExi
     QTRY_COMPARE(done.size(), 1);
     QCOMPARE(done.front().at(0).toString(), origin);
     QVERIFY(done.front().at(1).toString().isEmpty());
-    QCOMPARE(browser.path(), other);
+    QTRY_COMPARE(browser.path(), other);
     QVERIFY(!browser.createEntry(origin, QStringLiteral("stale.txt"), false));
     QVERIFY(QFile::exists(renamed));
     QVERIFY(!QFile::exists(newFile));

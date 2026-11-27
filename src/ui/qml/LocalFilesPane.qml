@@ -15,11 +15,21 @@ Rectangle {
     property var enqueueClipboardCopy: null
     property string clipboardReadError: ""
     property string mutationError: ""
+    property bool filterVisible: false
+    property string filterText: ""
+    property bool showHidden: false
+    property bool compactRows: false
     readonly property bool canMutate: !!directoryPath && typeof fileBrowser?.createEntry === "function" && !fileBrowser.busy && !fileBrowser.error && !fileBrowser.mutationPending
     property var selection: new Set()
     property string selectionAnchor: ""
     readonly property var selectedPaths: Array.from(selection)
-    readonly property var entries: fileBrowser?.entries ?? []
+    readonly property var entries: {
+        const source = fileBrowser?.entries ?? [];
+        const needle = filterText.trim().toLowerCase();
+        if (showHidden && !needle)
+            return source;
+        return source.filter(entry => (showHidden || !entry.hidden) && (!needle || entry.name.toLowerCase().includes(needle)));
+    }
     readonly property string directoryPath: fileBrowser?.path ?? ""
     signal insertRequested(string path)
     signal uploadRequested(var paths)
@@ -116,6 +126,16 @@ Rectangle {
         return true;
     }
 
+    function toggleFilter() {
+        filterVisible = !filterVisible;
+        if (filterVisible)
+            filterField.forceActiveFocus();
+        else {
+            filterText = "";
+            searchButton.forceActiveFocus();
+        }
+    }
+
     function editLocalName(mode, heading, path, name) {
         nameDialog.owner = fileBrowser;
         nameDialog.origin = directoryPath;
@@ -194,6 +214,27 @@ Rectangle {
             text: qsTranslate("SftpBrowser", "New file")
             enabled: pane.canMutate
             onTriggered: pane.editLocalName("createFile", text, "", "")
+        }
+    }
+
+    AppMenu {
+        id: localViewMenu
+
+        objectName: "sftpWorkspaceLocalViewMenu"
+
+        AppMenuItem {
+            objectName: "sftpLocalShowHidden"
+            text: qsTranslate("SftpBrowser", "Show hidden files")
+            checkable: true
+            checked: pane.showHidden
+            onTriggered: pane.showHidden = !pane.showHidden
+        }
+        AppMenuItem {
+            objectName: "sftpLocalCompactRows"
+            text: qsTranslate("SftpWorkspaceRemotePane", "Compact list")
+            checkable: true
+            checked: pane.compactRows
+            onTriggered: pane.compactRows = !pane.compactRows
         }
     }
 
@@ -287,6 +328,25 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 6
 
+            AppIconButton {
+                objectName: "sftpWorkspaceLocalBack"
+                label: qsTranslate("SftpBrowser", "Previous folder")
+                iconName: "chevron-left"
+                enabled: !pane.fileBrowser.busy && pane.fileBrowser.canGoBack
+                onClicked: pane.fileBrowser.goBack()
+            }
+            AppIconButton {
+                objectName: "sftpWorkspaceLocalForward"
+                label: qsTranslate("SftpBrowser", "Next folder")
+                iconName: "chevron-right"
+                enabled: !pane.fileBrowser.busy && pane.fileBrowser.canGoForward
+                onClicked: pane.fileBrowser.goForward()
+            }
+            AppIconButton {
+                label: qsTranslate("SftpBrowser", "Home folder")
+                iconName: "home"
+                onClicked: pane.fileBrowser.goHome()
+            }
             ActionButton {
                 text: qsTr("Up")
                 iconName: "chevron-up"
@@ -310,12 +370,26 @@ Rectangle {
                     event.accepted = true;
                 }
             }
+        }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
             ActionButton {
                 text: qsTr("Refresh")
                 iconName: "refresh"
                 accessibleName: qsTr("Refresh local directory")
                 onClicked: pane.fileBrowser.refresh()
+            }
+
+            AppIconButton {
+                id: searchButton
+
+                objectName: "sftpWorkspaceLocalSearch"
+                label: qsTranslate("SftpBrowser", "Filter files")
+                iconName: "search"
+                selected: pane.filterVisible
+                onClicked: pane.toggleFilter()
             }
 
             ActionButton {
@@ -339,6 +413,32 @@ Rectangle {
                         pane.uploadRequested(pane.selectedPaths);
                 }
             }
+
+            Item {
+                Layout.fillWidth: true
+            }
+            AppIconButton {
+                id: viewButton
+
+                objectName: "sftpWorkspaceLocalViewOptions"
+                label: qsTranslate("SftpWorkspaceRemotePane", "View options")
+                iconName: "more"
+                onClicked: localViewMenu.popup(viewButton, 0, height)
+            }
+        }
+
+        AppTextField {
+            id: filterField
+
+            objectName: "sftpWorkspaceLocalFilter"
+            Layout.fillWidth: true
+            visible: pane.filterVisible
+            compact: true
+            text: pane.filterText
+            placeholderText: qsTranslate("SftpBrowser", "Filter files")
+            accessibleName: qsTranslate("SftpBrowser", "Filter files")
+            onTextEdited: pane.filterText = text
+            Keys.onEscapePressed: pane.toggleFilter()
         }
 
         StatusMessage {
@@ -378,7 +478,7 @@ Rectangle {
                 required property int index
                 readonly property bool selected: pane.selection.has(modelData.path)
                 width: localFileList.width
-                height: 48
+                height: pane.compactRows ? 34 : 48
                 radius: Theme.radiusSmall
                 color: selected ? Theme.withAlpha(Theme.accent, 0.13) : rowAction.hovered ? Theme.controlHover : Theme.controlBackground
                 border.color: pane.workspacePage?.dropHighlightPath === modelData.path ? Theme.accent : rowAction.visualFocus ? Theme.focus : Theme.border

@@ -25,6 +25,8 @@ class LocalFileBrowserController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool mutationPending READ mutationPending NOTIFY changed)
+    Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY changed)
+    Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY changed)
 
 public:
     explicit LocalFileBrowserController(QObject *parent = nullptr);
@@ -35,12 +37,17 @@ public:
     [[nodiscard]] bool busy() const noexcept;
     [[nodiscard]] QString error() const;
     [[nodiscard]] bool mutationPending() const noexcept;
+    [[nodiscard]] bool canGoBack() const noexcept;
+    [[nodiscard]] bool canGoForward() const noexcept;
     void finishTransferredMove(std::shared_ptr<const sftp::SftpTransferredMoveRequest> request, quint64 id);
     void renameMoveEntries(QStringList paths, QString source, QString target,
                            std::function<void(const sftp::LocalRenameResult &)> completed);
 
     Q_INVOKABLE void navigate(const QString &pathOrUrl);
     Q_INVOKABLE void navigateUp();
+    Q_INVOKABLE void goBack();
+    Q_INVOKABLE void goForward();
+    Q_INVOKABLE void goHome();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPath(const QString &pathOrUrl);
     Q_INVOKABLE bool createEntry(const QString &directory, const QString &name, bool folder);
@@ -59,10 +66,14 @@ private:
     Q_SIGNAL void listingReady(quint64 generation, QString path, QVariantList entries, QString error);
     Q_SIGNAL void extractionReady(quint64 requestId, const QString &reason);
     void applyListing(quint64 generation, QString path, QVariantList entries, const QString &error);
+    void requestListing(QString path, qsizetype historyIndex = -1);
     void finishExtraction(quint64 requestId, const QString &reason);
     bool queueMutation(const QString &directory, std::function<QString(const std::stop_token &)> operation);
 
     QString m_path;
+    QStringList m_history;
+    qsizetype m_historyIndex = -1;
+    qsizetype m_requestedHistoryIndex = -1;
     QVariantList m_entries;
     QString m_error;
     QThreadPool m_worker;

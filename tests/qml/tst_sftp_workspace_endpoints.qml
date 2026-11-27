@@ -47,12 +47,24 @@ TestCase {
         property string path
         property string error: ""
         property bool busy: false
+        property bool canGoBack: false
+        property bool canGoForward: false
+        property string lastNavigation: ""
         property var entries: []
         property string openedPath: ""
         property bool mutationPending: false
         property var lastMutation: null
         signal mutationFinished(string directory, string reason)
 
+        function goBack() {
+            lastNavigation = "back";
+        }
+        function goForward() {
+            lastNavigation = "forward";
+        }
+        function goHome() {
+            lastNavigation = "home";
+        }
         function createEntry(directory, name, folder) {
             lastMutation = { directory, name, folder };
             return true;
@@ -659,6 +671,72 @@ TestCase {
         choose(right, 0);
         compare(terminalB.closeCount, 1);
         backend.sftpTerminalSources = [];
+    }
+
+    function test_localFilterLimitsSelectionWithoutChangingDirectory() {
+        const left = findChild(workspace, "sftpWorkspaceLeftSide").activePage;
+        const pane = findChild(left, "sftpWorkspaceLeftLocalFiles");
+        const list = findChild(pane, "localFileList");
+        const search = findChild(pane, "sftpWorkspaceLocalSearch");
+        const options = findChild(pane, "sftpWorkspaceLocalViewOptions");
+        const menu = findChild(pane, "sftpWorkspaceLocalViewMenu");
+        const directory = left.localBrowser.path;
+        const note = directory + "/Note.txt";
+        const report = directory + "/Report.txt";
+        const hidden = directory + "/.hidden";
+        left.localBrowser.entries = [{ name: "Note.txt", path: note, size: 1 }, { name: "Report.txt", path: report, size: 1 }, { name: ".hidden", path: hidden, size: 1, hidden: true }];
+        try {
+            tryCompare(list, "count", 2);
+            list.forceActiveFocus();
+            keyClick(Qt.Key_A, Qt.ControlModifier);
+            compare(pane.selectedPaths, [note, report]);
+            mouseClick(search);
+            const filter = findChild(pane, "sftpWorkspaceLocalFilter");
+            tryCompare(filter, "activeFocus", true);
+            keyClick(Qt.Key_N);
+            tryCompare(list, "count", 1);
+            compare(pane.selectedPaths, [note]);
+            keyClick(Qt.Key_Escape);
+            tryCompare(list, "count", 2);
+            compare(pane.selectedPaths, [note]);
+            mouseClick(options);
+            tryCompare(menu, "opened", true);
+            findChild(pane, "sftpLocalShowHidden").triggered();
+            tryCompare(list, "count", 3);
+            menu.close();
+            tryCompare(menu, "visible", false);
+            mouseClick(options);
+            tryCompare(menu, "opened", true);
+            findChild(pane, "sftpLocalCompactRows").triggered();
+            verify(pane.compactRows);
+            compare(left.localBrowser.path, directory);
+        } finally {
+            menu.close();
+            pane.filterVisible = false;
+            pane.filterText = "";
+            pane.showHidden = false;
+            pane.compactRows = false;
+            left.localBrowser.entries = [];
+        }
+    }
+
+    function test_localNavigationTargetsOnlyTheOwningPane() {
+        const left = findChild(workspace, "sftpWorkspaceLeftSide").activePage;
+        const right = findChild(workspace, "sftpWorkspaceRightSide").activePage;
+        const back = findChild(left, "sftpWorkspaceLocalBack");
+        const forward = findChild(left, "sftpWorkspaceLocalForward");
+        verify(back && forward);
+        verify(!back.enabled && !forward.enabled);
+        left.localBrowser.canGoBack = true;
+        left.localBrowser.canGoForward = true;
+        mouseClick(back);
+        compare(left.localBrowser.lastNavigation, "back");
+        mouseClick(forward);
+        compare(left.localBrowser.lastNavigation, "forward");
+        compare(right.localBrowser.lastNavigation, "");
+        left.localBrowser.canGoBack = false;
+        left.localBrowser.canGoForward = false;
+        left.localBrowser.lastNavigation = "";
     }
 
     function test_tabsKeepTheirOwnConnectionsAndTrustPrompt() {
