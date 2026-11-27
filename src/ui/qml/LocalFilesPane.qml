@@ -13,6 +13,7 @@ Rectangle {
     property bool canCopyLocally: false
     property bool canDuplicate: false
     property var enqueueClipboardCopy: null
+    property var enqueueExternalFiles: null
     property string clipboardReadError: ""
     property string mutationError: ""
     property bool filterVisible: false
@@ -122,6 +123,11 @@ Rectangle {
 
     function focusPath() {
         return pathBar.focusPath();
+    }
+
+    function importExternalFiles(owner, directory, urls) {
+        const submit = enqueueExternalFiles;
+        return !!submit && submit(owner, directory, urls);
     }
 
     function toggleFilter() {
@@ -295,14 +301,16 @@ Rectangle {
         id: clipboard
 
         objectName: "sftpWorkspaceLocalClipboard"
+        localTarget: true
         transferController: pane.workspacePage?.side?.workspace?.controller ?? null
         session: pane.fileBrowser
         cutSession: null
         localCutEnabled: !!transferController
         directory: pane.directoryPath
-        ready: pane.visible && pane.canDuplicate && !!pane.enqueueClipboardCopy
+        ready: pane.visible && pane.canDuplicate && (!!pane.enqueueClipboardCopy || !!pane.enqueueExternalFiles)
         enqueueCopy: pane.enqueueClipboardCopy
-        enqueueUpload: () => false
+        fileClipboard: SftpFileClipboard {}
+        enqueueUpload: (owner, directory, urls) => pane.importExternalFiles(owner, directory, urls)
         onReadFailed: code => pane.clipboardReadError = clipboard.messageForError(code)
         onDirectoryMoved: pane.fileBrowser.refresh()
     }
@@ -455,11 +463,22 @@ Rectangle {
             }
             Keys.onPressed: event => pane.handleSelectionKey(event)
 
+            SftpUploadDropArea {
+                id: externalFileDrop
+
+                objectName: "sftpWorkspaceLocalExternalDrop"
+                parent: localFileList
+                anchors.fill: parent
+                visible: pane.canDuplicate && !!pane.enqueueExternalFiles
+                resolveDirectory: point => pane.dropDirectoryAt(localFileList.mapToItem(null, point))
+                enqueueUpload: (urls, directory) => pane.importExternalFiles(pane.fileBrowser, directory, urls)
+            }
+
             Rectangle {
                 parent: localFileList
                 anchors.fill: parent
                 z: 1
-                visible: !!pane.directoryPath && pane.workspacePage?.dropHighlightPath === pane.directoryPath
+                visible: !!pane.directoryPath && (pane.workspacePage?.dropHighlightPath === pane.directoryPath || externalFileDrop.hoveredDirectory === pane.directoryPath)
                 color: "transparent"
                 border.color: Theme.accent
             }
@@ -474,7 +493,7 @@ Rectangle {
                 height: pane.compactRows ? 34 : 48
                 radius: Theme.radiusSmall
                 color: selected ? Theme.withAlpha(Theme.accent, 0.13) : rowAction.hovered ? Theme.controlHover : Theme.controlBackground
-                border.color: pane.workspacePage?.dropHighlightPath === modelData.path ? Theme.accent : rowAction.visualFocus ? Theme.focus : Theme.border
+                border.color: pane.workspacePage?.dropHighlightPath === modelData.path || externalFileDrop.hoveredDirectory === modelData.path ? Theme.accent : rowAction.visualFocus ? Theme.focus : Theme.border
 
                 function focusRow(reason) {
                     rowAction.forceActiveFocus(reason);

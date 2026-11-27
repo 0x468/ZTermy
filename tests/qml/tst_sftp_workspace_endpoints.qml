@@ -130,6 +130,7 @@ TestCase {
         property string lastCopyPath: ""
         property var lastBatch: null
         property var lastDuplicate: null
+        property var lastExternal: null
         property int leftLocalCount: 0
         property int rightLocalCount: 0
         function createSftpLocalPane(owner) {
@@ -159,6 +160,10 @@ TestCase {
             lastCopySource = source;
             lastCopyTarget = target;
             lastCopyPath = path;
+            return true;
+        }
+        function enqueueSftpExternalFiles(target, directory, urls) {
+            lastExternal = { target, directory, urls: Array.from(urls) };
             return true;
         }
         function enqueueSftpWorkspaceBatch(source, target, directory, destination, paths) {
@@ -671,6 +676,64 @@ TestCase {
         choose(right, 0);
         compare(terminalB.closeCount, 1);
         backend.sftpTerminalSources = [];
+    }
+
+    function test_localExternalDropAndClipboardCopyKeepTheirTarget() {
+        const left = findChild(workspace, "sftpWorkspaceLeftSide").activePage;
+        const pane = findChild(left, "sftpWorkspaceLeftLocalFiles");
+        const list = findChild(pane, "localFileList");
+        const area = findChild(pane, "sftpWorkspaceLocalExternalDrop");
+        const clipboard = findChild(pane, "sftpWorkspaceLocalClipboard");
+        const directory = left.localBrowser.path;
+        const folder = directory + "/Folder";
+        const url = "file:///C:/fixtures/%E5%A4%96%E9%83%A8%20%23.txt";
+        left.localBrowser.entries = [{ name: "Folder", path: folder, directory: true, size: 0 }];
+        try {
+            tryVerify(() => area.visible && !!list.itemAtIndex(0));
+            const point = list.itemAtIndex(0).mapToItem(area, 24, 20);
+            const drop = {
+                x: point.x,
+                y: point.y,
+                urls: [url],
+                hasUrls: true,
+                supportedActions: Qt.CopyAction | Qt.MoveAction,
+                action: null,
+                accept(action) {
+                    this.action = action;
+                }
+            };
+            area.finishDrop(drop);
+            compare(drop.action, Qt.CopyAction);
+            compare(backend.lastExternal.target, left.localBrowser);
+            compare(backend.lastExternal.directory, folder);
+            compare(backend.lastExternal.urls, [url]);
+            backend.lastExternal = null;
+            verify(clipboard.requestPaste(folder, ""));
+            clipboard.fileClipboard.filesReady([{ label: "外部 #.txt", url }], "");
+            tryCompare(clipboard, "opened", true);
+            compare(clipboard.targetDirectory, folder);
+            left.localBrowser.path = directory + "/different";
+            verify(!clipboard.originAvailable);
+            clipboard.submit();
+            compare(backend.lastExternal, null);
+            clipboard.close();
+            tryCompare(clipboard, "visible", false);
+
+            left.localBrowser.path = directory;
+            verify(clipboard.requestPaste(directory, ""));
+            clipboard.fileClipboard.filesReady([{ label: "外部 #.txt", url }], "");
+            tryCompare(clipboard, "opened", true);
+            clipboard.submit();
+            compare(backend.lastExternal.target, left.localBrowser);
+            compare(backend.lastExternal.directory, directory);
+            compare(backend.lastExternal.urls, [url]);
+        } finally {
+            clipboard.close();
+            tryCompare(clipboard, "visible", false);
+            left.localBrowser.path = directory;
+            left.localBrowser.entries = [];
+            backend.lastExternal = null;
+        }
     }
 
     function test_localFilterLimitsSelectionWithoutChangingDirectory() {

@@ -578,6 +578,29 @@ void SftpSessionTests::workspaceDropUsesTheDragSourceAndDroppedFolder()
     QVERIFY(copied.open(QIODevice::ReadOnly));
     QCOMPARE(copied.readAll(), QByteArrayLiteral("drag"));
     QVERIFY(!QFile::exists(receiver + QStringLiteral("/file.txt")));
+
+    QFile external(origin + QStringLiteral("/外部 #.txt"));
+    QVERIFY(external.open(QIODevice::WriteOnly));
+    QCOMPARE(external.write("explorer copy"), qint64{13});
+    external.close();
+    const auto url = QUrl::fromLocalFile(external.fileName()).toString(QUrl::FullyEncoded);
+    QVERIFY(!controller.enqueueSftpExternalFiles(target, origin, {url}));
+    QVERIFY(!controller.enqueueSftpExternalFiles(target, folder, {url, QStringLiteral("https://example.invalid")}));
+    QVERIFY(controller.enqueueSftpExternalFiles(target, folder, {url}));
+    const auto imported = folder + QStringLiteral("/外部 #.txt");
+    QTRY_VERIFY(QFile::exists(imported));
+    QFile importedFile(imported);
+    QVERIFY(importedFile.open(QIODevice::ReadOnly));
+    QCOMPARE(importedFile.readAll(), QByteArrayLiteral("explorer copy"));
+    importedFile.close();
+    QVERIFY(QFile::exists(external.fileName()));
+    QVERIFY(!QFile::exists(receiver + QStringLiteral("/外部 #.txt")));
+
+    QTRY_VERIFY(!target->busy());
+    const auto duplicateUrl = QUrl::fromLocalFile(imported).toString(QUrl::FullyEncoded);
+    QVERIFY(controller.enqueueSftpExternalFiles(target, folder, {duplicateUrl}));
+    QTRY_COMPARE(QDir(folder).entryList(QDir::Files).size(), 3);
+    QVERIFY(QFile::exists(imported));
 }
 
 void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
@@ -707,11 +730,11 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, local, source.path(), localDrop, {remoteFile}));
     QVERIFY(controller.enqueueSftpWorkspaceBatch(local, &target, localDirectory, remoteDrop, {upload.fileName()}));
     const auto fileUrl = QUrl::fromLocalFile(explorerFile.fileName()).toString(QUrl::FullyEncoded);
-    QVERIFY(!controller.enqueueSftpUploadDrop(&target, QStringLiteral("/outside"), {fileUrl}));
-    QVERIFY(!controller.enqueueSftpUploadDrop(&target, remoteDrop,
-                                              {fileUrl, QStringLiteral("https://example.invalid/file")}));
-    QVERIFY(!controller.enqueueSftpUploadDrop(target.previewSession(), remoteDrop, {fileUrl}));
-    QVERIFY(controller.enqueueSftpUploadDrop(&target, remoteDrop, {fileUrl}));
+    QVERIFY(!controller.enqueueSftpExternalFiles(&target, QStringLiteral("/outside"), {fileUrl}));
+    QVERIFY(!controller.enqueueSftpExternalFiles(&target, remoteDrop,
+                                                 {fileUrl, QStringLiteral("https://example.invalid/file")}));
+    QVERIFY(!controller.enqueueSftpExternalFiles(target.previewSession(), remoteDrop, {fileUrl}));
+    QVERIFY(controller.enqueueSftpExternalFiles(&target, remoteDrop, {fileUrl}));
     QSignalSpy transferred(sourceSession, &ztermy::sftp::SftpSession::transferredMoveFinished);
     const auto remoteMove = ztermy::sftp::SftpSession::nextFileReadRequestId();
     const auto localMove = ztermy::sftp::SftpSession::nextFileReadRequestId();

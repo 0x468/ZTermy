@@ -31,8 +31,8 @@ Rectangle {
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
-    function queueExternalUpload(connection, directory, urls) {
-        const queued = controller.enqueueSftpUploadDrop(connection, directory, urls);
+    function queueExternalFiles(endpoint, directory, urls) {
+        const queued = controller.enqueueSftpExternalFiles(endpoint, directory, urls);
         connectionError = queued ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
         return queued;
     }
@@ -293,6 +293,7 @@ Rectangle {
                 canUpload: endpoint.localReady && page.otherPage?.connection?.status === "Ready"
                 canCopyLocally: endpoint.localReady && (page.otherPage?.localReady ?? false) && endpoint.localBrowser.path !== page.otherPage.localBrowser.path
                 canDuplicate: endpoint.localReady
+                enqueueExternalFiles: (owner, directory, urls) => page.visible && page.side.workspace.queueExternalFiles(owner, directory, urls)
                 enqueueClipboardCopy: (source, from, directory, paths) => page.visible && page.side.workspace.queueClipboardCopy(source, endpoint.localBrowser, from, directory, paths)
                 onUploadRequested: paths => page.queueSelection(paths)
                 onCopyRequested: paths => page.queueSelection(paths)
@@ -316,7 +317,7 @@ Rectangle {
                 connection: endpoint.connection
                 workspacePage: page
                 focusRestoreItem: endpoint.focusItem
-                enqueueExternalUpload: (urls, directory) => page.visible && page.side.workspace.queueExternalUpload(endpoint.connection, directory, urls)
+                enqueueExternalUpload: (urls, directory) => page.visible && page.side.workspace.queueExternalFiles(endpoint.connection, directory, urls)
                 enqueueClipboardCopy: (source, from, directory, paths) => page.visible && page.side.workspace.queueClipboardCopy(source, endpoint.connection, from, directory, paths)
                 canDownload: page.otherPage?.localReady ?? false
                 canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"

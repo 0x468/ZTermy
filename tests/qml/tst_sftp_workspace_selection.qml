@@ -231,7 +231,7 @@ TestCase {
             return true;
         }
 
-        function enqueueSftpUploadDrop(session, directory, urls) {
+        function enqueueSftpExternalFiles(session, directory, urls) {
             return recordUpload(session, directory, urls);
         }
 

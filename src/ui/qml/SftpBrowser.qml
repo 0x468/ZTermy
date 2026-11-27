@@ -871,7 +871,7 @@ Item {
                 visible: browser.controller.activeSftpState === "ready" && !!browser.controller.activeSftpPreviewSession
                 resolveDirectory: point => browser.uploadDirectoryAt(point)
                 enqueueUpload: (urls, directory) => {
-                    const queued = browser.controller.enqueueSftpUploadDrop(browser.controller.activeSftpPreviewSession, directory, urls);
+                    const queued = browser.controller.enqueueSftpExternalFiles(browser.controller.activeSftpPreviewSession, directory, urls);
                     browser.transferQueueRejected = !queued;
                     return queued;
                 }
@@ -1106,7 +1106,7 @@ Item {
         fileClipboard: SftpFileClipboard {
             objectName: "sftpSidebarFileClipboard"
         }
-        enqueueUpload: (owner, target, urls) => browser.controller.enqueueSftpUploadDrop(owner, target, urls)
+        enqueueUpload: (owner, target, urls) => browser.controller.enqueueSftpExternalFiles(owner, target, urls)
         enqueueCopy: (owner, from, target, paths) => owner === session && from === target ? browser.controller.enqueueSftpDuplicate(owner, paths) : browser.controller.enqueueSftpWorkspaceBatch(owner, session, from, target, paths)
         onSessionChanged: browser.clipboardReadError = ""
         onReadFailed: code => browser.clipboardReadError = clipboardUpload.messageForError(code)

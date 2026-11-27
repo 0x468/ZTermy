@@ -10,6 +10,7 @@ Dialog {
     property var session: null
     property var cutSession: session
     property bool localCutEnabled: false
+    property bool localTarget: false
     property var transferController: null
     property var recoveryPaths: []
     property var internalClipboard: SftpInternalClipboard
@@ -189,7 +190,7 @@ Dialog {
     }
 
     anchors.centerIn: Overlay.overlay
-    title: qsTr("Upload clipboard files?")
+    title: localTarget ? qsTr("Copy clipboard files?") : qsTr("Upload clipboard files?")
     width: Math.min(460, (parent ? parent.width : 460) - 24)
     modal: true
     focus: true
@@ -212,7 +213,7 @@ Dialog {
         Label {
             objectName: "sftpClipboardDestination"
             Layout.fillWidth: true
-            text: dialog.ownerLabel ? qsTr("Upload to %1: %2").arg(dialog.ownerLabel).arg(dialog.targetDirectory) : qsTr("Upload to %1").arg(dialog.targetDirectory)
+            text: dialog.localTarget ? qsTr("Copy to %1").arg(dialog.targetDirectory) : dialog.ownerLabel ? qsTr("Upload to %1: %2").arg(dialog.ownerLabel).arg(dialog.targetDirectory) : qsTr("Upload to %1").arg(dialog.targetDirectory)
             textFormat: Text.PlainText
             wrapMode: Text.WrapAnywhere
             color: Theme.text
@@ -240,7 +241,7 @@ Dialog {
         StatusMessage {
             Layout.fillWidth: true
             kind: "error"
-            text: !dialog.originAvailable ? qsTr("The original upload destination is no longer active.") : dialog.enqueueFailed ? qsTr("Could not queue the upload.") : ""
+            text: dialog.localTarget ? (!dialog.originAvailable ? qsTr("The original copy destination is no longer active.") : dialog.enqueueFailed ? qsTr("Could not queue the file copy.") : "") : (!dialog.originAvailable ? qsTr("The original upload destination is no longer active.") : dialog.enqueueFailed ? qsTr("Could not queue the upload.") : "")
         }
 
         RowLayout {
@@ -255,7 +256,7 @@ Dialog {
             }
             ActionButton {
                 objectName: "sftpClipboardUpload"
-                text: qsTr("Upload")
+                text: dialog.localTarget ? qsTr("Copy") : qsTr("Upload")
                 variant: "primary"
                 enabled: dialog.originAvailable
                 onClicked: dialog.submit()
