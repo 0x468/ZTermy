@@ -6,6 +6,7 @@
 #include "application/workbench/RemoteShellHistoryReader.h"
 
 #include "core/security/SensitiveByteArray.h"
+#include "infrastructure/ssh/SshProfileStore.h"
 
 #include <QByteArray>
 #include <QDir>
@@ -257,6 +258,7 @@ private slots:
     void independentPaneMutationsStayInTheCurrentDirectory();
     void independentPaneQueuesModeChangeAndRefreshesItsDirectory();
     void independentPanePresentationSurvivesRefreshWithoutAffectingAnotherPane();
+    void filePlacesStayWithTheBoundHost();
     void previewsBoundedUtf8WithoutConsumingOtherReads();
 };
 
@@ -373,6 +375,54 @@ void SftpSessionTests::independentPanePresentationSurvivesRefreshWithoutAffectin
     QVERIFY(!right.directoryModel()->showHidden());
     QCOMPARE(right.directoryModel()->sortColumn(), QStringLiteral("name"));
     QVERIFY(right.directoryModel()->sortAscending());
+}
+
+void SftpSessionTests::filePlacesStayWithTheBoundHost()
+{
+    using Pane = ztermy::sftp::SftpBrowsePane;
+    QStringList bookmarks;
+    QStringList recent;
+    int recentWrites = 0;
+    const auto read = [&](bool bookmark) {
+        return bookmark ? bookmarks : recent;
+    };
+    const auto write = [&](const QString &path, bool bookmark) {
+        if (bookmark)
+        {
+            if (bookmarks.removeAll(path) == 0)
+                bookmarks.prepend(path);
+        }
+        else
+        {
+            ++recentWrites;
+            recent.removeAll(path);
+            recent.prepend(path);
+        }
+        return true;
+    };
+    const auto factory = fakeFactory(std::make_shared<FakeState>());
+    Pane left(factory);
+    Pane sameHost(factory);
+    Pane unsaved(factory);
+    left.bindPlaces(read, write);
+    sameHost.bindPlaces(read, write);
+    QVERIFY(left.placesAvailable());
+    QVERIFY(!unsaved.placesAvailable());
+    QVERIFY(!left.toggleCurrentBookmark());
+    QVERIFY(left.open(validRequest(), QStringLiteral("/fixture")));
+    QTRY_COMPARE(left.state(), Pane::State::Ready);
+    QCOMPARE(sameHost.recentPaths(), QStringList{QStringLiteral("/fixture")});
+    QCOMPARE(recentWrites, 1);
+    QVERIFY(left.toggleCurrentBookmark());
+    QCOMPARE(sameHost.bookmarkedPaths(), QStringList{QStringLiteral("/fixture")});
+    QVERIFY(unsaved.bookmarkedPaths().isEmpty());
+    QVERIFY(!unsaved.toggleCurrentBookmark());
+    left.navigate(left.path());
+    QTRY_COMPARE(left.state(), Pane::State::Ready);
+    QCOMPARE(recentWrites, 1);
+    left.navigate(QStringLiteral("/fixture/archive"));
+    QTRY_COMPARE(left.state(), Pane::State::Ready);
+    QCOMPARE(sameHost.recentPaths(), (QStringList{QStringLiteral("/fixture/archive"), QStringLiteral("/fixture")}));
 }
 
 void SftpSessionTests::previewsBoundedUtf8WithoutConsumingOtherReads()
@@ -682,7 +732,23 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     const auto fromProvider = provider(fromPort);
     const auto toProvider = provider(toPort);
 
-    ztermy::AppController controller(fixture.filePath(QStringLiteral("hosts.json")));
+    const auto profilesFile = fixture.filePath(QStringLiteral("hosts.json"));
+    const std::vector profiles{
+        ztermy::ssh::SshProfile{.id = "loopback-source",
+                                .name = "Fixture source",
+                                .host = "127.0.0.1",
+                                .port = static_cast<std::uint16_t>(fromPort),
+                                .username = "fixture",
+                                .privateKeyPath = key.toStdString()},
+        ztermy::ssh::SshProfile{.id = "loopback-target",
+                                .name = "Fixture target",
+                                .host = "127.0.0.1",
+                                .port = static_cast<std::uint16_t>(toPort),
+                                .username = "fixture",
+                                .privateKeyPath = key.toStdString()},
+    };
+    QVERIFY(ztermy::ssh::SshProfileStore(profilesFile).save(profiles));
+    ztermy::AppController controller(profilesFile);
     QObject owner;
     const auto localDirectory = fixture.filePath(QStringLiteral("local"));
     const auto localDrop = localDirectory + QStringLiteral("/drop");
@@ -720,6 +786,29 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QCOMPARE(targetTrust.front().at(2).toString(), qEnvironmentVariable("ZTERMY_LOOPBACK_TARGET_FINGERPRINT"));
     target.confirmHostKey(true);
     QTRY_COMPARE(target.state(), Pane::State::Ready);
+
+    auto *savedSource = qobject_cast<Pane *>(controller.openSftpBrowsePane(QStringLiteral("loopback-source"), false));
+    auto *savedTarget = qobject_cast<Pane *>(controller.openSftpBrowsePane(QStringLiteral("loopback-target"), false));
+    QVERIFY(savedSource);
+    QVERIFY(savedTarget);
+    QTRY_COMPARE(savedSource->state(), Pane::State::Ready);
+    QTRY_COMPARE(savedTarget->state(), Pane::State::Ready);
+    QVERIFY(savedSource->placesAvailable());
+    QVERIFY(savedTarget->placesAvailable());
+    const auto savedSourceHome = savedSource->path();
+    const auto savedTargetHome = savedTarget->path();
+    QCOMPARE(savedSource->recentPaths(), QStringList{savedSourceHome});
+    QCOMPARE(savedTarget->recentPaths(), QStringList{savedTargetHome});
+    QVERIFY(savedSource->toggleCurrentBookmark());
+    QCOMPARE(savedSource->bookmarkedPaths(), QStringList{savedSourceHome});
+    QVERIFY(savedTarget->bookmarkedPaths().isEmpty());
+    QVERIFY(savedTarget->toggleCurrentBookmark());
+    QCOMPARE(savedTarget->bookmarkedPaths(), QStringList{savedTargetHome});
+    QVERIFY(savedSource->toggleCurrentBookmark());
+    QVERIFY(savedSource->bookmarkedPaths().isEmpty());
+    QCOMPARE(savedTarget->bookmarkedPaths(), QStringList{savedTargetHome});
+    savedSource->close();
+    savedTarget->close();
 
     auto *sourceSession = qobject_cast<ztermy::sftp::SftpSession *>(source.previewSession());
     QVERIFY(sourceSession);

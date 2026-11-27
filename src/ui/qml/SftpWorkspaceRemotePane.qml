@@ -123,13 +123,18 @@ Item {
         movePopup.close();
         deleteDialog.close();
         viewMenu.close();
+        bookmarksMenu.close();
+        recentMenu.close();
         filterVisible = false;
         rememberAnchor(-1, "");
     }
 
     onVisibleChanged: {
-        if (!visible)
+        if (!visible) {
             movePopup.close();
+            bookmarksMenu.close();
+            recentMenu.close();
+        }
     }
 
     function toggleFilter() {
@@ -209,6 +214,32 @@ Item {
                 enabled: pane.canNavigate
                 onNavigate: value => pane.connection.navigate(value)
                 onEditingCancelled: fileList.forceActiveFocus(Qt.ShortcutFocusReason)
+            }
+            AppIconButton {
+                id: bookmarkButton
+
+                objectName: "sftpWorkspaceBookmark"
+                label: qsTranslate("SftpBrowser", "Manage bookmark for current path")
+                iconName: "bookmark"
+                visible: pane.connection?.placesAvailable ?? false
+                selected: pane.connection?.bookmarkedPaths?.includes(pane.connection.path) ?? false
+                enabled: pane.canNavigate && (pane.status === "Ready" || pane.connection.bookmarkedPaths.length > 0)
+                onClicked: {
+                    if (pane.connection.bookmarkedPaths.length > 0)
+                        bookmarksMenu.popup(bookmarkButton, 0, height);
+                    else
+                        pane.connection.toggleCurrentBookmark();
+                }
+            }
+            AppIconButton {
+                id: recentButton
+
+                objectName: "sftpWorkspaceRecent"
+                label: qsTranslate("SftpBrowser", "Recent paths")
+                iconName: "history"
+                visible: pane.connection?.placesAvailable ?? false
+                enabled: pane.canNavigate && (pane.connection?.recentPaths?.length ?? 0) > 0
+                onClicked: recentMenu.popup(recentButton, 0, height)
             }
         }
 
@@ -510,6 +541,49 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    AppMenu {
+        id: bookmarksMenu
+
+        objectName: "sftpWorkspaceBookmarksMenu"
+
+        AppMenuItem {
+            objectName: "sftpWorkspaceToggleBookmark"
+            enabled: pane.status === "Ready"
+            text: bookmarkButton.selected ? qsTranslate("SftpBrowser", "Remove bookmark") : qsTranslate("SftpBrowser", "Bookmark this path")
+            onTriggered: pane.connection.toggleCurrentBookmark()
+        }
+        AppMenuSeparator {}
+        Instantiator {
+            model: pane.connection?.bookmarkedPaths ?? []
+            delegate: AppMenuItem {
+                required property string modelData
+                text: modelData
+                Accessible.name: qsTranslate("SftpBrowser", "Open bookmarked remote path %1").arg(modelData)
+                onTriggered: pane.connection.navigate(modelData)
+            }
+            onObjectAdded: (index, item) => bookmarksMenu.insertItem(index + 2, item)
+            onObjectRemoved: (index, item) => bookmarksMenu.removeItem(item)
+        }
+    }
+
+    AppMenu {
+        id: recentMenu
+
+        objectName: "sftpWorkspaceRecentMenu"
+
+        Instantiator {
+            model: pane.connection?.recentPaths ?? []
+            delegate: AppMenuItem {
+                required property string modelData
+                text: modelData
+                Accessible.name: qsTranslate("SftpBrowser", "Open recent remote path %1").arg(modelData)
+                onTriggered: pane.connection.navigate(modelData)
+            }
+            onObjectAdded: (index, item) => recentMenu.insertItem(index, item)
+            onObjectRemoved: (index, item) => recentMenu.removeItem(item)
         }
     }
 

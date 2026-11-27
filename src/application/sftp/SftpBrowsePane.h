@@ -3,6 +3,8 @@
 #include "application/sftp/SftpDirectoryModel.h"
 #include "application/sftp/TransferManager.h"
 
+#include <functional>
+
 namespace ztermy::sftp
 {
 
@@ -19,6 +21,9 @@ class SftpBrowsePane final : public QObject
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(bool mutationPending READ mutationPending NOTIFY changed)
     Q_PROPERTY(bool mutationFailed READ mutationFailed NOTIFY changed)
+    Q_PROPERTY(bool placesAvailable READ placesAvailable CONSTANT)
+    Q_PROPERTY(QStringList bookmarkedPaths READ bookmarkedPaths NOTIFY placesChanged)
+    Q_PROPERTY(QStringList recentPaths READ recentPaths NOTIFY placesChanged)
 
 public:
     struct TransferEndpoint final
@@ -53,8 +58,14 @@ public:
     [[nodiscard]] bool mutationFailed() const noexcept;
     void bindTransferEndpoint(TransferEndpoint endpoint);
     [[nodiscard]] const TransferEndpoint &transferEndpoint() const noexcept;
+    void bindPlaces(std::function<QStringList(bool bookmarks)> read,
+                    std::function<bool(const QString &path, bool toggleBookmark)> write);
+    [[nodiscard]] bool placesAvailable() const noexcept;
+    [[nodiscard]] QStringList bookmarkedPaths() const;
+    [[nodiscard]] QStringList recentPaths() const;
 
     Q_INVOKABLE void navigate(const QString &path);
+    Q_INVOKABLE bool toggleCurrentBookmark();
     Q_INVOKABLE bool createEntry(const QString &name, bool directory);
     Q_INVOKABLE bool renameEntry(const QString &path, const QString &newName);
     Q_INVOKABLE bool removeEntry(const QString &path, bool directory);
@@ -69,6 +80,7 @@ public:
 
 signals:
     void changed();
+    void placesChanged();
     void finished();
     void hostKeyConfirmationRequired(const QString &endpoint, const QString &algorithm, const QString &fingerprint);
     void hostKeyChanged(const QString &endpoint, const QString &algorithm, const QString &fingerprint);
@@ -82,6 +94,8 @@ private:
     SftpDirectoryModel m_model;
     SftpSession m_session;
     TransferEndpoint m_transferEndpoint;
+    std::function<QStringList(bool)> m_readPlaces;
+    std::function<bool(const QString &, bool)> m_writePlace;
     QString m_initialPath;
     QString m_homePath;
     QString m_path;

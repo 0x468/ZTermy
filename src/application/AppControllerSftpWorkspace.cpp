@@ -118,6 +118,98 @@ QObject *AppController::createSftpLocalPane(QObject *owner)
     return owner ? new workbench::LocalFileBrowserController(owner) : nullptr;
 }
 
+QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool fromTerminal)
+{
+    if (m_shutdownStarted)
+        return nullptr;
+    setCredentialOperationError({});
+    QString initialPath;
+    QString profileId = sourceId;
+    QString filenameEncoding = QStringLiteral("utf-8");
+    sftp::TransferRequestProvider provider;
+    std::optional<ssh::SshConnectionRequest> request;
+    if (fromTerminal)
+    {
+        const TerminalTab *tab = findTab(sourceId);
+        if (tab == nullptr || tab->kind != TerminalTabKind::Ssh || !tab->running)
+            return nullptr;
+        provider = terminalTransferRequestProvider(*tab);
+        auto resolved = provider();
+        if (!resolved)
+        {
+            setCredentialOperationError(
+                resolved.error() == sftp::TransferCredentialError::Locked
+                    ? tr("Unlock the credential vault to browse remote files.")
+                    : tr("This SSH session needs a saved credential before remote files can be opened."));
+            return nullptr;
+        }
+        request = std::move(*resolved);
+        if (tab->sftpHasListing)
+            initialPath = tab->sftpPath;
+        profileId = tab->sourceProfileId;
+        filenameEncoding = tab->sftpFilenameEncoding;
+    }
+    else
+    {
+        const auto profile = std::ranges::find(m_profiles, utf8String(sourceId), &ssh::SshProfile::id);
+        if (profile == m_profiles.end())
+            return nullptr;
+        request = connectionRequestForProfile(*profile);
+        if (!request)
+            return nullptr;
+        provider = transferRequestProvider(profileId);
+    }
+
+    auto pane = std::make_unique<sftp::SftpBrowsePane>(sftp::SftpClientFactory{}, this);
+    pane->bindTransferEndpoint(
+        {.profileId = profileId, .requestProvider = std::move(provider), .filenameEncoding = filenameEncoding});
+    if (!profileId.isEmpty())
+    {
+        pane->bindPlaces(
+            [this, profileId](const bool bookmarks) {
+                const auto *state = workbench::findProfileWorkspaceState(m_workspaceState, utf8String(profileId));
+                QStringList result;
+                if (state)
+                {
+                    const auto &paths = bookmarks ? state->bookmarkedRemotePaths : state->recentRemotePaths;
+                    result.reserve(static_cast<qsizetype>(paths.size()));
+                    for (const auto &path : paths)
+                        result.push_back(QString::fromStdString(path));
+                }
+                return result;
+            },
+            [this, profileId](const QString &path, const bool bookmark) {
+                const auto key = utf8String(profileId);
+                if (std::ranges::find(m_profiles, key, &ssh::SshProfile::id) == m_profiles.end())
+                    return false;
+                const auto value = utf8String(path);
+                const auto *saved = workbench::findProfileWorkspaceState(m_workspaceState, key);
+                if (!bookmark && saved && !saved->recentRemotePaths.empty()
+                    && saved->recentRemotePaths.front() == value)
+                    return true;
+                auto candidate = m_workspaceState;
+                auto &state = workbench::ensureProfileWorkspaceState(candidate, key);
+                if (bookmark)
+                    (void)workbench::toggleBookmarkedRemotePath(state, value);
+                else
+                    workbench::recordRecentRemotePath(state, value);
+                if (!saveWorkspaceStateCandidate(candidate))
+                    return false;
+                m_workspaceState = std::move(candidate);
+                emit sftpChanged();
+                return true;
+            });
+        QObject::connect(this, &AppController::sftpChanged, pane.get(), &sftp::SftpBrowsePane::placesChanged);
+    }
+    QObject::connect(pane.get(), &sftp::SftpBrowsePane::finished, pane.get(), [owner = pane.get()] {
+        if (owner->state() == sftp::SftpBrowsePane::State::Closed)
+            owner->deleteLater();
+    });
+    if (!pane->open(std::move(*request), initialPath))
+        return nullptr;
+    return pane.release();
+}
+
 bool AppController::copySftpPaths(const QStringList &paths, const bool local)
 {
     if (paths.isEmpty() || paths.contains(QString{}) || !QGuiApplication::clipboard())

@@ -26,10 +26,13 @@ SftpBrowsePane::SftpBrowsePane(SftpClientFactory factory, QObject *parent)
             [this](quint64, const quint64 generation, const QString &path, const DirectoryListingPtr &entries) {
                 if (generation != m_generation)
                     return;
+                const bool visited = m_path != path;
                 m_path = path;
                 m_model.setEntries(entries, path);
                 m_model.acceptDirectoryVisit(path);
                 setState(State::Ready);
+                if (visited && m_writePlace)
+                    (void)m_writePlace(path, false);
             });
     connect(&m_session, &SftpSession::operationFailed, this,
             [this](const quint64 request, const SftpOperationKind operation) {
@@ -125,6 +128,33 @@ void SftpBrowsePane::bindTransferEndpoint(TransferEndpoint endpoint)
 const SftpBrowsePane::TransferEndpoint &SftpBrowsePane::transferEndpoint() const noexcept
 {
     return m_transferEndpoint;
+}
+
+void SftpBrowsePane::bindPlaces(std::function<QStringList(bool)> read, std::function<bool(const QString &, bool)> write)
+{
+    Q_ASSERT(m_state == State::Idle);
+    m_readPlaces = std::move(read);
+    m_writePlace = std::move(write);
+}
+
+bool SftpBrowsePane::placesAvailable() const noexcept
+{
+    return static_cast<bool>(m_readPlaces);
+}
+
+QStringList SftpBrowsePane::bookmarkedPaths() const
+{
+    return m_readPlaces ? m_readPlaces(true) : QStringList{};
+}
+
+QStringList SftpBrowsePane::recentPaths() const
+{
+    return m_readPlaces ? m_readPlaces(false) : QStringList{};
+}
+
+bool SftpBrowsePane::toggleCurrentBookmark()
+{
+    return m_state == State::Ready && !m_path.isEmpty() && m_writePlace && m_writePlace(m_path, true);
 }
 
 void SftpBrowsePane::navigate(const QString &path)

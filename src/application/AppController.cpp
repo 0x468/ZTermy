@@ -9195,60 +9195,6 @@ bool AppController::connectHostProfile(const QString &id, const QString &secret,
     return startSshConnection(std::move(*request), id);
 }
 
-QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool fromTerminal)
-{
-    if (m_shutdownStarted)
-        return nullptr;
-    setCredentialOperationError({});
-    QString initialPath;
-    QString profileId = sourceId;
-    QString filenameEncoding = QStringLiteral("utf-8");
-    sftp::TransferRequestProvider provider;
-    std::optional<ssh::SshConnectionRequest> request;
-    if (fromTerminal)
-    {
-        const TerminalTab *tab = findTab(sourceId);
-        if (tab == nullptr || tab->kind != TerminalTabKind::Ssh || !tab->running)
-            return nullptr;
-        provider = terminalTransferRequestProvider(*tab);
-        auto resolved = provider();
-        if (!resolved)
-        {
-            setCredentialOperationError(
-                resolved.error() == sftp::TransferCredentialError::Locked
-                    ? tr("Unlock the credential vault to browse remote files.")
-                    : tr("This SSH session needs a saved credential before remote files can be opened."));
-            return nullptr;
-        }
-        request = std::move(*resolved);
-        if (tab->sftpHasListing)
-            initialPath = tab->sftpPath;
-        profileId = tab->sourceProfileId;
-        filenameEncoding = tab->sftpFilenameEncoding;
-    }
-    else
-    {
-        const auto profile = std::ranges::find(m_profiles, utf8String(sourceId), &ssh::SshProfile::id);
-        if (profile == m_profiles.end())
-            return nullptr;
-        request = connectionRequestForProfile(*profile);
-        if (!request)
-            return nullptr;
-        provider = transferRequestProvider(profileId);
-    }
-
-    auto pane = std::make_unique<sftp::SftpBrowsePane>(sftp::SftpClientFactory{}, this);
-    pane->bindTransferEndpoint(
-        {.profileId = profileId, .requestProvider = std::move(provider), .filenameEncoding = filenameEncoding});
-    QObject::connect(pane.get(), &sftp::SftpBrowsePane::finished, pane.get(), [owner = pane.get()] {
-        if (owner->state() == sftp::SftpBrowsePane::State::Closed)
-            owner->deleteLater();
-    });
-    if (!pane->open(std::move(*request), initialPath))
-        return nullptr;
-    return pane.release();
-}
-
 QVariantMap AppController::parseQuickConnectTarget(const QString &target) const
 {
     const auto parsed = ssh::parseSshTarget(utf8String(target));

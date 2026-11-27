@@ -124,10 +124,22 @@ TestCase {
         property string homePath: "/fixture"
         property bool mutationFailed: false
         property bool mutationPending: false
+        property bool placesAvailable: false
+        property var bookmarkedPaths: []
+        property var recentPaths: []
+        property string lastNavigation: ""
         property var lastMove: null
         property var lastRemoval: null
         signal hostKeyConfirmationRequired(string endpoint, string algorithm, string fingerprint)
         signal hostKeyChanged(string endpoint, string algorithm, string fingerprint)
+
+        function toggleCurrentBookmark() {
+            bookmarkedPaths = bookmarkedPaths.includes(path) ? [] : [path];
+        }
+
+        function navigate(target) {
+            lastNavigation = target;
+        }
 
         function moveEntriesToParent(paths, anchor) {
             lastMove = {
@@ -320,6 +332,40 @@ TestCase {
                 this.accepted = action === Qt.CopyAction;
             }
         };
+    }
+
+    function test_savedEndpointPlaces() {
+        const bookmark = findChild(remote, "sftpWorkspaceBookmark");
+        const recent = findChild(remote, "sftpWorkspaceRecent");
+        const bookmarksMenu = findChild(remote, "sftpWorkspaceBookmarksMenu");
+        const recentMenu = findChild(remote, "sftpWorkspaceRecentMenu");
+        verify(!bookmark.visible);
+        verify(!recent.visible);
+        mockConnection.placesAvailable = true;
+        mockConnection.recentPaths = ["/fixture/archive"];
+        try {
+            tryVerify(() => bookmark.visible && bookmark.enabled && bookmark.x > 0 && recent.x > bookmark.x);
+            mouseClick(bookmark, bookmark.width / 2, bookmark.height / 2, Qt.LeftButton);
+            compare(mockConnection.bookmarkedPaths, ["/fixture"]);
+            mouseClick(bookmark, bookmark.width / 2, bookmark.height / 2, Qt.LeftButton);
+            tryCompare(bookmarksMenu, "opened", true);
+            compare(bookmarksMenu.itemAt(2).text, "/fixture");
+            findChild(remote, "sftpWorkspaceToggleBookmark").triggered();
+            compare(mockConnection.bookmarkedPaths, []);
+            bookmarksMenu.close();
+            tryCompare(bookmarksMenu, "visible", false);
+            mouseClick(recent, recent.width / 2, recent.height / 2, Qt.LeftButton);
+            tryCompare(recentMenu, "opened", true);
+            recentMenu.itemAt(0).triggered();
+            compare(mockConnection.lastNavigation, "/fixture/archive");
+        } finally {
+            bookmarksMenu.close();
+            recentMenu.close();
+            mockConnection.placesAvailable = false;
+            mockConnection.bookmarkedPaths = [];
+            mockConnection.recentPaths = [];
+            tryCompare(recentMenu, "visible", false);
+        }
     }
 
     function test_contextCopyPathsDoesNotEnqueueAFileTransfer() {
