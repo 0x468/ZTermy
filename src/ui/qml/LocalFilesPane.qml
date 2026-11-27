@@ -42,12 +42,23 @@ Rectangle {
         return orderedEntries.filter(entry => (showHidden || !entry.hidden) && (!needle || entry.name.toLowerCase().includes(needle)));
     }
     readonly property string directoryPath: fileBrowser?.path ?? ""
+    readonly property var places: fileBrowser?.places ?? null
     signal insertRequested(string path)
     signal uploadRequested(var paths)
     signal copyRequested(var paths)
     signal copyPathTextRequested(var paths)
     signal duplicateRequested(var paths)
 
+    onPlacesChanged: {
+        bookmarksMenu.close();
+        recentMenu.close();
+    }
+    onVisibleChanged: {
+        if (!visible) {
+            bookmarksMenu.close();
+            recentMenu.close();
+        }
+    }
     onDirectoryPathChanged: {
         selection = new Set();
         selectionAnchor = "";
@@ -437,6 +448,46 @@ Rectangle {
         onDirectoryMoved: pane.fileBrowser.refresh()
     }
 
+    AppMenu {
+        id: bookmarksMenu
+
+        objectName: "sftpWorkspaceLocalBookmarksMenu"
+
+        AppMenuItem {
+            text: bookmarkButton.selected ? qsTranslate("SftpBrowser", "Remove bookmark") : qsTranslate("SftpBrowser", "Bookmark this path")
+            enabled: pane.directoryPath.length > 0 && !pane.fileBrowser.busy && !pane.fileBrowser.error
+            onTriggered: pane.fileBrowser.toggleCurrentBookmark()
+        }
+        AppMenuSeparator {}
+        Instantiator {
+            model: pane.places?.bookmarkedPaths ?? []
+            delegate: AppMenuItem {
+                required property string modelData
+                text: modelData
+                onTriggered: pane.fileBrowser.navigate(modelData)
+            }
+            onObjectAdded: (index, item) => bookmarksMenu.insertItem(index + 2, item)
+            onObjectRemoved: (index, item) => bookmarksMenu.removeItem(item)
+        }
+    }
+
+    AppMenu {
+        id: recentMenu
+
+        objectName: "sftpWorkspaceLocalRecentMenu"
+
+        Instantiator {
+            model: pane.places?.recentPaths ?? []
+            delegate: AppMenuItem {
+                required property string modelData
+                text: modelData
+                onTriggered: pane.fileBrowser.navigate(modelData)
+            }
+            onObjectAdded: (index, item) => recentMenu.insertItem(index, item)
+            onObjectRemoved: (index, item) => recentMenu.removeItem(item)
+        }
+    }
+
     SftpArchiveDialog {
         id: localArchiveDialog
 
@@ -513,6 +564,33 @@ Rectangle {
                 iconName: "search"
                 selected: pane.filterVisible
                 onClicked: pane.toggleFilter()
+            }
+
+            AppIconButton {
+                id: bookmarkButton
+
+                objectName: "sftpWorkspaceLocalBookmark"
+                label: qsTranslate("SftpBrowser", "Manage bookmark for current path")
+                iconName: "bookmark"
+                visible: !!pane.places
+                selected: pane.places?.bookmarkedPaths.includes(pane.directoryPath) ?? false
+                enabled: !pane.fileBrowser.busy && ((pane.places?.bookmarkedPaths.length ?? 0) > 0 || (pane.directoryPath.length > 0 && !pane.fileBrowser.error))
+                onClicked: {
+                    if (pane.places.bookmarkedPaths.length > 0)
+                        bookmarksMenu.popup(bookmarkButton, 0, height);
+                    else
+                        pane.fileBrowser.toggleCurrentBookmark();
+                }
+            }
+            AppIconButton {
+                id: recentButton
+
+                objectName: "sftpWorkspaceLocalRecent"
+                label: qsTranslate("SftpBrowser", "Recent paths")
+                iconName: "history"
+                visible: !!pane.places
+                enabled: !pane.fileBrowser.busy && (pane.places?.recentPaths.length ?? 0) > 0
+                onClicked: recentMenu.popup(recentButton, 0, height)
             }
 
             ActionButton {

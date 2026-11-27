@@ -18,12 +18,28 @@ TestCase {
         property bool busy: false
         property bool canGoBack: false
         property bool canGoForward: false
+        property var places: null
+        property string lastNavigation: ""
         property var entries: [
             { name: "folder", path: "C:/test/folder", directory: true, size: 0, modifiedUtcMs: 1672531200000 },
             { name: "a.log", path: "C:/test/a.log", directory: false, size: 32, modifiedUtcMs: 1704067200000 },
             { name: "b.txt", path: "C:/test/b.txt", directory: false, size: 4, modifiedUtcMs: 1735689600000 },
             { name: "z.zip", path: "C:/test/z.zip", directory: false, size: 12, modifiedUtcMs: 1672531200000 }
         ]
+
+        function navigate(target) {
+            lastNavigation = target;
+        }
+
+        function toggleCurrentBookmark() {
+            places.bookmarkedPaths = places.bookmarkedPaths.includes(path) ? [] : [path];
+        }
+    }
+
+    QtObject {
+        id: localPlaces
+        property var bookmarkedPaths: []
+        property var recentPaths: ["C:/test/previous"]
     }
 
     LocalFilesPane {
@@ -45,6 +61,38 @@ TestCase {
 
     function names() {
         return pane.entries.map(entry => entry.name);
+    }
+
+    function test_localBookmarksAndRecentsAreAccessibleInNarrowPane() {
+        pane.width = 360;
+        const bookmark = findChild(pane, "sftpWorkspaceLocalBookmark");
+        const recent = findChild(pane, "sftpWorkspaceLocalRecent");
+        const bookmarksMenu = findChild(pane, "sftpWorkspaceLocalBookmarksMenu");
+        const recentMenu = findChild(pane, "sftpWorkspaceLocalRecentMenu");
+        verify(!bookmark.visible);
+        browser.places = localPlaces;
+        try {
+            tryVerify(() => bookmark.visible && bookmark.enabled && bookmark.x > 0 && recent.x > bookmark.x && recent.mapToItem(pane, recent.width, 0).x <= pane.width);
+            mouseClick(bookmark);
+            compare(localPlaces.bookmarkedPaths, ["C:/test"]);
+            mouseClick(bookmark);
+            tryCompare(bookmarksMenu, "opened", true);
+            compare(bookmarksMenu.itemAt(2).text, "C:/test");
+            bookmarksMenu.itemAt(0).triggered();
+            compare(localPlaces.bookmarkedPaths, []);
+            bookmarksMenu.close();
+            tryCompare(bookmarksMenu, "visible", false);
+            mouseClick(recent);
+            tryCompare(recentMenu, "opened", true);
+            recentMenu.itemAt(0).triggered();
+            compare(browser.lastNavigation, "C:/test/previous");
+        } finally {
+            localPlaces.bookmarkedPaths = [];
+            browser.places = null;
+            bookmarksMenu.close();
+            recentMenu.close();
+            tryCompare(recentMenu, "visible", false);
+        }
     }
 
     function test_wideHeadersSortWithoutMovingTheSelectionAnchor() {

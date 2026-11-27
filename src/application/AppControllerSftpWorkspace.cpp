@@ -115,7 +115,17 @@ QVariantList AppController::sftpTerminalSources() const
 
 QObject *AppController::createSftpLocalPane(QObject *owner)
 {
-    return owner ? new workbench::LocalFileBrowserController(owner) : nullptr;
+    if (owner == nullptr)
+        return nullptr;
+    auto *places = findChild<workbench::LocalDirectoryPlaces *>(Qt::FindDirectChildrenOnly);
+    if (places == nullptr)
+    {
+        const auto directory = QFileInfo(m_settingsStore.filePath()).dir();
+        places = new workbench::LocalDirectoryPlaces(directory.filePath(QStringLiteral("local_sftp_places.ini")), this);
+    }
+    auto *pane = new workbench::LocalFileBrowserController(owner);
+    pane->bindPlaces(places);
+    return pane;
 }
 
 QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool fromTerminal)

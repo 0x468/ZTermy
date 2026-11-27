@@ -63,6 +63,44 @@ QString extractionReason(const ztermy::sftp::ExtractError error)
 namespace ztermy::workbench
 {
 
+LocalDirectoryPlaces::LocalDirectoryPlaces(const QString &settingsPath, QObject *parent)
+    : QObject(parent), m_settings(settingsPath, QSettings::IniFormat)
+{
+}
+
+QStringList LocalDirectoryPlaces::bookmarkedPaths() const
+{
+    return m_settings.value(QStringLiteral("bookmarks")).toStringList();
+}
+
+QStringList LocalDirectoryPlaces::recentPaths() const
+{
+    return m_settings.value(QStringLiteral("recent")).toStringList();
+}
+
+void LocalDirectoryPlaces::toggleBookmark(const QString &path)
+{
+    auto paths = bookmarkedPaths();
+    if (paths.removeAll(path) == 0)
+        paths.prepend(path);
+    m_settings.setValue(QStringLiteral("bookmarks"), paths);
+    emit changed();
+}
+
+void LocalDirectoryPlaces::recordVisit(const QString &path)
+{
+    auto paths = recentPaths();
+    if (!paths.isEmpty() && paths.front() == path)
+        return;
+    paths.removeAll(path);
+    paths.prepend(path);
+    constexpr qsizetype maximumRecentPaths = 12;
+    if (paths.size() > maximumRecentPaths)
+        paths.resize(maximumRecentPaths);
+    m_settings.setValue(QStringLiteral("recent"), paths);
+    emit changed();
+}
+
 LocalFileBrowserController::LocalFileBrowserController(QObject *parent) : QObject(parent), m_path(QDir::homePath())
 {
     m_worker.setMaxThreadCount(1);
@@ -85,6 +123,22 @@ LocalFileBrowserController::~LocalFileBrowserController()
 QString LocalFileBrowserController::path() const
 {
     return m_path;
+}
+
+LocalDirectoryPlaces *LocalFileBrowserController::places() const noexcept
+{
+    return m_places.data();
+}
+
+void LocalFileBrowserController::bindPlaces(LocalDirectoryPlaces *places)
+{
+    m_places = places;
+}
+
+void LocalFileBrowserController::toggleCurrentBookmark()
+{
+    if (m_places && !m_busy && m_error.isEmpty())
+        m_places->toggleBookmark(m_path);
 }
 
 QVariantList LocalFileBrowserController::entries() const
@@ -379,6 +433,7 @@ void LocalFileBrowserController::applyListing(const quint64 generation, QString 
         return;
     if (error.isEmpty())
     {
+        const bool visited = m_path != path;
         if (m_requestedHistoryIndex >= 0)
             m_historyIndex = m_requestedHistoryIndex;
         else if (m_historyIndex < 0 || m_history.at(m_historyIndex) != path)
@@ -394,6 +449,8 @@ void LocalFileBrowserController::applyListing(const quint64 generation, QString 
         m_path = std::move(path);
         m_entries = std::move(entries);
         m_error.clear();
+        if (visited && m_places)
+            m_places->recordVisit(m_path);
     }
     else
         m_error = error == QStringLiteral("unavailable") ? tr("The local directory is unavailable.")

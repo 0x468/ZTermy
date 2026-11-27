@@ -3386,7 +3386,7 @@ if(BUILD_TESTING)
         tests/local_file_browser_controller_tests.cpp
     )
     target_compile_features(ztermy_local_file_browser_controller_tests PRIVATE cxx_std_23)
-    target_link_libraries(ztermy_local_file_browser_controller_tests PRIVATE ztermy_application_controller Qt6::Test)
+    target_link_libraries(ztermy_local_file_browser_controller_tests PRIVATE ztermy_application_controller Qt6::Network Qt6::Test)
     if(MSVC)
         target_compile_options(ztermy_local_file_browser_controller_tests PRIVATE /W4 /permissive- /utf-8)
     endif()

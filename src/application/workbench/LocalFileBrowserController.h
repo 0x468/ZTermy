@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
+#include <QSettings>
 #include <QStringList>
 #include <QThreadPool>
 #include <QVariantList>
@@ -17,6 +19,26 @@ struct LocalRenameResult;
 namespace ztermy::workbench
 {
 
+class LocalDirectoryPlaces final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QStringList bookmarkedPaths READ bookmarkedPaths NOTIFY changed)
+    Q_PROPERTY(QStringList recentPaths READ recentPaths NOTIFY changed)
+
+public:
+    explicit LocalDirectoryPlaces(const QString &settingsPath, QObject *parent = nullptr);
+    [[nodiscard]] QStringList bookmarkedPaths() const;
+    [[nodiscard]] QStringList recentPaths() const;
+    void toggleBookmark(const QString &path);
+    void recordVisit(const QString &path);
+
+signals:
+    void changed();
+
+private:
+    QSettings m_settings;
+};
+
 class LocalFileBrowserController final : public QObject
 {
     Q_OBJECT
@@ -27,6 +49,7 @@ class LocalFileBrowserController final : public QObject
     Q_PROPERTY(bool mutationPending READ mutationPending NOTIFY changed)
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY changed)
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY changed)
+    Q_PROPERTY(ztermy::workbench::LocalDirectoryPlaces *places READ places CONSTANT)
 
 public:
     explicit LocalFileBrowserController(QObject *parent = nullptr);
@@ -39,6 +62,8 @@ public:
     [[nodiscard]] bool mutationPending() const noexcept;
     [[nodiscard]] bool canGoBack() const noexcept;
     [[nodiscard]] bool canGoForward() const noexcept;
+    [[nodiscard]] LocalDirectoryPlaces *places() const noexcept;
+    void bindPlaces(LocalDirectoryPlaces *places);
     void finishTransferredMove(std::shared_ptr<const sftp::SftpTransferredMoveRequest> request, quint64 id);
     void renameMoveEntries(QStringList paths, QString source, QString target,
                            std::function<void(const sftp::LocalRenameResult &)> completed);
@@ -49,6 +74,7 @@ public:
     Q_INVOKABLE void goForward();
     Q_INVOKABLE void goHome();
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void toggleCurrentBookmark();
     Q_INVOKABLE bool openPath(const QString &pathOrUrl);
     Q_INVOKABLE bool createEntry(const QString &directory, const QString &name, bool folder);
     Q_INVOKABLE bool renameEntry(const QString &directory, const QString &path, const QString &name);
@@ -71,6 +97,7 @@ private:
     bool queueMutation(const QString &directory, std::function<QString(const std::stop_token &)> operation);
 
     QString m_path;
+    QPointer<LocalDirectoryPlaces> m_places;
     QStringList m_history;
     qsizetype m_historyIndex = -1;
     qsizetype m_requestedHistoryIndex = -1;

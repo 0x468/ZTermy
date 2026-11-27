@@ -1,3 +1,4 @@
+#include "application/AppController.h"
 #include "application/workbench/LocalFileBrowserController.h"
 
 #include <QFile>
@@ -12,6 +13,7 @@ private slots:
     void listsDirectoriesAndFilesWithoutBlocking();
     void reportsUnavailableDirectories();
     void navigatesOnlyCommittedDirectoriesInEachBrowser();
+    void sharesLocalPlacesAndKeepsThemAcrossControllers();
     void extractsIntoTheOriginFolderWithoutReplacing();
     void editsOnlyDirectChildrenWithoutReplacingExistingFiles();
 };
@@ -82,6 +84,53 @@ void LocalFileBrowserControllerTests::navigatesOnlyCommittedDirectoriesInEachBro
     QTRY_COMPARE(left.path(), fixture.path());
     QCOMPARE(right.path(), b);
     QVERIFY(!right.canGoForward());
+}
+
+void LocalFileBrowserControllerTests::sharesLocalPlacesAndKeepsThemAcrossControllers()
+{
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto first = fixture.filePath(QStringLiteral("常用目录"));
+    const auto second = fixture.filePath(QStringLiteral("directory two"));
+    QVERIFY(QDir().mkpath(first));
+    QVERIFY(QDir().mkpath(second));
+    const auto profiles = fixture.filePath(QStringLiteral("hosts.json"));
+    using ztermy::workbench::LocalFileBrowserController;
+    {
+        ztermy::AppController app(profiles);
+        QObject owner;
+        auto *left = qobject_cast<LocalFileBrowserController *>(app.createSftpLocalPane(&owner));
+        QVERIFY(left && left->places());
+        left->navigate(first);
+        QTRY_COMPARE(left->path(), first);
+        left->toggleCurrentBookmark();
+        auto *right = qobject_cast<LocalFileBrowserController *>(app.createSftpLocalPane(&owner));
+        QVERIFY(right);
+        QCOMPARE(left->places(), right->places());
+        QCOMPARE(right->places()->bookmarkedPaths(), QStringList{first});
+        right->navigate(second);
+        QTRY_COMPARE(right->path(), second);
+        QCOMPARE(left->places()->recentPaths(), (QStringList{second, first}));
+        left->refresh();
+        QTRY_VERIFY(!left->busy());
+        left->navigate(fixture.filePath(QStringLiteral("missing")));
+        QTRY_VERIFY(!left->busy());
+        QVERIFY(!left->error().isEmpty());
+        QCOMPARE(left->places()->recentPaths(), (QStringList{second, first}));
+        QCOMPARE(right->path(), second);
+    }
+    {
+        ztermy::AppController app(profiles);
+        QObject owner;
+        auto *pane = qobject_cast<LocalFileBrowserController *>(app.createSftpLocalPane(&owner));
+        QVERIFY(pane && pane->places());
+        QCOMPARE(pane->places()->bookmarkedPaths(), QStringList{first});
+        QCOMPARE(pane->places()->recentPaths(), (QStringList{second, first}));
+        pane->navigate(first);
+        QTRY_COMPARE(pane->path(), first);
+        pane->toggleCurrentBookmark();
+        QVERIFY(pane->places()->bookmarkedPaths().isEmpty());
+    }
 }
 
 void LocalFileBrowserControllerTests::extractsIntoTheOriginFolderWithoutReplacing()
