@@ -35,6 +35,12 @@ using TransferRecoveryRequestProviderFactory = std::function<TransferRequestProv
 using TransferTasksPtr = std::shared_ptr<const std::vector<TransferTask>>;
 using FileConflictPtr = std::shared_ptr<const FileConflict>;
 
+struct TransferFileOutcome final
+{
+    TransferExecutionResultKind kind;
+    std::string destination;
+};
+
 class TransferManager final : public QObject
 {
     Q_OBJECT
@@ -54,6 +60,7 @@ public:
                                                                             TransferRequestProvider targetProvider);
     [[nodiscard]] std::expected<void, TransferQueueError> enqueueLocalCopy(TransferTask task);
     [[nodiscard]] TransferTasksPtr snapshot() const;
+    [[nodiscard]] const TransferFileOutcome *fileOutcome(const std::string &taskId) const;
     void enableRecovery(QString path, TransferRecoveryRequestProviderFactory requestProviderFactory);
     void requestStop() noexcept;
     void shutdown() noexcept;
@@ -145,6 +152,7 @@ private:
     TransferQueue m_queue;
     SftpClientFactory m_clientFactory;
     std::unordered_map<std::string, WorkSpec> m_work;
+    std::unordered_map<std::string, TransferFileOutcome> m_fileOutcomes;
     std::unordered_map<std::string, WorkerRecord> m_workers;
     std::vector<CleanupWorkerRecord> m_cleanupWorkers;
     std::unique_ptr<class TransferRecoveryStore> m_recoveryStore;

@@ -501,8 +501,9 @@ TestCase {
         property var paths: []
         property string destination: ""
         signal cutFinished(var owner, string source, string target, bool complete)
+        signal crossCutFinished(var owner, string directory, bool complete, var paths)
 
-        function captureCut(owner, source, selection) {
+        function captureCut(owner, session, source, selection) {
             paths = selection;
             return true;
         }

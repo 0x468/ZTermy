@@ -9,6 +9,8 @@ Dialog {
 
     property var session: null
     property var cutSession: session
+    property var transferController: null
+    property var recoveryPaths: []
     property var internalClipboard: SftpInternalClipboard
     property string directory: ""
     property bool ready: false
@@ -51,7 +53,7 @@ Dialog {
     function captureCut(paths) {
         if (!ready || !cutSession || !paths.length)
             return;
-        readFailed(internalClipboard.captureCut(cutSession, directory, paths) ? "" : "cut-rejected");
+        readFailed(internalClipboard.captureCut(session, cutSession, directory, paths) ? "" : "cut-rejected");
     }
 
     function captureCopy(paths) {
@@ -63,7 +65,7 @@ Dialog {
     function requestPaste(target, label) {
         if (!ready || !target || visible)
             return false;
-        const result = internalClipboard.pasteCut(cutSession, target);
+        const result = internalClipboard.pasteCut(cutSession, target, session, transferController);
         if (result === "native") {
             readFailed("");
             return requestUpload(target, label);
@@ -98,6 +100,8 @@ Dialog {
             return qsTr("Cannot move the selected files here.");
         if (code === "cut-incomplete")
             return qsTr("Some files could not be moved.");
+        if (code === "cut-recovery")
+            return qsTr("Move interrupted. Recover the source from: %1").arg(recoveryPaths.join(", "));
         if (code === "empty")
             return qsTr("The clipboard contains no files.");
         if (code === "limit")
@@ -128,6 +132,15 @@ Dialog {
                 return;
             dialog.readFailed(complete ? "" : "cut-incomplete");
             dialog.directoryMoved();
+        }
+
+        function onCrossCutFinished(owner, directory, complete, paths) {
+            if (!owner || owner !== dialog.session)
+                return;
+            dialog.recoveryPaths = Array.from(paths);
+            dialog.readFailed(paths.length ? "cut-recovery" : complete ? "" : "cut-incomplete");
+            if (dialog.ready && directory === dialog.directory)
+                dialog.directoryMoved();
         }
     }
 

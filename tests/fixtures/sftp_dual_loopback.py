@@ -37,6 +37,10 @@ async def run(
     (cut_root / "cut-folder").mkdir()
     (cut_root / "cut-folder" / "child.txt").write_bytes(b"folder payload")
     (cut_root / "cut-éxample.txt").write_bytes(b"file payload")
+    (cut_root / "staged-move" / "empty").mkdir(parents=True)
+    (cut_root / "staged-move" / "中文.bin").write_bytes(b"move only this fixture")
+    (cut_root / "routed-remote.txt").write_bytes(b"remote move fixture")
+    (cut_root / "routed-local.txt").write_bytes(b"local move fixture")
     (target / "target" / "readme.txt").write_bytes(b"existing destination")
     (target / "target" / "replace.txt").write_bytes(b"existing replacement target")
     (target / "target" / "notes.txt").write_bytes(b"\xef\xbb\xbforiginal note\r\n")
@@ -195,6 +199,11 @@ async def run(
         assert archive.read(f"archive-input/{long_leaf}") == binary
         assert archive.read("readme.txt") == b"existing destination"
     print("Verified all three archive formats through SFTP, with long Unicode paths and binary content.")
+    assert not (cut_root / "staged-move").exists()
+    assert not list(cut_root.glob(".ztermy-move-*"))
+    assert (received / "staged-move" / "中文.bin").read_bytes() == b"move only this fixture"
+    assert (received / "staged-move" / "empty").is_dir()
+    print("Verified staged cross-endpoint move removed only its validated source tree.")
     for folder in ("extract-tar", "extract-gzip", "extract-zip"):
         unpacked = received / folder
         assert (unpacked / "archive-input" / long_leaf).read_bytes() == binary
@@ -203,6 +212,10 @@ async def run(
     print("Verified the extraction session command for all three formats, including late unsafe-member cleanup.")
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
     if workspace_test:
+        assert not (cut_root / "routed-remote.txt").exists()
+        assert not (cut_root / "routed-local.txt").exists()
+        assert (received / "drop" / "routed-remote.txt").read_bytes() == b"remote move fixture"
+        print("Verified workspace cross-endpoint cut retained the requested destinations.")
         assert (cut_root / "cut-conflict.txt").read_bytes() == b"original source"
         assert (cut_destination / "cut-conflict.txt").read_bytes() == b"original destination"
         assert (cut_destination / "cut-folder" / "child.txt").read_bytes() == b"folder payload"

@@ -86,6 +86,22 @@ std::expected<QByteArray, Error> readRemote(SftpClient &client, const std::strin
 }
 } // namespace
 
+std::expected<QByteArray, SftpExternalEditError> fingerprintSftpFile(SftpClient &client,
+                                                                     const std::string_view remotePath,
+                                                                     const std::uint64_t expectedSize,
+                                                                     const std::stop_token &token)
+{
+    const auto path = normalizeRemotePath(remotePath);
+    if (!path)
+        return std::unexpected(Error::UnsupportedFile);
+    const auto entry = regularFile(client, *path, token);
+    if (!entry)
+        return std::unexpected(entry.error());
+    if (entry->size != expectedSize)
+        return std::unexpected(Error::Changed);
+    return readRemote(client, *path, *entry, nullptr, token);
+}
+
 std::expected<SftpExternalSnapshot, SftpExternalEditError>
 copySftpFileForExternalOpen(SftpClient &client, const std::string_view remotePath, const QString &localPath,
                             const std::stop_token &token)

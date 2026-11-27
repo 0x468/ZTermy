@@ -13,6 +13,7 @@ private slots:
     void appendsFinalizesAndSummarizesPlan();
     void enforcesEntryTransitionsAndProgress();
     void saturatesAggregateByteCounters();
+    void identifiesOnlyFullyDeliveredRoots();
 };
 
 namespace
@@ -188,6 +189,57 @@ void TransferBatchTests::saturatesAggregateByteCounters()
     const TransferBatchSummary summary = summarizeTransferBatch(batch);
     QCOMPARE(summary.totalBytes, maximum);
     QCOMPARE(summary.transferredBytes, maximum);
+}
+
+void TransferBatchTests::identifiesOnlyFullyDeliveredRoots()
+{
+    using namespace ztermy::sftp;
+    using Entry = TransferPlanEntryStatus;
+    TransferBatch batch = makeBatch();
+    batch.sourceRoots = {"/srv/project", "/srv/project-2", "/srv/absent", "/srv/empty"};
+    batch.entries = {
+        {.id = "tree",
+         .relativePath = "project",
+         .sourcePath = "/srv/project",
+         .kind = TransferPlanEntryKind::Directory,
+         .status = Entry::Completed},
+        {.id = "child",
+         .parentId = "tree",
+         .relativePath = "project/child",
+         .sourcePath = "/srv/project/child",
+         .status = Entry::Skipped,
+         .depth = 1},
+        {.id = "sibling", .relativePath = "project-2", .sourcePath = "/srv/project-2", .status = Entry::Completed},
+        {.id = "empty",
+         .relativePath = "empty",
+         .sourcePath = "/srv/empty",
+         .kind = TransferPlanEntryKind::Directory,
+         .status = Entry::Completed},
+    };
+    for (const auto status :
+         {TransferBatchStatus::Discovering, TransferBatchStatus::Running, TransferBatchStatus::NeedsAttention,
+          TransferBatchStatus::Cancelled, TransferBatchStatus::Interrupted})
+    {
+        batch.status = status;
+        QVERIFY(deliveredTransferSourceRoots(batch).empty());
+    }
+    const std::vector<std::string> delivered{"/srv/project-2", "/srv/empty"};
+    batch.status = TransferBatchStatus::Completed;
+    QCOMPARE(deliveredTransferSourceRoots(batch), delivered);
+    batch.entries[1].status = Entry::Completed;
+    batch.entries[1].kind = TransferPlanEntryKind::SymbolicLink;
+    QCOMPARE(deliveredTransferSourceRoots(batch), delivered);
+    batch.entries[1].kind = TransferPlanEntryKind::RegularFile;
+    batch.entries[1].status = Entry::Failed;
+    batch.status = TransferBatchStatus::Failed;
+    QCOMPARE(deliveredTransferSourceRoots(batch), delivered);
+    batch.discoveryErrorCode = "materialization";
+    QVERIFY(deliveredTransferSourceRoots(batch).empty());
+    batch.discoveryErrorCode.clear();
+    batch.status = TransferBatchStatus::Completed;
+    batch.entries[1].status = Entry::Completed;
+    QCOMPARE(deliveredTransferSourceRoots(batch),
+             (std::vector<std::string>{"/srv/project", "/srv/project-2", "/srv/empty"}));
 }
 
 QTEST_GUILESS_MAIN(TransferBatchTests)

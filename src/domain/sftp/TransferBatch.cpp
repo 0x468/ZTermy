@@ -311,4 +311,50 @@ TransferBatchSummary summarizeTransferBatch(const TransferBatch &batch) noexcept
     return summary;
 }
 
+std::vector<std::string> deliveredTransferSourceRoots(const TransferBatch &batch)
+{
+    if ((batch.status != TransferBatchStatus::Completed && batch.status != TransferBatchStatus::Failed)
+        || !batch.discoveryErrorCode.empty())
+    {
+        return {};
+    }
+
+    const auto delivered = [](const TransferPlanEntry &entry) {
+        return entry.status == TransferPlanEntryStatus::Completed
+               && (entry.kind == TransferPlanEntryKind::RegularFile || entry.kind == TransferPlanEntryKind::Directory);
+    };
+    std::unordered_map<std::string_view, bool> complete;
+    for (const auto &entry : batch.entries)
+    {
+        if (entry.depth == 0 && std::ranges::contains(batch.sourceRoots, entry.sourcePath))
+        {
+            complete.emplace(entry.relativePath, delivered(entry));
+        }
+    }
+    for (const auto &entry : batch.entries)
+    {
+        if (!delivered(entry))
+        {
+            const auto relativePath = std::string_view(entry.relativePath);
+            if (const auto root = complete.find(relativePath.substr(0, relativePath.find('/'))); root != complete.end())
+            {
+                root->second = false;
+            }
+        }
+    }
+
+    std::vector<std::string> result;
+    for (const auto &entry : batch.entries)
+    {
+        if (entry.depth == 0)
+        {
+            if (const auto root = complete.find(entry.relativePath); root != complete.end() && root->second)
+            {
+                result.push_back(entry.sourcePath);
+            }
+        }
+    }
+    return result;
+}
+
 } // namespace ztermy::sftp

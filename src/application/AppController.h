@@ -453,7 +453,7 @@ public:
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path);
     Q_INVOKABLE bool enqueueSftpWorkspaceBatch(QObject *source, QObject *target, const QString &sourceDirectory,
                                                const QString &destinationDirectory, const QStringList &paths,
-                                               bool preferPacked = false);
+                                               bool preferPacked = false, qulonglong moveRequestId = 0);
     Q_INVOKABLE bool enqueueSftpUploadDrop(QObject *target, const QString &directory, const QStringList &urls);
     Q_INVOKABLE bool enqueueSftpDuplicate(QObject *target, const QStringList &paths);
     Q_INVOKABLE QString startLocalTerminal();

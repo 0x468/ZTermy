@@ -2,6 +2,7 @@
 
 #include <QStringConverter>
 #include "application/sftp/SftpFilenameCodec.h"
+#include "application/sftp/TransferredSourceTrees.h"
 #include "domain/sftp/TransferBatch.h"
 
 #include <QByteArray>
@@ -68,6 +69,7 @@ void SftpSession::setFilenameEncoding(QString encoding)
 std::error_code SftpSession::start(ssh::SshConnectionRequest request)
 {
     stop();
+    ++m_connectionEpoch;
     closeExternalEdit();
     clearArchive();
     if (!ssh::validSshConnectionRequest(request))
@@ -351,6 +353,69 @@ quint64 SftpSession::beginMoveEntries(const QStringList &paths, const QString &s
     const auto id = nextFileReadRequestId();
     return enqueue(MoveEntriesCommand{.requestId = id, .moves = std::move(*planned)}) == EnqueueResult::Accepted ? id
                                                                                                                  : 0;
+}
+
+quint64 SftpSession::connectionEpoch() const noexcept
+{
+    return m_connectionEpoch;
+}
+
+quint64 SftpSession::finishTransferredMove(std::shared_ptr<const SftpTransferredMoveRequest> request, quint64 requestId)
+{
+    if (!request || !running() || deliveredTransferSourceRoots(request->receipt.batch).empty())
+        return 0;
+    const auto direction = request->receipt.batch.direction;
+    if ((direction == TransferBatchDirection::RemoteCopy && !request->target)
+        || (direction != TransferBatchDirection::RemoteCopy && direction != TransferBatchDirection::Download))
+        return 0;
+    const auto id = requestId ? requestId : nextFileReadRequestId();
+    return enqueue(FinishTransferredMoveCommand{.requestId = id, .request = std::move(request)})
+                   == EnqueueResult::Accepted
+               ? id
+               : 0;
+}
+
+void SftpSession::finishTransferredMoveOnWorker(SftpClient &source, const FinishTransferredMoveCommand &command,
+                                                const std::stop_token &stopToken)
+{
+    const auto &request = *command.request;
+    SftpMoveCleanupResult result;
+    if (!stopToken.stop_requested() && request.receipt.batch.direction == TransferBatchDirection::Download)
+    {
+        result = finishTransferredRemoteMove(request.receipt, source, nullptr, stopToken);
+    }
+    else if (!stopToken.stop_requested())
+    {
+        auto endpoint = request.target();
+        if (endpoint)
+        {
+            const ssh::SshConnectionCallbacks callbacks{
+                .confirmUnknownHostKey =
+                    [](const QString &, const QString &, const QString &) {
+                        return ssh::UnknownHostKeyDecision::Reject;
+                    },
+            };
+            auto target = m_clientFactory(*endpoint, callbacks, stopToken);
+            endpoint->secret.clear();
+            if (target)
+            {
+                *target = withFilenameEncoding(std::move(*target), request.targetEncoding);
+                result = finishTransferredRemoteMove(request.receipt, source, target->get(), stopToken);
+            }
+        }
+    }
+    QMetaObject::invokeMethod(
+        this,
+        [this, id = command.requestId, result = std::move(result)] {
+            QStringList moved;
+            QStringList recovery;
+            for (const auto &path : result.removedRoots)
+                moved.push_back(QString::fromStdString(path));
+            for (const auto &path : result.recoveryPaths)
+                recovery.push_back(QString::fromStdString(path));
+            emit transferredMoveFinished(id, moved, recovery);
+        },
+        Qt::QueuedConnection);
 }
 
 void SftpSession::requestRemoveEntry(const quint64 requestId, const QString &remotePath, const bool directory)
@@ -652,6 +717,9 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
                     postOperationFailed(move.requestId, SftpOperationKind::MoveEntries, *error);
                 else
                     postOperationSucceeded(move.requestId, SftpOperationKind::MoveEntries);
+            },
+            [this, &client, &stopToken](const FinishTransferredMoveCommand &move) {
+                finishTransferredMoveOnWorker(client, move, stopToken);
             },
             [this, &client, &stopToken](const LoadTextCommand &load) {
                 loadTextOnWorker(client, load, stopToken);

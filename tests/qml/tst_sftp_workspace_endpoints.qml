@@ -165,6 +165,7 @@ TestCase {
 
         property var copied: ({})
         signal cutFinished(var owner, string source, string target, bool complete)
+        signal crossCutFinished(var owner, string directory, bool complete, var paths)
 
         function captureCopy(owner, session, directory, paths) {
             copied = { owner, session, directory, paths };

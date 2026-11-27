@@ -148,5 +148,8 @@ updateTransferPlanEntry(TransferBatch &batch, std::string_view entryId, Transfer
 [[nodiscard]] std::expected<void, TransferBatchError> finalizeTransferDiscovery(TransferBatch &batch,
                                                                                 std::string errorCode = {});
 [[nodiscard]] TransferBatchSummary summarizeTransferBatch(const TransferBatch &batch) noexcept;
+// A completed batch may still contain skipped entries. Only report roots whose
+// entire planned tree was delivered. This is not proof that a source is unchanged.
+[[nodiscard]] std::vector<std::string> deliveredTransferSourceRoots(const TransferBatch &batch);
 
 } // namespace ztermy::sftp

@@ -745,6 +745,7 @@ Item {
         id: clipboardUpload
 
         objectName: "sftpWorkspaceClipboardUpload"
+        transferController: pane.workspacePage?.side?.workspace?.controller ?? null
         session: pane.connection
         cutSession: pane.connection?.previewSession ?? null
         directory: pane.connection?.path ?? ""

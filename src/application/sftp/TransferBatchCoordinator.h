@@ -24,6 +24,15 @@ namespace ztermy::sftp
 
 using TransferBatchesPtr = std::shared_ptr<const std::vector<TransferBatch>>;
 
+struct TransferBatchReceipt final
+{
+    TransferBatch batch;
+    // Child task ID -> actual committed destination, including conflict renames.
+    std::unordered_map<std::string, std::string> writtenFiles;
+};
+
+using TransferBatchCompletion = std::function<void(const TransferBatchReceipt &)>;
+
 struct TransferBatchPlanningOutcome final
 {
     std::string batchId;
@@ -58,7 +67,8 @@ public:
 
     [[nodiscard]] std::expected<std::string, TransferBatchCoordinatorError>
     enqueue(TransferPlanRequest request, TransferRequestProvider requestProvider, std::string filenameEncoding,
-            TransferRequestProvider targetProvider = {}, std::string targetEncoding = "utf-8");
+            TransferRequestProvider targetProvider = {}, std::string targetEncoding = "utf-8",
+            TransferBatchCompletion completion = {});
     [[nodiscard]] TransferBatchesPtr snapshot() const;
     [[nodiscard]] bool ownsChildTask(std::string_view taskId) const;
     [[nodiscard]] std::optional<TransferConflictPolicy> automaticConflictPolicy(std::string_view taskId) const;
@@ -85,6 +95,7 @@ private:
     void completePlanning(const TransferBatchPlanningOutcomePtr &outcome);
     void applyTaskSnapshot(const TransferTasksPtr &tasks);
     void publishSnapshot();
+    void deliverCompletion(const TransferBatch &batch);
     void persistRecovery();
     [[nodiscard]] TransferBatch *findBatch(std::string_view batchId);
     [[nodiscard]] const TransferBatch *findBatch(std::string_view batchId) const;
@@ -94,6 +105,8 @@ private:
     SftpClientFactory m_clientFactory;
     std::vector<TransferBatch> m_batches;
     std::unordered_map<std::string, std::jthread> m_planners;
+    // Completion callbacks exist only for requests registered in this run.
+    std::unordered_map<std::string, TransferBatchCompletion> m_completions;
     std::unique_ptr<TransferBatchRecoveryStore> m_recoveryStore;
     QTimer m_recoveryTimer;
     bool m_stopRequested = false;

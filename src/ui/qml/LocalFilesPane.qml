@@ -153,6 +153,7 @@ Rectangle {
         id: clipboard
 
         objectName: "sftpWorkspaceLocalClipboard"
+        transferController: pane.workspacePage?.side?.workspace?.controller ?? null
         session: pane.fileBrowser
         cutSession: null
         directory: pane.directoryPath
@@ -160,6 +161,7 @@ Rectangle {
         enqueueCopy: pane.enqueueClipboardCopy
         enqueueUpload: () => false
         onReadFailed: code => pane.clipboardReadError = clipboard.messageForError(code)
+        onDirectoryMoved: pane.fileBrowser.refresh()
     }
 
     SftpArchiveDialog {

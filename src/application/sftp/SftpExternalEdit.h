@@ -25,6 +25,11 @@ struct SftpExternalSnapshot final
     QByteArray digest;
 };
 
+[[nodiscard]] std::expected<QByteArray, SftpExternalEditError> fingerprintSftpFile(SftpClient &client,
+                                                                                   std::string_view remotePath,
+                                                                                   std::uint64_t expectedSize,
+                                                                                   const std::stop_token &token);
+
 // Both operations run on an authenticated SFTP worker. The caller owns the
 // temporary local directory and its lifetime; no shell or editor is launched here.
 [[nodiscard]] std::expected<SftpExternalSnapshot, SftpExternalEditError>

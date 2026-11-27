@@ -1,5 +1,6 @@
 #include "application/AppController.h"
 #include "application/sftp/SftpBrowsePane.h"
+#include "application/sftp/TransferredSourceTrees.h"
 #include "application/workbench/LocalFileBrowserController.h"
 
 #include <QDir>
@@ -44,6 +45,7 @@ struct RemoteWorkspaceEndpoint final
 {
     sftp::SftpBrowsePane::TransferEndpoint transfer;
     QString currentDirectory;
+    sftp::SftpSession *session;
 };
 
 bool enqueueExternalUpload(sftp::TransferBatchCoordinator *coordinator, const QString &endpointId,
@@ -239,15 +241,17 @@ bool AppController::enqueueSftpDuplicate(QObject *target, const QStringList &pat
 
 bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, const QString &sourceDirectory,
                                               const QString &destinationDirectory, const QStringList &paths,
-                                              const bool preferPacked)
+                                              const bool preferPacked, const qulonglong moveRequestId)
 {
     if (!source || !target || !m_transferBatchCoordinator || paths.isEmpty()
         || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
         return false;
 
     const auto remoteEndpoint = [this](QObject *object) -> std::optional<RemoteWorkspaceEndpoint> {
-        if (const auto *pane = readyPane(object, this))
-            return RemoteWorkspaceEndpoint{.transfer = pane->transferEndpoint(), .currentDirectory = pane->path()};
+        if (auto *pane = readyPane(object, this))
+            return RemoteWorkspaceEndpoint{.transfer = pane->transferEndpoint(),
+                                           .currentDirectory = pane->path(),
+                                           .session = pane->previewSession()};
         // A sidebar selection can outlive tab focus, but not its exact SFTP worker.
         const auto found = std::ranges::find_if(m_tabs, [object](const auto &tab) {
             return tab->kind == TerminalTabKind::Ssh && object == tab->sftpSession.get()
@@ -261,6 +265,7 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
                          .requestProvider = terminalTransferRequestProvider(tab),
                          .filenameEncoding = tab.sftpFilenameEncoding},
             .currentDirectory = tab.sftpPath,
+            .session = tab.sftpSession.get(),
         };
     };
     const auto fromRemote = remoteEndpoint(source);
@@ -268,6 +273,10 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
     const auto *fromLocal = readyLocalPane(source);
     const auto *toLocal = readyLocalPane(target);
     if ((!fromRemote && !fromLocal) || (!toRemote && !toLocal))
+        return false;
+    if (moveRequestId
+        && (!fromRemote || !fromRemote->session->running() || preferPacked
+            || (toRemote && toRemote->session == fromRemote->session)))
         return false;
     const auto *origin = fromRemote ? &fromRemote->transfer : nullptr;
     const auto *recipient = toRemote ? &toRemote->transfer : nullptr;
@@ -333,7 +342,8 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
     const auto direction = origin ? (recipient ? Direction::RemoteCopy : Direction::Download)
                                   : (recipient ? Direction::Upload : Direction::LocalCopy);
     const auto count = paths.size();
-    const QString label = direction == Direction::Upload     ? tr("Upload %1 items").arg(count)
+    const QString label = moveRequestId                      ? tr("Move %1 items").arg(count)
+                          : direction == Direction::Upload   ? tr("Upload %1 items").arg(count)
                           : direction == Direction::Download ? tr("Download %1 items").arg(count)
                                                              : tr("Copy %1 items").arg(count);
     const auto *primary = origin ? origin : recipient;
@@ -347,15 +357,40 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
         .direction = direction,
         .preferPacked = preferPacked && direction == Direction::Download,
     };
+    sftp::TransferBatchCompletion completion;
+    if (moveRequestId)
+    {
+        const QPointer<sftp::SftpSession> session(fromRemote->session);
+        const auto epoch = session->connectionEpoch();
+        completion = [session, epoch, moveRequestId,
+                      targetProvider = recipient ? recipient->requestProvider : sftp::TransferRequestProvider{},
+                      encoding = recipient ? utf8String(recipient->filenameEncoding)
+                                           : std::string("utf-8")](const sftp::TransferBatchReceipt &receipt) {
+            if (!session)
+                return;
+            if (session->connectionEpoch() != epoch)
+            {
+                emit session->transferredMoveFinished(moveRequestId, {}, {});
+                return;
+            }
+            auto cleanup = std::make_shared<sftp::SftpTransferredMoveRequest>(
+                sftp::SftpTransferredMoveRequest{.receipt = receipt,
+                                                 .target = targetProvider,
+                                                 .targetEncoding = encoding});
+            if (!session->finishTransferredMove(std::move(cleanup), moveRequestId))
+                emit session->transferredMoveFinished(moveRequestId, {}, {});
+        };
+    }
     if (!primary)
         return m_transferBatchCoordinator->enqueue(std::move(request), {}, "utf-8").has_value();
     if (origin && recipient)
         return m_transferBatchCoordinator
             ->enqueue(std::move(request), origin->requestProvider, utf8String(origin->filenameEncoding),
-                      recipient->requestProvider, utf8String(recipient->filenameEncoding))
+                      recipient->requestProvider, utf8String(recipient->filenameEncoding), std::move(completion))
             .has_value();
     return m_transferBatchCoordinator
-        ->enqueue(std::move(request), primary->requestProvider, utf8String(primary->filenameEncoding))
+        ->enqueue(std::move(request), primary->requestProvider, utf8String(primary->filenameEncoding), {}, "utf-8",
+                  std::move(completion))
         .has_value();
 }
 

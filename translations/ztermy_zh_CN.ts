@@ -3474,77 +3474,77 @@
 <context>
     <name>LocalFilesPane</name>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="185"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="187"/>
         <source>Up</source>
         <translation>上一级</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="187"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="189"/>
         <source>Open parent local directory</source>
         <translation>打开上一级本地目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="198"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="200"/>
         <source>Local directory path</source>
         <translation>本地目录路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="209"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="211"/>
         <source>Refresh</source>
         <translation>刷新</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="211"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="213"/>
         <source>Refresh local directory</source>
         <translation>刷新本地目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="318"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="320"/>
         <source>Directory</source>
         <translation>目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="318"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="320"/>
         <source>%1 bytes</source>
         <translation>%1 字节</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="332"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="334"/>
         <source>Insert</source>
         <translation>插入</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="334"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="336"/>
         <source>Insert local file path</source>
         <translation>插入本地文件路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="352"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="354"/>
         <source>Open</source>
         <translation>打开</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="352"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="354"/>
         <source>System open</source>
         <translation>用系统打开</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="353"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="355"/>
         <source>Open local directory</source>
         <translation>打开本地目录</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="353"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="355"/>
         <source>Open local file with the system</source>
         <translation>使用系统应用打开本地文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="431"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="433"/>
         <source>This directory is empty</source>
         <translation>此目录为空</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="432"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="434"/>
         <source>Navigate to another local folder or refresh the listing.</source>
         <translation>转到其他本地文件夹或刷新列表。</translation>
     </message>
@@ -7683,8 +7683,8 @@
         <translation>刷新</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="219"/>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="332"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="221"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="334"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="354"/>
         <source>Upload</source>
         <translation>上传</translation>
@@ -7837,7 +7837,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="775"/>
-        <location filename="../src/ui/qml/SftpBrowser.qml" line="1141"/>
+        <location filename="../src/ui/qml/SftpBrowser.qml" line="1142"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="696"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="708"/>
         <source>Delete</source>
@@ -7973,11 +7973,11 @@
         <translation>文件名编码：GB18030</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpBrowser.qml" line="1142"/>
+        <location filename="../src/ui/qml/SftpBrowser.qml" line="1143"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="709"/>
         <location filename="../src/ui/qml/SftpEntryNamePopup.qml" line="73"/>
         <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="230"/>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="239"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="252"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -7988,19 +7988,19 @@
         <translation>创建</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpBrowser.qml" line="1139"/>
+        <location filename="../src/ui/qml/SftpBrowser.qml" line="1140"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="706"/>
         <source>Delete folder?</source>
         <translation>删除文件夹？</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpBrowser.qml" line="1139"/>
+        <location filename="../src/ui/qml/SftpBrowser.qml" line="1140"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="706"/>
         <source>Delete file?</source>
         <translation>删除文件？</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpBrowser.qml" line="1140"/>
+        <location filename="../src/ui/qml/SftpBrowser.qml" line="1141"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="707"/>
         <source>%1 will be permanently removed from the remote host.</source>
         <translation>将从远程主机永久删除 %1。</translation>
@@ -8021,7 +8021,7 @@
         <translation>复制</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="90"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="92"/>
         <source>Could not queue the file copy.</source>
         <translation>无法将文件复制加入队列。</translation>
     </message>
@@ -8041,72 +8041,77 @@
         <translation>剪切</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="92"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="94"/>
         <source>The source of these clipboard files is no longer available.</source>
         <translation>剪贴板中文件的来源已不可用。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="94"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="96"/>
         <source>Paste cut files within the same connection.</source>
         <translation>请在同一连接内粘贴剪切的文件。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="96"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="98"/>
         <source>A move is already in progress.</source>
         <translation>正在移动文件。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="98"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="100"/>
         <source>Cannot move the selected files here.</source>
         <translation>无法将选中的文件移到此处。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="100"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="102"/>
         <source>Some files could not be moved.</source>
         <translation>部分文件未能移动。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="178"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="104"/>
+        <source>Move interrupted. Recover the source from: %1</source>
+        <translation>移动中断，可从此处恢复源文件：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="191"/>
         <source>Upload clipboard files?</source>
         <translation>上传剪贴板里的文件？</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="201"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="214"/>
         <source>Upload to %1</source>
         <translation>上传到 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="201"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="214"/>
         <source>Upload to %1: %2</source>
         <translation>上传到 %1：%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="244"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="257"/>
         <source>Upload</source>
         <translation>上传</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="102"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="106"/>
         <source>The clipboard contains no files.</source>
         <translation>剪贴板里没有文件。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="104"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="108"/>
         <source>There are too many clipboard files for one upload.</source>
         <translation>剪贴板里的文件过多，请分批上传。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="105"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="109"/>
         <source>Could not read files from the clipboard.</source>
         <translation>无法读取剪贴板里的文件。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="229"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="242"/>
         <source>The original upload destination is no longer active.</source>
         <translation>原上传位置不再是当前目标。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="229"/>
+        <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="242"/>
         <source>Could not queue the upload.</source>
         <translation>无法将上传加入队列。</translation>
     </message>
@@ -8404,13 +8409,13 @@
 <context>
     <name>SftpWorkspaceRemotePane</name>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="219"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="221"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="269"/>
         <source>Copy selected to other pane</source>
         <translation>将选中项复制到另一栏</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/LocalFilesPane.qml" line="346"/>
+        <location filename="../src/ui/qml/LocalFilesPane.qml" line="348"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="638"/>
         <source>Copy to other pane</source>
         <translation>复制到另一栏</translation>
@@ -11264,7 +11269,7 @@ Click to unpin · Double-click pins the whole window</source>
 <context>
     <name>ztermy::AppController</name>
     <message>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="168"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="170"/>
         <source>Duplicate %1 items</source>
         <translation>为 %1 个项目创建副本</translation>
     </message>
@@ -11645,20 +11650,25 @@ Arguments (untrusted):
         <translation>请先连接 SSH 终端，再读取远程历史记录。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="338"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="348"/>
         <source>Copy %1 items</source>
         <translation>复制 %1 个项目</translation>
     </message>
     <message>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="345"/>
+        <source>Move %1 items</source>
+        <translation>移动 %1 个项目</translation>
+    </message>
+    <message>
         <location filename="../src/application/AppController.cpp" line="7273"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="76"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="336"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="78"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="346"/>
         <source>Upload %1 items</source>
         <translation>上传 %1 个项目</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="7315"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="337"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="347"/>
         <source>Download %1 items</source>
         <translation>下载 %1 个项目</translation>
     </message>

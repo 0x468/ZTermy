@@ -146,7 +146,7 @@ TransferBatchCoordinator::~TransferBatchCoordinator()
 std::expected<std::string, TransferBatchCoordinatorError>
 TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestProvider requestProvider,
                                   std::string filenameEncoding, TransferRequestProvider targetProvider,
-                                  std::string targetEncoding)
+                                  std::string targetEncoding, TransferBatchCompletion completion)
 {
     TransferBatch placeholder{.id = request.batchId,
                               .endpointId = request.endpointId,
@@ -170,6 +170,8 @@ TransferBatchCoordinator::enqueue(TransferPlanRequest request, TransferRequestPr
     }
 
     std::string batchId = request.batchId;
+    if (completion)
+        m_completions.emplace(batchId, std::move(completion));
     m_batches.push_back(std::move(placeholder));
     publishSnapshot();
     std::jthread planner([this, request = std::move(request), requestProvider = std::move(requestProvider),
@@ -369,6 +371,7 @@ void TransferBatchCoordinator::enableRecovery(QString path)
         return;
     }
     m_batches = std::move(*recovered);
+    m_completions.clear();
     applyTaskSnapshot(m_transferManager.snapshot());
     publishSnapshot();
 }
@@ -376,6 +379,7 @@ void TransferBatchCoordinator::enableRecovery(QString path)
 void TransferBatchCoordinator::requestStop() noexcept
 {
     m_stopRequested = true;
+    m_completions.clear();
     m_recoveryTimer.stop();
     for (auto &[id, planner] : m_planners)
     {
@@ -414,6 +418,7 @@ void TransferBatchCoordinator::cancel(const QString &batchId)
     if (TransferBatch *batch = findBatch(id))
     {
         batch->status = TransferBatchStatus::Cancelled;
+        deliverCompletion(*batch);
         forEachChild(*batch, [this](const QString &taskId) {
             m_transferManager.cancel(taskId);
         });
@@ -551,16 +556,24 @@ void TransferBatchCoordinator::applyTaskSnapshot(const TransferTasksPtr &tasks)
                 continue;
             }
             matchedTask = true;
-            const TransferPlanEntryStatus status = entryStatus(task->status);
+            auto status = entryStatus(task->status);
+            if (status == TransferPlanEntryStatus::Completed)
+            {
+                const auto *outcome = m_transferManager.fileOutcome(entry.childTaskId);
+                if ((outcome && outcome->kind == TransferExecutionResultKind::Skipped)
+                    || (!outcome && entry.status == TransferPlanEntryStatus::Skipped))
+                    status = TransferPlanEntryStatus::Skipped;
+            }
             bytesPerSecond = task->bytesPerSecond > std::numeric_limits<std::uint64_t>::max() - bytesPerSecond
                                  ? std::numeric_limits<std::uint64_t>::max()
                                  : bytesPerSecond + task->bytesPerSecond;
             const std::string errorCode = status == TransferPlanEntryStatus::Failed ? task->errorCode : std::string{};
-            if (entry.status != status || entry.transferredBytes != task->transferredBytes
+            const auto transferred = status == TransferPlanEntryStatus::Skipped ? 0 : task->transferredBytes;
+            if (entry.status != status || entry.transferredBytes != transferred
                 || entry.errorCode != errorCode)
             {
                 entry.status = status;
-                entry.transferredBytes = task->transferredBytes;
+                entry.transferredBytes = transferred;
                 entry.errorCode = errorCode;
                 changed = true;
             }
@@ -586,11 +599,58 @@ void TransferBatchCoordinator::applyTaskSnapshot(const TransferTasksPtr &tasks)
 
 void TransferBatchCoordinator::publishSnapshot()
 {
+    if (!m_completions.empty())
+    {
+        for (const auto &batch : m_batches)
+            deliverCompletion(batch);
+    }
     emit batchesChanged(snapshot());
     if (m_recoveryStore && !m_stopRequested)
     {
         m_recoveryTimer.start();
     }
+}
+
+void TransferBatchCoordinator::deliverCompletion(const TransferBatch &batch)
+{
+    const auto pending = m_completions.find(batch.id);
+    if (pending == m_completions.end())
+        return;
+    // A batch may report Failed while it is still admitting or executing other
+    // children. Make the one-shot receipt wait for those entries to settle.
+    using Status = TransferPlanEntryStatus;
+    const bool stopped =
+        batch.status == TransferBatchStatus::Cancelled || batch.status == TransferBatchStatus::Interrupted;
+    const bool settled = (batch.status == TransferBatchStatus::Completed || batch.status == TransferBatchStatus::Failed)
+                         && std::ranges::all_of(batch.entries, [](const TransferPlanEntry &entry) {
+                                return entry.status == Status::Completed || entry.status == Status::Skipped
+                                       || entry.status == Status::Failed || entry.status == Status::Cancelled
+                                       || entry.status == Status::Interrupted;
+                            });
+    if (!stopped && !settled)
+        return;
+
+    auto completion = std::move(pending->second);
+    m_completions.erase(pending);
+    TransferBatchReceipt receipt{.batch = batch};
+    if (!stopped)
+    {
+        for (const auto &entry : batch.entries)
+        {
+            if (entry.status != Status::Completed || entry.childTaskId.empty())
+                continue;
+            const auto *outcome = m_transferManager.fileOutcome(entry.childTaskId);
+            if (outcome && outcome->kind == TransferExecutionResultKind::Completed && !outcome->destination.empty())
+                receipt.writtenFiles.emplace(entry.childTaskId, outcome->destination);
+        }
+    }
+    QMetaObject::invokeMethod(
+        this,
+        [this, completion = std::move(completion), receipt = std::move(receipt)] {
+            if (!m_stopRequested)
+                completion(receipt);
+        },
+        Qt::QueuedConnection);
 }
 
 void TransferBatchCoordinator::persistRecovery()

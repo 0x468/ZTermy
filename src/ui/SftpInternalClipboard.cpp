@@ -1,5 +1,6 @@
 #include "SftpInternalClipboard.h"
 
+#include "application/AppController.h"
 #include "application/sftp/SftpSession.h"
 #include "application/workbench/LocalFileBrowserController.h"
 #include "domain/sftp/TransferBatch.h"
@@ -21,9 +22,10 @@ std::vector<std::string> nativePaths(const QStringList &paths)
 
 SftpInternalClipboard::SftpInternalClipboard(QObject *parent) : QObject(parent) {}
 
-bool SftpInternalClipboard::captureCut(QObject *session, const QString &directory, const QStringList &paths)
+bool SftpInternalClipboard::captureCut(QObject *owner, QObject *session, const QString &directory,
+                                       const QStringList &paths)
 {
-    return capture(session, session, directory, paths, sftp::FileClipboardOperation::Cut);
+    return capture(owner, session, directory, paths, sftp::FileClipboardOperation::Cut);
 }
 
 bool SftpInternalClipboard::captureCopy(QObject *owner, QObject *session, const QString &directory,
@@ -51,6 +53,7 @@ bool SftpInternalClipboard::capture(QObject *owner, QObject *session, const QStr
 
     disconnect(m_sourceStopped);
     m_source = source;
+    m_sourceEpoch = source ? source->connectionEpoch() : 0;
     m_sourceOwner = owner;
     m_sourceIsLocal = local != nullptr;
     m_systemSequence = platform::windowsClipboardSequence();
@@ -64,7 +67,8 @@ bool SftpInternalClipboard::capture(QObject *owner, QObject *session, const QStr
 
 bool SftpInternalClipboard::sourceAvailable() const
 {
-    return m_sourceOwner && (m_sourceIsLocal || (m_source && m_source->running()));
+    return m_sourceOwner
+           && (m_sourceIsLocal || (m_source && m_source->running() && m_source->connectionEpoch() == m_sourceEpoch));
 }
 
 QVariantMap SftpInternalClipboard::copySelection() const
@@ -80,7 +84,8 @@ QVariantMap SftpInternalClipboard::copySelection() const
             {QStringLiteral("paths"), paths}};
 }
 
-QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target)
+QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target, QObject *destinationOwner,
+                                        QObject *transferController)
 {
     const auto selection = m_clipboard.snapshot();
     if (!selection || m_systemSequence != platform::windowsClipboardSequence())
@@ -89,7 +94,9 @@ QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target)
         return QStringLiteral("cut-expired");
     if (selection->selection.operation == sftp::FileClipboardOperation::Copy)
         return QStringLiteral("copy");
-    if (m_source.data() != session)
+    const bool cross = m_source.data() != session;
+    auto *controller = qobject_cast<AppController *>(transferController);
+    if (cross && (!controller || !destinationOwner))
         return QStringLiteral("cut-endpoint");
     if (m_move)
         return QStringLiteral("cut-pending");
@@ -101,8 +108,12 @@ QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target)
     for (const auto &path : selection->selection.paths)
         paths.push_back(QString::fromStdString(path));
     const auto sourceDirectory = QString::fromStdString(selection->selection.directory);
-    const auto request = m_source->beginMoveEntries(paths, sourceDirectory, target);
-    if (!request)
+    const auto request =
+        cross ? sftp::SftpSession::nextFileReadRequestId() : m_source->beginMoveEntries(paths, sourceDirectory, target);
+    if (!request
+        || (cross
+            && !controller->enqueueSftpWorkspaceBatch(m_sourceOwner, destinationOwner, sourceDirectory, target, paths,
+                                                      false, request)))
     {
         m_clipboard.finishCut(*ticket, {});
         return QStringLiteral("cut-rejected");
@@ -112,16 +123,27 @@ QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target)
         .ticket = *ticket,
         .source = sourceDirectory,
         .target = target,
-        .result = connect(m_source.data(), &sftp::SftpSession::moveEntriesFinished, this,
-                          [this, session, request](quint64 id, const QStringList &moved, bool complete) {
-                              if (id == request)
-                                  finishMove(session, moved, complete);
-                          }),
-        .stopped = connect(m_source.data(), &sftp::SftpSession::runningChanged, this,
-                           [this, session](bool running) {
-                               if (!running)
-                                   finishMove(session, {}, false);
-                           }),
+        .sourceOwner = cross ? m_sourceOwner.data() : nullptr,
+        .destinationOwner = cross ? destinationOwner : nullptr,
+        .result = cross ? connect(m_source.data(), &sftp::SftpSession::transferredMoveFinished, this,
+                                  [this, request, count = paths.size()](quint64 id, const QStringList &moved,
+                                                                        const QStringList &recovery) {
+                                      if (id == request)
+                                          finishMove(nullptr, moved, moved.size() == count && recovery.empty(),
+                                                     recovery);
+                                  })
+                        : connect(m_source.data(), &sftp::SftpSession::moveEntriesFinished, this,
+                                  [this, session, request](quint64 id, const QStringList &moved, bool complete) {
+                                      if (id == request)
+                                          finishMove(session, moved, complete);
+                                  }),
+        .stopped = connect(
+            m_source.data(), &sftp::SftpSession::runningChanged, this,
+            [this, session](bool running) {
+                if (!running)
+                    finishMove(session, {}, false);
+            },
+            Qt::QueuedConnection),
         .destroyed = connect(m_source.data(), &QObject::destroyed, this,
                              [this] {
                                  finishMove(nullptr, {}, false);
@@ -130,7 +152,8 @@ QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target)
     return {};
 }
 
-void SftpInternalClipboard::finishMove(QObject *session, const QStringList &moved, bool complete)
+void SftpInternalClipboard::finishMove(QObject *session, const QStringList &moved, bool complete,
+                                       const QStringList &recovery)
 {
     auto move = std::exchange(m_move, {});
     if (!move)
@@ -139,6 +162,11 @@ void SftpInternalClipboard::finishMove(QObject *session, const QStringList &move
     disconnect(move->stopped);
     disconnect(move->destroyed);
     m_clipboard.finishCut(move->ticket, nativePaths(moved));
-    emit cutFinished(session, move->source, move->target, complete);
+    if (move->sourceOwner)
+        emit crossCutFinished(move->sourceOwner, move->source, complete, recovery);
+    if (move->destinationOwner)
+        emit crossCutFinished(move->destinationOwner, move->target, complete, recovery);
+    if (session && !move->sourceOwner && !move->destinationOwner)
+        emit cutFinished(session, move->source, move->target, complete);
 }
 } // namespace ztermy::ui

@@ -168,6 +168,12 @@ TransferTasksPtr TransferManager::snapshot() const
     return std::make_shared<const std::vector<TransferTask>>(m_queue.tasks());
 }
 
+const TransferFileOutcome *TransferManager::fileOutcome(const std::string &id) const
+{
+    const auto outcome = m_fileOutcomes.find(id);
+    return outcome == m_fileOutcomes.end() ? nullptr : &outcome->second;
+}
+
 void TransferManager::enableRecovery(QString path, TransferRecoveryRequestProviderFactory requestProviderFactory)
 {
     if (m_stopRequested)
@@ -286,6 +292,7 @@ void TransferManager::dismiss(const QString &taskIdentifier)
     if (m_queue.dismiss(id))
     {
         m_work.erase(id);
+        m_fileOutcomes.erase(id);
         if (cleanupTask && cleanupWork)
         {
             cleanupPartial(*cleanupTask, *cleanupWork);
@@ -317,6 +324,9 @@ void TransferManager::dismissFinished()
             cleanupPartial(task, work);
         }
         std::erase_if(m_work, [this](const auto &item) {
+            return m_queue.find(item.first) == nullptr;
+        });
+        std::erase_if(m_fileOutcomes, [this](const auto &item) {
             return m_queue.find(item.first) == nullptr;
         });
         publishSnapshot();
@@ -771,6 +781,13 @@ void TransferManager::handleResult(const std::string &id, TransferExecutionResul
             [[maybe_unused]] const auto completed = m_queue.complete(
                 id, now, localCopy ? std::string_view(result.finalDestinationPath) : std::string_view{});
             Q_ASSERT(completed.has_value());
+            if (completed)
+            {
+                m_fileOutcomes.insert_or_assign(id, TransferFileOutcome{
+                                                        .kind = result.kind,
+                                                        .destination = std::move(result.finalDestinationPath),
+                                                    });
+            }
             m_work.erase(id);
             break;
         }

@@ -1105,6 +1105,7 @@ Item {
         id: clipboardUpload
 
         objectName: "sftpSidebarClipboardUpload"
+        transferController: browser.controller
         session: browser.controller.activeSftpPreviewSession
         directory: browser.directoryPath
         ready: browser.visible && browser.controller.activeSftpState === "ready" && !!clipboardUpload.session

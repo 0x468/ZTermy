@@ -4,6 +4,7 @@
 #include "application/sftp/SftpSession.h"
 #include "application/sftp/SftpTextEdit.h"
 #include "application/sftp/TransferBatchCoordinator.h"
+#include "application/sftp/TransferredSourceTrees.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -338,6 +339,8 @@ private slots:
     void plansMaterializesAndCompletesRecursiveUpload();
     void copiesMultipleRemoteRootsIncludingEmptyDirectories();
     void copiesLocalFolderAndFileRootsWithoutConnecting();
+    void deliversCancellationOnceForTheRequestedBatch();
+    void verifiesRemoteContentAtTheCommittedDestination();
     void refusesToCopyFolderIntoItself();
     void rejectsInvalidAndDuplicateBatchRequests();
     void recursivelyUploadsAndDownloadsOnRealHost();
@@ -375,24 +378,75 @@ void TransferBatchCoordinatorTests::copiesLocalFolderAndFileRootsWithoutConnecti
     TransferManager manager(1, noSsh);
     TransferBatchCoordinator coordinator(manager, noSsh);
     QSignalSpy conflicts(&manager, &TransferManager::conflictRequired);
+    std::vector<TransferBatchReceipt> receipts;
     QVERIFY(coordinator.enqueue({.batchId = "local-batch",
                                  .displayName = "Copy two roots",
                                  .destinationRoot = target.toUtf8().toStdString(),
                                  .sourceRoots = {(source + QStringLiteral("/项目")).toUtf8().toStdString(),
                                                  (source + QStringLiteral("/single.txt")).toUtf8().toStdString()},
                                  .direction = TransferBatchDirection::LocalCopy},
-                                {}, "utf-8"));
+                                {}, "utf-8", {}, "utf-8", [&receipts](const TransferBatchReceipt &receipt) {
+                                    receipts.push_back(receipt);
+                                }));
     QTRY_COMPARE(conflicts.size(), 1);
+    QVERIFY(receipts.empty());
     QCOMPARE(read(target + QStringLiteral("/项目/资料.txt")), QByteArrayLiteral("keep original"));
     const QString fixed = target + QStringLiteral("/项目/副本.txt");
     manager.resolveConflict(conflicts.front().at(0).toString(), ConflictAction::Rename, fixed);
     QTRY_COMPARE(coordinator.snapshot()->front().status, TransferBatchStatus::Completed);
+    QTRY_COMPARE(receipts.size(), 1U);
+    const auto &receipt = receipts.front();
+    QCOMPARE(receipt.batch.id, std::string("local-batch"));
+    QCOMPARE(receipt.batch.status, TransferBatchStatus::Completed);
+    QCOMPARE(summarizeTransferBatch(receipt.batch).completedCount, receipt.batch.entries.size());
+    QCOMPARE(receipt.writtenFiles.size(), 2U);
+    QVERIFY(std::ranges::any_of(receipt.writtenFiles, [&fixed](const auto &item) {
+        return item.second == fixed.toUtf8().toStdString();
+    }));
     QCOMPARE(read(fixed), QByteArrayLiteral("local fixture"));
     QCOMPARE(read(target + QStringLiteral("/single.txt")), QByteArrayLiteral("another root"));
     QVERIFY(QDir(target + QStringLiteral("/项目/empty")).exists());
     QCOMPARE(connections.load(), 0);
     QCOMPARE(manager.snapshot()->size(), 2U);
     QCOMPARE(coordinator.snapshot()->front().direction, TransferBatchDirection::LocalCopy);
+    auto verified = verifyWrittenTransferTrees(receipt, nullptr, nullptr, {});
+    QCOMPARE(verified.size(), 2U);
+    QVERIFY(write(fixed, "changed value")); // Same length as "local fixture".
+    verified = verifyWrittenTransferTrees(receipt, nullptr, nullptr, {});
+    QCOMPARE(verified.size(), 1U);
+    QCOMPARE(verified.front().root, (source + QStringLiteral("/single.txt")).toUtf8().toStdString());
+    QVERIFY(write(fixed, "local fixture"));
+    QVERIFY(QDir().rmdir(target + QStringLiteral("/项目/empty")));
+    QCOMPARE(verifyWrittenTransferTrees(receipt, nullptr, nullptr, {}).size(), 1U);
+}
+
+void TransferBatchCoordinatorTests::deliversCancellationOnceForTheRequestedBatch()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const QString source = fixture.filePath(QStringLiteral("source"));
+    QVERIFY(QDir().mkpath(source));
+    TransferManager manager;
+    TransferBatchCoordinator coordinator(manager);
+    std::vector<TransferBatchReceipt> receipts;
+    QVERIFY(coordinator.enqueue({.batchId = "cancel-copy",
+                                 .displayName = "Cancel fixture",
+                                 .destinationRoot = fixture.path().toStdString(),
+                                 .sourceRoots = {source.toStdString()},
+                                 .direction = TransferBatchDirection::LocalCopy},
+                                {}, "utf-8", {}, "utf-8", [&receipts](const TransferBatchReceipt &receipt) {
+                                    receipts.push_back(receipt);
+                                }));
+    coordinator.cancel(QStringLiteral("cancel-copy"));
+    QTRY_COMPARE(receipts.size(), 1U);
+    QCOMPARE(receipts.front().batch.id, std::string("cancel-copy"));
+    QCOMPARE(receipts.front().batch.status, TransferBatchStatus::Cancelled);
+    QVERIFY(receipts.front().writtenFiles.empty());
+    coordinator.retry(QStringLiteral("cancel-copy"));
+    coordinator.cancel(QStringLiteral("cancel-copy"));
+    QCoreApplication::sendPostedEvents(&coordinator, QEvent::MetaCall);
+    QCOMPARE(receipts.size(), 1U);
 }
 
 void TransferBatchCoordinatorTests::refusesToCopyFolderIntoItself()
@@ -417,6 +471,64 @@ void TransferBatchCoordinatorTests::refusesToCopyFolderIntoItself()
     QVERIFY(!QFileInfo::exists(target + QStringLiteral("/folder")));
 }
 
+void TransferBatchCoordinatorTests::verifiesRemoteContentAtTheCommittedDestination()
+{
+    using namespace ztermy::sftp;
+    const auto source = std::make_shared<RemoteState>();
+    const auto target = std::make_shared<RemoteState>();
+    source->directories.emplace("/input");
+    target->directories.emplace("/output");
+    source->files["/input/name"] = {'a', 'b'};
+    target->files["/output/name"] = {'c', 'd'};
+    target->files["/output/renamed"] = {'a', 'b'};
+    BatchClient from(source);
+    BatchClient to(target);
+    const TransferBatchReceipt receipt{
+        .batch = {.id = "verify",
+                  .endpointId = "source",
+                  .destinationEndpointId = "target",
+                  .displayName = "Verify fixture",
+                  .destinationRoot = "/output",
+                  .sourceRoots = {"/input/name"},
+                  .entries = {{.id = "file",
+                               .relativePath = "name",
+                               .sourcePath = "/input/name",
+                               .childTaskId = "verify:file",
+                               .status = TransferPlanEntryStatus::Completed,
+                               .totalBytes = 2,
+                               .transferredBytes = 2}},
+                  .direction = TransferBatchDirection::RemoteCopy,
+                  .status = TransferBatchStatus::Completed},
+        .writtenFiles = {{"verify:file", "/output/renamed"}},
+    };
+    QCOMPARE(verifyWrittenTransferTrees(receipt, &from, &to, {}).size(), 1U);
+    source->files.at("/input/name") = {'x', 'y'}; // No size or modification-time change.
+    QVERIFY(verifyWrittenTransferTrees(receipt, &from, &to, {}).empty());
+    QCOMPARE(target->files.at("/output/renamed"), (std::vector<char>{'a', 'b'}));
+    QVERIFY(verifyWrittenTransferTrees(receipt, &from, nullptr, {}).empty());
+
+    const auto changed = finishTransferredRemoteMove(receipt, from, &to, {});
+    QVERIFY(changed.removedRoots.empty() && changed.recoveryPaths.empty());
+    QCOMPARE(source->files.size(), 1U);
+    QCOMPARE(source->files.at("/input/name"), (std::vector<char>{'x', 'y'}));
+    source->files.at("/input/name") = {'a', 'b'};
+
+    // A separately authenticated endpoint can still resolve to the same file.
+    auto aliasReceipt = receipt;
+    aliasReceipt.writtenFiles.at("verify:file") = "/input/name";
+    BatchClient alias(source);
+    const auto aliased = finishTransferredRemoteMove(aliasReceipt, from, &alias, {});
+    QVERIFY(aliased.removedRoots.empty() && aliased.recoveryPaths.empty());
+    QCOMPARE(source->files.size(), 1U);
+    QCOMPARE(source->files.at("/input/name"), (std::vector<char>{'a', 'b'}));
+
+    const auto finished = finishTransferredRemoteMove(receipt, from, &to, {});
+    QCOMPARE(finished.removedRoots, std::vector<std::string>{"/input/name"});
+    QVERIFY(finished.recoveryPaths.empty());
+    QVERIFY(source->files.empty());
+    QCOMPARE(target->files.at("/output/renamed"), (std::vector<char>{'a', 'b'}));
+}
+
 void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirectories()
 {
     using namespace ztermy::sftp;
@@ -427,6 +539,7 @@ void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirec
     source->symlinks.insert("/from/project/link");
     const auto target = std::make_shared<RemoteState>();
     target->directories.insert("/to");
+    target->files["/to/readme"] = {'o', 'l', 'd'};
     SftpClientFactory route = [source, target](auto &request, const auto &callbacks, const auto &stopToken) {
         return factory(request.host == QStringLiteral("source") ? source : target)(request, callbacks, stopToken);
     };
@@ -437,6 +550,8 @@ void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirec
     };
     TransferManager manager(1, route);
     TransferBatchCoordinator coordinator(manager, route);
+    QSignalSpy conflicts(&manager, &TransferManager::conflictRequired);
+    std::vector<TransferBatchReceipt> receipts;
     TransferPlanRequest request{.batchId = "dual-copy",
                                 .endpointId = "source",
                                 .destinationEndpointId = "target",
@@ -445,9 +560,20 @@ void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirec
                                 .sourceRoots = {"/from/project", "/from/readme"},
                                 .direction = TransferBatchDirection::RemoteCopy};
     QVERIFY(coordinator.enqueue(request, endpoint(QStringLiteral("source")), "utf-8",
-                                endpoint(QStringLiteral("target")), "gb18030"));
+                                endpoint(QStringLiteral("target")), "gb18030",
+                                [&receipts](const TransferBatchReceipt &receipt) {
+                                    receipts.push_back(receipt);
+                                }));
+    QTRY_COMPARE(conflicts.size(), 1);
+    QVERIFY(receipts.empty());
+    manager.resolveConflict(conflicts.front().at(0).toString(), ConflictAction::Skip);
     QTRY_COMPARE_WITH_TIMEOUT(coordinator.snapshot()->front().status, TransferBatchStatus::Completed, 5000);
-    QCOMPARE(summarizeTransferBatch(coordinator.snapshot()->front()).skippedCount, 1U);
+    QTRY_COMPARE(receipts.size(), 1U);
+    QCOMPARE(summarizeTransferBatch(receipts.front().batch).skippedCount, 2U);
+    QCOMPARE(summarizeTransferBatch(receipts.front().batch).transferredBytes, 4U);
+    QCOMPARE(receipts.front().writtenFiles.size(), 1U);
+    QCOMPARE(receipts.front().writtenFiles.begin()->second, std::string("/to/project/data"));
+    QVERIFY(deliveredTransferSourceRoots(receipts.front().batch).empty());
     const auto tasks = manager.snapshot();
     QCOMPARE(tasks->size(), 2U);
     for (const auto &task : *tasks)
@@ -463,7 +589,7 @@ void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirec
     QVERIFY(target->directories.contains("/to/project/empty"));
     QVERIFY(!target->files.contains("/to/project/link"));
     QCOMPARE(target->files.at("/to/project/data"), source->files.at("/from/project/data"));
-    QCOMPARE(target->files.at("/to/readme"), source->files.at("/from/readme"));
+    QCOMPARE(target->files.at("/to/readme"), (std::vector<char>{'o', 'l', 'd'}));
 }
 
 void TransferBatchCoordinatorTests::plansMaterializesAndCompletesRecursiveUpload()
@@ -690,6 +816,7 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
                 conflictingTask = id;
             });
     const auto knownHostsPath = temporary.filePath(QStringLiteral("known_hosts.json"));
+    std::optional<TransferBatchReceipt> copyReceipt;
     QVERIFY(coordinator.enqueue({.batchId = "loopback-copy",
                                  .endpointId = "loopback-source",
                                  .destinationEndpointId = "loopback-target",
@@ -698,7 +825,10 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
                                  .sourceRoots = {"/source/项目", "/source/readme.txt"},
                                  .direction = TransferBatchDirection::RemoteCopy},
                                 realHostProvider(source, knownHostsPath), "utf-8",
-                                realHostProvider(target, knownHostsPath), "utf-8"));
+                                realHostProvider(target, knownHostsPath), "utf-8",
+                                [&copyReceipt](const TransferBatchReceipt &receipt) {
+                                    copyReceipt = receipt;
+                                }));
     QTRY_VERIFY_WITH_TIMEOUT(!conflictingTask.isEmpty(), 8000);
     manager.resolveConflict(conflictingTask, ConflictAction::Rename, QStringLiteral("/target/readme-copy.txt"));
     const auto status = waitForBatchTerminalStatus(coordinator, "loopback-copy", 15'000);
@@ -737,6 +867,47 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     QVERIFY(editRequest);
     auto editing = targetFactory(*editRequest, {}, {});
     QVERIFY(editing);
+    auto verifySourceRequest = realHostProvider(source, knownHostsPath)();
+    QVERIFY(verifySourceRequest);
+    auto verifySource = sourceFactory(*verifySourceRequest, {}, {});
+    QVERIFY(verifySource);
+    QTRY_VERIFY(copyReceipt.has_value());
+    const auto verified = verifyWrittenTransferTrees(*copyReceipt, verifySource->get(), editing->get(), {});
+    QCOMPARE(verified.size(), 2U);
+    QVERIFY(std::ranges::any_of(copyReceipt->writtenFiles, [](const auto &file) {
+        return file.second == "/target/readme-copy.txt";
+    }));
+    std::optional<TransferBatchReceipt> moveReceipt;
+    QVERIFY(coordinator.enqueue({.batchId = "loopback-move",
+                                 .endpointId = "loopback-source",
+                                 .destinationEndpointId = "loopback-target",
+                                 .displayName = "Loopback move",
+                                 .destinationRoot = "/target",
+                                 .sourceRoots = {"/source/staged-move"},
+                                 .direction = TransferBatchDirection::RemoteCopy},
+                                realHostProvider(source, knownHostsPath), "utf-8",
+                                realHostProvider(target, knownHostsPath), "utf-8",
+                                [&moveReceipt](const TransferBatchReceipt &receipt) {
+                                    moveReceipt = receipt;
+                                }));
+    QTRY_VERIFY_WITH_TIMEOUT(moveReceipt.has_value(), 8000);
+    QCOMPARE(moveReceipt->batch.status, TransferBatchStatus::Completed);
+    SftpSession moving(connectToPort);
+    QSignalSpy moveFinished(&moving, &SftpSession::transferredMoveFinished);
+    auto finishRequest = std::make_shared<SftpTransferredMoveRequest>(
+        SftpTransferredMoveRequest{.receipt = *moveReceipt, .target = realHostProvider(target, knownHostsPath)});
+    QCOMPARE(moving.finishTransferredMove(finishRequest), quint64{0});
+    auto moveSourceRequest = realHostProvider(source, knownHostsPath)();
+    QVERIFY(moveSourceRequest);
+    QVERIFY(!moving.start(std::move(*moveSourceRequest)));
+    QTRY_VERIFY(moving.running());
+    const auto moveId = moving.finishTransferredMove(finishRequest);
+    QVERIFY(moveId != 0);
+    QTRY_COMPARE_WITH_TIMEOUT(moveFinished.size(), 1, 8000);
+    QCOMPARE(moveFinished.front().at(0).toULongLong(), moveId);
+    QCOMPARE(moveFinished.front().at(1).toStringList(), QStringList{QStringLiteral("/source/staged-move")});
+    QVERIFY(moveFinished.front().at(2).toStringList().isEmpty());
+    moving.stop();
     const std::vector<std::string> archiveSources{"/target/archive-input", "/target/readme.txt"};
     const auto outside = createRemoteSftpArchive(**editing, archiveSources, "/outside.tar", {});
     QVERIFY(!outside);

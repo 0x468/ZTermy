@@ -617,9 +617,28 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
                                               {fileUrl, QStringLiteral("https://example.invalid/file")}));
     QVERIFY(!controller.enqueueSftpUploadDrop(target.previewSession(), remoteDrop, {fileUrl}));
     QVERIFY(controller.enqueueSftpUploadDrop(&target, remoteDrop, {fileUrl}));
+    QSignalSpy transferred(sourceSession, &ztermy::sftp::SftpSession::transferredMoveFinished);
+    const auto remoteMove = ztermy::sftp::SftpSession::nextFileReadRequestId();
+    const auto localMove = ztermy::sftp::SftpSession::nextFileReadRequestId();
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, &target, source.path(), remoteDrop,
+                                                 {QStringLiteral("/source/routed-remote.txt")}, false, remoteMove));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(&source, local, source.path(), localDrop,
+                                                 {QStringLiteral("/source/routed-local.txt")}, false, localMove));
+    QTRY_COMPARE_WITH_TIMEOUT(transferred.size(), 2, 15'000);
+    const auto moved = [&transferred](quint64 id) {
+        for (const auto &result : transferred)
+            if (result.at(0).toULongLong() == id && result.at(2).toStringList().isEmpty())
+                return result.at(1).toStringList();
+        return QStringList{};
+    };
+    QCOMPARE(moved(remoteMove), QStringList{QStringLiteral("/source/routed-remote.txt")});
+    QCOMPARE(moved(localMove), QStringList{QStringLiteral("/source/routed-local.txt")});
+    QFile localMoved(localDrop + QStringLiteral("/routed-local.txt"));
+    QVERIFY(localMoved.open(QIODevice::ReadOnly));
+    QCOMPARE(localMoved.readAll(), QByteArrayLiteral("local move fixture"));
     source.close();
     target.close();
-    QTRY_COMPARE(controller.transferBatches().size(), 7);
+    QTRY_COMPARE(controller.transferBatches().size(), 9);
     const auto completed = [&controller] {
         return std::ranges::all_of(controller.transferBatches(), [](const QVariant &batch) {
             return batch.toMap().value(QStringLiteral("status")).toString() == QStringLiteral("completed");

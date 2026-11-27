@@ -35,16 +35,19 @@ TestCase {
 
         property string result: "native"
         property string requestedTarget: ""
+        property var destinationOwner: null
         property var capturedPaths: []
         property var copySnapshot: ({})
         signal cutFinished(var owner, string source, string target, bool complete)
+        signal crossCutFinished(var owner, string directory, bool complete, var paths)
 
-        function captureCut(owner, directory, paths) {
+        function captureCut(owner, session, directory, paths) {
             capturedPaths = paths;
             return true;
         }
-        function pasteCut(owner, target) {
+        function pasteCut(owner, target, destination, controller) {
             requestedTarget = target;
+            destinationOwner = destination;
             return result;
         }
         function captureCopy(owner, source, directory, paths) {
@@ -210,6 +213,7 @@ TestCase {
         cut.result = "";
         verify(dialog.requestPaste("/test/target", ""));
         compare(cut.requestedTarget, "/test/target");
+        compare(cut.destinationOwner, original);
         compare(clipboard.reads, 0);
         cut.result = "cut-endpoint";
         verify(!dialog.requestPaste("/test/target", ""));
@@ -227,6 +231,18 @@ TestCase {
         dialog.directory = "/new";
         cut.cutFinished(original, "/test", "/new", true);
         compare(directoryMoves.count, 2);
+    }
+
+    function test_crossCutReportsRecoverablePathsWithoutNavigating() {
+        const paths = ["/test/.ztermy-move-123"];
+        cut.crossCutFinished(replacement, "/test", false, paths);
+        compare(readErrors.count, 0);
+        cut.crossCutFinished(original, "/another-directory", false, paths);
+        compare(directoryMoves.count, 0);
+        compare(readErrors.signalArguments[0][0], "cut-recovery");
+        verify(dialog.messageForError("cut-recovery").includes(paths[0]));
+        cut.crossCutFinished(original, "/test", true, []);
+        compare(directoryMoves.count, 1);
     }
 
     function test_copyPreservesCapturedOwnerAndDirectories() {

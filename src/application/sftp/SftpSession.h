@@ -27,6 +27,7 @@ namespace ztermy::sftp
 {
 
 struct SftpExternalWorkingCopy;
+struct SftpTransferredMoveRequest;
 
 enum class SftpOperationKind : std::uint8_t
 {
@@ -88,6 +89,9 @@ public:
     Q_INVOKABLE bool moveEntriesToParent(const QStringList &paths, const QString &anchorPath);
     [[nodiscard]] quint64 beginMoveEntries(const QStringList &paths, const QString &sourceDirectory,
                                            const QString &destinationDirectory);
+    [[nodiscard]] quint64 finishTransferredMove(std::shared_ptr<const SftpTransferredMoveRequest> request,
+                                                quint64 requestId = 0);
+    [[nodiscard]] quint64 connectionEpoch() const noexcept;
     Q_INVOKABLE quint64 beginArchive(const QStringList &paths, const QString &name);
     Q_INVOKABLE quint64 beginExtraction(const QString &path, const QString &name);
     Q_INVOKABLE void cancelArchive(quint64 requestId);
@@ -107,6 +111,7 @@ public slots:
 signals:
     void archiveFinished(quint64 requestId, const QString &reason);
     void moveEntriesFinished(quint64 requestId, const QStringList &movedSources, bool complete);
+    void transferredMoveFinished(quint64 requestId, const QStringList &movedSources, const QStringList &recoveryPaths);
     void previewReady(const QString &text, bool truncated);
     void previewFailed();
     void textEditReady(const QString &text);
@@ -208,6 +213,11 @@ private:
         quint64 requestId = 0;
         std::vector<RemoteMoveEntry> moves;
     };
+    struct FinishTransferredMoveCommand final
+    {
+        quint64 requestId;
+        std::shared_ptr<const SftpTransferredMoveRequest> request;
+    };
     struct ReadFileCommand final
     {
         quint64 requestId = 0;
@@ -242,13 +252,15 @@ private:
         std::string destination;
         std::shared_ptr<std::stop_source> cancellation;
     };
-    using Command =
-        std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand, CreateFileCommand,
-                     RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand, MoveEntriesCommand, ReadFileCommand,
-                     LoadTextCommand, SaveTextCommand, ExternalFileCommand, ArchiveCommand>;
+    using Command = std::variant<ListDirectoryCommand, ListTreeDirectoryCommand, CreateDirectoryCommand,
+                                 CreateFileCommand, RenameEntryCommand, RemoveEntryCommand, SetEntryModeCommand,
+                                 MoveEntriesCommand, FinishTransferredMoveCommand, ReadFileCommand, LoadTextCommand,
+                                 SaveTextCommand, ExternalFileCommand, ArchiveCommand>;
 
     void run(ssh::SshConnectionRequest &request, const std::stop_token &stopToken);
     void processCommand(SftpClient &client, Command command, const std::stop_token &stopToken);
+    void finishTransferredMoveOnWorker(SftpClient &source, const FinishTransferredMoveCommand &command,
+                                       const std::stop_token &stopToken);
     void loadTextOnWorker(SftpClient &client, const LoadTextCommand &command, const std::stop_token &token);
     void saveTextOnWorker(SftpClient &client, const SaveTextCommand &command, const std::stop_token &token);
     void externalFileOnWorker(SftpClient &client, ExternalFileCommand command, const std::stop_token &token);
@@ -297,6 +309,7 @@ private:
     std::string m_filenameEncoding = "utf-8";
     std::jthread m_worker;
     std::atomic_bool m_running = false;
+    quint64 m_connectionEpoch = 0;
     std::atomic_bool m_workerFinished = true;
 
     mutable std::mutex m_commandMutex;
