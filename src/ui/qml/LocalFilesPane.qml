@@ -20,16 +20,26 @@ Rectangle {
     property string filterText: ""
     property bool showHidden: false
     property bool compactRows: false
+    property string sortColumn: "name"
+    property bool sortAscending: true
+    property bool directoriesFirst: true
+    readonly property bool expandedDetails: width >= 500
+    readonly property int detailActionWidth: canCopyLocally ? 116 : 176
     readonly property bool canMutate: !!directoryPath && typeof fileBrowser?.createEntry === "function" && !fileBrowser.busy && !fileBrowser.error && !fileBrowser.mutationPending
     property var selection: new Set()
     property string selectionAnchor: ""
     readonly property var selectedPaths: Array.from(selection)
-    readonly property var entries: {
+    readonly property var orderedEntries: {
         const source = fileBrowser?.entries ?? [];
+        if (sortColumn === "name" && sortAscending && directoriesFirst)
+            return source;
+        return Array.from(source).sort((a, b) => compareEntries(a, b));
+    }
+    readonly property var entries: {
         const needle = filterText.trim().toLowerCase();
         if (showHidden && !needle)
-            return source;
-        return source.filter(entry => (showHidden || !entry.hidden) && (!needle || entry.name.toLowerCase().includes(needle)));
+            return orderedEntries;
+        return orderedEntries.filter(entry => (showHidden || !entry.hidden) && (!needle || entry.name.toLowerCase().includes(needle)));
     }
     readonly property string directoryPath: fileBrowser?.path ?? ""
     signal insertRequested(string path)
@@ -75,6 +85,76 @@ Rectangle {
             selectionAnchor = entry.path;
         }
         selection = next;
+    }
+
+    function extension(entry) {
+        const dot = entry.name.lastIndexOf(".");
+        return entry.directory || dot <= 0 ? "" : entry.name.slice(dot + 1).toLowerCase();
+    }
+
+    function compareEntries(a, b) {
+        if (directoriesFirst && !!a.directory !== !!b.directory)
+            return a.directory ? -1 : 1;
+        let value = 0;
+        if (sortColumn === "modified")
+            value = (a.modifiedUtcMs ?? 0) - (b.modifiedUtcMs ?? 0);
+        else if (sortColumn === "size")
+            value = (a.directory ? 0 : (a.size ?? 0)) - (b.directory ? 0 : (b.size ?? 0));
+        else if (sortColumn === "type")
+            value = extension(a).localeCompare(extension(b));
+        const names = a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.name.localeCompare(b.name);
+        return (value || names) * (sortAscending ? 1 : -1);
+    }
+
+    function chooseSort(column, toggleDirection) {
+        if (sortColumn === column) {
+            if (toggleDirection)
+                sortAscending = !sortAscending;
+        } else {
+            sortColumn = column;
+            sortAscending = true;
+        }
+    }
+
+    function modifiedText(entry) {
+        return entry.modifiedUtcMs === undefined ? "—" : Qt.formatDateTime(new Date(entry.modifiedUtcMs), "yyyy-MM-dd HH:mm");
+    }
+
+    function sizeText(entry) {
+        return entry.directory ? "—" : qsTr("%1 bytes").arg(entry.size ?? 0);
+    }
+
+    component LocalSortMenuItem: AppMenuItem {
+        required property string column
+        objectName: "sftpLocalSortMenu-" + column
+        checkable: true
+        checked: pane.sortColumn === column
+        onTriggered: pane.chooseSort(column, false)
+    }
+
+    component LocalSortHeading: ToolButton {
+        id: heading
+
+        required property string column
+        required property string label
+        text: label + (pane.sortColumn !== column ? "" : pane.sortAscending ? " ↑" : " ↓")
+        Accessible.name: text
+        implicitHeight: 26
+        hoverEnabled: true
+        onClicked: pane.chooseSort(column, true)
+        contentItem: Text {
+            text: heading.text
+            color: Theme.textSoft
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.textCompact
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            radius: Theme.radiusSmall
+            color: heading.hovered ? Theme.controlHover : "transparent"
+            border.color: heading.visualFocus ? Theme.focus : "transparent"
+        }
     }
 
     function handleSelectionKey(event) {
@@ -239,6 +319,35 @@ Rectangle {
             checkable: true
             checked: pane.compactRows
             onTriggered: pane.compactRows = !pane.compactRows
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Directories first")
+            checkable: true
+            checked: pane.directoriesFirst
+            onTriggered: pane.directoriesFirst = !pane.directoriesFirst
+        }
+        AppMenuSeparator {}
+        LocalSortMenuItem {
+            column: "name"
+            text: qsTranslate("SftpBrowser", "Name")
+        }
+        LocalSortMenuItem {
+            column: "modified"
+            text: qsTranslate("SftpBrowser", "Modified")
+        }
+        LocalSortMenuItem {
+            column: "size"
+            text: qsTranslate("SftpBrowser", "Size")
+        }
+        LocalSortMenuItem {
+            column: "type"
+            text: qsTranslate("SftpBrowser", "Type")
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpWorkspaceRemotePane", "Descending")
+            checkable: true
+            checked: !pane.sortAscending
+            onTriggered: pane.sortAscending = !pane.sortAscending
         }
     }
 
@@ -448,6 +557,37 @@ Rectangle {
             kind: "error"
         }
 
+        RowLayout {
+            objectName: "sftpLocalColumnHeading"
+            Layout.fillWidth: true
+            Layout.leftMargin: 30
+            Layout.rightMargin: 8
+            visible: pane.expandedDetails
+            spacing: 8
+
+            LocalSortHeading {
+                objectName: "sftpLocalSortName"
+                Layout.fillWidth: true
+                column: "name"
+                label: qsTranslate("SftpBrowser", "Name")
+            }
+            LocalSortHeading {
+                objectName: "sftpLocalSortModified"
+                Layout.preferredWidth: 112
+                column: "modified"
+                label: qsTranslate("SftpBrowser", "Modified")
+            }
+            LocalSortHeading {
+                objectName: "sftpLocalSortSize"
+                Layout.preferredWidth: 72
+                column: "size"
+                label: qsTranslate("SftpBrowser", "Size")
+            }
+            Item {
+                Layout.preferredWidth: pane.detailActionWidth
+            }
+        }
+
         ListView {
             id: localFileList
 
@@ -541,7 +681,8 @@ Rectangle {
 
                         Text {
                             Layout.fillWidth: true
-                            text: fileRow.modelData.directory ? qsTr("Directory") : qsTr("%1 bytes").arg(fileRow.modelData.size)
+                            visible: !pane.expandedDetails
+                            text: pane.sortColumn === "modified" ? pane.modifiedText(fileRow.modelData) : fileRow.modelData.directory ? qsTr("Directory") : pane.sortColumn === "type" ? (pane.extension(fileRow.modelData) || "—") : pane.sizeText(fileRow.modelData)
                             color: Theme.textMuted
                             elide: Text.ElideRight
                             font.family: Theme.uiFont
@@ -549,9 +690,29 @@ Rectangle {
                         }
                     }
 
+                    Text {
+                        Layout.preferredWidth: 112
+                        visible: pane.expandedDetails
+                        text: pane.modifiedText(fileRow.modelData)
+                        color: Theme.textMuted
+                        font.family: Theme.uiFont
+                        font.pixelSize: Theme.textCompact
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        Layout.preferredWidth: 72
+                        visible: pane.expandedDetails
+                        text: pane.sizeText(fileRow.modelData)
+                        color: Theme.textMuted
+                        font.family: Theme.uiFont
+                        font.pixelSize: Theme.textCompact
+                        elide: Text.ElideRight
+                    }
+
                     RowLayout {
                         id: fileActions
 
+                        Layout.preferredWidth: pane.expandedDetails ? pane.detailActionWidth : implicitWidth
                         spacing: 8
 
                         ActionButton {
