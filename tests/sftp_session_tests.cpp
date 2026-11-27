@@ -373,7 +373,7 @@ void SftpSessionTests::independentTreeMutationsUseTheListedParent()
     QTRY_VERIFY(model->isVisibleTreeEntry("/fixture/nested/child.txt"));
     QVERIFY(!pane.renameEntry(QStringLiteral("/fixture/nested/unlisted.txt"), QStringLiteral("renamed.txt")));
     QVERIFY(!pane.moveEntriesToParent({child, QStringLiteral("/fixture/root.txt")}, child));
-    QVERIFY(!pane.moveEntriesToDirectory({child}, QStringLiteral("/fixture"), QStringLiteral("/elsewhere")));
+    QVERIFY(!pane.moveEntriesToDirectory({child}, QStringLiteral("/another"), QStringLiteral("/elsewhere")));
     QVERIFY(model->toggleExpanded(1));
     QVERIFY(!pane.renameEntry(child, QStringLiteral("renamed.txt")));
     QVERIFY(model->toggleExpanded(1));
@@ -976,6 +976,15 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(controller.enqueueSftpWorkspaceBatch(
         &source, &target, source.path(), treeTarget,
         {treeChild, QStringLiteral("/source/项目"), QStringLiteral("/source/项目/数据.bin")}));
+    const QStringList moveTreeSelection{QStringLiteral("/source/tree-move-root.txt"),
+                                        QStringLiteral("/source/tree-source/tree-move-child.txt")};
+    const auto moveTarget = QStringLiteral("/source/cut-destination");
+    QVERIFY(!source.moveEntriesToDirectory(moveTreeSelection, QStringLiteral("/target"), moveTarget));
+    QVERIFY(source.moveEntriesToDirectory(moveTreeSelection, source.path(), moveTarget));
+    QTRY_VERIFY(!source.mutationPending() && source.state() == Pane::State::Ready);
+    QVERIFY(!source.mutationFailed());
+    QTRY_VERIFY(sourceTree->isVisibleTreeEntry("/source/tree-source/tree-child.txt"));
+    QVERIFY(!sourceTree->isVisibleTreeEntry("/source/tree-source/tree-move-child.txt"));
     source.close();
     target.close();
     QTRY_COMPARE(controller.transferBatches().size(), 11);

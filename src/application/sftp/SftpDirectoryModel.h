@@ -80,6 +80,7 @@ public:
     Q_INVOKABLE void goBack();
     Q_INVOKABLE void goForward();
     [[nodiscard]] Q_INVOKABLE QVariantMap entry(int row) const;
+    [[nodiscard]] Q_INVOKABLE QStringList visibleDirectoryPaths() const;
     Q_INVOKABLE bool setSelected(int row, bool selected);
     Q_INVOKABLE void selectRange(int firstRow, int lastRow, bool clearExisting = true);
     Q_INVOKABLE void clearSelection();

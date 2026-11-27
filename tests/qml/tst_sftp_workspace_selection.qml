@@ -28,6 +28,12 @@ TestCase {
             return index >= 0 && index < count ? get(index) : {};
         }
 
+        function visibleDirectoryPaths() {
+            return Array.from({
+                length: count
+            }, (_, index) => get(index)).filter(item => item.entryType === "directory").map(item => item.remotePath);
+        }
+
         function toggleExpanded(index) {
             setProperty(index, "expanded", !entry(index).expanded);
         }
@@ -688,8 +694,57 @@ TestCase {
         }
     }
 
+    function test_treeMoveToFolderKeepsTheMixedDepthSelection() {
+        const rootIndex = Array.from({
+            length: files.count
+        }, (_, index) => index).find(index => files.entry(index).remotePath === "/fixture/a");
+        verify(rootIndex !== undefined);
+        const nestedIndex = files.count;
+        files.append({
+            name: "nested",
+            remotePath: "/fixture/b/nested",
+            entryType: "file",
+            selected: false,
+            size: 1,
+            modifiedUtcSeconds: 0,
+            depth: 1,
+            expanded: false,
+            expandable: false,
+            loading: false,
+            loadError: ""
+        });
+        const menu = findChild(remote, "sftpWorkspaceEntryMenu");
+        const popup = findChild(remote, "sftpWorkspaceMoveToFolderPopup");
+        try {
+            files.viewMode = "tree";
+            files.clearSelection();
+            files.setSelected(rootIndex, true);
+            files.setSelected(nestedIndex, true);
+            mouseClick(rowAt(rootIndex), 90, 15, Qt.RightButton);
+            tryCompare(menu, "opened", true);
+            const move = findChild(remote, "sftpWorkspaceMoveToFolder");
+            verify(move.enabled);
+            verify(!findChild(remote, "sftpWorkspaceMoveToParent").enabled);
+            move.triggered();
+            menu.close();
+            tryCompare(popup, "opened", true);
+            popup.nameSubmitted("/destination");
+            compare(mockConnection.lastMove.origin, "/fixture");
+            compare(mockConnection.lastMove.paths, ["/fixture/a", "/fixture/b/nested"]);
+            compare(mockConnection.lastMove.destination, "/destination");
+            tryCompare(popup, "visible", false);
+        } finally {
+            menu.close();
+            popup.close();
+            files.clearSelection();
+            files.remove(nestedIndex);
+            files.viewMode = "list";
+        }
+    }
+
     function test_moveToFolderCapturesSelectionAndOriginInBothBrowsers() {
         failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        mockConnection.lastMove = null;
         files.selectRange(1, 2, true);
         const menu = findChild(remote, "sftpWorkspaceEntryMenu");
         const action = findChild(remote, "sftpWorkspaceMoveToFolder");
@@ -704,6 +759,11 @@ TestCase {
         action.triggered();
         menu.close();
         tryCompare(popup, "opened", true);
+        const folders = findChild(popup, "sftpMoveDestinationSuggestions");
+        verify(folders.visible);
+        folders.activated(folders.model.indexOf("/fixture/b"));
+        compare(findChild(popup, "sftpEntryNameInput").text, "/fixture/b");
+        compare(mockConnection.lastMove, null);
         popup.nameSubmitted("relative");
         verify(popup.errorMessage.length > 0);
         popup.nameSubmitted("/destination");
@@ -731,10 +791,16 @@ TestCase {
             sidebarAction.triggered();
             sidebarMenu.close();
             tryCompare(sidebarPopup, "opened", true);
-            sidebarPopup.nameSubmitted("/other");
+            mockConnection.lastMove = null;
+            const sidebarFolders = findChild(sidebarPopup, "sftpMoveDestinationSuggestions");
+            verify(sidebarFolders.visible);
+            sidebarFolders.activated(sidebarFolders.model.indexOf("/fixture/b"));
+            compare(findChild(sidebarPopup, "sftpEntryNameInput").text, "/fixture/b");
+            compare(mockConnection.lastMove, null);
+            sidebarPopup.nameSubmitted("/fixture/b");
             compare(mockConnection.lastMove.paths, ["/fixture/c"]);
             compare(mockConnection.lastMove.origin, "/fixture");
-            compare(mockConnection.lastMove.destination, "/other");
+            compare(mockConnection.lastMove.destination, "/fixture/b");
             tryCompare(sidebarPopup, "visible", false);
 
             mouseClick(sidebarList.itemAtIndex(3), 60, 15, Qt.RightButton);

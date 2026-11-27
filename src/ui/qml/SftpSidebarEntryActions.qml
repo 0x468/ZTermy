@@ -136,7 +136,7 @@ Item {
                 movePopup.source = actions.session;
                 movePopup.sourceDirectory = menu.sourceDirectory;
                 movePopup.paths = menu.downloadPaths.slice();
-                movePopup.present("move", text, movePopup.sourceDirectory);
+                movePopup.present("move", text, movePopup.sourceDirectory, actions.fileBrowser.directoryModel?.visibleDirectoryPaths?.());
             }
         }
         AppMenuItem {

@@ -12,12 +12,14 @@ Popup {
     property string inputPlaceholder: qsTranslate("SftpBrowser", "Name")
     property string acceptLabel: control.mode === "rename" ? qsTranslate("SftpBrowser", "Rename") : qsTranslate("SftpBrowser", "Create")
     property string errorMessage: ""
+    property var directorySuggestions: []
     signal nameSubmitted(string name)
 
-    function present(mode, heading, value) {
+    function present(mode, heading, value, directories) {
         control.mode = mode;
         control.heading = heading;
         nameField.text = value;
+        directorySuggestions = directories ?? [];
         errorMessage = "";
         open();
     }
@@ -68,6 +70,22 @@ Popup {
             accessibleName: control.heading
             onTextEdited: control.errorMessage = ""
             onAccepted: control.submit()
+        }
+
+        AppComboBox {
+            objectName: "sftpMoveDestinationSuggestions"
+            Layout.fillWidth: true
+            visible: control.mode === "move" && control.directorySuggestions.length > 0
+            model: control.directorySuggestions
+            currentIndex: -1
+            displayText: qsTr("Choose a listed folder")
+            accessibleName: displayText
+            onActivated: index => {
+                nameField.text = model[index];
+                control.errorMessage = "";
+                currentIndex = -1;
+                nameField.forceActiveFocus(Qt.TabFocusReason);
+            }
         }
 
         StatusMessage {

@@ -112,6 +112,7 @@ void SftpDirectoryModelTests::expandsTreeDirectoriesLazilyAndSurfacesErrors()
 
     QCOMPARE(model.viewMode(), QStringLiteral("tree"));
     QCOMPARE(model.rowCount(), 2);
+    QCOMPARE(model.visibleDirectoryPaths(), QStringList{QStringLiteral("/Alpha")});
     QVERIFY(model.data(model.index(0), ztermy::sftp::SftpDirectoryModel::ExpandableRole).toBool());
     QVERIFY(model.toggleExpanded(0));
     QCOMPARE(requestSpy.count(), 1);
@@ -131,6 +132,8 @@ void SftpDirectoryModelTests::expandsTreeDirectoriesLazilyAndSurfacesErrors()
     });
     model.applyTreeEntries(QStringLiteral("/Alpha"), children);
     QCOMPARE(model.rowCount(), 4);
+    QCOMPARE(model.visibleDirectoryPaths(),
+             (QStringList{QStringLiteral("/Alpha"), QString::fromStdString(nestedPath)}));
     QCOMPARE(model.data(model.index(1), ztermy::sftp::SftpDirectoryModel::DepthRole).toInt(), 1);
     QCOMPARE(model.entry(2).value(QStringLiteral("remotePath")).toString(), QStringLiteral("/Alpha/readme.txt"));
 

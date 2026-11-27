@@ -392,6 +392,16 @@ QVariantMap SftpDirectoryModel::entry(const int row) const
     };
 }
 
+QStringList SftpDirectoryModel::visibleDirectoryPaths() const
+{
+    constexpr qsizetype limit = 24;
+    QStringList paths;
+    for (int row = 0; row < rowCount() && paths.size() < limit; ++row)
+        if (const auto *item = visibleEntry(row); item && item->type == EntryType::Directory)
+            paths.push_back(qString(item->remotePath));
+    return paths;
+}
+
 bool SftpDirectoryModel::setSelected(const int row, const bool selected)
 {
     const DirectoryEntry *item = visibleEntry(row);

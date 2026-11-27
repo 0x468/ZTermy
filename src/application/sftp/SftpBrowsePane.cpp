@@ -280,13 +280,11 @@ bool SftpBrowsePane::moveEntriesToParent(const QStringList &paths, const QString
 bool SftpBrowsePane::moveEntriesToDirectory(const QStringList &paths, const QString &sourceDirectory,
                                             const QString &targetDirectory)
 {
-    if (m_state != State::Ready || mutationPending())
+    if (m_state != State::Ready || mutationPending() || sourceDirectory != m_path)
         return false;
-    const auto directory = sourceDirectory.toUtf8().toStdString();
     if (!std::ranges::all_of(paths,
-                             [this, &directory](const QString &path) {
-                                 const auto entry = operationEntry(path);
-                                 return entry && parentRemotePath(*entry) == directory;
+                             [this](const QString &path) {
+                                 return operationEntry(path).has_value();
                              })
         || m_session.beginMoveEntries(paths, sourceDirectory, targetDirectory) == 0)
         return false;

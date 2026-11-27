@@ -30,6 +30,8 @@ async def run(
     tree_source = source / "source" / "tree-source"
     tree_source.mkdir()
     (tree_source / "tree-child.txt").write_bytes(b"tree selection payload")
+    (tree_source / "tree-move-child.txt").write_bytes(b"move an expanded child")
+    (tree_source.parent / "tree-move-root.txt").write_bytes(b"move a top-level item")
     payload = bytes(range(256)) * 2700
     (project / "数据.bin").write_bytes(payload)
     (source / "source" / "readme.txt").write_bytes(b"source fixture")
@@ -228,6 +230,11 @@ async def run(
         assert not (tree_target / "数据.bin").exists()
         assert not (received / "drop" / "tree-child.txt").exists()
         print("Verified tree selection copied nested paths to the expanded target without duplicating covered children.")
+        assert (cut_destination / "tree-move-child.txt").read_bytes() == b"move an expanded child"
+        assert (cut_destination / "tree-move-root.txt").read_bytes() == b"move a top-level item"
+        assert not (tree_source / "tree-move-child.txt").exists()
+        assert not (tree_source.parent / "tree-move-root.txt").exists()
+        print("Verified same-endpoint tree move submitted the entire mixed-level selection.")
         assert not (cut_root / "routed-remote.txt").exists()
         assert not (cut_root / "routed-local.txt").exists()
         assert (received / "drop" / "routed-remote.txt").read_bytes() == b"remote move fixture"

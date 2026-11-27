@@ -793,13 +793,12 @@ Item {
         AppMenuItem {
             objectName: "sftpWorkspaceMoveToFolder"
             text: qsTranslate("SftpSidebarEntryActions", "Move to folder…")
-            enabled: pane.visible && pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path && entryMenu.singleMoveDirectory
+            enabled: pane.visible && pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path
             onTriggered: {
                 movePopup.source = pane.connection;
-                movePopup.viewDirectory = entryMenu.sourceDirectory;
-                movePopup.sourceDirectory = entryMenu.moveDirectory;
+                movePopup.sourceDirectory = entryMenu.sourceDirectory;
                 movePopup.paths = entryMenu.copyPaths.slice();
-                movePopup.present("move", text, movePopup.sourceDirectory);
+                movePopup.present("move", text, entryMenu.moveDirectory, pane.directoryModel?.visibleDirectoryPaths?.());
             }
         }
         AppMenuItem {
@@ -843,12 +842,11 @@ Item {
         objectName: "sftpWorkspaceMoveToFolderPopup"
         property var source: null
         property string sourceDirectory: ""
-        property string viewDirectory: ""
         property var paths: []
         inputPlaceholder: qsTranslate("SftpSidebarEntryActions", "Absolute remote folder path")
         acceptLabel: qsTranslate("SftpSidebarEntryActions", "Move")
         onNameSubmitted: destination => {
-            if (!pane.visible || !pane.canChangeFiles || source !== pane.connection || viewDirectory !== pane.connection.path) {
+            if (!pane.visible || !pane.canChangeFiles || source !== pane.connection || sourceDirectory !== pane.connection.path) {
                 close();
                 return;
             }
