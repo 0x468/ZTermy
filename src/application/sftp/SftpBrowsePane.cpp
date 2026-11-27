@@ -36,7 +36,8 @@ SftpBrowsePane::SftpBrowsePane(SftpClientFactory factory, QObject *parent)
                 if (operation == SftpOperationKind::ListDirectory && request == m_generation)
                     setState(State::DirectoryError);
                 else if (operation != SftpOperationKind::ListDirectory)
-                    finishMutation(false, operation == SftpOperationKind::MoveEntries);
+                    finishMutation(false, operation == SftpOperationKind::MoveEntries
+                                              || operation == SftpOperationKind::RemoveDirectory);
             });
     connect(&m_session, &SftpSession::operationSucceeded, this, [this] {
         finishMutation(true);
@@ -183,11 +184,12 @@ bool SftpBrowsePane::removeEntry(const QString &path, const bool directory)
     if (m_state != State::Ready || mutationPending())
         return false;
     const auto target = directChild(path);
-    if (!target)
+    if (!target || (directory && !m_session.beginRemoveTree(QString::fromStdString(*target))))
         return false;
     m_mutationDirectory = m_path;
     m_mutationFailed = false;
-    m_session.requestRemoveEntry(0, QString::fromStdString(*target), directory);
+    if (!directory)
+        m_session.requestRemoveEntry(0, QString::fromStdString(*target), false);
     emit changed();
     return true;
 }

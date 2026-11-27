@@ -705,9 +705,10 @@ Item {
             onTriggered: archiveDialog.presentExtraction(entryMenu.entryPath, entryMenu.entryName)
         }
         AppMenuItem {
+            objectName: "sftpWorkspaceDeleteEntry"
             text: qsTranslate("SftpBrowser", "Delete")
-            enabled: pane.canChangeFiles
-            onTriggered: deleteDialog.open()
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path
+            onTriggered: deleteDialog.present(entryMenu.entryPath, entryMenu.entryName, entryMenu.entryType === "directory", null)
         }
     }
 
@@ -732,20 +733,14 @@ Item {
         }
     }
 
-    ConfirmationDialog {
+    SftpRemoteDeletionDialog {
         id: deleteDialog
 
-        readonly property bool directory: entryMenu.entryType === "directory"
-        heading: directory ? qsTranslate("SftpBrowser", "Delete folder?") : qsTranslate("SftpBrowser", "Delete file?")
-        description: qsTranslate("SftpBrowser", "%1 will be permanently removed from the remote host.").arg(entryMenu.entryName)
-        acceptText: qsTranslate("SftpBrowser", "Delete")
-        rejectText: qsTranslate("SftpBrowser", "Cancel")
-        destructive: true
-        onAccepted: {
-            if (pane.canChangeFiles)
-                pane.connection.removeEntry(entryMenu.entryPath, directory);
-            close();
-        }
+        objectName: "sftpWorkspaceDeleteDialog"
+        directory: pane.connection?.path ?? ""
+        session: pane.connection
+        ready: pane.visible && pane.canChangeFiles
+        onRemovalRequested: (path, folder) => session.removeEntry(path, folder)
     }
 
     SftpTextPreviewDialog {

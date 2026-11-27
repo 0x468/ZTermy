@@ -14,8 +14,6 @@ Item {
     readonly property string directoryPath: controller.activeSftpPath
     readonly property bool compactToolbar: width < 520
     property string pendingPath: ""
-    property string pendingName: ""
-    property bool pendingDirectory: false
     property string pendingDownloadPath: ""
     property var pendingDownloadSize: 0
     property var pendingDownloadModified: -1
@@ -87,14 +85,11 @@ Item {
     }
 
     function requestDelete(path, name, directory, sourceItem) {
-        if (!controller.sftpConfirmDelete) {
+        if (!directory && !controller.sftpConfirmDelete) {
             controller.removeSftpEntry(path, directory);
             return;
         }
-        pendingPath = path;
-        pendingName = name;
-        pendingDirectory = directory;
-        deleteDialog.openFrom(sourceItem);
+        deleteDialog.present(path, name, directory, sourceItem);
     }
 
     function beginDownload(path, size, modified) {
@@ -1128,22 +1123,18 @@ Item {
         fileBrowser: browser
     }
 
-    ConfirmationDialog {
+    SftpRemoteDeletionDialog {
         id: deleteDialog
 
-        heading: browser.pendingDirectory ? qsTr("Delete folder?") : qsTr("Delete file?")
-        description: qsTr("%1 will be permanently removed from the remote host.").arg(browser.pendingName)
-        acceptText: qsTr("Delete")
-        rejectText: qsTr("Cancel")
-        destructive: true
-        onAccepted: {
-            browser.controller.removeSftpEntry(browser.pendingPath, browser.pendingDirectory);
-            close();
-        }
-        onClosed: {
-            browser.pendingPath = "";
-            browser.pendingName = "";
-            browser.pendingDirectory = false;
+        objectName: "sftpSidebarDeleteDialog"
+        session: browser.controller.activeSftpPreviewSession
+        directory: browser.directoryPath
+        ready: browser.visible && browser.controller.activeSftpState === "ready"
+        onRemovalRequested: (path, folder) => {
+            if (folder)
+                session.beginRemoveTree(path);
+            else
+                browser.controller.removeSftpEntry(path, false);
         }
     }
 

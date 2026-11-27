@@ -105,6 +105,7 @@ public slots:
     void requestCreateFile(quint64 requestId, const QString &remotePath);
     void requestRenameEntry(quint64 requestId, const QString &sourcePath, const QString &destinationPath);
     void requestRemoveEntry(quint64 requestId, const QString &remotePath, bool directory);
+    Q_INVOKABLE bool beginRemoveTree(const QString &remotePath);
     void requestReadFile(quint64 requestId, quint64 generation, const QString &remotePath, quint32 maximumBytes);
     void cancelReadFile(quint64 requestId);
 
@@ -201,6 +202,7 @@ private:
         quint64 requestId = 0;
         std::string remotePath;
         bool directory = false;
+        bool recursive = false;
     };
     struct SetEntryModeCommand final
     {

@@ -1,5 +1,6 @@
 #include "application/AppController.h"
 #include "application/sftp/SftpBrowsePane.h"
+#include "application/sftp/SftpRemoveTree.h"
 #include "application/sftp/SftpSession.h"
 #include "application/workbench/LocalFileBrowserController.h"
 #include "application/workbench/RemoteShellHistoryReader.h"
@@ -39,6 +40,8 @@ struct FakeState final
     std::vector<std::string> createdFiles;
     std::vector<std::pair<std::string, std::string>> renamed;
     std::vector<std::pair<std::string, bool>> removed;
+    std::map<std::string, std::vector<ztermy::sftp::DirectoryEntry>, std::less<>> listings;
+    std::map<std::string, std::string, std::less<>> canonicalPaths;
     std::vector<std::pair<std::string, std::uint32_t>> changedModes;
     std::string openedPath;
     std::string fileContents = "hello world";
@@ -55,6 +58,8 @@ public:
     std::expected<std::string, ztermy::ssh::SshTransportError> canonicalizePath(const std::string_view remotePath,
                                                                                 const std::stop_token &) override
     {
+        if (const auto found = m_state->canonicalPaths.find(remotePath); found != m_state->canonicalPaths.end())
+            return found->second;
         return remotePath == "." ? std::string("/home/tester") : std::string(remotePath);
     }
 
@@ -65,6 +70,8 @@ public:
             std::scoped_lock lock(m_state->mutex);
             m_state->listed.emplace_back(remotePath);
         }
+        if (const auto found = m_state->listings.find(remotePath); found != m_state->listings.end())
+            return found->second;
         if (remotePath == "/slow")
         {
             m_state->slowListEntered.store(true);
@@ -90,6 +97,9 @@ public:
     std::expected<std::optional<ztermy::sftp::DirectoryEntry>, ztermy::ssh::SshTransportError>
     statEntry(const std::string_view remotePath, const std::stop_token &) override
     {
+        if (m_state->listings.contains(remotePath))
+            return ztermy::sftp::DirectoryEntry{.remotePath = std::string(remotePath),
+                                                .type = ztermy::sftp::EntryType::Directory};
         return std::optional<ztermy::sftp::DirectoryEntry>{
             ztermy::sftp::DirectoryEntry{.name = "file",
                                          .remotePath = std::string(remotePath),
@@ -228,6 +238,7 @@ private slots:
     void suppressesStaleDirectoryResults();
     void deliversIndependentTreeDirectoryResults();
     void serializesMutatingOperations();
+    void removesDirectoryTreesWithoutFollowingLinksOrEscapingTheSelection();
     void stopsOutstandingDirectoryRequestsWithoutBlockingCaller();
     void survivesRepeatedStartAndDeferredStop();
     void boundsBackgroundTreeRequestsAndPrioritizesMutations();
@@ -248,6 +259,35 @@ private slots:
     void independentPanePresentationSurvivesRefreshWithoutAffectingAnotherPane();
     void previewsBoundedUtf8WithoutConsumingOtherReads();
 };
+
+void SftpSessionTests::removesDirectoryTreesWithoutFollowingLinksOrEscapingTheSelection()
+{
+    using ztermy::sftp::EntryType;
+    using ztermy::sftp::removeRemoteTree;
+    auto state = std::make_shared<FakeState>();
+    state->listings["/fixture/remove"] = {
+        {.name = "nested", .type = EntryType::Directory},
+        {.name = "link", .remotePath = "/outside/important", .type = EntryType::SymbolicLink}};
+    state->listings["/fixture/remove/nested"] = {{.name = "data", .type = EntryType::RegularFile}};
+    FakeSftpClient client(state);
+    QVERIFY(!removeRemoteTree(client, "/", {}));
+    state->canonicalPaths["/fixture/remove/nested"] = "/outside";
+    QVERIFY(!removeRemoteTree(client, "/fixture/remove", {}));
+    QVERIFY(state->removed.empty());
+    state->canonicalPaths.clear();
+    state->listings["/fixture/remove/nested"].push_back({.name = "../escape", .type = EntryType::RegularFile});
+    QVERIFY(!removeRemoteTree(client, "/fixture/remove", {}));
+    QVERIFY(state->removed.empty());
+    state->listings["/fixture/remove/nested"].pop_back();
+    state->listed.clear();
+    QVERIFY(removeRemoteTree(client, "/fixture/remove", {}).has_value());
+    const std::vector<std::pair<std::string, bool>> expected{{"/fixture/remove/nested/data", false},
+                                                             {"/fixture/remove/nested", true},
+                                                             {"/fixture/remove/link", false},
+                                                             {"/fixture/remove", true}};
+    QVERIFY(state->removed == expected);
+    QCOMPARE(state->listed.size(), std::size_t{2});
+}
 
 void SftpSessionTests::independentPaneQueuesModeChangeAndRefreshesItsDirectory()
 {
@@ -715,6 +755,9 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     const auto selectedFolder = QStringLiteral("/target/drop");
     QVERIFY(!target.moveEntriesToDirectory({explicitMove}, QStringLiteral("/stale"), selectedFolder));
     QVERIFY(target.moveEntriesToDirectory({explicitMove}, target.path(), selectedFolder));
+    QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
+    QVERIFY(!target.mutationFailed());
+    QVERIFY(target.removeEntry(QStringLiteral("/target/delete-fixture"), true));
     QTRY_VERIFY(!target.mutationPending() && target.state() == Pane::State::Ready);
     QVERIFY(!target.mutationFailed());
 

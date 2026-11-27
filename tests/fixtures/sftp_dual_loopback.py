@@ -62,6 +62,10 @@ async def run(
     (target / "target" / "occupied.txt").write_bytes(b"keep source on conflict")
     (target / "target" / "move-me.txt").write_bytes(b"move without copying")
     (target / "target" / "move-to-path.txt").write_bytes(b"move to an explicit folder")
+    disposable = target / "target" / "delete-fixture"
+    (disposable / "nested" / "empty").mkdir(parents=True)
+    (disposable / "nested" / "数据.txt").write_bytes(b"remove this fixture")
+    (target / "target" / "outside-delete-fixture.txt").write_bytes(b"keep this sibling")
     (target / "target" / "to move").mkdir()
     (target / "target" / "to move" / "inside.txt").write_bytes(b"inside folder")
     mode_updates = []
@@ -245,6 +249,8 @@ async def run(
         assert not (received / "move-me.txt").exists()
         assert not (received / "move-to-path.txt").exists()
         assert (received / "drop" / "move-to-path.txt").read_bytes() == b"move to an explicit folder"
+        assert not (received / "delete-fixture").exists()
+        assert (received / "outside-delete-fixture.txt").read_bytes() == b"keep this sibling"
         assert not (received / "to move").exists()
         print("Verified workspace drops wrote to the requested remote subdirectory.")
         print("Verified SFTP permission update preserved the special bit and skipped the symlink.")

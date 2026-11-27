@@ -855,6 +855,8 @@ add_library(ztermy_sftp_session STATIC
     src/application/sftp/SftpExternalEdit.cpp
     src/application/sftp/SftpExternalEdit.h
     src/application/sftp/SftpSession.cpp
+    src/application/sftp/SftpRemoveTree.cpp
+    src/application/sftp/SftpRemoveTree.h
     src/application/sftp/SftpSessionArchive.cpp
     src/application/sftp/SftpSessionExternalEdit.cpp
     src/platform/windows/WindowsExternalDocument.cpp
@@ -1434,6 +1436,10 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpPathBar.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpRemoteDeletionDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpRemoteDeletionDialog.qml
+)
+set_source_files_properties(
     src/ui/qml/SftpTextPreviewDialog.qml
     PROPERTIES QT_RESOURCE_ALIAS SftpTextPreviewDialog.qml
 )
@@ -1724,6 +1730,7 @@ qt_add_qml_module(ztermy
         src/ui/qml/SftpWorkspaceRemotePane.qml
         src/ui/qml/SftpEntryNamePopup.qml
         src/ui/qml/SftpPathBar.qml
+        src/ui/qml/SftpRemoteDeletionDialog.qml
         src/ui/qml/SftpTextPreviewDialog.qml
         src/ui/qml/SftpTextEditDialog.qml
         src/ui/qml/SftpExternalEditDialog.qml

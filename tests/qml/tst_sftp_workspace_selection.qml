@@ -125,6 +125,7 @@ TestCase {
         property bool mutationFailed: false
         property bool mutationPending: false
         property var lastMove: null
+        property var lastRemoval: null
         signal hostKeyConfirmationRequired(string endpoint, string algorithm, string fingerprint)
         signal hostKeyChanged(string endpoint, string algorithm, string fingerprint)
 
@@ -143,6 +144,13 @@ TestCase {
 
         function beginMoveEntries(paths, origin, destination) {
             return moveEntriesToDirectory(paths, origin, destination) ? 1 : 0;
+        }
+        function removeEntry(path, folder) {
+            lastRemoval = { path, folder };
+            return true;
+        }
+        function beginRemoveTree(path) {
+            return removeEntry(path, true);
         }
     }
 
@@ -459,6 +467,48 @@ TestCase {
         compare(copyOne.signalArguments[0][0], "/fixture/c");
         compare(files.selectedPaths(), ["/fixture/a", "/fixture/b"]);
         menu.close();
+    }
+
+    function test_removeTreeAlwaysConfirmsAndKeepsItsOriginalPane() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        mockConnection.lastRemoval = null;
+        const remoteMenu = findChild(remote, "sftpWorkspaceEntryMenu");
+        const remoteDialog = findChild(remote, "sftpWorkspaceDeleteDialog");
+        mouseClick(rowAt(2), 60, 15, Qt.RightButton);
+        tryCompare(remoteMenu, "visible", true);
+        findChild(remote, "sftpWorkspaceDeleteEntry").triggered();
+        remoteMenu.close();
+        tryCompare(remoteDialog, "opened", true);
+        verify(remoteDialog.acceptEnabled);
+        mockConnection.path = "/different";
+        verify(!remoteDialog.acceptEnabled);
+        remoteDialog.accept();
+        compare(mockConnection.lastRemoval, null);
+        tryCompare(remoteDialog, "visible", false);
+        mockConnection.path = "/fixture";
+
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        sidebarBackend.sftpConfirmDelete = false;
+        const sidebarDialog = findChild(sidebar, "sftpSidebarDeleteDialog");
+        try {
+            sidebar.requestDelete("/fixture/b", "b", true, sidebar);
+            tryCompare(sidebarDialog, "opened", true);
+            verify(sidebarDialog.acceptEnabled);
+            compare(mockConnection.lastRemoval, null);
+            sidebarDialog.accept();
+            compare(mockConnection.lastRemoval.path, "/fixture/b");
+            verify(mockConnection.lastRemoval.folder);
+            tryCompare(sidebarDialog, "visible", false);
+        } finally {
+            sidebarDialog.close();
+            tryCompare(sidebarDialog, "visible", false);
+            sidebarBackend.sftpConfirmDelete = true;
+            sidebarBackend.activeSftpPreviewSession = null;
+            sidebar.visible = false;
+            remote.visible = true;
+        }
     }
 
     function test_moveToFolderCapturesSelectionAndOriginInBothBrowsers() {

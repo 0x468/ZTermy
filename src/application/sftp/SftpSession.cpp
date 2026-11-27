@@ -1,5 +1,7 @@
 #include "application/sftp/SftpSession.h"
 
+#include "application/sftp/SftpRemoveTree.h"
+
 #include <QStringConverter>
 #include "application/sftp/SftpFilenameCodec.h"
 #include "application/sftp/TransferredSourceTrees.h"
@@ -435,6 +437,17 @@ void SftpSession::requestRemoveEntry(const quint64 requestId, const QString &rem
     }
 }
 
+bool SftpSession::beginRemoveTree(const QString &remotePath)
+{
+    auto path = normalizedPath(remotePath);
+    return path && *path != "/"
+           && enqueue(RemoveEntryCommand{.requestId = nextFileReadRequestId(),
+                                         .remotePath = std::move(*path),
+                                         .directory = true,
+                                         .recursive = true})
+                  == EnqueueResult::Accepted;
+}
+
 quint64 SftpSession::nextFileReadRequestId() noexcept
 {
     // IDs also distinguish cancellation callbacks from before a reconnect.
@@ -675,7 +688,8 @@ void SftpSession::processCommand(SftpClient &client, Command command, const std:
             [this, &client, &stopToken](const RemoveEntryCommand &remove) {
                 const auto operation =
                     remove.directory ? SftpOperationKind::RemoveDirectory : SftpOperationKind::RemoveFile;
-                auto result = client.removeEntry(remove.remotePath, remove.directory, stopToken);
+                auto result = remove.recursive ? removeRemoteTree(client, remove.remotePath, stopToken)
+                                               : client.removeEntry(remove.remotePath, remove.directory, stopToken);
                 result ? postOperationSucceeded(remove.requestId, operation)
                        : postOperationFailed(remove.requestId, operation, result.error().kind);
             },
