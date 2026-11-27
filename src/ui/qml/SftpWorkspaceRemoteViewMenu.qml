@@ -20,6 +20,16 @@ AppMenu {
     }
 
     AppMenuItem {
+        text: qsTranslate("SftpBrowser", "Upload files")
+        enabled: menu.browser.canPickLocalUpload
+        onTriggered: menu.browser.pickLocalUpload(false, "")
+    }
+    AppMenuItem {
+        text: qsTranslate("SftpBrowser", "Upload folder")
+        enabled: menu.browser.canPickLocalUpload
+        onTriggered: menu.browser.pickLocalUpload(true, "")
+    }
+    AppMenuItem {
         objectName: "sftpWorkspacePasteFiles"
         text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
         enabled: menu.canPaste

@@ -1011,12 +1011,12 @@ Item {
         AppMenuItem {
             text: qsTr("Upload files")
             enabled: browser.controller.activeSftpState === "ready"
-            onTriggered: pickers.uploadFiles.open()
+            onTriggered: pickers.pickUpload(false)
         }
         AppMenuItem {
             text: qsTr("Upload folder")
             enabled: browser.controller.activeSftpState === "ready"
-            onTriggered: pickers.uploadFolder.open()
+            onTriggered: pickers.pickUpload(true)
         }
         AppMenuItem {
             objectName: "sftpSidebarPasteFiles"
@@ -1090,11 +1090,11 @@ Item {
 
         AppMenuItem {
             text: qsTr("Upload files")
-            onTriggered: pickers.uploadFiles.open()
+            onTriggered: pickers.pickUpload(false)
         }
         AppMenuItem {
             text: qsTr("Upload folder")
-            onTriggered: pickers.uploadFolder.open()
+            onTriggered: pickers.pickUpload(true)
         }
         AppMenuItem {
             text: qsTranslate("SftpClipboardUploadDialog", "Paste files")

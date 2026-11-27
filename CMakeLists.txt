@@ -1464,6 +1464,10 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpSidebarPickers.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpLocalUploadPicker.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpLocalUploadPicker.qml
+)
+set_source_files_properties(
     src/ui/qml/SftpExternalEditDialog.qml
     PROPERTIES QT_RESOURCE_ALIAS SftpExternalEditDialog.qml
 )
@@ -1742,6 +1746,7 @@ qt_add_qml_module(ztermy
         src/ui/qml/SftpArchiveDialog.qml
         src/ui/qml/SftpClipboardUploadDialog.qml
         src/ui/qml/SftpSidebarPickers.qml
+        src/ui/qml/SftpLocalUploadPicker.qml
         src/ui/qml/ShortcutSettings.qml
         src/ui/qml/SideNavigationItem.qml
         src/ui/qml/StatePanel.qml

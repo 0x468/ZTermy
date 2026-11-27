@@ -7,10 +7,12 @@ Item {
     id: pickers
 
     required property var fileBrowser
-    property alias uploadFiles: uploadDialog
-    property alias uploadFolder: uploadFolderDialog
     property alias downloadFile: downloadDialog
     property alias downloadBatch: downloadBatchDialog
+
+    function pickUpload(folder) {
+        nativeUpload.pick(folder, "");
+    }
 
     function clearDownload() {
         fileBrowser.pendingDownloadPath = "";
@@ -19,19 +21,16 @@ Item {
         fileBrowser.pendingDownloadOrigin = null;
     }
 
-    FileDialog {
-        id: uploadDialog
+    SftpLocalUploadPicker {
+        id: nativeUpload
 
-        title: qsTranslate("SftpBrowser", "Upload files")
-        fileMode: FileDialog.OpenFiles
-        onAccepted: pickers.fileBrowser.controller.enqueueSftpUploadBatch(Array.from(selectedFiles, file => file.toString()))
-    }
-
-    FolderDialog {
-        id: uploadFolderDialog
-
-        title: qsTranslate("SftpBrowser", "Upload folder")
-        onAccepted: pickers.fileBrowser.controller.enqueueSftpUploadBatch([selectedFolder.toString()])
+        objectName: "sftpSidebarNativeUpload"
+        session: pickers.fileBrowser.controller.activeSftpPreviewSession
+        directory: pickers.fileBrowser.directoryPath
+        ready: pickers.fileBrowser.visible && pickers.fileBrowser.controller.activeSftpState === "ready"
+        enqueue: (owner, target, urls) => pickers.fileBrowser.controller.enqueueSftpExternalFiles(owner, target, urls)
+        onStarted: pickers.fileBrowser.transferQueueRejected = false
+        onFailed: pickers.fileBrowser.transferQueueRejected = true
     }
 
     FileDialog {

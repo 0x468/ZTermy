@@ -258,6 +258,7 @@ TestCase {
         property var lastDownloadPaths: []
         property bool lastDownloadPacked: false
         property var lastUpload: null
+        property bool rejectUpload: false
         property var lastCopiedPaths: null
         property var lastDuplicate: null
         signal sftpChanged
@@ -282,6 +283,8 @@ TestCase {
         }
 
         function recordUpload(session, directory, urls) {
+            if (rejectUpload)
+                return false;
             lastUpload = {
                 session,
                 directory,
@@ -739,6 +742,79 @@ TestCase {
             files.clearSelection();
             files.remove(nestedIndex);
             files.viewMode = "list";
+        }
+    }
+
+    function test_nativeUploadPickerDoesNotRedirectAfterNavigation() {
+        const picker = findChild(remote, "sftpWorkspaceNativeUpload");
+        verify(picker);
+        const paths = ["file:///C:/fixture/one.txt", "file:///C:/fixture/folder"];
+        sidebarBackend.lastUpload = null;
+        try {
+            verify(picker.capture(""));
+            compare(sidebarBackend.lastUpload, null);
+            verify(picker.submit(paths));
+            compare(sidebarBackend.lastUpload.session, mockConnection);
+            compare(sidebarBackend.lastUpload.directory, "/fixture");
+            compare(sidebarBackend.lastUpload.urls, paths);
+
+            verify(picker.capture("/fixture/b"));
+            verify(picker.submit(["file:///C:/fixture/folder"]));
+            compare(sidebarBackend.lastUpload.directory, "/fixture/b");
+
+            sidebarBackend.lastUpload = null;
+            verify(picker.capture("/fixture/b"));
+            mockConnection.path = "/new-directory";
+            verify(!picker.submit(paths));
+            compare(sidebarBackend.lastUpload, null);
+            compare(remote.uploadError, "");
+
+            sidebarBackend.rejectUpload = true;
+            verify(picker.capture(""));
+            verify(!picker.submit(paths));
+            verify(remote.uploadError.length > 0);
+            verify(picker.capture(""));
+            compare(remote.uploadError, "");
+        } finally {
+            picker.clear();
+            sidebarBackend.rejectUpload = false;
+            mockConnection.path = "/fixture";
+        }
+    }
+
+    function test_sidebarUploadPickerKeepsItsOriginalSessionAndDirectory() {
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        const picker = findChild(sidebar, "sftpSidebarNativeUpload");
+        verify(picker);
+        const paths = ["file:///C:/fixture/folder"];
+        try {
+            sidebarBackend.lastUpload = null;
+            verify(picker.capture(""));
+            compare(sidebarBackend.lastUpload, null);
+            verify(picker.submit(paths));
+            compare(sidebarBackend.lastUpload.session, mockConnection);
+            compare(sidebarBackend.lastUpload.directory, "/fixture");
+            compare(sidebarBackend.lastUpload.urls, paths);
+
+            sidebarBackend.lastUpload = null;
+            verify(picker.capture(""));
+            sidebarBackend.activeSftpPath = "/another-directory";
+            verify(!picker.submit(paths));
+            compare(sidebarBackend.lastUpload, null);
+            sidebarBackend.activeSftpPath = "/fixture";
+
+            verify(picker.capture(""));
+            sidebarBackend.activeSftpPreviewSession = null;
+            verify(!picker.submit(paths));
+            compare(sidebarBackend.lastUpload, null);
+        } finally {
+            picker.clear();
+            sidebarBackend.activeSftpPath = "/fixture";
+            sidebarBackend.activeSftpPreviewSession = null;
+            sidebar.visible = false;
+            remote.visible = true;
         }
     }
 

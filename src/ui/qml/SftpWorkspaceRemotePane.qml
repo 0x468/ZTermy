@@ -19,7 +19,7 @@ Item {
     property bool compactRows: false
     property string selectionAnchorPath: ""
     property int selectionAnchorRow: -1
-    property string clipboardReadError: ""
+    property string uploadError: ""
     readonly property bool wideList: width >= 480
     readonly property bool showOwnershipColumns: width >= 580
     signal downloadRequested(var paths)
@@ -39,6 +39,10 @@ Item {
         return clipboardUpload.requestPaste(target || clipboardUpload.targetForSelection(directoryModel, fileList.currentIndex), endpointLabel);
     }
 
+    function pickLocalUpload(folder, destination) {
+        uploadPicker.pick(folder, destination);
+    }
+
     function uploadDirectoryAt(point) {
         if (!fileList.contains(point))
             return "";
@@ -50,6 +54,22 @@ Item {
     readonly property bool treeView: directoryModel?.viewMode === "tree"
     readonly property bool canNavigate: status === "Ready" || status === "DirectoryError"
     readonly property bool canChangeFiles: status === "Ready" && !connection.mutationPending
+    readonly property bool canPickLocalUpload: visible && status === "Ready" && !!enqueueExternalUpload
+
+    SftpLocalUploadPicker {
+        id: uploadPicker
+
+        objectName: "sftpWorkspaceNativeUpload"
+        session: pane.connection
+        directory: pane.connection?.path ?? ""
+        ready: pane.canPickLocalUpload
+        enqueue: (_, target, urls) => {
+            const submit = pane.enqueueExternalUpload;
+            return submit(urls, target);
+        }
+        onStarted: pane.uploadError = ""
+        onFailed: pane.uploadError = qsTranslate("SftpClipboardUploadDialog", "Could not queue the upload.")
+    }
 
     function parentPath(path) {
         return path.slice(0, Math.max(1, path.lastIndexOf("/")));
@@ -340,7 +360,7 @@ Item {
         StatusMessage {
             Layout.fillWidth: true
             kind: "error"
-            text: pane.clipboardReadError
+            text: pane.uploadError
         }
 
         RowLayout {
@@ -711,6 +731,19 @@ Item {
         readonly property string moveDirectory: pane.treeView ? pane.parentPath(entryPath) : sourceDirectory
         readonly property bool singleMoveDirectory: !pane.treeView || copyPaths.every(path => pane.parentPath(path) === moveDirectory)
         readonly property bool canOpenExternal: pane.status === "Ready" && entryType === "file" && !!sourceConnection && sourceConnection === pane.connection
+        readonly property bool canUploadHere: pane.canPickLocalUpload && sourceConnection === pane.connection && sourceDirectory === pane.connection?.path
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Upload files")
+            visible: entryMenu.entryType === "directory"
+            enabled: entryMenu.canUploadHere
+            onTriggered: pane.pickLocalUpload(false, entryMenu.entryPath)
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Upload folder")
+            visible: entryMenu.entryType === "directory"
+            enabled: entryMenu.canUploadHere
+            onTriggered: pane.pickLocalUpload(true, entryMenu.entryPath)
+        }
         AppMenuItem {
             objectName: "sftpWorkspacePasteFilesHere"
             text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
@@ -915,9 +948,9 @@ Item {
             return submit(urls, target);
         }
         enqueueCopy: pane.enqueueClipboardCopy
-        onSessionChanged: pane.clipboardReadError = ""
-        onDirectoryChanged: pane.clipboardReadError = ""
-        onReadFailed: code => pane.clipboardReadError = clipboardUpload.messageForError(code)
+        onSessionChanged: pane.uploadError = ""
+        onDirectoryChanged: pane.uploadError = ""
+        onReadFailed: code => pane.uploadError = clipboardUpload.messageForError(code)
         onDirectoryMoved: pane.connection?.navigate(clipboardUpload.directory)
     }
 
