@@ -465,10 +465,11 @@ bool SftpDirectoryModel::toggleExpanded(const int row)
     state.expanded = !state.expanded;
     if (state.expanded && !state.loaded && !state.loading)
     {
+        const auto path = qString(entry.remotePath);
         state.loading = true;
         state.error.clear();
         rebuildVisibleRows();
-        emit treeDirectoryRequested(qString(entry.remotePath));
+        emit treeDirectoryRequested(path);
         return true;
     }
     rebuildVisibleRows();

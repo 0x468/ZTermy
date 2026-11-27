@@ -115,9 +115,11 @@ void SftpDirectoryModelTests::expandsTreeDirectoriesLazilyAndSurfacesErrors()
     QCOMPARE(requestSpy.front().front().toString(), QStringLiteral("/Alpha"));
     QVERIFY(model.data(model.index(0), ztermy::sftp::SftpDirectoryModel::LoadingRole).toBool());
 
+    const std::string nestedName(80, 'n');
+    const auto nestedPath = "/Alpha/" + nestedName;
     const auto children = std::make_shared<const ztermy::sftp::DirectoryListing>(ztermy::sftp::DirectoryListing{
-        ztermy::sftp::DirectoryEntry{.name = "nested",
-                                     .remotePath = "/Alpha/nested",
+        ztermy::sftp::DirectoryEntry{.name = nestedName,
+                                     .remotePath = nestedPath,
                                      .type = ztermy::sftp::EntryType::Directory},
         ztermy::sftp::DirectoryEntry{.name = "readme.txt",
                                      .remotePath = "/Alpha/readme.txt",
@@ -131,7 +133,8 @@ void SftpDirectoryModelTests::expandsTreeDirectoriesLazilyAndSurfacesErrors()
 
     QVERIFY(model.toggleExpanded(1));
     QCOMPARE(requestSpy.count(), 2);
-    model.applyTreeError(QStringLiteral("/Alpha/nested"), QStringLiteral("denied"));
+    QCOMPARE(requestSpy.back().front().toString(), QString::fromStdString(nestedPath));
+    model.applyTreeError(QString::fromStdString(nestedPath), QStringLiteral("denied"));
     QCOMPARE(model.data(model.index(1), ztermy::sftp::SftpDirectoryModel::LoadErrorRole).toString(),
              QStringLiteral("denied"));
     QVERIFY(!model.data(model.index(1), ztermy::sftp::SftpDirectoryModel::LoadingRole).toBool());
