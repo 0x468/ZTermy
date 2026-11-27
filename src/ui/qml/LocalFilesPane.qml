@@ -45,6 +45,7 @@ Rectangle {
     signal insertRequested(string path)
     signal uploadRequested(var paths)
     signal copyRequested(var paths)
+    signal copyPathTextRequested(var paths)
     signal duplicateRequested(var paths)
 
     onDirectoryPathChanged: {
@@ -307,6 +308,12 @@ Rectangle {
         objectName: "sftpWorkspaceLocalViewMenu"
 
         AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Copy path")
+            enabled: pane.directoryPath.length > 0
+            onTriggered: pane.copyPathTextRequested([pane.directoryPath])
+        }
+        AppMenuSeparator {}
+        AppMenuItem {
             objectName: "sftpLocalShowHidden"
             text: qsTranslate("SftpBrowser", "Show hidden files")
             checkable: true
@@ -373,6 +380,12 @@ Rectangle {
             text: qsTranslate("SftpClipboardUploadDialog", "Cut")
             enabled: clipboard.ready && clipboard.localCutEnabled && entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
             onTriggered: clipboard.captureCut(entryMenu.paths)
+        }
+        AppMenuItem {
+            objectName: "sftpWorkspaceLocalCopyPaths"
+            text: entryMenu.paths.length > 1 ? qsTranslate("SftpSidebarEntryActions", "Copy paths") : qsTranslate("SftpBrowser", "Copy path")
+            enabled: pane.visible && entryMenu.paths.length > 0 && entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
+            onTriggered: pane.copyPathTextRequested(entryMenu.paths)
         }
         AppMenuItem {
             text: qsTranslate("SftpClipboardUploadDialog", "Paste files")

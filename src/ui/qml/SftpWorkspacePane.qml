@@ -297,6 +297,7 @@ Rectangle {
                 enqueueClipboardCopy: (source, from, directory, paths) => page.visible && page.side.workspace.queueClipboardCopy(source, endpoint.localBrowser, from, directory, paths)
                 onUploadRequested: paths => page.queueSelection(paths)
                 onCopyRequested: paths => page.queueSelection(paths)
+                onCopyPathTextRequested: paths => page.side.workspace.controller.copySftpPaths(paths, true)
                 onDuplicateRequested: paths => page.side.workspace.queueDuplicate(endpoint.localBrowser, paths)
                 onInsertRequested: path => {
                     if (page.visible && page.side.workspace.controller.insertLocalFilePath(path))
@@ -329,6 +330,7 @@ Rectangle {
                         page.side.workspace.queueRemoteCopy(endpoint.connection, page.otherPage?.connection, path);
                 }
                 onCopyBatchToOtherPaneRequested: paths => page.queueSelection(paths)
+                onCopyPathTextRequested: paths => page.side.workspace.controller.copySftpPaths(paths, false)
             }
         }
 

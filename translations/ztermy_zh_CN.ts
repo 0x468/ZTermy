@@ -8327,6 +8327,10 @@
 <context>
     <name>SftpSidebarEntryActions</name>
     <message>
+        <source>Copy paths</source>
+        <translation>复制路径</translation>
+    </message>
+    <message>
         <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="82"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="651"/>
         <source>Packed download</source>

@@ -68,6 +68,13 @@ Item {
         }
 
         AppMenuItem {
+            objectName: "sftpSidebarCopyPaths"
+            text: menu.downloadPaths.length > 1 ? qsTr("Copy paths") : qsTranslate("SftpBrowser", "Copy path")
+            enabled: menu.sourceAvailable && menu.sourceDirectory === actions.fileBrowser.directoryPath && menu.downloadPaths.length > 0
+            onTriggered: actions.fileBrowser.controller.copySftpPaths(menu.downloadPaths, false)
+        }
+
+        AppMenuItem {
             text: qsTranslate("SftpBrowser", "Download")
             enabled: menu.sourceAvailable
             onTriggered: {

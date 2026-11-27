@@ -131,6 +131,7 @@ TestCase {
         property var lastBatch: null
         property var lastDuplicate: null
         property var lastExternal: null
+        property var lastCopiedPaths: null
         property int leftLocalCount: 0
         property int rightLocalCount: 0
         function createSftpLocalPane(owner) {
@@ -164,6 +165,10 @@ TestCase {
         }
         function enqueueSftpExternalFiles(target, directory, urls) {
             lastExternal = { target, directory, urls: Array.from(urls) };
+            return true;
+        }
+        function copySftpPaths(paths, local) {
+            lastCopiedPaths = { paths: Array.from(paths), local };
             return true;
         }
         function enqueueSftpWorkspaceBatch(source, target, directory, destination, paths) {
@@ -676,6 +681,41 @@ TestCase {
         choose(right, 0);
         compare(terminalB.closeCount, 1);
         backend.sftpTerminalSources = [];
+    }
+
+    function test_localCopyPathsUsesTheOriginalWindowSelection() {
+        const left = findChild(workspace, "sftpWorkspaceLeftSide").activePage;
+        const pane = findChild(left, "sftpWorkspaceLeftLocalFiles");
+        const list = findChild(pane, "localFileList");
+        const menu = findChild(pane, "sftpWorkspaceLocalEntryMenu");
+        const directory = left.localBrowser.path;
+        const a = directory + "/one.txt";
+        const b = directory + "/两 个.txt";
+        const previousBatches = backend.batches;
+        left.localBrowser.entries = [{ name: "one.txt", path: a, size: 2 }, { name: "两 个.txt", path: b, size: 3 }];
+        try {
+            tryVerify(() => !!list.itemAtIndex(1));
+            mouseClick(list.itemAtIndex(0), 30, 20);
+            mouseClick(list.itemAtIndex(1), 30, 20, Qt.LeftButton, Qt.ControlModifier);
+            mouseClick(list.itemAtIndex(1), 30, 20, Qt.RightButton);
+            tryCompare(menu, "opened", true);
+            const action = findChild(menu, "sftpWorkspaceLocalCopyPaths");
+            verify(action.enabled);
+            left.localBrowser.path = directory + "/other";
+            verify(!action.enabled);
+            left.localBrowser.path = directory;
+            verify(action.enabled);
+            action.triggered();
+            compare(backend.lastCopiedPaths.paths, [a, b]);
+            compare(backend.lastCopiedPaths.local, true);
+            compare(backend.batches, previousBatches);
+        } finally {
+            menu.close();
+            tryCompare(menu, "visible", false);
+            left.localBrowser.path = directory;
+            left.localBrowser.entries = [];
+            backend.lastCopiedPaths = null;
+        }
     }
 
     function test_localExternalDropAndClipboardCopyKeepTheirTarget() {

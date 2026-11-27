@@ -5952,17 +5952,6 @@ bool AppController::copyActiveTerminalAddress()
     return true;
 }
 
-bool AppController::copyActiveSftpPath()
-{
-    const TerminalTab *tab = activeTab();
-    if (tab == nullptr || tab->sftpPath.isEmpty() || m_terminal == nullptr)
-    {
-        return false;
-    }
-    m_terminal->setClipboardText(tab->sftpPath);
-    return true;
-}
-
 bool AppController::insertTerminalCommand(const QString &command)
 {
     const TerminalTab *tab = activeTab();

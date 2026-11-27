@@ -247,7 +247,7 @@ Item {
                 toolTipText: qsTr("Copy path")
                 iconName: "copy"
                 enabled: browser.controller.activeSftpPath.length > 0
-                onClicked: browser.controller.copyActiveSftpPath()
+                onClicked: browser.controller.copySftpPaths([browser.directoryPath], false)
             }
 
             BrowserToolButton {

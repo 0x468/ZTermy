@@ -510,7 +510,7 @@ public:
     Q_INVOKABLE void toggleTerminalComposer();
     Q_INVOKABLE void setTerminalComposerHeight(qreal height);
     Q_INVOKABLE bool copyActiveTerminalAddress();
-    Q_INVOKABLE bool copyActiveSftpPath();
+    Q_INVOKABLE bool copySftpPaths(const QStringList &paths, bool local);
     Q_INVOKABLE bool insertTerminalCommand(const QString &command);
     Q_INVOKABLE bool insertLocalFilePath(const QString &path);
     Q_INVOKABLE bool openTerminalLink(const QString &uri);

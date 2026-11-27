@@ -26,6 +26,7 @@ Item {
     signal duplicateRequested(var paths)
     signal copyToOtherPaneRequested(string path)
     signal copyBatchToOtherPaneRequested(var paths)
+    signal copyPathTextRequested(var paths)
     readonly property var directoryModel: connection ? connection.directoryModel : null
 
     function dropDirectoryAt(position) {
@@ -530,6 +531,11 @@ Item {
             onToggled: pane.directoryModel.showHidden = checked
         }
         AppMenuItem {
+            text: qsTranslate("SftpBrowser", "Copy path")
+            enabled: pane.status === "Ready" && pane.connection.path.length > 0
+            onTriggered: pane.copyPathTextRequested([pane.connection.path])
+        }
+        AppMenuItem {
             text: qsTranslate("SftpBrowser", "Directories first")
             checkable: true
             checked: pane.directoryModel?.directoriesFirst ?? false
@@ -609,6 +615,12 @@ Item {
             text: qsTranslate("SftpClipboardUploadDialog", "Cut")
             enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
             onTriggered: clipboardUpload.captureCut(entryMenu.copyPaths)
+        }
+        AppMenuItem {
+            objectName: "sftpWorkspaceRemoteCopyPaths"
+            text: entryMenu.copyPaths.length > 1 ? qsTranslate("SftpSidebarEntryActions", "Copy paths") : qsTranslate("SftpBrowser", "Copy path")
+            enabled: pane.visible && pane.status === "Ready" && entryMenu.copyPaths.length > 0 && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path
+            onTriggered: pane.copyPathTextRequested(entryMenu.copyPaths)
         }
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")

@@ -3,8 +3,10 @@
 #include "application/sftp/TransferredSourceTrees.h"
 #include "application/workbench/LocalFileBrowserController.h"
 
+#include <QClipboard>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QUrl>
 #include <QUuid>
 
@@ -114,6 +116,18 @@ QVariantList AppController::sftpTerminalSources() const
 QObject *AppController::createSftpLocalPane(QObject *owner)
 {
     return owner ? new workbench::LocalFileBrowserController(owner) : nullptr;
+}
+
+bool AppController::copySftpPaths(const QStringList &paths, const bool local)
+{
+    if (paths.isEmpty() || paths.contains(QString{}) || !QGuiApplication::clipboard())
+        return false;
+    auto display = paths;
+    if (local)
+        for (auto &path : display)
+            path = QDir::toNativeSeparators(path);
+    QGuiApplication::clipboard()->setText(display.join(u'\n'));
+    return true;
 }
 
 bool AppController::enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path)

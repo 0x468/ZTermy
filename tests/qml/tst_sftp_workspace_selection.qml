@@ -229,6 +229,7 @@ TestCase {
         property var lastDownloadPaths: []
         property bool lastDownloadPacked: false
         property var lastUpload: null
+        property var lastCopiedPaths: null
         property var lastDuplicate: null
         signal sftpChanged
 
@@ -259,6 +260,11 @@ TestCase {
             };
             return true;
         }
+
+        function copySftpPaths(paths, local) {
+            lastCopiedPaths = { paths: Array.from(paths), local };
+            return true;
+        }
     }
 
     SftpBrowser {
@@ -286,6 +292,11 @@ TestCase {
         target: remote
         signalName: "copyToOtherPaneRequested"
     }
+    SignalSpy {
+        id: copyPathText
+        target: remote
+        signalName: "copyPathTextRequested"
+    }
 
     function rowAt(index) {
         const list = findChild(remote, "sftpWorkspaceRemoteList");
@@ -305,6 +316,46 @@ TestCase {
                 this.accepted = action === Qt.CopyAction;
             }
         };
+    }
+
+    function test_contextCopyPathsDoesNotEnqueueAFileTransfer() {
+        copyPathText.clear();
+        copyBatch.clear();
+        files.selectRange(1, 2, true);
+        const workspaceMenu = findChild(remote, "sftpWorkspaceEntryMenu");
+        mouseClick(rowAt(2), 60, 15, Qt.RightButton);
+        tryCompare(workspaceMenu, "opened", true);
+        const workspaceCopy = findChild(remote, "sftpWorkspaceRemoteCopyPaths");
+        verify(workspaceCopy.enabled);
+        workspaceCopy.triggered();
+        compare(copyPathText.count, 1);
+        compare(copyPathText.signalArguments[0][0], ["/fixture/a", "/fixture/b"]);
+        compare(copyBatch.count, 0);
+        workspaceMenu.close();
+        tryCompare(workspaceMenu, "visible", false);
+
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        const sidebarList = findChild(sidebar, "sftpFileList");
+        const sidebarMenu = findChild(sidebar, "sftpSidebarEntryMenu");
+        try {
+            tryVerify(() => !!sidebarList.itemAtIndex(3));
+            mouseClick(sidebarList.itemAtIndex(3), 60, 15, Qt.RightButton);
+            tryCompare(sidebarMenu, "opened", true);
+            const sidebarCopy = findChild(sidebar, "sftpSidebarCopyPaths");
+            verify(sidebarCopy.enabled);
+            sidebarCopy.triggered();
+            compare(sidebarBackend.lastCopiedPaths.paths, ["/fixture/c"]);
+            compare(sidebarBackend.lastCopiedPaths.local, false);
+        } finally {
+            sidebarMenu.close();
+            tryCompare(sidebarMenu, "visible", false);
+            sidebarBackend.lastCopiedPaths = null;
+            sidebarBackend.activeSftpPreviewSession = null;
+            sidebar.visible = false;
+            remote.visible = true;
+        }
     }
 
     function test_duplicateUsesContextSelectionInBothRemoteBrowsers() {
