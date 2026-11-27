@@ -49,6 +49,22 @@ TestCase {
         property bool busy: false
         property var entries: []
         property string openedPath: ""
+        property bool mutationPending: false
+        property var lastMutation: null
+        signal mutationFinished(string directory, string reason)
+
+        function createEntry(directory, name, folder) {
+            lastMutation = { directory, name, folder };
+            return true;
+        }
+        function renameEntry(directory, path, name) {
+            lastMutation = { directory, path, name };
+            return true;
+        }
+        function trashEntries(directory, paths) {
+            lastMutation = { directory, paths };
+            return true;
+        }
 
         function openPath(pathToOpen) {
             openedPath = pathToOpen;
@@ -265,6 +281,57 @@ TestCase {
         menu.close();
         tryCompare(menu, "visible", false);
         leftLocal.entries = [];
+    }
+
+    function test_localMutationMenusCaptureTheOriginalDirectory() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const local = findChild(workspace, "sftpWorkspaceLeftLocalFiles");
+        const path = leftLocal.path;
+        const menu = findChild(local, "sftpWorkspaceLocalEntryMenu");
+        const name = findChild(local, "sftpLocalNameDialog");
+        const trash = findChild(local, "sftpLocalTrashDialog");
+        const list = findChild(local, "localFileList");
+        leftLocal.lastMutation = null;
+        leftLocal.entries = [{ name: "file.txt", path: path + "/file.txt", directory: false, size: 4 }];
+        try {
+            findChild(local, "sftpLocalNewFolder").triggered();
+            tryCompare(name, "opened", true);
+            name.nameSubmitted("fresh");
+            compare(leftLocal.lastMutation.directory, path);
+            compare(leftLocal.lastMutation.name, "fresh");
+            compare(leftLocal.lastMutation.folder, true);
+            tryCompare(name, "visible", false);
+
+            tryVerify(() => !!list.itemAtIndex(0));
+            mouseClick(list.itemAtIndex(0), 24, 20, Qt.RightButton);
+            tryCompare(menu, "opened", true);
+            findChild(local, "sftpLocalRename").triggered();
+            menu.close();
+            tryCompare(name, "opened", true);
+            leftLocal.path = path + "/elsewhere";
+            name.nameSubmitted("ignored.txt");
+            compare(leftLocal.lastMutation.name, "fresh");
+            tryCompare(name, "visible", false);
+            leftLocal.path = path;
+
+            mouseClick(list.itemAtIndex(0), 24, 20, Qt.RightButton);
+            tryCompare(menu, "opened", true);
+            findChild(local, "sftpLocalTrash").triggered();
+            menu.close();
+            tryCompare(trash, "opened", true);
+            compare(leftLocal.lastMutation.name, "fresh");
+            mouseClick(findChild(trash, "sftpLocalTrashAccept"));
+            compare(leftLocal.lastMutation.directory, path);
+            compare(leftLocal.lastMutation.paths, [path + "/file.txt"]);
+            tryCompare(trash, "visible", false);
+        } finally {
+            menu.close();
+            name.close();
+            trash.close();
+            leftLocal.path = path;
+            leftLocal.entries = [];
+            leftLocal.lastMutation = null;
+        }
     }
 
     function test_fileDragUsesTheFolderUnderThePointer() {

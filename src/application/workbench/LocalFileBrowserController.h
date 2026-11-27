@@ -24,6 +24,7 @@ class LocalFileBrowserController final : public QObject
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(bool mutationPending READ mutationPending NOTIFY changed)
 
 public:
     explicit LocalFileBrowserController(QObject *parent = nullptr);
@@ -33,6 +34,7 @@ public:
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] bool busy() const noexcept;
     [[nodiscard]] QString error() const;
+    [[nodiscard]] bool mutationPending() const noexcept;
     void finishTransferredMove(std::shared_ptr<const sftp::SftpTransferredMoveRequest> request, quint64 id);
     void renameMoveEntries(QStringList paths, QString source, QString target,
                            std::function<void(const sftp::LocalRenameResult &)> completed);
@@ -41,12 +43,16 @@ public:
     Q_INVOKABLE void navigateUp();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPath(const QString &pathOrUrl);
+    Q_INVOKABLE bool createEntry(const QString &directory, const QString &name, bool folder);
+    Q_INVOKABLE bool renameEntry(const QString &directory, const QString &path, const QString &name);
+    Q_INVOKABLE bool trashEntries(const QString &directory, const QStringList &paths);
     Q_INVOKABLE quint64 beginExtraction(const QString &pathOrUrl, const QString &folderName);
     Q_INVOKABLE void cancelArchive(quint64 requestId);
 
 signals:
     void changed();
     void archiveFinished(quint64 requestId, const QString &reason);
+    void mutationFinished(const QString &directory, const QString &reason);
     void transferredMoveFinished(quint64 requestId, const QStringList &movedSources, const QStringList &recoveryPaths);
 
 private:
@@ -54,6 +60,7 @@ private:
     Q_SIGNAL void extractionReady(quint64 requestId, const QString &reason);
     void applyListing(quint64 generation, QString path, QVariantList entries, const QString &error);
     void finishExtraction(quint64 requestId, const QString &reason);
+    bool queueMutation(const QString &directory, std::function<QString(const std::stop_token &)> operation);
 
     QString m_path;
     QVariantList m_entries;
@@ -65,6 +72,7 @@ private:
     std::stop_source m_extractionCancellation{std::nostopstate};
     std::stop_source m_moveCancellation;
     bool m_busy = false;
+    bool m_mutationPending = false;
 };
 
 } // namespace ztermy::workbench

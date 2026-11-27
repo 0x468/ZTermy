@@ -12,6 +12,7 @@ private slots:
     void listsDirectoriesAndFilesWithoutBlocking();
     void reportsUnavailableDirectories();
     void extractsIntoTheOriginFolderWithoutReplacing();
+    void editsOnlyDirectChildrenWithoutReplacingExistingFiles();
 };
 
 void LocalFileBrowserControllerTests::listsDirectoriesAndFilesWithoutBlocking()
@@ -87,6 +88,63 @@ void LocalFileBrowserControllerTests::extractsIntoTheOriginFolderWithoutReplacin
     QVERIFY(QDir(origin).entryList({QStringLiteral(".ztermy-extract-*")}, QDir::Dirs | QDir::Hidden).isEmpty());
     QVERIFY(result.open(QIODevice::ReadOnly));
     QCOMPARE(result.readAll(), QByteArray("abc"));
+}
+
+void LocalFileBrowserControllerTests::editsOnlyDirectChildrenWithoutReplacingExistingFiles()
+{
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto origin = fixture.filePath(QStringLiteral("origin"));
+    const auto other = fixture.filePath(QStringLiteral("other"));
+    QVERIFY(QDir().mkpath(origin));
+    QVERIFY(QDir().mkpath(other));
+    const auto oldName = QDir(origin).filePath(QStringLiteral("occupied.txt"));
+    QFile original(oldName);
+    QVERIFY(original.open(QIODevice::WriteOnly));
+    QCOMPARE(original.write("do not overwrite"), qint64{16});
+    original.close();
+
+    ztermy::workbench::LocalFileBrowserController browser;
+    browser.navigate(origin);
+    QTRY_VERIFY(!browser.busy());
+    QSignalSpy done(&browser, &ztermy::workbench::LocalFileBrowserController::mutationFinished);
+    QVERIFY(browser.createEntry(origin, QStringLiteral("Folder"), true));
+    QTRY_COMPARE(done.size(), 1);
+    QVERIFY(done.takeFirst().at(1).toString().isEmpty());
+    QVERIFY(QDir(QDir(origin).filePath(QStringLiteral("Folder"))).exists());
+    QTRY_VERIFY(!browser.busy());
+    QVERIFY(browser.createEntry(origin, QStringLiteral("NUL.txt"), false));
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(done.takeFirst().at(1).toString(), QStringLiteral("invalid-name"));
+    QTRY_VERIFY(!browser.busy());
+    QVERIFY(browser.createEntry(origin, QStringLiteral("occupied.txt"), false));
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(done.takeFirst().at(1).toString(), QStringLiteral("exists"));
+    QTRY_VERIFY(!browser.busy());
+    QVERIFY(browser.createEntry(origin, QStringLiteral("中文.txt"), false));
+    QTRY_COMPARE(done.size(), 1);
+    QVERIFY(done.takeFirst().at(1).toString().isEmpty());
+    QTRY_VERIFY(!browser.busy());
+    const auto newFile = QDir(origin).filePath(QStringLiteral("中文.txt"));
+    const auto renamed = QDir(origin).filePath(QStringLiteral("renamed.txt"));
+    QVERIFY(browser.renameEntry(origin, newFile, QStringLiteral("occupied.txt")));
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(done.takeFirst().at(1).toString(), QStringLiteral("exists"));
+    QVERIFY(QFile::exists(newFile));
+    QTRY_VERIFY(!browser.busy());
+    QVERIFY(!browser.trashEntries(origin, {QDir(other).filePath(QStringLiteral("outside.txt"))}));
+    QVERIFY(!browser.trashEntries(origin, {QDir(origin).filePath(QStringLiteral("Folder/../../other"))}));
+    QVERIFY(browser.renameEntry(origin, newFile, QStringLiteral("renamed.txt")));
+    browser.navigate(other);
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(done.front().at(0).toString(), origin);
+    QVERIFY(done.front().at(1).toString().isEmpty());
+    QCOMPARE(browser.path(), other);
+    QVERIFY(!browser.createEntry(origin, QStringLiteral("stale.txt"), false));
+    QVERIFY(QFile::exists(renamed));
+    QVERIFY(!QFile::exists(newFile));
+    QVERIFY(original.open(QIODevice::ReadOnly));
+    QCOMPARE(original.readAll(), QByteArray("do not overwrite"));
 }
 
 QTEST_GUILESS_MAIN(LocalFileBrowserControllerTests)

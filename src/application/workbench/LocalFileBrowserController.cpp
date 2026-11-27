@@ -2,9 +2,12 @@
 #include "application/sftp/LocalArchiveExtract.h"
 #include "application/sftp/SftpFilenameCodec.h"
 #include "application/sftp/TransferredSourceTrees.h"
+#include "platform/windows/WindowsArchiveConversion.h"
+#include "platform/windows/WindowsFileMove.h"
 
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QPointer>
 #include <QUrl>
@@ -14,6 +17,14 @@
 
 namespace
 {
+
+bool directChild(const QString &directory, const QString &path)
+{
+    if (!QDir::isAbsolutePath(path) || path.contains(QChar::Null) || QDir::cleanPath(path) != path)
+        return false;
+    const QFileInfo entry(path);
+    return entry.absolutePath() == directory && ztermy::platform::validWindowsArchiveComponent(entry.fileName());
+}
 
 [[nodiscard]] QString localPath(const QString &pathOrUrl)
 {
@@ -88,6 +99,95 @@ bool LocalFileBrowserController::busy() const noexcept
 QString LocalFileBrowserController::error() const
 {
     return m_error;
+}
+
+bool LocalFileBrowserController::mutationPending() const noexcept
+{
+    return m_mutationPending;
+}
+
+bool LocalFileBrowserController::queueMutation(const QString &directory,
+                                               std::function<QString(const std::stop_token &)> operation)
+{
+    if (m_mutationPending || m_busy || !m_error.isEmpty() || directory != m_path)
+        return false;
+    m_mutationPending = true;
+    emit changed();
+    const QPointer<LocalFileBrowserController> self(this);
+    m_worker.start([self, directory, token = m_moveCancellation.get_token(), operation = std::move(operation)] {
+        QString reason;
+        try
+        {
+            if (!token.stop_requested())
+                reason = operation(token);
+        }
+        catch (...)
+        {
+            reason = QStringLiteral("failed");
+        }
+        if (self)
+            QMetaObject::invokeMethod(
+                self.data(),
+                [self, directory, reason = std::move(reason)] {
+                    if (!self)
+                        return;
+                    self->m_mutationPending = false;
+                    if (directory == self->m_path)
+                        self->refresh();
+                    else
+                        emit self->changed();
+                    emit self->mutationFinished(directory, reason);
+                },
+                Qt::QueuedConnection);
+    });
+    return true;
+}
+
+bool LocalFileBrowserController::createEntry(const QString &directory, const QString &name, bool folder)
+{
+    return queueMutation(directory, [directory, name, folder](const std::stop_token &) {
+        if (!platform::validWindowsArchiveComponent(name))
+            return QStringLiteral("invalid-name");
+        const auto path = QDir(directory).filePath(name);
+        QFile file(path);
+        const bool created =
+            folder ? QDir(directory).mkdir(name) : file.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+        return created ? QString{} : QFileInfo::exists(path) ? QStringLiteral("exists") : QStringLiteral("failed");
+    });
+}
+
+bool LocalFileBrowserController::renameEntry(const QString &directory, const QString &path, const QString &name)
+{
+    return directChild(directory, path) && queueMutation(directory, [directory, path, name](const std::stop_token &) {
+               if (!platform::validWindowsArchiveComponent(name))
+                   return QStringLiteral("invalid-name");
+               const auto destination = QDir(directory).filePath(name);
+               if (path == destination)
+                   return QString{};
+               if (platform::renameWindowsFileNoReplace(path, destination) == platform::FileRenameResult::Moved)
+                   return QString{};
+               return QFileInfo::exists(destination) ? QStringLiteral("exists") : QStringLiteral("failed");
+           });
+}
+
+bool LocalFileBrowserController::trashEntries(const QString &directory, const QStringList &paths)
+{
+    return !paths.empty() && paths.size() <= static_cast<qsizetype>(sftp::maximumTransferSourceRoots)
+           && std::ranges::all_of(paths,
+                                  [&](const auto &path) {
+                                      return directChild(directory, path);
+                                  })
+           && queueMutation(directory, [paths](const std::stop_token &token) {
+                  bool success = true;
+                  for (const auto &path : paths)
+                  {
+                      if (token.stop_requested())
+                          break;
+                      if (!QFile::moveToTrash(path))
+                          success = false;
+                  }
+                  return success ? QString{} : QStringLiteral("trash-failed");
+              });
 }
 
 void LocalFileBrowserController::navigate(const QString &pathOrUrl)

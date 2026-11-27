@@ -14,6 +14,8 @@ Rectangle {
     property bool canDuplicate: false
     property var enqueueClipboardCopy: null
     property string clipboardReadError: ""
+    property string mutationError: ""
+    readonly property bool canMutate: !!directoryPath && typeof fileBrowser?.createEntry === "function" && !fileBrowser.busy && !fileBrowser.error && !fileBrowser.mutationPending
     property var selection: new Set()
     property string selectionAnchor: ""
     readonly property var selectedPaths: Array.from(selection)
@@ -28,6 +30,7 @@ Rectangle {
         selection = new Set();
         selectionAnchor = "";
         clipboardReadError = "";
+        mutationError = "";
     }
     onEntriesChanged: {
         if (selection.size === 0 && !selectionAnchor)
@@ -113,7 +116,86 @@ Rectangle {
         return true;
     }
 
+    function editLocalName(mode, heading, path, name) {
+        nameDialog.owner = fileBrowser;
+        nameDialog.origin = directoryPath;
+        nameDialog.path = path;
+        mutationError = "";
+        nameDialog.present(mode, heading, name);
+    }
+
+    function confirmTrash(paths) {
+        trashDialog.owner = fileBrowser;
+        trashDialog.origin = directoryPath;
+        trashDialog.paths = Array.from(paths);
+        trashDialog.openFrom(localFileList.currentItem ?? localFileList);
+    }
+
     color: Theme.contentBackground
+
+    Connections {
+        target: pane.fileBrowser
+        ignoreUnknownSignals: true
+
+        function onMutationFinished(directory, reason) {
+            if (directory !== pane.directoryPath)
+                return;
+            pane.mutationError = !reason ? "" : reason === "invalid-name" ? qsTr("This name is not valid on Windows.") : reason === "exists" ? qsTr("An item with this name already exists.") : reason === "trash-failed" ? qsTr("Some items could not be moved to the Recycle Bin.") : qsTr("The file operation could not be completed.");
+        }
+    }
+
+    SftpEntryNamePopup {
+        id: nameDialog
+
+        objectName: "sftpLocalNameDialog"
+        property var owner: null
+        property string origin: ""
+        property string path: ""
+        onNameSubmitted: name => {
+            if (!pane.canMutate || owner !== pane.fileBrowser || origin !== pane.directoryPath) {
+                close();
+                return;
+            }
+            if (mode === "rename" ? owner.renameEntry(origin, path, name) : owner.createEntry(origin, name, mode === "createDirectory"))
+                close();
+        }
+    }
+
+    ConfirmationDialog {
+        id: trashDialog
+
+        objectName: "sftpLocalTrashDialog"
+        property var owner: null
+        property string origin: ""
+        property var paths: []
+        heading: qsTr("Move to Recycle Bin?")
+        description: qsTr("Move %1 selected items to the Recycle Bin?").arg(paths.length)
+        acceptText: qsTr("Move to Recycle Bin")
+        acceptObjectName: "sftpLocalTrashAccept"
+        destructive: true
+        acceptEnabled: pane.canMutate && owner === pane.fileBrowser && origin === pane.directoryPath
+        onAccepted: {
+            if (acceptEnabled)
+                owner.trashEntries(origin, paths);
+        }
+    }
+
+    AppMenu {
+        id: newMenu
+
+        AppMenuItem {
+            objectName: "sftpLocalNewFolder"
+            text: qsTranslate("SftpBrowser", "New folder")
+            enabled: pane.canMutate
+            onTriggered: pane.editLocalName("createDirectory", text, "", "")
+        }
+        AppMenuItem {
+            objectName: "sftpLocalNewFile"
+            text: qsTranslate("SftpBrowser", "New file")
+            enabled: pane.canMutate
+            onTriggered: pane.editLocalName("createFile", text, "", "")
+        }
+    }
 
     AppMenu {
         id: entryMenu
@@ -125,6 +207,8 @@ Rectangle {
         property string archivePath: ""
         property string archiveName: ""
         property string pasteDirectory: ""
+        property string entryName: ""
+        readonly property bool canMutate: pane.canMutate && sourceBrowser === pane.fileBrowser && sourceDirectory === pane.directoryPath
 
         AppMenuItem {
             text: qsTranslate("SftpClipboardUploadDialog", "Copy")
@@ -153,6 +237,18 @@ Rectangle {
             visible: entryMenu.archivePath !== "" && entryMenu.paths.length === 1
             enabled: entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
             onTriggered: localArchiveDialog.presentExtraction(entryMenu.archivePath, entryMenu.archiveName)
+        }
+        AppMenuItem {
+            objectName: "sftpLocalRename"
+            text: qsTranslate("SftpBrowser", "Rename")
+            enabled: entryMenu.canMutate && entryMenu.paths.length === 1
+            onTriggered: pane.editLocalName("rename", qsTranslate("SftpBrowser", "Rename %1").arg(entryMenu.entryName), entryMenu.paths[0], entryMenu.entryName)
+        }
+        AppMenuItem {
+            objectName: "sftpLocalTrash"
+            text: qsTr("Move to Recycle Bin")
+            enabled: entryMenu.canMutate && entryMenu.paths.length > 0
+            onTriggered: pane.confirmTrash(entryMenu.paths)
         }
     }
 
@@ -222,6 +318,14 @@ Rectangle {
                 onClicked: pane.fileBrowser.refresh()
             }
 
+            ActionButton {
+                objectName: "sftpLocalNewMenu"
+                visible: typeof pane.fileBrowser?.createEntry === "function"
+                enabled: pane.canMutate
+                text: qsTr("New")
+                onClicked: newMenu.popup()
+            }
+
             AppIconButton {
                 objectName: "sftpWorkspaceLocalTransferSelected"
                 visible: pane.canCopyLocally || pane.canUpload
@@ -239,7 +343,7 @@ Rectangle {
 
         StatusMessage {
             Layout.fillWidth: true
-            text: pane.fileBrowser.error || pane.clipboardReadError
+            text: pane.fileBrowser.error || pane.mutationError || pane.clipboardReadError
             kind: "error"
         }
 
@@ -388,6 +492,7 @@ Rectangle {
                             entryMenu.archivePath = isArchive ? fileRow.modelData.path : "";
                             entryMenu.archiveName = isArchive ? fileRow.modelData.name : "";
                             entryMenu.pasteDirectory = fileRow.modelData.directory ? fileRow.modelData.path : pane.directoryPath;
+                            entryMenu.entryName = fileRow.modelData.name;
                             if (!pane.canDuplicate && entryMenu.paths.length !== 1)
                                 return;
                             entryMenu.popup();
