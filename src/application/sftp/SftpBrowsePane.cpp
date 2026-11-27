@@ -28,7 +28,7 @@ SftpBrowsePane::SftpBrowsePane(SftpClientFactory factory, QObject *parent)
                     return;
                 const bool visited = m_path != path;
                 m_path = path;
-                m_model.setEntries(entries, path);
+                m_model.setEntries(entries, path, !visited);
                 m_model.acceptDirectoryVisit(path);
                 setState(State::Ready);
                 if (visited && m_writePlace)
@@ -186,11 +186,10 @@ bool SftpBrowsePane::renameEntry(const QString &path, const QString &newName)
 {
     if (m_state != State::Ready || mutationPending())
         return false;
-    const auto source = directChild(path);
-    const auto directory = m_path.toUtf8().toStdString();
+    const auto source = operationEntry(path);
     if (!source)
         return false;
-    const auto replacement = joinRemotePath(directory, newName.toUtf8().toStdString());
+    const auto replacement = joinRemotePath(parentRemotePath(*source), newName.toUtf8().toStdString());
     if (!replacement || *replacement == *source)
         return false;
 
@@ -201,10 +200,14 @@ bool SftpBrowsePane::renameEntry(const QString &path, const QString &newName)
     return true;
 }
 
-std::optional<std::string> SftpBrowsePane::directChild(const QString &path) const
+std::optional<std::string> SftpBrowsePane::operationEntry(const QString &path) const
 {
     auto target = normalizeRemotePath(path.toUtf8().toStdString());
-    if (!target || *target == "/" || parentRemotePath(*target) != m_path.toUtf8().toStdString())
+    if (!target || *target == "/")
+        return std::nullopt;
+    const auto root = m_path.toUtf8().toStdString();
+    const auto prefix = root == "/" ? root : root + '/';
+    if (parentRemotePath(*target) != root && (!target->starts_with(prefix) || !m_model.isVisibleTreeEntry(*target)))
         return std::nullopt;
     return std::move(*target);
 }
@@ -213,7 +216,7 @@ bool SftpBrowsePane::removeEntry(const QString &path, const bool directory)
 {
     if (m_state != State::Ready || mutationPending())
         return false;
-    const auto target = directChild(path);
+    const auto target = operationEntry(path);
     if (!target)
         return false;
     if (directory)
@@ -240,7 +243,7 @@ bool SftpBrowsePane::setEntryMode(const QString &path, const int mode)
 {
     if (m_state != State::Ready || mutationPending())
         return false;
-    const auto target = directChild(path);
+    const auto target = operationEntry(path);
     if (!target || !m_session.setEntryMode(QString::fromStdString(*target), mode))
         return false;
     m_mutationDirectory = m_path;
@@ -251,11 +254,16 @@ bool SftpBrowsePane::setEntryMode(const QString &path, const int mode)
 
 bool SftpBrowsePane::moveEntriesToParent(const QStringList &paths, const QString &anchorPath)
 {
-    if (m_state != State::Ready || mutationPending() || !directChild(anchorPath))
+    if (m_state != State::Ready || mutationPending())
         return false;
+    const auto anchor = operationEntry(anchorPath);
+    if (!anchor)
+        return false;
+    const auto directory = parentRemotePath(*anchor);
     if (!std::ranges::all_of(paths,
-                             [this](const QString &path) {
-                                 return directChild(path).has_value();
+                             [this, &directory](const QString &path) {
+                                 const auto entry = operationEntry(path);
+                                 return entry && parentRemotePath(*entry) == directory;
                              })
         || !m_session.moveEntriesToParent(paths, anchorPath))
     {
@@ -272,7 +280,14 @@ bool SftpBrowsePane::moveEntriesToParent(const QStringList &paths, const QString
 bool SftpBrowsePane::moveEntriesToDirectory(const QStringList &paths, const QString &sourceDirectory,
                                             const QString &targetDirectory)
 {
-    if (m_state != State::Ready || mutationPending() || sourceDirectory != m_path
+    if (m_state != State::Ready || mutationPending())
+        return false;
+    const auto directory = sourceDirectory.toUtf8().toStdString();
+    if (!std::ranges::all_of(paths,
+                             [this, &directory](const QString &path) {
+                                 const auto entry = operationEntry(path);
+                                 return entry && parentRemotePath(*entry) == directory;
+                             })
         || m_session.beginMoveEntries(paths, sourceDirectory, targetDirectory) == 0)
         return false;
     m_mutationDirectory = m_path;

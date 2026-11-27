@@ -256,6 +256,7 @@ private slots:
     void workspaceDropsRouteAcrossLoopbackEndpoints();
     void workspaceRemoteCopyKeepsBothEndpointsAndPaths();
     void independentPaneMutationsStayInTheCurrentDirectory();
+    void independentTreeMutationsUseTheListedParent();
     void independentPaneQueuesModeChangeAndRefreshesItsDirectory();
     void independentPanePresentationSurvivesRefreshWithoutAffectingAnotherPane();
     void filePlacesStayWithTheBoundHost();
@@ -347,6 +348,42 @@ void SftpSessionTests::independentPaneMutationsStayInTheCurrentDirectory()
     QCOMPARE(state->renamed,
              (std::vector<std::pair<std::string, std::string>>{{"/fixture/entry", "/fixture/renamed"}}));
     QCOMPARE(state->removed, (std::vector<std::pair<std::string, bool>>{{"/fixture/renamed", false}}));
+}
+
+void SftpSessionTests::independentTreeMutationsUseTheListedParent()
+{
+    using namespace ztermy::sftp;
+    const auto state = std::make_shared<FakeState>();
+    state->listings["/fixture"] = {
+        DirectoryEntry{.name = "nested", .remotePath = "/fixture/nested", .type = EntryType::Directory},
+        DirectoryEntry{.name = "root.txt", .remotePath = "/fixture/root.txt", .type = EntryType::RegularFile},
+    };
+    state->listings["/fixture/nested"] = {
+        DirectoryEntry{.name = "child.txt", .remotePath = "/fixture/nested/child.txt", .type = EntryType::RegularFile},
+    };
+    SftpBrowsePane pane(fakeFactory(state));
+    QVERIFY(pane.open(validRequest(), QStringLiteral("/fixture")));
+    QTRY_COMPARE(pane.state(), SftpBrowsePane::State::Ready);
+    auto *model = pane.directoryModel();
+    const auto child = QStringLiteral("/fixture/nested/child.txt");
+    QVERIFY(!pane.renameEntry(child, QStringLiteral("renamed.txt")));
+    model->setViewMode(QStringLiteral("tree"));
+    QCOMPARE(model->entry(1).value(QStringLiteral("remotePath")).toString(), QStringLiteral("/fixture/nested"));
+    QVERIFY(model->toggleExpanded(1));
+    QTRY_VERIFY(model->isVisibleTreeEntry("/fixture/nested/child.txt"));
+    QVERIFY(!pane.renameEntry(QStringLiteral("/fixture/nested/unlisted.txt"), QStringLiteral("renamed.txt")));
+    QVERIFY(!pane.moveEntriesToParent({child, QStringLiteral("/fixture/root.txt")}, child));
+    QVERIFY(!pane.moveEntriesToDirectory({child}, QStringLiteral("/fixture"), QStringLiteral("/elsewhere")));
+    QVERIFY(model->toggleExpanded(1));
+    QVERIFY(!pane.renameEntry(child, QStringLiteral("renamed.txt")));
+    QVERIFY(model->toggleExpanded(1));
+    QVERIFY(pane.renameEntry(child, QStringLiteral("renamed.txt")));
+    QTRY_VERIFY(!pane.mutationPending() && pane.state() == SftpBrowsePane::State::Ready);
+    QTRY_VERIFY(model->isVisibleTreeEntry("/fixture/nested/child.txt"));
+    QCOMPARE(pane.path(), QStringLiteral("/fixture"));
+    std::scoped_lock lock(state->mutex);
+    QCOMPARE(state->renamed, (std::vector<std::pair<std::string, std::string>>{
+                                 {"/fixture/nested/child.txt", "/fixture/nested/renamed.txt"}}));
 }
 
 void SftpSessionTests::independentPanePresentationSurvivesRefreshWithoutAffectingAnotherPane()
@@ -904,9 +941,34 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QCOMPARE(uploadedMove.front().at(1).toStringList(), QStringList{outgoingMove.fileName()});
     QVERIFY(uploadedMove.front().at(2).toStringList().isEmpty());
     QVERIFY(!QFile::exists(outgoingMove.fileName()));
+
+    const auto expand = [](ztermy::sftp::SftpDirectoryModel *model, const QString &path) {
+        for (int i = 0; i < model->rowCount(); ++i)
+            if (model->entry(i).value(QStringLiteral("remotePath")).toString() == path)
+                return model->toggleExpanded(i);
+        return false;
+    };
+    auto *sourceTree = source.directoryModel();
+    auto *targetTree = target.directoryModel();
+    sourceTree->setViewMode(QStringLiteral("tree"));
+    targetTree->setViewMode(QStringLiteral("tree"));
+    const auto treeChild = QStringLiteral("/source/tree-source/tree-child.txt");
+    const auto treeTarget = QStringLiteral("/target/drop/tree-target");
+    QVERIFY(!controller.enqueueSftpWorkspaceBatch(&source, &target, source.path(), remoteDrop, {treeChild}));
+    QVERIFY(expand(sourceTree, QStringLiteral("/source/tree-source")));
+    QVERIFY(expand(sourceTree, QStringLiteral("/source/项目")));
+    QVERIFY(expand(targetTree, remoteDrop));
+    QTRY_VERIFY(sourceTree->isVisibleTreeEntry("/source/tree-source/tree-child.txt"));
+    QTRY_VERIFY(sourceTree->isVisibleTreeEntry("/source/项目/数据.bin"));
+    QTRY_VERIFY(targetTree->isVisibleTreeEntry("/target/drop/tree-target", true));
+    QVERIFY(!controller.enqueueSftpWorkspaceBatch(&source, &target, source.path(), treeTarget,
+                                                  {QStringLiteral("/source/tree-source/unlisted.txt")}));
+    QVERIFY(controller.enqueueSftpWorkspaceBatch(
+        &source, &target, source.path(), treeTarget,
+        {treeChild, QStringLiteral("/source/项目"), QStringLiteral("/source/项目/数据.bin")}));
     source.close();
     target.close();
-    QTRY_COMPARE(controller.transferBatches().size(), 10);
+    QTRY_COMPARE(controller.transferBatches().size(), 11);
     const auto completed = [&controller] {
         return std::ranges::all_of(controller.transferBatches(), [](const QVariant &batch) {
             return batch.toMap().value(QStringLiteral("status")).toString() == QStringLiteral("completed");

@@ -20,11 +20,16 @@ TestCase {
         property bool showHidden: false
         property bool sortAscending: true
         property string sortColumn: "name"
+        property string viewMode: "list"
         property string filterText: ""
         property int selectedCount: 0
 
         function entry(index) {
             return index >= 0 && index < count ? get(index) : {};
+        }
+
+        function toggleExpanded(index) {
+            setProperty(index, "expanded", !entry(index).expanded);
         }
 
         function selectedPaths() {
@@ -332,6 +337,40 @@ TestCase {
                 this.accepted = action === Qt.CopyAction;
             }
         };
+    }
+
+    function test_treeDisclosureKeepsTheCurrentDirectory() {
+        const view = findChild(remote, "sftpWorkspaceViewOptions");
+        const menu = findChild(remote, "sftpWorkspaceRemoteViewMenu");
+        const toggle = findChild(remote, "sftpWorkspaceToggleTreeView");
+        const branch = Array.from({ length: files.count }, (_, index) => index).find(index => files.entry(index).remotePath === "/fixture/b");
+        verify(branch !== undefined);
+        files.setProperty(branch, "expandable", true);
+        mockConnection.lastNavigation = "";
+        try {
+            mouseClick(view);
+            tryCompare(menu, "opened", true);
+            verify(toggle.enabled);
+            toggle.triggered();
+            menu.close();
+            tryCompare(menu, "visible", false);
+            tryCompare(files, "viewMode", "tree");
+            tryVerify(() => {
+                const row = rowAt(branch);
+                const disclosure = row ? findChild(row.contentItem, "sftpWorkspaceTreeBranch-b") : null;
+                return disclosure?.visible && disclosure.width > 0;
+            });
+            const disclosure = findChild(rowAt(branch).contentItem, "sftpWorkspaceTreeBranch-b");
+            mouseClick(disclosure);
+            tryVerify(() => files.entry(branch).expanded);
+            compare(mockConnection.path, "/fixture");
+            compare(mockConnection.lastNavigation, "");
+        } finally {
+            menu.close();
+            files.setProperty(branch, "expanded", false);
+            files.setProperty(branch, "expandable", false);
+            files.viewMode = "list";
+        }
     }
 
     function test_savedEndpointPlaces() {

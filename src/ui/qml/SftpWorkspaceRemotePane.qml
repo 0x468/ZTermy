@@ -45,8 +45,13 @@ Item {
         return entry?.name === ".." ? "" : entry?.entryType === "directory" ? entry.remotePath : connection.path;
     }
     readonly property string status: connection ? connection.status : ""
+    readonly property bool treeView: directoryModel?.viewMode === "tree"
     readonly property bool canNavigate: status === "Ready" || status === "DirectoryError"
     readonly property bool canChangeFiles: status === "Ready" && !connection.mutationPending
+
+    function parentPath(path) {
+        return path.slice(0, Math.max(1, path.lastIndexOf("/")));
+    }
 
     function focusPath() {
         if (!canNavigate || trustPrompt.hostKeyPromptVisible)
@@ -386,6 +391,7 @@ Item {
                 required property var size
                 required property var modifiedUtcSeconds
                 readonly property bool isDirectory: entryType === "directory"
+                readonly property var treeEntry: pane.treeView ? pane.directoryModel.entry(index) : ({})
                 width: fileList.width
                 height: pane.compactRows ? 30 : 38
                 text: name
@@ -406,7 +412,10 @@ Item {
                 }
 
                 Keys.onPressed: event => {
-                    if (event.key === Qt.Key_A && event.modifiers === Qt.ControlModifier) {
+                    if (treeEntry.expandable && event.modifiers === Qt.NoModifier && ((event.key === Qt.Key_Right && !treeEntry.expanded) || (event.key === Qt.Key_Left && treeEntry.expanded))) {
+                        pane.directoryModel.toggleExpanded(index);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_A && event.modifiers === Qt.ControlModifier) {
                         pane.directoryModel.selectRange(0, fileList.count - 1, true);
                         pane.rememberAnchor(index, remotePath);
                         event.accepted = true;
@@ -458,6 +467,26 @@ Item {
 
                 contentItem: RowLayout {
                     spacing: 8
+
+                    Item {
+                        visible: pane.treeView && row.treeEntry.depth > 0
+                        Layout.preferredWidth: Math.min(row.treeEntry.depth ?? 0, 6) * 12
+                    }
+                    AppIconButton {
+                        objectName: "sftpWorkspaceTreeBranch-" + row.name
+                        visible: pane.treeView && (row.treeEntry.expandable ?? false)
+                        Layout.preferredWidth: 22
+                        enabled: pane.status === "Ready" && !row.treeEntry.loading
+                        label: row.treeEntry.expanded ? qsTranslate("SftpBrowser", "Collapse %1").arg(row.name) : qsTranslate("SftpBrowser", "Expand %1").arg(row.name)
+                        toolTipText: row.treeEntry.loadError || label
+                        iconColor: row.treeEntry.loadError ? Theme.danger : Theme.textSoft
+                        iconName: row.treeEntry.expanded ? "chevron-down" : "chevron-right"
+                        onClicked: pane.directoryModel.toggleExpanded(row.index)
+                    }
+                    Item {
+                        visible: pane.treeView && !row.treeEntry.expandable
+                        Layout.preferredWidth: 22
+                    }
 
                     AppIcon {
                         Layout.preferredWidth: 16
@@ -590,6 +619,19 @@ Item {
     AppMenu {
         id: viewMenu
 
+        objectName: "sftpWorkspaceRemoteViewMenu"
+
+        AppMenuItem {
+            objectName: "sftpWorkspaceToggleTreeView"
+            text: pane.treeView ? qsTranslate("SftpBrowser", "List view") : qsTranslate("SftpBrowser", "Tree view")
+            enabled: pane.canNavigate && pane.directoryModel?.viewMode !== undefined
+            onTriggered: {
+                entryMenu.close();
+                pane.directoryModel.viewMode = pane.treeView ? "list" : "tree";
+                pane.rememberAnchor(-1, "");
+            }
+        }
+
         AppMenuItem {
             objectName: "sftpWorkspacePasteFiles"
             text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
@@ -672,6 +714,8 @@ Item {
         property var sourceConnection: null
         property string sourceDirectory: ""
         property var copyPaths: []
+        readonly property string moveDirectory: pane.treeView ? pane.parentPath(entryPath) : sourceDirectory
+        readonly property bool singleMoveDirectory: !pane.treeView || copyPaths.every(path => pane.parentPath(path) === moveDirectory)
         readonly property bool canOpenExternal: pane.status === "Ready" && entryType === "file" && !!sourceConnection && sourceConnection === pane.connection
         AppMenuItem {
             objectName: "sftpWorkspacePasteFilesHere"
@@ -755,10 +799,11 @@ Item {
         AppMenuItem {
             objectName: "sftpWorkspaceMoveToFolder"
             text: qsTranslate("SftpSidebarEntryActions", "Move to folder…")
-            enabled: pane.visible && pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path
+            enabled: pane.visible && pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.sourceDirectory === pane.connection.path && entryMenu.singleMoveDirectory
             onTriggered: {
                 movePopup.source = pane.connection;
-                movePopup.sourceDirectory = entryMenu.sourceDirectory;
+                movePopup.viewDirectory = entryMenu.sourceDirectory;
+                movePopup.sourceDirectory = entryMenu.moveDirectory;
                 movePopup.paths = entryMenu.copyPaths.slice();
                 movePopup.present("move", text, movePopup.sourceDirectory);
             }
@@ -767,7 +812,7 @@ Item {
             objectName: "sftpWorkspaceMoveToParent"
             text: qsTranslate("SftpSidebarEntryActions", "Move to parent folder")
             visible: entryMenu.entryPath.lastIndexOf("/") > 0
-            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
+            enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection && entryMenu.singleMoveDirectory
             onTriggered: pane.connection.moveEntriesToParent(entryMenu.copyPaths, entryMenu.entryPath)
         }
         AppMenuItem {
@@ -804,11 +849,12 @@ Item {
         objectName: "sftpWorkspaceMoveToFolderPopup"
         property var source: null
         property string sourceDirectory: ""
+        property string viewDirectory: ""
         property var paths: []
         inputPlaceholder: qsTranslate("SftpSidebarEntryActions", "Absolute remote folder path")
         acceptLabel: qsTranslate("SftpSidebarEntryActions", "Move")
         onNameSubmitted: destination => {
-            if (!pane.visible || !pane.canChangeFiles || source !== pane.connection || sourceDirectory !== pane.connection.path) {
+            if (!pane.visible || !pane.canChangeFiles || source !== pane.connection || viewDirectory !== pane.connection.path) {
                 close();
                 return;
             }

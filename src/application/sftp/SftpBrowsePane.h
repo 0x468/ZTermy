@@ -89,7 +89,7 @@ private:
     void requestDirectory(const QString &path, int historyStep = 0);
     void setState(State state);
     void finishMutation(bool succeeded, bool refreshOnFailure = false);
-    [[nodiscard]] std::optional<std::string> directChild(const QString &path) const;
+    [[nodiscard]] std::optional<std::string> operationEntry(const QString &path) const;
 
     SftpDirectoryModel m_model;
     SftpSession m_session;

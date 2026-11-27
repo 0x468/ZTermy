@@ -5,6 +5,7 @@
 #include <QtTest/QTest>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace
@@ -22,6 +23,7 @@ private slots:
     void exposesParentDirectoryOutsideRoot();
     void handlesLargeDirectoryWithinBudget();
     void expandsTreeDirectoriesLazilyAndSurfacesErrors();
+    void refreshReopensBranchesWithoutOverridingCollapse();
     void supportsConfigurableSortAndDirectoryGrouping();
     void navigationHistoryCommitsOnlyAcceptedVisits();
     void navigationHistoryIsBounded();
@@ -144,6 +146,43 @@ void SftpDirectoryModelTests::expandsTreeDirectoriesLazilyAndSurfacesErrors()
     QVERIFY(model.toggleExpanded(0));
     QCOMPARE(model.rowCount(), 4);
     QCOMPARE(requestSpy.count(), 2);
+}
+
+void SftpDirectoryModelTests::refreshReopensBranchesWithoutOverridingCollapse()
+{
+    using namespace ztermy::sftp;
+    SftpDirectoryModel model;
+    model.setViewMode(QStringLiteral("tree"));
+    QSignalSpy requests(&model, &SftpDirectoryModel::treeDirectoryRequested);
+    const auto directory = [](const std::string &name, const std::string &path) {
+        return std::make_shared<const DirectoryListing>(
+            DirectoryListing{DirectoryEntry{.name = name, .remotePath = path, .type = EntryType::Directory}});
+    };
+    const auto root = directory("Alpha", "/Alpha");
+    const auto children = directory("nested", "/Alpha/nested");
+    model.setEntries(root, QStringLiteral("/"));
+    QVERIFY(model.toggleExpanded(0));
+    model.applyTreeEntries(QStringLiteral("/Alpha"), children);
+    QVERIFY(model.toggleExpanded(1));
+    model.applyTreeEntries(QStringLiteral("/Alpha/nested"), directory("old", "/Alpha/nested/old"));
+
+    requests.clear();
+    model.setEntries(root, QStringLiteral("/"), true);
+    QCOMPARE(requests.size(), 1);
+    QCOMPARE(requests[0][0].toString(), QStringLiteral("/Alpha"));
+    QVERIFY(!model.isVisibleTreeEntry("/Alpha/nested/old"));
+    model.applyTreeEntries(QStringLiteral("/Alpha"), children);
+    QCOMPARE(requests.size(), 2);
+    QCOMPARE(requests[1][0].toString(), QStringLiteral("/Alpha/nested"));
+    model.applyTreeEntries(QStringLiteral("/Alpha/nested"), directory("fresh", "/Alpha/nested/fresh"));
+    QVERIFY(model.isVisibleTreeEntry("/Alpha/nested/fresh"));
+
+    model.setEntries(root, QStringLiteral("/"), true);
+    QVERIFY(model.toggleExpanded(0));
+    model.applyTreeEntries(QStringLiteral("/Alpha"), children);
+    QVERIFY(!model.isVisibleTreeEntry("/Alpha/nested"));
+    model.setEntries(root, QStringLiteral("/"));
+    QVERIFY(!model.isVisibleTreeEntry("/Alpha/nested"));
 }
 
 void SftpDirectoryModelTests::sortsDirectoriesAndFiltersHiddenEntries()

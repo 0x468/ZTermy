@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -59,6 +60,7 @@ public:
     void setFilterText(const QString &text);
     [[nodiscard]] int selectedCount() const noexcept;
     [[nodiscard]] QString viewMode() const;
+    [[nodiscard]] bool isVisibleTreeEntry(std::string_view remotePath, bool directoryOnly = false) const;
     void setViewMode(const QString &mode);
     [[nodiscard]] QString sortColumn() const;
     void setSortColumn(const QString &column);
@@ -67,7 +69,7 @@ public:
     [[nodiscard]] bool directoriesFirst() const noexcept;
     void setDirectoriesFirst(bool enabled);
 
-    void setEntries(const DirectoryListingPtr &entries, const QString &remotePath = {});
+    void setEntries(const DirectoryListingPtr &entries, const QString &remotePath = {}, bool preserveExpanded = false);
     [[nodiscard]] bool canGoBack() const noexcept;
     [[nodiscard]] bool canGoForward() const noexcept;
     [[nodiscard]] QString historyTarget(int step) const;
@@ -96,6 +98,7 @@ signals:
 
 private:
     void rebuildVisibleRows();
+    void restoreExpandedRows();
     [[nodiscard]] const DirectoryEntry *visibleEntry(int row) const noexcept;
     void appendTreeRows(const DirectoryListing &entries, int depth, std::unordered_set<std::string> &ancestors);
     void sortEntries(DirectoryListing &entries) const;
@@ -123,6 +126,7 @@ private:
     };
     std::unordered_map<std::string, TreeState> m_treeStates;
     std::vector<TreeRow> m_treeRows;
+    std::unordered_set<std::string> m_restoreExpanded;
     std::unordered_set<std::string> m_selectedPaths;
     QString m_filterText;
     QStringList m_navigationHistory;

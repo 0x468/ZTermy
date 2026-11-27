@@ -26,6 +26,10 @@ async def run(
     (project / "empty").mkdir(parents=True)
     (target / "target").mkdir(parents=True)
     (target / "target" / "drop").mkdir()
+    (target / "target" / "drop" / "tree-target").mkdir()
+    tree_source = source / "source" / "tree-source"
+    tree_source.mkdir()
+    (tree_source / "tree-child.txt").write_bytes(b"tree selection payload")
     payload = bytes(range(256)) * 2700
     (project / "数据.bin").write_bytes(payload)
     (source / "source" / "readme.txt").write_bytes(b"source fixture")
@@ -218,6 +222,12 @@ async def run(
     print("Verified the extraction session command for all three formats, including late unsafe-member cleanup.")
     print(f"Verified the directory, collision handling, and cleanup (atomic rename: {atomic_rename}).")
     if workspace_test:
+        tree_target = received / "drop" / "tree-target"
+        assert (tree_target / "tree-child.txt").read_bytes() == b"tree selection payload"
+        assert (tree_target / "项目" / "数据.bin").read_bytes() == payload
+        assert not (tree_target / "数据.bin").exists()
+        assert not (received / "drop" / "tree-child.txt").exists()
+        print("Verified tree selection copied nested paths to the expanded target without duplicating covered children.")
         assert not (cut_root / "routed-remote.txt").exists()
         assert not (cut_root / "routed-local.txt").exists()
         assert (received / "drop" / "routed-remote.txt").read_bytes() == b"remote move fixture"

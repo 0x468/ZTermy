@@ -201,6 +201,14 @@ QString SftpDirectoryModel::viewMode() const
     return m_treeMode ? QStringLiteral("tree") : QStringLiteral("list");
 }
 
+bool SftpDirectoryModel::isVisibleTreeEntry(const std::string_view remotePath, const bool directoryOnly) const
+{
+    return m_treeMode && std::ranges::any_of(m_treeRows, [remotePath, directoryOnly](const TreeRow &row) {
+               return row.entry.name != ".." && row.entry.remotePath == remotePath
+                      && (!directoryOnly || row.entry.type == EntryType::Directory);
+           });
+}
+
 void SftpDirectoryModel::setViewMode(const QString &mode)
 {
     const bool tree = mode == QStringLiteral("tree");
@@ -264,8 +272,16 @@ void SftpDirectoryModel::setDirectoriesFirst(const bool enabled)
     emit sortChanged();
 }
 
-void SftpDirectoryModel::setEntries(const DirectoryListingPtr &entries, const QString &remotePath)
+void SftpDirectoryModel::setEntries(const DirectoryListingPtr &entries, const QString &remotePath,
+                                    const bool preserveExpanded)
 {
+    m_restoreExpanded.clear();
+    if (preserveExpanded && m_treeMode)
+    {
+        for (const auto &row : m_treeRows)
+            if (row.expanded)
+                m_restoreExpanded.insert(row.entry.remotePath);
+    }
     beginResetModel();
     m_entries = entries ? *entries : DirectoryListing{};
     const QByteArray pathBytes = remotePath.toUtf8();
@@ -301,6 +317,7 @@ void SftpDirectoryModel::setEntries(const DirectoryListingPtr &entries, const QS
     }
     endResetModel();
     emit selectionChanged();
+    restoreExpandedRows();
 }
 
 void SftpDirectoryModel::sortEntries(DirectoryListing &entries) const
@@ -463,6 +480,13 @@ bool SftpDirectoryModel::toggleExpanded(const int row)
     }
     TreeState &state = m_treeStates[entry.remotePath];
     state.expanded = !state.expanded;
+    if (!state.expanded && !m_restoreExpanded.empty())
+    {
+        const auto prefix = entry.remotePath + '/';
+        std::erase_if(m_restoreExpanded, [&prefix](const std::string &path) {
+            return path.starts_with(prefix);
+        });
+    }
     if (state.expanded && !state.loaded && !state.loading)
     {
         const auto path = qString(entry.remotePath);
@@ -487,9 +511,9 @@ void SftpDirectoryModel::applyTreeEntries(const QString &remotePath, const Direc
     sortEntries(state.children);
     state.loaded = true;
     state.loading = false;
-    state.expanded = true;
     state.error.clear();
     rebuildVisibleRows();
+    restoreExpandedRows();
 }
 
 void SftpDirectoryModel::applyTreeError(const QString &remotePath, const QString &message)
@@ -498,9 +522,35 @@ void SftpDirectoryModel::applyTreeError(const QString &remotePath, const QString
     TreeState &state = m_treeStates[std::string(encoded.constData(), static_cast<std::size_t>(encoded.size()))];
     state.loading = false;
     state.loaded = false;
-    state.expanded = true;
     state.error = message;
     rebuildVisibleRows();
+}
+
+void SftpDirectoryModel::restoreExpandedRows()
+{
+    if (!m_treeMode || m_restoreExpanded.empty())
+        return;
+    QStringList requests;
+    for (const auto &row : m_treeRows)
+    {
+        if (row.entry.name != ".." && row.entry.type == EntryType::Directory
+            && m_restoreExpanded.erase(row.entry.remotePath))
+        {
+            auto &state = m_treeStates[row.entry.remotePath];
+            state.expanded = true;
+            if (!state.loaded && !state.loading)
+            {
+                state.loading = true;
+                requests.push_back(qString(row.entry.remotePath));
+            }
+        }
+    }
+    if (!requests.isEmpty())
+    {
+        rebuildVisibleRows();
+        for (const auto &path : requests)
+            emit treeDirectoryRequested(path);
+    }
 }
 
 void SftpDirectoryModel::rebuildVisibleRows()

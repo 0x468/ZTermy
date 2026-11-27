@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -48,7 +49,15 @@ struct RemoteWorkspaceEndpoint final
     sftp::SftpBrowsePane::TransferEndpoint transfer;
     QString currentDirectory;
     sftp::SftpSession *session;
+    sftp::SftpBrowsePane *pane = nullptr;
 };
+
+bool visibleTreeDescendant(sftp::SftpBrowsePane *pane, const std::string &root, const std::string &path,
+                           const bool directoryOnly = false)
+{
+    return pane && path != root && (root == "/" || path.starts_with(root + '/'))
+           && pane->directoryModel()->isVisibleTreeEntry(path, directoryOnly);
+}
 
 std::optional<std::vector<std::string>> localFileDropRoots(const QStringList &urls)
 {
@@ -234,12 +243,16 @@ bool AppController::copySftpPaths(const QStringList &paths, const bool local)
 
 bool AppController::enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path)
 {
-    const auto *from = readyPane(source, this);
+    auto *from = readyPane(source, this);
     const auto *to = readyPane(target, this);
     if (!from || !to || from == to || !m_transferManager)
         return false;
     const auto sourcePath = sftp::normalizeRemotePath(utf8String(path));
-    if (!sourcePath || *sourcePath == "/" || sftp::parentRemotePath(*sourcePath) != utf8String(from->path()))
+    if (!sourcePath || *sourcePath == "/")
+        return false;
+    const auto sourceDirectory = utf8String(from->path());
+    if (sftp::parentRemotePath(*sourcePath) != sourceDirectory
+        && !visibleTreeDescendant(from, sourceDirectory, *sourcePath))
         return false;
     const auto name = sourcePath->substr(sourcePath->find_last_of('/') + 1);
     const auto destination = sftp::joinRemotePath(utf8String(to->path()), name);
@@ -408,7 +421,8 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
         if (auto *pane = readyPane(object, this))
             return RemoteWorkspaceEndpoint{.transfer = pane->transferEndpoint(),
                                            .currentDirectory = pane->path(),
-                                           .session = pane->previewSession()};
+                                           .session = pane->previewSession(),
+                                           .pane = pane};
         // A sidebar selection can outlive tab focus, but not its exact SFTP worker.
         const auto found = std::ranges::find_if(m_tabs, [object](const auto &tab) {
             return tab->kind == TerminalTabKind::Ssh && object == tab->sftpSession.get()
@@ -459,7 +473,9 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
     {
         const auto normalized = sftp::normalizeRemotePath(utf8String(destinationDirectory));
         const auto current = utf8String(toRemote->currentDirectory);
-        if (!normalized || (*normalized != current && sftp::parentRemotePath(*normalized) != current))
+        if (!normalized
+            || (*normalized != current && sftp::parentRemotePath(*normalized) != current
+                && !visibleTreeDescendant(toRemote->pane, current, *normalized, true)))
             return false;
         targetDirectory = *normalized;
     }
@@ -487,19 +503,34 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
         }
 
         auto root = sftp::normalizeRemotePath(utf8String(path));
-        if (!root || *root == "/" || sftp::parentRemotePath(*root) != remoteSource)
+        if (!root || *root == "/")
+            return false;
+        const auto parent = sftp::parentRemotePath(*root);
+        if (parent != remoteSource
+            && (!fromRemote || sourceDirectory != fromRemote->currentDirectory
+                || !visibleTreeDescendant(fromRemote->pane, remoteSource, *root)))
             return false;
         if (recipient && origin->profileId == recipient->profileId
-            && (targetDirectory == remoteSource || targetDirectory == *root
-                || targetDirectory.starts_with(*root + '/')))
+            && (targetDirectory == parent || targetDirectory == *root || targetDirectory.starts_with(*root + '/')))
             return false;
         roots.push_back(std::move(*root));
+    }
+
+    if (fromRemote && fromRemote->pane && fromRemote->pane->directoryModel()->viewMode() == QStringLiteral("tree"))
+    {
+        const std::set selected(roots.begin(), roots.end());
+        std::erase_if(roots, [&selected](const std::string &path) {
+            for (auto parent = sftp::parentRemotePath(path); parent != "/"; parent = sftp::parentRemotePath(parent))
+                if (selected.contains(parent))
+                    return true;
+            return false;
+        });
     }
 
     using Direction = sftp::TransferBatchDirection;
     const auto direction = origin ? (recipient ? Direction::RemoteCopy : Direction::Download)
                                   : (recipient ? Direction::Upload : Direction::LocalCopy);
-    const auto count = paths.size();
+    const auto count = static_cast<qsizetype>(roots.size());
     const QString label = moveRequestId                      ? tr("Move %1 items").arg(count)
                           : direction == Direction::Upload   ? tr("Upload %1 items").arg(count)
                           : direction == Direction::Download ? tr("Download %1 items").arg(count)
