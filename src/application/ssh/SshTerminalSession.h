@@ -30,7 +30,8 @@
 namespace ztermy::terminal
 {
 class GhosttyTerminalEngine;
-}
+class SemanticTerminalObserver;
+} // namespace ztermy::terminal
 
 namespace ztermy::ssh
 {
@@ -56,6 +57,8 @@ public:
     void setOutputSink(const std::shared_ptr<terminal::TerminalOutputSink> &sink);
     void setColorScheme(const terminal::TerminalColorScheme &scheme);
     void setHistoryLines(int lines);
+    [[nodiscard]] bool queueShellPath(const QString &path,
+                                      const std::shared_ptr<terminal::SemanticTerminalObserver> &observer);
     [[nodiscard]] diagnostics::LatencySummary inputQueueLatencySummary() const noexcept;
 
 public slots:
@@ -122,6 +125,8 @@ private:
     struct PasteCommand final
     {
         QByteArray bytes;
+        std::shared_ptr<terminal::SemanticTerminalObserver> promptObserver;
+        std::uint64_t promptGeneration = 0;
     };
     struct KeyCommand final
     {
@@ -202,7 +207,10 @@ private:
                                  ClearSearchCommand, ColorSchemeCommand, HistoryLimitCommand, EncodingCommand,
                                  TelemetryVisibilityCommand, TelemetryRefreshCommand, SnapshotRequestCommand>;
 
-    void queueByteCommand(Command command, std::size_t byteCount);
+    bool queueByteCommand(Command command, std::size_t byteCount);
+    [[nodiscard]] std::expected<std::vector<std::byte>, std::error_code> encodeQueuedPaste(const PasteCommand &paste);
+    [[nodiscard]] bool pasteStillAtOriginalPrompt(const PasteCommand &paste) const;
+    void notePromptControlInput(std::span<const char> bytes);
     void queueCommand(Command command);
     void run(SshConnectionRequest &request, terminal::TerminalGeometry geometry, const std::stop_token &stopToken);
     void readOnlyLoop(const std::stop_token &stopToken);
@@ -235,6 +243,7 @@ private:
 
     std::unique_ptr<terminal::GhosttyTerminalEngine> m_engine;
     std::shared_ptr<terminal::TerminalOutputSink> m_outputSink;
+    std::chrono::steady_clock::time_point m_lastPromptControlInput = std::chrono::steady_clock::time_point::min();
     std::optional<terminal::TerminalColorScheme> m_colorScheme;
     int m_historyLines = 10000;
     std::jthread m_worker;

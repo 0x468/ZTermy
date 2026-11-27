@@ -153,6 +153,7 @@ private slots:
     void reportsCurrentTerminalDimensions();
     void pagesThroughScrollback();
     void quotesDroppedPathsForShellDialects();
+    void quotesRemoteUnixPathsWithoutTerminalControlBytes();
 };
 
 void TerminalEngineTests::preservesHostAllocationAlignmentAndFailedResizeContents()
@@ -1587,6 +1588,19 @@ void TerminalEngineTests::doesNotScrollWhenNushellClearsToViewportBottom()
     QCOMPARE(snapshot->scrollbar.total, snapshot->scrollbar.visible);
 }
 
+void TerminalEngineTests::quotesRemoteUnixPathsWithoutTerminalControlBytes()
+{
+    using ztermy::terminal::quoteRemoteUnixPathForPaste;
+    QCOMPARE(quoteRemoteUnixPathForPaste("/tmp/带空格 name"), std::optional{std::string("'/tmp/带空格 name'")});
+    QCOMPARE(quoteRemoteUnixPathForPaste("/tmp/a'b\\c"), std::optional{std::string("'/tmp/a'\\''b'\\\\'c'")});
+    QVERIFY(!quoteRemoteUnixPathForPaste("relative"));
+    QVERIFY(!quoteRemoteUnixPathForPaste("/C:/temp"));
+    QVERIFY(!quoteRemoteUnixPathForPaste("/tmp/\rnext"));
+    QVERIFY(!quoteRemoteUnixPathForPaste("/tmp/\x1b[201~"));
+    QVERIFY(!quoteRemoteUnixPathForPaste("/tmp/\xC2\x9B"));
+    QVERIFY(!quoteRemoteUnixPathForPaste("/tmp/\xE2\x80\xA8"));
+}
+
 void TerminalEngineTests::quotesDroppedPathsForShellDialects()
 {
     using ztermy::terminal::ShellDialect;
@@ -2429,6 +2443,12 @@ void TerminalEngineTests::encodesPasteForTerminalMode()
     auto &engine = **result;
 
     constexpr std::string_view text = "a\nb";
+    using ztermy::terminal::TerminalPasteTarget;
+    constexpr std::string_view path = "'/tmp/file name'";
+    const auto promptPaste = [&] {
+        return engine.encodePaste(std::as_bytes(std::span(path)), TerminalPasteTarget::shellPrompt);
+    };
+    QVERIFY(!promptPaste());
     auto encoded = engine.encodePaste(std::as_bytes(std::span(text)));
     if (!encoded)
     {
@@ -2444,6 +2464,18 @@ void TerminalEngineTests::encodesPasteForTerminalMode()
         QFAIL(encoded.error().message().c_str());
     }
     QCOMPARE(std::string(reinterpret_cast<const char *>(encoded->data()), encoded->size()), "\x1b[200~a\nb\x1b[201~");
+    const auto markedPaste = promptPaste();
+    QVERIFY(markedPaste);
+    QCOMPARE(std::string(reinterpret_cast<const char *>(markedPaste->data()), markedPaste->size()),
+             "\x1b[200~'/tmp/file name'\x1b[201~");
+
+    constexpr std::string_view enterAlternateScreen = "\x1b[?1049h";
+    QVERIFY(!engine.feed(std::as_bytes(std::span(enterAlternateScreen))));
+    QVERIFY(!promptPaste());
+    QVERIFY(engine.encodePaste(std::as_bytes(std::span(text))));
+    constexpr std::string_view leaveAlternateScreen = "\x1b[?1049l";
+    QVERIFY(!engine.feed(std::as_bytes(std::span(leaveAlternateScreen))));
+    QVERIFY(promptPaste());
 }
 
 void TerminalEngineTests::encodesKeysFromLiveTerminalModes()

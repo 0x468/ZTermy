@@ -9,20 +9,24 @@ Item {
     readonly property var session: fileBrowser.controller.activeSftpPreviewSession
     readonly property bool available: fileBrowser.visible && fileBrowser.controller.activeSftpState === "ready"
     property bool moveRejected: false
+    property bool insertRejected: false
     signal uploadRequested(bool folder, string destination)
 
     onAvailableChanged: {
         if (!available) {
             moveRejected = false;
+            insertRejected = false;
             movePopup.close();
         }
     }
     onSessionChanged: {
         moveRejected = false;
+        insertRejected = false;
         movePopup.close();
     }
 
     function present(entry, paths, origin) {
+        insertRejected = false;
         menu.filePath = entry.remotePath;
         menu.fileName = entry.name;
         menu.fileIsDirectory = entry.entryType === "directory";
@@ -90,6 +94,13 @@ Item {
             text: menu.downloadPaths.length > 1 ? qsTr("Copy paths") : qsTranslate("SftpBrowser", "Copy path")
             enabled: menu.sourceAvailable && menu.sourceDirectory === actions.fileBrowser.directoryPath && menu.downloadPaths.length > 0
             onTriggered: actions.fileBrowser.controller.copySftpPaths(menu.downloadPaths, false)
+        }
+
+        AppMenuItem {
+            objectName: "sftpSidebarInsertPath"
+            text: qsTr("Insert path into terminal")
+            enabled: menu.sourceAvailable && !!menu.origin?.session && menu.sourceDirectory === actions.fileBrowser.directoryPath
+            onTriggered: actions.insertRejected = !actions.fileBrowser.controller.insertSftpPath(menu.origin.session, menu.sourceDirectory, menu.filePath)
         }
 
         AppMenuItem {

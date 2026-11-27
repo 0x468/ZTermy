@@ -474,9 +474,9 @@ Item {
 
         StatusMessage {
             Layout.fillWidth: true
-            visible: browser.controller.activeSftpState === "ready" && (browser.transferQueueRejected || entryActions.moveRejected || browser.controller.activeSftpError.length > 0)
+            visible: browser.controller.activeSftpState === "ready" && (browser.transferQueueRejected || entryActions.moveRejected || entryActions.insertRejected || browser.controller.activeSftpError.length > 0)
             kind: "error"
-            text: entryActions.moveRejected ? qsTranslate("ztermy::AppController", "One or more remote items could not be moved.") : browser.transferQueueRejected ? qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.") : browser.controller.activeSftpError
+            text: entryActions.insertRejected ? qsTr("Could not insert the path. Check the terminal prompt, or copy the path.") : entryActions.moveRejected ? qsTranslate("ztermy::AppController", "One or more remote items could not be moved.") : browser.transferQueueRejected ? qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.") : browser.controller.activeSftpError
         }
 
         Rectangle {

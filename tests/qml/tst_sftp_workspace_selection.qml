@@ -260,6 +260,7 @@ TestCase {
         property var lastUpload: null
         property bool rejectUpload: false
         property var lastCopiedPaths: null
+        property var lastInsertedPath: null
         property var lastDuplicate: null
         signal sftpChanged
 
@@ -295,6 +296,11 @@ TestCase {
 
         function copySftpPaths(paths, local) {
             lastCopiedPaths = { paths: Array.from(paths), local };
+            return true;
+        }
+
+        function insertSftpPath(session, directory, path) {
+            lastInsertedPath = { session, directory, path };
             return true;
         }
     }
@@ -481,10 +487,22 @@ TestCase {
             sidebarCopy.triggered();
             compare(sidebarBackend.lastCopiedPaths.paths, ["/fixture/c"]);
             compare(sidebarBackend.lastCopiedPaths.local, false);
+            const insert = findChild(sidebar, "sftpSidebarInsertPath");
+            verify(insert.enabled);
+            sidebarBackend.activeSftpPath = "/other-directory";
+            verify(!insert.enabled);
+            sidebarBackend.activeSftpPath = "/fixture";
+            verify(insert.enabled);
+            insert.triggered();
+            compare(sidebarBackend.lastInsertedPath.session, mockConnection);
+            compare(sidebarBackend.lastInsertedPath.directory, "/fixture");
+            compare(sidebarBackend.lastInsertedPath.path, "/fixture/c");
         } finally {
             sidebarMenu.close();
             tryCompare(sidebarMenu, "visible", false);
             sidebarBackend.lastCopiedPaths = null;
+            sidebarBackend.lastInsertedPath = null;
+            sidebarBackend.activeSftpPath = "/fixture";
             sidebarBackend.activeSftpPreviewSession = null;
             sidebar.visible = false;
             remote.visible = true;

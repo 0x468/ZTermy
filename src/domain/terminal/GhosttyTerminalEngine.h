@@ -39,7 +39,8 @@ public:
     search(std::string_view query, TerminalSearchDirection direction, bool caseSensitive) override;
     [[nodiscard]] std::error_code clearSearch() override;
     [[nodiscard]] std::expected<std::vector<std::byte>, std::error_code>
-    encodePaste(std::span<const std::byte> bytes) const override;
+    encodePaste(std::span<const std::byte> bytes,
+                TerminalPasteTarget target = TerminalPasteTarget::ordinary) const override;
     [[nodiscard]] std::expected<std::vector<std::byte>, std::error_code>
     encodeKey(const TerminalKeyEvent &event) override;
     [[nodiscard]] std::expected<std::vector<std::byte>, std::error_code>

@@ -281,6 +281,35 @@ bool AppController::copySftpPaths(const QStringList &paths, const bool local)
     return true;
 }
 
+bool AppController::insertSftpPath(QObject *source, const QString &directory, const QString &path)
+{
+    auto *tab = activeTab();
+    if (!tab || tab->kind != TerminalTabKind::Ssh || !tab->running || !tab->ssh || !source
+        || tab->sftpSession.get() != source || tab->sftpState != QStringLiteral("ready") || tab->sftpPath != directory
+        || !tab->inputHistoryBufferReliable)
+        return false;
+
+    const auto normalized = sftp::normalizeRemotePath(utf8String(path));
+    if (!normalized || *normalized == "/"
+        || (sftp::parentRemotePath(*normalized) != utf8String(directory)
+            && (!tab->sftpModel || !tab->sftpModel->isVisibleTreeEntry(*normalized))))
+        return false;
+
+    const QByteArray &draft = tab->inputHistoryBuffer;
+    constexpr std::string_view plainWordCharacters =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 /._-@%+:=";
+    if (!draft.isEmpty() && (!draft.endsWith(' ') || !std::ranges::all_of(draft, [](const char character) {
+            return plainWordCharacters.contains(character);
+        })))
+        return false;
+    if (!tab->ssh->queueShellPath(path, tab->semanticObserver))
+        return false;
+    observeUserInput(*tab, QByteArrayLiteral(" "));
+    // Until the worker completes, the new draft and its byte count are unknown.
+    tab->inputHistoryBufferReliable = false;
+    return true;
+}
+
 bool AppController::enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path)
 {
     auto *from = readyPane(source, this);

@@ -4,6 +4,7 @@
 #include "domain/terminal/CommandBlockStore.h"
 #include "domain/terminal/ShellIntegrationDecoder.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -27,6 +28,12 @@ struct SemanticTerminalSnapshot final
     bool finished = false;
 };
 
+struct TerminalPromptInputMarker final
+{
+    std::uint64_t generation = 0;
+    std::chrono::steady_clock::time_point observedAt{};
+};
+
 class SemanticTerminalObserver final
 {
 public:
@@ -41,6 +48,9 @@ public:
     void finish(CommandCompletionReason reason = CommandCompletionReason::disconnect) noexcept;
 
     [[nodiscard]] SemanticTerminalSnapshot snapshot() const;
+    [[nodiscard]] bool promptInputMarked() const;
+    [[nodiscard]] std::uint64_t promptInputGeneration() const;
+    [[nodiscard]] TerminalPromptInputMarker promptInputMarker() const;
     [[nodiscard]] std::expected<CommandOutputArtifactPage, CommandOutputArtifactError>
     readCommandOutput(CommandBlockId id, std::uint64_t afterCursor, std::size_t maximumBytes) const;
     [[nodiscard]] const std::string &expectedNonce() const noexcept;
@@ -56,6 +66,10 @@ private:
     CommandBlockStore m_store;
     CommandBlockAssembler m_assembler;
     std::optional<CommandBlockStoreError> m_lastStoreError;
+    ShellIntegrationProtocol m_pendingPrompt = ShellIntegrationProtocol::none;
+    std::uint64_t m_promptInputGeneration = 0;
+    std::chrono::steady_clock::time_point m_promptInputObservedAt{};
+    bool m_promptInputMarked = false;
     bool m_internalFailure = false;
     bool m_finished = false;
 };

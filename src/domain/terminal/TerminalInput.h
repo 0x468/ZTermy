@@ -6,6 +6,12 @@
 namespace ztermy::terminal
 {
 
+enum class TerminalPasteTarget : std::uint8_t
+{
+    ordinary,
+    shellPrompt,
+};
+
 enum class TerminalKeyAction : std::uint8_t
 {
     release,

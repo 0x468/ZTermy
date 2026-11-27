@@ -35,6 +35,34 @@ void SemanticTerminalObserver::append(const std::span<const std::byte> bytes) no
             return;
         }
         const std::vector<ShellIntegrationEvent> events = m_decoder.append(bytes);
+        for (const auto &event : events)
+        {
+            switch (event.type)
+            {
+                case ShellIntegrationEventType::promptStart:
+                    m_pendingPrompt = event.protocol;
+                    m_promptInputMarked = false;
+                    break;
+                case ShellIntegrationEventType::commandStart:
+                    m_promptInputMarked =
+                        m_pendingPrompt != ShellIntegrationProtocol::none && m_pendingPrompt == event.protocol;
+                    if (m_promptInputMarked)
+                    {
+                        ++m_promptInputGeneration;
+                        m_promptInputObservedAt = std::chrono::steady_clock::now();
+                    }
+                    m_pendingPrompt = ShellIntegrationProtocol::none;
+                    break;
+                case ShellIntegrationEventType::commandExecuted:
+                case ShellIntegrationEventType::commandFinished:
+                case ShellIntegrationEventType::decoderError:
+                    m_pendingPrompt = ShellIntegrationProtocol::none;
+                    m_promptInputMarked = false;
+                    break;
+                default:
+                    break;
+            }
+        }
         record(m_assembler.observe(events, m_clock()));
     }
     catch (...)
@@ -51,6 +79,8 @@ void SemanticTerminalObserver::observeFallbackCommand(std::string command) noexc
         std::scoped_lock lock(m_mutex);
         if (!m_finished)
         {
+            m_pendingPrompt = ShellIntegrationProtocol::none;
+            m_promptInputMarked = false;
             m_assembler.observeFallbackCommand(std::move(command));
         }
     }
@@ -82,6 +112,24 @@ void SemanticTerminalObserver::finish(const CommandCompletionReason reason) noex
         m_internalFailure = true;
         m_finished = true;
     }
+}
+
+bool SemanticTerminalObserver::promptInputMarked() const
+{
+    return promptInputGeneration() != 0;
+}
+
+std::uint64_t SemanticTerminalObserver::promptInputGeneration() const
+{
+    return promptInputMarker().generation;
+}
+
+TerminalPromptInputMarker SemanticTerminalObserver::promptInputMarker() const
+{
+    const std::scoped_lock lock(m_mutex);
+    if (!m_promptInputMarked || m_finished || m_internalFailure)
+        return {};
+    return {.generation = m_promptInputGeneration, .observedAt = m_promptInputObservedAt};
 }
 
 SemanticTerminalSnapshot SemanticTerminalObserver::snapshot() const

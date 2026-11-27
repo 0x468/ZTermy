@@ -3,6 +3,8 @@
 
 #include "domain/ssh/SshHostKey.h"
 #include "domain/terminal/GhosttyTerminalEngine.h"
+#include "domain/terminal/SemanticTerminalObserver.h"
+#include "domain/terminal/ShellPathQuoter.h"
 #include "infrastructure/ssh/KnownHostsStore.h"
 #include "infrastructure/ssh/Libssh2Session.h"
 #include "infrastructure/ssh/WindowsTcpSocket.h"
@@ -506,20 +508,63 @@ void SshTerminalSession::queuePaste(const QByteArray &bytes)
     {
         return;
     }
-    queueByteCommand(PasteCommand{bytes}, static_cast<std::size_t>(bytes.size()));
+    queueByteCommand(PasteCommand{.bytes = bytes}, static_cast<std::size_t>(bytes.size()));
 }
 
-void SshTerminalSession::queueByteCommand(Command command, const std::size_t byteCount)
+bool SshTerminalSession::queueShellPath(const QString &path,
+                                        const std::shared_ptr<terminal::SemanticTerminalObserver> &observer)
+{
+    if (!m_running.load() || !observer)
+        return false;
+    const auto generation = observer->promptInputGeneration();
+    if (generation == 0)
+        return false;
+    const auto quoted = terminal::quoteRemoteUnixPathForPaste(path.toUtf8().toStdString());
+    return quoted
+           && queueByteCommand(PasteCommand{.bytes = QByteArray::fromStdString(*quoted),
+                                            .promptObserver = observer,
+                                            .promptGeneration = generation},
+                               quoted->size());
+}
+
+std::expected<std::vector<std::byte>, std::error_code> SshTerminalSession::encodeQueuedPaste(const PasteCommand &paste)
+{
+    if (!pasteStillAtOriginalPrompt(paste))
+        return std::unexpected(std::make_error_code(std::errc::operation_not_permitted));
+    const auto bytes = std::as_bytes(std::span(paste.bytes.constData(), static_cast<std::size_t>(paste.bytes.size())));
+    return m_engine->encodePaste(bytes, paste.promptObserver ? terminal::TerminalPasteTarget::shellPrompt
+                                                             : terminal::TerminalPasteTarget::ordinary);
+}
+
+bool SshTerminalSession::pasteStillAtOriginalPrompt(const PasteCommand &paste) const
+{
+    if (!paste.promptObserver)
+        return true;
+    const auto marker = paste.promptObserver->promptInputMarker();
+    return marker.generation == paste.promptGeneration && marker.observedAt > m_lastPromptControlInput;
+}
+
+void SshTerminalSession::notePromptControlInput(const std::span<const char> bytes)
+{
+    if (std::ranges::any_of(bytes, [](const char ch) {
+            const auto code = static_cast<unsigned char>(ch);
+            return code < 0x20 || code == 0x7f;
+        }))
+        m_lastPromptControlInput = std::chrono::steady_clock::now();
+}
+
+bool SshTerminalSession::queueByteCommand(Command command, const std::size_t byteCount)
 {
     std::scoped_lock lock(m_commandMutex);
     if (byteCount > maximumQueuedInputBytes - std::min(m_queuedInputBytes, maximumQueuedInputBytes))
     {
         postStatus(tr("SSH input queue is full"));
-        return;
+        return false;
     }
     m_queuedInputBytes += byteCount;
     m_commands.emplace_back(std::move(command));
     signalCommandWake();
+    return true;
 }
 
 void SshTerminalSession::requestResize(const quint16 columns, const quint16 rows, const quint32 cellWidthPixels,
@@ -1036,6 +1081,7 @@ void SshTerminalSession::run(SshConnectionRequest &request, const terminal::Term
                     continue;
                 }
                 const auto bytes = std::span(encodedInput->constData(), static_cast<std::size_t>(encodedInput->size()));
+                notePromptControlInput(bytes);
                 auto written = session->writeTerminal(*transport, bytes, 10s, stopToken);
                 if (!written)
                 {
@@ -1077,6 +1123,7 @@ void SshTerminalSession::run(SshConnectionRequest &request, const terminal::Term
                     continue;
                 }
                 const auto bytes = std::span(remote->constData(), static_cast<std::size_t>(remote->size()));
+                notePromptControlInput(bytes);
                 auto written = session->writeTerminal(*transport, bytes, 10s, stopToken);
                 if (!written)
                 {
@@ -1138,6 +1185,8 @@ void SshTerminalSession::run(SshConnectionRequest &request, const terminal::Term
 
             if (const auto *paste = std::get_if<PasteCommand>(&command))
             {
+                if (!pasteStillAtOriginalPrompt(*paste))
+                    continue;
                 const std::error_code selectionError = m_engine->setSelection(std::nullopt);
                 m_engine->scrollToBottom();
                 if (selectionError)
@@ -1145,9 +1194,7 @@ void SshTerminalSession::run(SshConnectionRequest &request, const terminal::Term
                     postStatus(tr("SSH terminal selection clear failed: %1")
                                    .arg(QString::fromStdString(selectionError.message())));
                 }
-                const auto bytes =
-                    std::as_bytes(std::span(paste->bytes.constData(), static_cast<std::size_t>(paste->bytes.size())));
-                auto encoded = m_engine->encodePaste(bytes);
+                auto encoded = encodeQueuedPaste(*paste);
                 if (!encoded)
                 {
                     postStatus(
@@ -1166,6 +1213,8 @@ void SshTerminalSession::run(SshConnectionRequest &request, const terminal::Term
                 }
                 const auto encodedBytes =
                     std::span(remotePaste->constData(), static_cast<std::size_t>(remotePaste->size()));
+                notePromptControlInput(
+                    std::span(paste->bytes.constData(), static_cast<std::size_t>(paste->bytes.size())));
                 auto written = session->writeTerminal(*transport, encodedBytes, 10s, stopToken);
                 if (!written)
                 {

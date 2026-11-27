@@ -314,7 +314,7 @@ public:
     search(std::string_view query, TerminalSearchDirection direction, bool caseSensitive) = 0;
     [[nodiscard]] virtual std::error_code clearSearch() = 0;
     [[nodiscard]] virtual std::expected<std::vector<std::byte>, std::error_code>
-    encodePaste(std::span<const std::byte> bytes) const = 0;
+    encodePaste(std::span<const std::byte> bytes, TerminalPasteTarget target = TerminalPasteTarget::ordinary) const = 0;
     [[nodiscard]] virtual std::expected<std::vector<std::byte>, std::error_code>
     encodeKey(const TerminalKeyEvent &event) = 0;
     [[nodiscard]] virtual std::expected<std::vector<std::byte>, std::error_code>

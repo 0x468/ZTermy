@@ -10,6 +10,8 @@
 #include "application/ssh/TerminalEnvironment.h"
 #include "core/terminal/TerminalIdentity.h"
 #include "domain/terminal/GhosttyTerminalEngine.h"
+#include "domain/terminal/SemanticTerminalObserver.h"
+#include "domain/terminal/TerminalOutputSink.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -33,6 +35,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <expected>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -92,6 +95,35 @@ public:
         constexpr std::string_view text = "test";
         const auto paste = session.m_engine->encodePaste(std::as_bytes(std::span(text)));
         return paste && paste->size() == text.size() && !session.m_engine->synchronizedOutput();
+    }
+
+    static bool prepareBracketedPaste(SshTerminalSession &session)
+    {
+        auto engine = terminal::GhosttyTerminalEngine::create({.columns = 80, .rows = 24});
+        if (!engine)
+            return false;
+        session.m_engine = std::move(*engine);
+        session.m_running.store(true);
+        constexpr std::string_view enable = "\x1b[?2004h";
+        return !session.m_engine->feed(std::as_bytes(std::span(enable)));
+    }
+
+    static std::optional<std::string> encodeLastQueuedPaste(SshTerminalSession &session)
+    {
+        if (session.m_commands.empty())
+            return std::nullopt;
+        const auto *paste = std::get_if<SshTerminalSession::PasteCommand>(&session.m_commands.back());
+        if (!paste)
+            return std::nullopt;
+        const auto encoded = session.encodeQueuedPaste(*paste);
+        if (!encoded)
+            return std::nullopt;
+        return std::string(reinterpret_cast<const char *>(encoded->data()), encoded->size());
+    }
+
+    static void noteTerminalInput(SshTerminalSession &session, const std::string_view bytes)
+    {
+        session.notePromptControlInput(std::span(bytes));
     }
 };
 } // namespace ztermy::ssh
@@ -280,6 +312,8 @@ class SshTerminalSessionTests final : public QObject
     Q_OBJECT
 
 private slots:
+    void guardedPathPasteDoesNotRollForwardToANewPrompt();
+    void guardedPathPasteWritesOnlyLiteralTextOverLoopback();
     void mergesIdentityHintsWithoutOverwritingConfiguredEnvironment();
     void advertisesIdentityOverLoopbackSsh_data();
     void advertisesIdentityOverLoopbackSsh();
@@ -1820,6 +1854,91 @@ void SshTerminalSessionTests::reportsUnavailableAgentOnRealHost()
     QCOMPARE(statusSpy.constLast().constFirst().toString(),
              ztermy::ssh::sshFailureStatus(ztermy::ssh::SshFailureKind::AuthenticationUnavailable));
     session.stop();
+}
+
+void SshTerminalSessionTests::guardedPathPasteWritesOnlyLiteralTextOverLoopback()
+{
+    const QString python = qEnvironmentVariable("ZTERMY_TEST_SSH_FIXTURE_PYTHON");
+    if (python.isEmpty())
+        QSKIP("Set ZTERMY_TEST_SSH_FIXTURE_PYTHON to a Python environment with AsyncSSH");
+    using namespace ztermy;
+    const auto observer =
+        std::make_shared<terminal::SemanticTerminalObserver>(terminal::CommandBlockSessionContext{}, std::string{});
+    struct ObserverSink final : terminal::TerminalOutputSink
+    {
+        explicit ObserverSink(std::shared_ptr<terminal::SemanticTerminalObserver> source) : observer(std::move(source))
+        {
+        }
+        void append(std::span<const std::byte> bytes) noexcept override { observer->append(bytes); }
+        std::shared_ptr<terminal::SemanticTerminalObserver> observer;
+    };
+
+    QProcess server;
+    server.start(python, {QFINDTESTDATA("fixtures/sftp_path_paste_ssh_server.py")});
+    QVERIFY(server.waitForStarted(5000));
+    QByteArray serverEvents;
+    connect(&server, &QProcess::readyReadStandardOutput, this, [&] {
+        serverEvents += server.readAllStandardOutput();
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(serverEvents.contains('\n'), 10000);
+    bool portValid = false;
+    const auto port = serverEvents.split('\n').first().toUShort(&portValid);
+    QVERIFY(portValid && port != 0);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    ssh::SshTerminalSession session;
+    QSignalSpy failures(&session, &ssh::SshTerminalSession::failureOccurred);
+    session.setOutputSink(std::make_shared<ObserverSink>(observer));
+    connect(&session, &ssh::SshTerminalSession::hostKeyConfirmationRequired, &session, [&] {
+        session.confirmHostKey(false);
+    });
+    ssh::SshConnectionRequest request{
+        .host = QStringLiteral("127.0.0.1"),
+        .port = port,
+        .username = QStringLiteral("fixture"),
+        .authentication = ssh::SshAuthenticationMethod::Password,
+        .secret = security::SensitiveByteArray(QByteArrayLiteral("fixture-only")),
+        .knownHostsPath = directory.filePath(QStringLiteral("known_hosts.json")),
+    };
+    QVERIFY(!session.start(std::move(request), {.columns = 80, .rows = 24}));
+    QTRY_VERIFY_WITH_TIMEOUT(observer->promptInputMarked(), 10000);
+    QVERIFY(session.queueShellPath(QStringLiteral("/fixture/file name"), observer));
+    QTRY_VERIFY_WITH_TIMEOUT(serverEvents.contains("PASTE_VERIFIED_NO_RETURN"), 10000);
+    session.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(server.state() == QProcess::NotRunning, 10000);
+    QVERIFY2(server.exitCode() == 0, server.readAllStandardError().constData());
+    QVERIFY(failures.isEmpty());
+}
+
+void SshTerminalSessionTests::guardedPathPasteDoesNotRollForwardToANewPrompt()
+{
+    using ztermy::ssh::SshTerminalSession;
+    using ztermy::ssh::SshTerminalSessionTestPeer;
+    using ztermy::terminal::CommandBlockSessionContext;
+    using ztermy::terminal::SemanticTerminalObserver;
+    SshTerminalSession session;
+    QVERIFY(SshTerminalSessionTestPeer::prepareBracketedPaste(session));
+    auto observer = std::make_shared<SemanticTerminalObserver>(CommandBlockSessionContext{}, std::string{});
+    const auto feed = [&](std::string_view output) {
+        observer->append(std::as_bytes(std::span(output)));
+    };
+    QVERIFY(!session.queueShellPath(QStringLiteral("/tmp/file name"), observer));
+    feed("\x1b]133;A\x07prompt$ \x1b]133;B\x07");
+    QVERIFY(!session.queueShellPath(QStringLiteral("/tmp/unsafe\rpath"), observer));
+    QVERIFY(session.queueShellPath(QStringLiteral("/tmp/file name"), observer));
+    QCOMPARE(SshTerminalSessionTestPeer::encodeLastQueuedPaste(session),
+             std::optional{std::string("\x1b[200~'/tmp/file name'\x1b[201~")});
+    const auto generation = observer->promptInputGeneration();
+    SshTerminalSessionTestPeer::noteTerminalInput(session, "ordinary draft");
+    QVERIFY(SshTerminalSessionTestPeer::encodeLastQueuedPaste(session));
+    SshTerminalSessionTestPeer::noteTerminalInput(session, "\r");
+    QCOMPARE(observer->promptInputGeneration(), generation);
+    QVERIFY(!SshTerminalSessionTestPeer::encodeLastQueuedPaste(session));
+    feed("\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07prompt$ \x1b]133;B\x07");
+    QVERIFY(!SshTerminalSessionTestPeer::encodeLastQueuedPaste(session));
+    session.queuePaste(QByteArrayLiteral("ordinary"));
+    QCOMPARE(SshTerminalSessionTestPeer::encodeLastQueuedPaste(session),
+             std::optional{std::string("\x1b[200~ordinary\x1b[201~")});
 }
 
 void SshTerminalSessionTests::measuresInteractiveInputQueueLatency()

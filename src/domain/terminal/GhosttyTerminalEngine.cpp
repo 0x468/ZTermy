@@ -17,7 +17,6 @@
 #include <array>
 #include <cctype>
 #include <cstdlib>
-#include <cstring>
 #include <limits>
 #include <new>
 #include <string_view>
@@ -1592,33 +1591,10 @@ std::error_code GhosttyTerminalEngine::clearSearch()
 }
 
 std::expected<std::vector<std::byte>, std::error_code>
-GhosttyTerminalEngine::encodePaste(const std::span<const std::byte> bytes) const
+GhosttyTerminalEngine::encodePaste(const std::span<const std::byte> bytes, const TerminalPasteTarget target) const
 {
     const std::scoped_lock imageLock(m_impl->imageAccess->mutex);
-    std::vector<char> input(bytes.size());
-    if (!bytes.empty())
-    {
-        std::memcpy(input.data(), bytes.data(), bytes.size());
-    }
-
-    bool bracketed = false;
-    if (const GhosttyResult modeResult =
-            ghostty_terminal_mode_get(m_impl->terminal, GHOSTTY_MODE_BRACKETED_PASTE, &bracketed);
-        modeResult != GHOSTTY_SUCCESS)
-    {
-        return std::unexpected(ghosttyError(modeResult));
-    }
-
-    std::vector<std::byte> result(bytes.size() + 12U);
-    std::size_t written = 0;
-    if (const GhosttyResult pasteResult = ghostty_paste_encode(
-            input.data(), input.size(), bracketed, reinterpret_cast<char *>(result.data()), result.size(), &written);
-        pasteResult != GHOSTTY_SUCCESS)
-    {
-        return std::unexpected(ghosttyError(pasteResult));
-    }
-    result.resize(written);
-    return result;
+    return detail::encodeGhosttyPaste(m_impl->terminal, bytes, target);
 }
 
 std::expected<std::vector<std::byte>, std::error_code> GhosttyTerminalEngine::encodeKey(const TerminalKeyEvent &event)

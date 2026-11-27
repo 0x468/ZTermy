@@ -7453,7 +7453,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="414"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="185"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="196"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="859"/>
         <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="130"/>
         <source>Extract archive</source>
@@ -7500,7 +7500,7 @@
         <translation>归档</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="178"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="189"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="852"/>
         <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="130"/>
         <source>Create archive</source>
@@ -7559,6 +7559,11 @@
 </context>
 <context>
     <name>SftpBrowser</name>
+    <message>
+        <location filename="../src/ui/qml/SftpBrowser.qml" line="479"/>
+        <source>Could not insert the path. Check the terminal prompt, or copy the path.</source>
+        <translation>未能插入路径。请检查终端提示符，或复制路径。</translation>
+    </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="512"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="200"/>
@@ -7670,7 +7675,7 @@
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="322"/>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="397"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="257"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="90"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="94"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="766"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemoteViewMenu.qml" line="47"/>
         <source>Copy path</source>
@@ -7775,7 +7780,7 @@
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1012"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1092"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="62"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="66"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="736"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemoteViewMenu.qml" line="23"/>
         <location filename="../src/ui/qml/SftpLocalUploadPicker.qml" line="56"/>
@@ -7892,7 +7897,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="749"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="96"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="107"/>
         <source>Download</source>
         <translation>下载</translation>
     </message>
@@ -7911,7 +7916,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="777"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="192"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="203"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="866"/>
         <location filename="../src/ui/qml/SftpRemoteDeletionDialog.qml" line="16"/>
         <source>Delete</source>
@@ -8016,7 +8021,7 @@
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1017"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1096"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="70"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="74"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="742"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemoteViewMenu.qml" line="28"/>
         <location filename="../src/ui/qml/SftpLocalUploadPicker.qml" line="65"/>
@@ -8117,7 +8122,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="386"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="77"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="81"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="755"/>
         <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="259"/>
         <source>Copy</source>
@@ -8140,7 +8145,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="391"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="83"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="87"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="760"/>
         <source>Cut</source>
         <translation>剪切</translation>
@@ -8306,7 +8311,7 @@
     <name>SftpPermissionsDialog</name>
     <message>
         <location filename="../src/ui/qml/SftpPermissionsDialog.qml" line="64"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="144"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="155"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="822"/>
         <source>Permissions</source>
         <translation>权限</translation>
@@ -8382,63 +8387,68 @@
 <context>
     <name>SftpSidebarEntryActions</name>
     <message>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="101"/>
+        <source>Insert path into terminal</source>
+        <translation>将路径插入终端</translation>
+    </message>
+    <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="397"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="90"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="94"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="766"/>
         <source>Copy paths</source>
         <translation>复制路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="107"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="118"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="808"/>
         <source>Packed download</source>
         <translation>打包下载</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="129"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="140"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="782"/>
         <source>Open in default app</source>
         <translation>用默认应用打开</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="137"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="148"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="789"/>
         <source>Open with…</source>
         <translation>打开方式…</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="408"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="169"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="180"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="846"/>
         <source>Create a copy</source>
         <translation>创建副本</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="162"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="173"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="839"/>
         <source>Move to parent folder</source>
         <translation>移到上一级</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="151"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="162"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="828"/>
         <source>Move to folder…</source>
         <translation>移到指定目录…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="205"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="216"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="879"/>
         <source>Absolute remote folder path</source>
         <translation>远端目录的绝对路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="206"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="217"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="880"/>
         <source>Move</source>
         <translation>移动</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="216"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="227"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="889"/>
         <source>The move could not be queued. Check the destination folder.</source>
         <translation>未能提交移动，请检查目标目录。</translation>
@@ -8447,7 +8457,7 @@
 <context>
     <name>SftpTextEditDialog</name>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="121"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="132"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="776"/>
         <location filename="../src/ui/qml/SftpTextEditDialog.qml" line="136"/>
         <source>Edit remote text</source>
@@ -8523,7 +8533,7 @@
         <translation>无法将此文件预览为 UTF-8 文本。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="114"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="125"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="771"/>
         <source>Preview text</source>
         <translation>预览文本</translation>
@@ -8752,73 +8762,73 @@
     <name>SshTerminalSession</name>
     <message>
         <location filename="../src/application/AppController.cpp" line="2324"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="90"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="92"/>
         <source>SSH host name resolution failed</source>
         <translation>SSH 主机名解析失败</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2326"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="92"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="94"/>
         <source>SSH connection was refused</source>
         <translation>SSH 连接被拒绝</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2328"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="94"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="96"/>
         <source>SSH operation timed out</source>
         <translation>SSH 操作超时</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2330"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="96"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="98"/>
         <source>SSH transport failed</source>
         <translation>SSH 传输失败</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2332"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="98"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="100"/>
         <source>SSH host key changed</source>
         <translation>SSH 主机密钥已更改</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2334"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="100"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="102"/>
         <source>SSH host key could not be verified</source>
         <translation>无法验证 SSH 主机密钥</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2336"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="102"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="104"/>
         <source>SSH authentication was rejected</source>
         <translation>SSH 身份验证被拒绝</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2338"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="104"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="106"/>
         <source>SSH authentication method is unavailable</source>
         <translation>SSH 身份验证方式不可用</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2340"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="106"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="108"/>
         <source>SSH terminal channel could not be opened</source>
         <translation>无法打开 SSH 终端通道</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2342"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="108"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="110"/>
         <source>SSH remote host closed the connection</source>
         <translation>SSH 远程主机关闭了连接</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2344"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="110"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="112"/>
         <source>SSH connection cancelled</source>
         <translation>SSH 连接已取消</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2346"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="112"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="114"/>
         <source>SSH protocol error</source>
         <translation>SSH 协议错误</translation>
     </message>
@@ -8826,7 +8836,7 @@
         <location filename="../src/application/AppController.cpp" line="2319"/>
         <location filename="../src/application/AppController.cpp" line="2348"/>
         <location filename="../src/application/AppController.cpp" line="2379"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="114"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="116"/>
         <source>SSH connection failed</source>
         <translation>SSH 连接失败</translation>
     </message>
@@ -11452,8 +11462,8 @@ Click to unpin · Double-click pins the whole window</source>
 <context>
     <name>ztermy::AppController</name>
     <message>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="337"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="380"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="366"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="409"/>
         <source>Duplicate %1 items</source>
         <translation>为 %1 个项目创建副本</translation>
     </message>
@@ -11834,26 +11844,26 @@ Arguments (untrusted):
         <translation>请先连接 SSH 终端，再读取远程历史记录。</translation>
     </message>
     <message>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="338"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="577"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="367"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="606"/>
         <source>Copy %1 items</source>
         <translation>复制 %1 个项目</translation>
     </message>
     <message>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="574"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="603"/>
         <source>Move %1 items</source>
         <translation>移动 %1 个项目</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="7262"/>
         <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="97"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="575"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="604"/>
         <source>Upload %1 items</source>
         <translation>上传 %1 个项目</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="7304"/>
-        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="576"/>
+        <location filename="../src/application/AppControllerSftpWorkspace.cpp" line="605"/>
         <source>Download %1 items</source>
         <translation>下载 %1 个项目</translation>
     </message>
@@ -13061,124 +13071,124 @@ Output:
     <name>ztermy::ssh::SshTerminalSession</name>
     <message>
         <location filename="../src/application/AppController.cpp" line="2358"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="279"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="281"/>
         <source>Resolving SSH host</source>
         <translation>正在解析 SSH 主机</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="306"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="308"/>
         <source>SSH worker failed unexpectedly</source>
         <translation>SSH 工作线程意外失败</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="441"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="473"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="517"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="443"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="475"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="561"/>
         <source>SSH input queue is full</source>
         <translation>SSH 输入队列已满</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2360"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="780"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="825"/>
         <source>Connecting to SSH host</source>
         <translation>正在连接 SSH 主机</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2362"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="783"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="828"/>
         <source>Negotiating SSH connection</source>
         <translation>正在协商 SSH 连接</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2364"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="786"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="831"/>
         <source>Verifying SSH host key</source>
         <translation>正在验证 SSH 主机密钥</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2366"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="789"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="834"/>
         <source>SSH host key confirmation required</source>
         <translation>需要确认 SSH 主机密钥</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="829"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="874"/>
         <source>SSH host key could not be saved</source>
         <translation>无法保存 SSH 主机密钥</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2368"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="792"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="837"/>
         <source>Authenticating SSH session</source>
         <translation>正在验证 SSH 会话身份</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2370"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="853"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="898"/>
         <source>Opening SSH terminal</source>
         <translation>正在打开 SSH 终端</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2372"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="903"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="948"/>
         <source>SSH terminal connected</source>
         <translation>SSH 终端已连接</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="295"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="297"/>
         <source>Previous SSH output could not be retained</source>
         <translation>无法保留此前的 SSH 输出</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="880"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="925"/>
         <source>SSH startup command could not be encoded</source>
         <translation>无法编码 SSH 启动命令</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="887"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="932"/>
         <source>SSH startup command failed</source>
         <translation>SSH 启动命令执行失败</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1003"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1048"/>
         <source>SSH command wake event failed</source>
         <translation>SSH 命令唤醒事件失败</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1027"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1067"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1145"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1072"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1113"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1194"/>
         <source>SSH terminal selection clear failed: %1</source>
         <translation>清除 SSH 终端选区失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1035"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1076"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1080"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1122"/>
         <source>Terminal input could not be converted to the selected encoding.</source>
         <translation>终端输入无法转换为所选编码。</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1055"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1101"/>
         <source>SSH terminal key encoding failed: %1</source>
         <translation>SSH 终端按键编码失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1098"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1145"/>
         <source>SSH terminal mouse encoding failed: %1</source>
         <translation>SSH 终端鼠标编码失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1121"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1168"/>
         <source>SSH terminal focus encoding failed: %1</source>
         <translation>SSH 终端焦点编码失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1154"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1201"/>
         <source>SSH terminal paste failed: %1</source>
         <translation>SSH 终端粘贴失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1164"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1211"/>
         <source>Terminal paste could not be converted to the selected encoding.</source>
         <translation>终端粘贴内容无法转换为所选编码。</translation>
     </message>
@@ -13223,7 +13233,7 @@ Output:
         <translation>SSH 终端搜索失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1186"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1235"/>
         <source>SSH terminal color scheme failed: %1</source>
         <translation>SSH 终端配色应用失败：%1</translation>
     </message>
@@ -13233,34 +13243,34 @@ Output:
         <translation>清除 SSH 终端搜索失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="861"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1239"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="906"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1288"/>
         <source>SSH terminal state resize failed</source>
         <translation>调整 SSH 终端状态大小失败</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1360"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1409"/>
         <source>SSH keepalive failed</source>
         <translation>SSH 保活失败</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1345"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1394"/>
         <source>SSH server did not respond to keepalive probes</source>
         <translation>SSH 服务器未响应保活探测</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="937"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="982"/>
         <source>SSH terminal parser failed</source>
         <translation>SSH 终端解析器失败</translation>
     </message>
     <message>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1408"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1457"/>
         <source>SSH terminal closed without a complete channel shutdown</source>
         <translation>SSH 终端已关闭，但通道未完整关闭</translation>
     </message>
     <message>
         <location filename="../src/application/AppController.cpp" line="2377"/>
-        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1412"/>
+        <location filename="../src/application/ssh/SshTerminalSession.cpp" line="1461"/>
         <source>SSH terminal disconnected</source>
         <translation>SSH 终端已断开连接</translation>
     </message>

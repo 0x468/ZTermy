@@ -27,6 +27,7 @@ class SemanticTerminalObserverTests final : public QObject
 
 private slots:
     void capturesOutputBeforeQueuedUiConsumers();
+    void tracksExplicitPromptInputUntilExecutionOrDisconnect();
     void finalizesOnceOnDisconnect();
 };
 
@@ -57,6 +58,34 @@ void SemanticTerminalObserverTests::capturesOutputBeforeQueuedUiConsumers()
     QCOMPARE(snapshot.commandBlocks.front().command, std::string("Get-Date"));
     QCOMPARE(snapshot.commandBlocks.front().capability, TerminalSemanticCapability::rich);
     QCOMPARE(snapshot.commandBlocks.front().state, CommandBlockState::finished);
+}
+
+void SemanticTerminalObserverTests::tracksExplicitPromptInputUntilExecutionOrDisconnect()
+{
+    SemanticTerminalObserver observer({}, {});
+    observer.append(bytes("ordinary prompt-looking text$ \x1b]133;B\x07"));
+    QVERIFY(!observer.promptInputMarked());
+    observer.append(bytes("\x1b]133;A\x07prompt$ "));
+    QVERIFY(!observer.promptInputMarked());
+    observer.append(bytes("\x1b]633;B\x07"));
+    QVERIFY(!observer.promptInputMarked());
+    observer.append(bytes("\x1b]133;A\x07prompt$ \x1b]133;"));
+    observer.append(bytes("B\x07"));
+    QVERIFY(observer.promptInputMarked());
+    const auto firstPrompt = observer.promptInputGeneration();
+    observer.observeFallbackCommand("some command");
+    QVERIFY(!observer.promptInputMarked());
+    observer.append(bytes("\x1b]133;A\x07prompt$ \x1b]133;B\x07"));
+    QVERIFY(observer.promptInputMarked());
+    QVERIFY(observer.promptInputGeneration() > firstPrompt);
+    observer.append(bytes("\x1b]133;C\x07Password: "));
+    QVERIFY(!observer.promptInputMarked());
+    observer.append(bytes("\x1b]133;D;0\x07"));
+    QVERIFY(!observer.promptInputMarked());
+    observer.append(bytes("\x1b]133;A\x07prompt$ \x1b]133;B\x07"));
+    QVERIFY(observer.promptInputMarked());
+    observer.finish();
+    QVERIFY(!observer.promptInputMarked());
 }
 
 void SemanticTerminalObserverTests::finalizesOnceOnDisconnect()

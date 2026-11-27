@@ -1,4 +1,7 @@
 #include "domain/terminal/GhosttyInputMapping.h"
+#include "domain/terminal/GhosttyError.h"
+
+#include <cstring>
 
 namespace ztermy::terminal::detail
 {
@@ -210,6 +213,44 @@ namespace ztermy::terminal::detail
     }
     return static_cast<GhosttyMouseButton>(static_cast<int>(GHOSTTY_MOUSE_BUTTON_LEFT)
                                            + (static_cast<int>(button) - static_cast<int>(TerminalMouseButton::left)));
+}
+
+std::expected<std::vector<std::byte>, std::error_code>
+encodeGhosttyPaste(GhosttyTerminal terminal, const std::span<const std::byte> bytes, const TerminalPasteTarget target)
+{
+    std::vector<char> input(bytes.size());
+    if (!bytes.empty())
+    {
+        std::memcpy(input.data(), bytes.data(), bytes.size());
+    }
+
+    bool bracketed = false;
+    if (const GhosttyResult modeResult = ghostty_terminal_mode_get(terminal, GHOSTTY_MODE_BRACKETED_PASTE, &bracketed);
+        modeResult != GHOSTTY_SUCCESS)
+    {
+        return std::unexpected(ghosttyError(modeResult));
+    }
+
+    if (target == TerminalPasteTarget::shellPrompt)
+    {
+        GhosttyTerminalScreen screen{};
+        const GhosttyResult screenResult = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+        if (screenResult != GHOSTTY_SUCCESS)
+            return std::unexpected(ghosttyError(screenResult));
+        if (!bracketed || screen != GHOSTTY_TERMINAL_SCREEN_PRIMARY)
+            return std::unexpected(std::make_error_code(std::errc::operation_not_permitted));
+    }
+
+    std::vector<std::byte> result(bytes.size() + 12U);
+    std::size_t written = 0;
+    if (const GhosttyResult pasteResult = ghostty_paste_encode(
+            input.data(), input.size(), bracketed, reinterpret_cast<char *>(result.data()), result.size(), &written);
+        pasteResult != GHOSTTY_SUCCESS)
+    {
+        return std::unexpected(ghosttyError(pasteResult));
+    }
+    result.resize(written);
+    return result;
 }
 
 } // namespace ztermy::terminal::detail

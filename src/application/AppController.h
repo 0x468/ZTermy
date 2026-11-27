@@ -512,6 +512,7 @@ public:
     Q_INVOKABLE void setTerminalComposerHeight(qreal height);
     Q_INVOKABLE bool copyActiveTerminalAddress();
     Q_INVOKABLE bool copySftpPaths(const QStringList &paths, bool local);
+    Q_INVOKABLE bool insertSftpPath(QObject *source, const QString &directory, const QString &path);
     Q_INVOKABLE bool insertTerminalCommand(const QString &command);
     Q_INVOKABLE bool insertLocalFilePath(const QString &path);
     Q_INVOKABLE bool openTerminalLink(const QString &uri);
@@ -807,7 +808,6 @@ private:
     Q_SIGNAL void portForwardingHostKeyPromptRequested(const QString &ruleId, const QString &endpoint,
                                                        const QString &algorithm, const QString &fingerprint,
                                                        bool changed);
-
     using TerminalTab = TerminalSessionState;
     using TerminalTabKind = TerminalSessionKind;
     using TerminalSelectionAction = ztermy::TerminalSelectionAction;
