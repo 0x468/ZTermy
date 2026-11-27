@@ -247,6 +247,7 @@ class AppControllerTests final : public QObject
 private slots:
     void freezesEndedSessionClock_data();
     void freezesEndedSessionClock();
+    void sidebarRefreshRestoresTreeOnlyInTheSameDirectory();
     void persistsMultipleShortcutBindings();
     void scopesMultilinePasteConfirmationWithoutLosingSettings();
     void preservesPasteConfirmationWhenSavingFails();
@@ -327,6 +328,43 @@ private slots:
     void loadsRecentProfilesAndParsesQuickTargets();
     void reconnectsSavedKeyProfileOnRealHost();
 };
+
+void AppControllerTests::sidebarRefreshRestoresTreeOnlyInTheSameDirectory()
+{
+    using namespace ztermy::sftp;
+    QTemporaryDir directory;
+    auto state = std::make_shared<FakeLocalSessionState>();
+    ztermy::AppController controller(directory.filePath("profiles.json"), directory.filePath("known_hosts.json"),
+                                     directory.filePath("settings.json"), [state] {
+                                         return std::make_unique<FakeLocalTerminalSession>(state);
+                                     });
+    QVERIFY(!controller.startLocalTerminal().isEmpty());
+    using Access = ztermy::AppControllerTestAccess;
+    auto &tab = Access::active(controller);
+    tab.sftpModel = std::make_unique<SftpDirectoryModel>();
+    tab.sftpSession = std::make_unique<SftpSession>();
+    Access::wireSftp(controller);
+    auto &model = *tab.sftpModel;
+    model.setViewMode(QStringLiteral("tree"));
+    QSignalSpy requests(&model, &SftpDirectoryModel::treeDirectoryRequested);
+    const auto listing = std::make_shared<const DirectoryListing>(
+        DirectoryListing{DirectoryEntry{.name = "branch", .remotePath = "/branch", .type = EntryType::Directory}});
+    const auto publishDirectory = [&](const QString &path, const DirectoryListingPtr &entries) {
+        ++tab.sftpRequestId;
+        emit tab.sftpSession->directoryReady(tab.sftpRequestId, tab.sftpGeneration, path, entries);
+    };
+
+    publishDirectory(QStringLiteral("/"), listing);
+    QVERIFY(model.toggleExpanded(0));
+    requests.clear();
+    publishDirectory(QStringLiteral("/"), listing);
+    QCOMPARE(requests.size(), 1);
+    QCOMPARE(requests.takeFirst().at(0).toString(), QStringLiteral("/branch"));
+
+    publishDirectory(QStringLiteral("/other"), std::make_shared<const DirectoryListing>());
+    publishDirectory(QStringLiteral("/"), listing);
+    QVERIFY(requests.isEmpty());
+}
 
 void AppControllerTests::freezesEndedSessionClock_data()
 {

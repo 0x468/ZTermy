@@ -15359,11 +15359,12 @@ void AppController::connectSftpTabSignals(TerminalTab &tab)
                          {
                              return;
                          }
+                         const bool keepBranches = updated->sftpHasListing && updated->sftpPath == remotePath;
                          updated->sftpPath = remotePath;
                          updated->sftpRequestedPath = remotePath;
                          updated->sftpState = QStringLiteral("ready");
                          updated->sftpHasListing = true;
-                         updated->sftpModel->setEntries(entries, remotePath);
+                         updated->sftpModel->setEntries(entries, remotePath, keepBranches);
                          updated->sftpModel->acceptDirectoryVisit(remotePath);
                          persistWorkspaceState(*updated, true);
                          if (m_focusedTabId == tabId)
