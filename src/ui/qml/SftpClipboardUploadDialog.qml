@@ -1,0 +1,174 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Dialog {
+    id: dialog
+
+    property var session: null
+    property string directory: ""
+    property bool ready: false
+    property var ownerSession: null
+    property string ownerDirectory: ""
+    property string ownerLabel: ""
+    property string targetDirectory: ""
+    property var entries: []
+    property bool enqueueFailed: false
+    property var fileClipboard: null
+    property var pendingRead: null
+    readonly property bool originAvailable: ready && !!ownerSession && ownerSession === session && ownerDirectory === directory
+    required property var enqueueUpload
+    signal readFailed(string errorCode)
+
+    function isPasteKey(event) {
+        return event.key === Qt.Key_V && event.modifiers === Qt.ControlModifier;
+    }
+
+    function targetForSelection(model, currentIndex) {
+        const entry = model?.selectedCount === 1 ? model.entry(currentIndex) : null;
+        return entry?.selected && entry.name !== ".." && entry.entryType === "directory" ? entry.remotePath : directory;
+    }
+
+    function messageForError(code) {
+        if (code === "empty")
+            return qsTr("The clipboard contains no files.");
+        if (code === "limit")
+            return qsTr("There are too many clipboard files for one upload.");
+        return qsTr("Could not read files from the clipboard.");
+    }
+
+    function requestUpload(target, label) {
+        if (!fileClipboard || !ready || !session || !target || visible || pendingRead)
+            return false;
+        pendingRead = {
+            session,
+            parent: directory,
+            target,
+            label
+        };
+        if (fileClipboard.requestRead())
+            return true;
+        pendingRead = null;
+        return false;
+    }
+
+    Connections {
+        target: dialog.fileClipboard
+
+        function onFilesReady(files, errorCode) {
+            const request = dialog.pendingRead;
+            dialog.pendingRead = null;
+            if (!request || !dialog.ready || request.session !== dialog.session || request.parent !== dialog.directory)
+                return;
+            if (!files.length) {
+                dialog.readFailed(errorCode || "empty");
+                return;
+            }
+            dialog.present(files, request.session, request.parent, request.target, request.label);
+        }
+    }
+
+    function present(files, origin, parentDirectory, target, label) {
+        if (visible || !ready || !origin || origin !== session || parentDirectory !== directory || !target || !files.length)
+            return false;
+        ownerSession = origin;
+        ownerDirectory = parentDirectory;
+        ownerLabel = label || "";
+        targetDirectory = target;
+        entries = Array.from(files, file => ({
+                    label: file.label,
+                    url: file.url
+                }));
+        enqueueFailed = false;
+        open();
+        return true;
+    }
+
+    function submit() {
+        if (!opened || !originAvailable)
+            return;
+        const upload = dialog.enqueueUpload;
+        if (!upload(ownerSession, targetDirectory, entries.map(entry => entry.url))) {
+            enqueueFailed = true;
+            return;
+        }
+        close();
+    }
+
+    anchors.centerIn: Overlay.overlay
+    title: qsTr("Upload clipboard files?")
+    width: Math.min(460, (parent ? parent.width : 460) - 24)
+    modal: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape
+    enter: MotionEnter {}
+    exit: MotionExit {}
+    onOpened: cancelButton.forceActiveFocus(Qt.TabFocusReason)
+    onClosed: {
+        ownerSession = null;
+        entries = [];
+    }
+
+    background: AppSurface {
+        elevation: 3
+        border.color: Theme.borderStrong
+    }
+    contentItem: ColumnLayout {
+        spacing: 8
+
+        Label {
+            objectName: "sftpClipboardDestination"
+            Layout.fillWidth: true
+            text: dialog.ownerLabel ? qsTr("Upload to %1: %2").arg(dialog.ownerLabel).arg(dialog.targetDirectory) : qsTr("Upload to %1").arg(dialog.targetDirectory)
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            color: Theme.text
+        }
+
+        ListView {
+            id: fileList
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 140)
+            clip: true
+            model: dialog.entries
+            delegate: Label {
+                required property var modelData
+                width: fileList.width
+                height: 27
+                text: modelData.label
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                color: Theme.text
+            }
+            ScrollBar.vertical: ScrollBar {}
+        }
+
+        StatusMessage {
+            Layout.fillWidth: true
+            kind: "error"
+            text: !dialog.originAvailable ? qsTr("The original upload destination is no longer active.") : dialog.enqueueFailed ? qsTr("Could not queue the upload.") : ""
+        }
+
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+
+            ActionButton {
+                id: cancelButton
+
+                objectName: "sftpClipboardCancel"
+                text: qsTranslate("SftpBrowser", "Cancel")
+                onClicked: dialog.close()
+            }
+            ActionButton {
+                objectName: "sftpClipboardUpload"
+                text: qsTr("Upload")
+                variant: "primary"
+                enabled: dialog.originAvailable
+                onClicked: dialog.submit()
+            }
+        }
+    }
+}

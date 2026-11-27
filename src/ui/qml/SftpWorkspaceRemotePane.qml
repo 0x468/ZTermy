@@ -18,6 +18,7 @@ Item {
     property bool compactRows: false
     property string selectionAnchorPath: ""
     property int selectionAnchorRow: -1
+    property string clipboardReadError: ""
     readonly property bool wideList: width >= 480
     signal downloadRequested(var paths)
     signal packedDownloadRequested(var paths)
@@ -28,6 +29,11 @@ Item {
 
     function dropDirectoryAt(position) {
         return uploadDirectoryAt(fileList.mapFromItem(null, position));
+    }
+
+    function requestClipboardUpload(target) {
+        clipboardReadError = "";
+        return clipboardUpload.requestUpload(target || clipboardUpload.targetForSelection(directoryModel, fileList.currentIndex), endpointLabel);
     }
 
     function uploadDirectoryAt(point) {
@@ -293,6 +299,12 @@ Item {
             Keys.onEscapePressed: pane.toggleFilter()
         }
 
+        StatusMessage {
+            Layout.fillWidth: true
+            kind: "error"
+            text: pane.clipboardReadError
+        }
+
         ListView {
             id: fileList
 
@@ -301,6 +313,18 @@ Item {
             Layout.fillHeight: true
             clip: true
             model: pane.directoryModel
+            activeFocusOnTab: true
+            Keys.onShortcutOverride: event => {
+                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event))
+                    event.accepted = true;
+            }
+            Keys.onPressed: event => {
+                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event)) {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat)
+                        pane.requestClipboardUpload();
+                }
+            }
             ScrollBar.vertical: ScrollBar {}
 
             SftpUploadDropArea {
@@ -498,6 +522,14 @@ Item {
         id: viewMenu
 
         AppMenuItem {
+            objectName: "sftpWorkspacePasteFiles"
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            enabled: clipboardUpload.ready
+            onTriggered: pane.requestClipboardUpload()
+        }
+        AppMenuSeparator {}
+
+        AppMenuItem {
             text: qsTranslate("SftpBrowser", "Show hidden files")
             checkable: true
             checked: pane.directoryModel?.showHidden ?? false
@@ -566,6 +598,13 @@ Item {
         property var sourceConnection: null
         property var copyPaths: []
         readonly property bool canOpenExternal: pane.status === "Ready" && entryType === "file" && !!sourceConnection && sourceConnection === pane.connection
+        AppMenuItem {
+            objectName: "sftpWorkspacePasteFilesHere"
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            visible: entryMenu.entryType === "directory"
+            enabled: clipboardUpload.ready && entryMenu.sourceConnection === pane.connection
+            onTriggered: pane.requestClipboardUpload(entryMenu.entryPath)
+        }
         AppMenuItem {
             text: qsTranslate("SftpTextPreviewDialog", "Preview text")
             enabled: pane.status === "Ready" && entryMenu.entryType === "file"
@@ -696,6 +735,25 @@ Item {
         session: previewDialog.session
         directory: pane.connection?.path ?? ""
         onArchiveCreated: pane.connection.navigate(pane.connection.path)
+    }
+
+    SftpClipboardUploadDialog {
+        id: clipboardUpload
+
+        objectName: "sftpWorkspaceClipboardUpload"
+        session: pane.connection
+        directory: pane.connection?.path ?? ""
+        ready: pane.visible && pane.status === "Ready" && !!pane.enqueueExternalUpload
+        fileClipboard: SftpFileClipboard {
+            objectName: "sftpWorkspaceFileClipboard"
+        }
+        enqueueUpload: (_, target, urls) => {
+            const submit = pane.enqueueExternalUpload;
+            return submit(urls, target);
+        }
+        onSessionChanged: pane.clipboardReadError = ""
+        onDirectoryChanged: pane.clipboardReadError = ""
+        onReadFailed: code => pane.clipboardReadError = clipboardUpload.messageForError(code)
     }
 
     SftpPermissionsDialog {

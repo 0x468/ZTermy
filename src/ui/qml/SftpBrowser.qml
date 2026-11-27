@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 Item {
@@ -25,6 +24,7 @@ Item {
     property var pendingDownloadOrigin: null
     property var selectionAnchor: null
     property bool transferQueueRejected: false
+    property string clipboardReadError: ""
 
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("SFTP file browser")
@@ -35,7 +35,15 @@ Item {
         }
     }
     onDirectoryModelChanged: transferQueueRejected = false
-    onDirectoryPathChanged: transferQueueRejected = false
+    onDirectoryPathChanged: {
+        transferQueueRejected = false;
+        clipboardReadError = "";
+    }
+
+    function requestClipboardUpload() {
+        clipboardReadError = "";
+        return clipboardUpload.requestUpload(clipboardUpload.targetForSelection(directoryModel, fileList.currentIndex), "");
+    }
 
     function uploadDirectoryAt(point) {
         if (!fileList.contains(point))
@@ -87,8 +95,8 @@ Item {
         pendingDownloadSize = size;
         pendingDownloadModified = modified === undefined || modified === null ? -1 : modified;
         pendingDownloadOrigin = downloadOrigin();
-        downloadDialog.currentFile = path.split("/").pop();
-        downloadDialog.open();
+        pickers.downloadFile.currentFile = path.split("/").pop();
+        pickers.downloadFile.open();
     }
 
     function beginBatchDownload(paths, preferPacked) {
@@ -98,7 +106,7 @@ Item {
         pendingDownloadPaths = Array.from(paths);
         pendingPackedDownload = preferPacked === true;
         pendingDownloadOrigin = downloadOrigin();
-        downloadBatchDialog.open();
+        pickers.downloadBatch.open();
     }
 
     function downloadRow(path, directory, size, modified) {
@@ -454,6 +462,12 @@ Item {
 
         StatusMessage {
             Layout.fillWidth: true
+            kind: "error"
+            text: browser.clipboardReadError
+        }
+
+        StatusMessage {
+            Layout.fillWidth: true
             visible: browser.controller.activeSftpState === "ready" && (browser.transferQueueRejected || entryActions.moveRejected || browser.controller.activeSftpError.length > 0)
             kind: "error"
             text: entryActions.moveRejected ? qsTranslate("ztermy::AppController", "One or more remote items could not be moved.") : browser.transferQueueRejected ? qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.") : browser.controller.activeSftpError
@@ -561,6 +575,17 @@ Item {
             model: browser.directoryModel
             activeFocusOnTab: true
             keyNavigationEnabled: true
+            Keys.onShortcutOverride: event => {
+                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event))
+                    event.accepted = true;
+            }
+            Keys.onPressed: event => {
+                if (clipboardUpload.ready && clipboardUpload.isPasteKey(event)) {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat)
+                        browser.requestClipboardUpload();
+                }
+            }
 
             delegate: Rectangle {
                 id: fileDelegate
@@ -983,12 +1008,18 @@ Item {
         AppMenuItem {
             text: qsTr("Upload files")
             enabled: browser.controller.activeSftpState === "ready"
-            onTriggered: uploadDialog.open()
+            onTriggered: pickers.uploadFiles.open()
         }
         AppMenuItem {
             text: qsTr("Upload folder")
             enabled: browser.controller.activeSftpState === "ready"
-            onTriggered: uploadFolderDialog.open()
+            onTriggered: pickers.uploadFolder.open()
+        }
+        AppMenuItem {
+            objectName: "sftpSidebarPasteFiles"
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            enabled: clipboardUpload.ready
+            onTriggered: browser.requestClipboardUpload()
         }
         AppMenuItem {
             text: qsTr("Download selected")
@@ -1056,12 +1087,32 @@ Item {
 
         AppMenuItem {
             text: qsTr("Upload files")
-            onTriggered: uploadDialog.open()
+            onTriggered: pickers.uploadFiles.open()
         }
         AppMenuItem {
             text: qsTr("Upload folder")
-            onTriggered: uploadFolderDialog.open()
+            onTriggered: pickers.uploadFolder.open()
         }
+        AppMenuItem {
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files to upload")
+            enabled: clipboardUpload.ready
+            onTriggered: browser.requestClipboardUpload()
+        }
+    }
+
+    SftpClipboardUploadDialog {
+        id: clipboardUpload
+
+        objectName: "sftpSidebarClipboardUpload"
+        session: browser.controller.activeSftpPreviewSession
+        directory: browser.directoryPath
+        ready: browser.visible && browser.controller.activeSftpState === "ready" && !!clipboardUpload.session
+        fileClipboard: SftpFileClipboard {
+            objectName: "sftpSidebarFileClipboard"
+        }
+        enqueueUpload: (owner, target, urls) => browser.controller.enqueueSftpUploadDrop(owner, target, urls)
+        onSessionChanged: browser.clipboardReadError = ""
+        onReadFailed: code => browser.clipboardReadError = clipboardUpload.messageForError(code)
     }
 
     SftpEntryNamePopup {
@@ -1098,58 +1149,8 @@ Item {
         }
     }
 
-    FileDialog {
-        id: uploadDialog
-
-        title: qsTr("Upload files")
-        fileMode: FileDialog.OpenFiles
-        onAccepted: {
-            const roots = [];
-            for (const file of selectedFiles) {
-                roots.push(file.toString());
-            }
-            browser.controller.enqueueSftpUploadBatch(roots);
-        }
-    }
-
-    FolderDialog {
-        id: uploadFolderDialog
-
-        title: qsTr("Upload folder")
-        onAccepted: browser.controller.enqueueSftpUploadBatch([selectedFolder.toString()])
-    }
-
-    FileDialog {
-        id: downloadDialog
-
-        title: qsTr("Save remote file")
-        fileMode: FileDialog.SaveFile
-        onAccepted: {
-            if (browser.isCurrentDownloadOrigin(browser.pendingDownloadOrigin))
-                browser.controller.enqueueSftpDownload(browser.pendingDownloadPath, selectedFile.toString(), browser.pendingDownloadSize, browser.pendingDownloadModified);
-            browser.pendingDownloadPath = "";
-            browser.pendingDownloadSize = 0;
-            browser.pendingDownloadModified = -1;
-            browser.pendingDownloadOrigin = null;
-        }
-        onRejected: {
-            browser.pendingDownloadPath = "";
-            browser.pendingDownloadSize = 0;
-            browser.pendingDownloadModified = -1;
-            browser.pendingDownloadOrigin = null;
-        }
-    }
-
-    FolderDialog {
-        id: downloadBatchDialog
-
-        objectName: "sftpSidebarDownloadFolder"
-        title: qsTr("Choose download folder")
-        onAccepted: browser.submitBatchDownload(selectedFolder.toString())
-        onRejected: {
-            browser.pendingDownloadPaths = [];
-            browser.pendingPackedDownload = false;
-            browser.pendingDownloadOrigin = null;
-        }
+    SftpSidebarPickers {
+        id: pickers
+        fileBrowser: browser
     }
 }

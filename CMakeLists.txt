@@ -960,6 +960,8 @@ add_library(ztermy_terminal_ui STATIC
 )
 
 add_library(ztermy_windows_clipboard STATIC
+    src/platform/windows/WindowsFileClipboard.cpp
+    src/platform/windows/WindowsFileClipboard.h
     src/platform/windows/WindowsProtectedClipboard.cpp
     src/platform/windows/WindowsProtectedClipboard.h
 )
@@ -976,6 +978,7 @@ target_link_libraries(ztermy_windows_clipboard
         Qt6::Core
         Qt6::Gui
     PRIVATE
+        shell32
         user32
 )
 
@@ -1108,6 +1111,8 @@ qt_add_executable(ztermy WIN32
     src/main.cpp
     src/ui/ApplicationInfo.cpp
     src/ui/ApplicationInfo.h
+    src/ui/SftpFileClipboard.cpp
+    src/ui/SftpFileClipboard.h
     src/ui/TerminalTabListModel.cpp
     src/ui/TerminalTabListModel.h
     src/ui/WindowStatusRuntimeSmoke.cpp
@@ -1429,6 +1434,14 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpArchiveDialog.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpClipboardUploadDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpClipboardUploadDialog.qml
+)
+set_source_files_properties(
+    src/ui/qml/SftpSidebarPickers.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpSidebarPickers.qml
+)
+set_source_files_properties(
     src/ui/qml/SftpExternalEditDialog.qml
     PROPERTIES QT_RESOURCE_ALIAS SftpExternalEditDialog.qml
 )
@@ -1702,6 +1715,8 @@ qt_add_qml_module(ztermy
         src/ui/qml/SftpTextEditDialog.qml
         src/ui/qml/SftpExternalEditDialog.qml
         src/ui/qml/SftpArchiveDialog.qml
+        src/ui/qml/SftpClipboardUploadDialog.qml
+        src/ui/qml/SftpSidebarPickers.qml
         src/ui/qml/ShortcutSettings.qml
         src/ui/qml/SideNavigationItem.qml
         src/ui/qml/StatePanel.qml
@@ -5022,6 +5037,15 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME windows-protected-clipboard COMMAND ztermy_windows_protected_clipboard_tests)
     set_tests_properties(windows-protected-clipboard PROPERTIES RUN_SERIAL TRUE)
+
+    qt_add_executable(ztermy_windows_sftp_file_clipboard_tests tests/windows_sftp_file_clipboard_tests.cpp)
+    target_compile_features(ztermy_windows_sftp_file_clipboard_tests PRIVATE cxx_std_23)
+    target_compile_definitions(ztermy_windows_sftp_file_clipboard_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(ztermy_windows_sftp_file_clipboard_tests PRIVATE Qt6::Test ztermy_windows_clipboard)
+    if(MSVC)
+        target_compile_options(ztermy_windows_sftp_file_clipboard_tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    endif()
+    add_test(NAME windows-sftp-file-clipboard COMMAND ztermy_windows_sftp_file_clipboard_tests)
 
     qt_add_executable(ztermy_terminal_item_tests
         tests/terminal_item_tests.cpp

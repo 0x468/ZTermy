@@ -1,0 +1,169 @@
+import QtQuick
+import QtTest
+import Ztermy
+
+TestCase {
+    id: fixture
+
+    name: "SftpClipboardUpload"
+    visible: true
+    width: 720
+    height: 540
+    when: windowShown
+    property var requests: []
+    property bool queueAvailable: true
+    property int backgroundClicks: 0
+
+    QtObject {
+        id: original
+    }
+    QtObject {
+        id: replacement
+    }
+    QtObject {
+        id: clipboard
+
+        property int reads: 0
+        signal filesReady(var files, string errorCode)
+        function requestRead() {
+            ++reads;
+            return true;
+        }
+    }
+    MouseArea {
+        anchors.fill: parent
+        onClicked: ++fixture.backgroundClicks
+    }
+    SftpClipboardUploadDialog {
+        id: dialog
+
+        fileClipboard: clipboard
+        enqueueUpload: (session, target, urls) => {
+            fixture.requests.push({
+                session,
+                target,
+                urls
+            });
+            return fixture.queueAvailable;
+        }
+    }
+    SignalSpy {
+        id: readErrors
+
+        target: dialog
+        signalName: "readFailed"
+    }
+
+    function init() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        dialog.session = original;
+        dialog.directory = "/test";
+        dialog.ready = true;
+        fixture.queueAvailable = true;
+        fixture.requests = [];
+        fixture.backgroundClicks = 0;
+        clipboard.reads = 0;
+        readErrors.clear();
+    }
+
+    function snapshot() {
+        return [
+            {
+                label: "one file.txt",
+                url: "file:///C:/fixture/one%20file.txt"
+            },
+            {
+                label: "folder",
+                url: "file:///C:/fixture/folder"
+            }
+        ];
+    }
+
+    function test_onlyQueuesCapturedFilesAfterConfirmation() {
+        const files = snapshot();
+        verify(dialog.present(files, original, "/test", "/test/selected", "test@fixture"));
+        tryCompare(dialog, "opened", true);
+        compare(findChild(dialog, "sftpClipboardDestination").text, "Upload to test@fixture: /test/selected");
+        files[0].url = "file:///C:/changed";
+        compare(fixture.requests.length, 0);
+        const button = findChild(dialog, "sftpClipboardUpload");
+        mouseClick(button);
+        compare(fixture.requests.length, 1);
+        compare(fixture.requests[0].session, original);
+        compare(fixture.requests[0].target, "/test/selected");
+        compare(fixture.requests[0].urls, snapshot().map(file => file.url));
+        dialog.submit();
+        compare(fixture.requests.length, 1);
+        tryCompare(dialog, "visible", false);
+    }
+
+    function test_rejectsStaleTargetBeforeAndAfterConfirmation() {
+        dialog.session = replacement;
+        verify(!dialog.present(snapshot(), original, "/test", "/test"));
+        dialog.session = original;
+        verify(dialog.present(snapshot(), original, "/test", "/test"));
+        tryCompare(dialog, "opened", true);
+        dialog.directory = "/elsewhere";
+        verify(!findChild(dialog, "sftpClipboardUpload").enabled);
+        dialog.submit();
+        compare(fixture.requests.length, 0);
+        mouseClick(findChild(dialog, "sftpClipboardCancel"));
+        tryCompare(dialog, "visible", false);
+    }
+
+    function test_queueRefusalKeepsModalAndCancelDoesNotUpload() {
+        verify(dialog.present(snapshot(), original, "/test", "/test"));
+        tryCompare(dialog, "opened", true);
+        fixture.queueAvailable = false;
+        mouseClick(findChild(dialog, "sftpClipboardUpload"));
+        verify(dialog.opened && dialog.enqueueFailed);
+        compare(fixture.requests.length, 1);
+        mouseClick(findChild(dialog, "sftpClipboardCancel"));
+        tryCompare(dialog, "visible", false);
+        compare(fixture.requests.length, 1);
+    }
+
+    function test_modalShieldsBackgroundUntilDismissed() {
+        verify(dialog.present(snapshot(), original, "/test", "/test"));
+        tryCompare(dialog, "opened", true);
+        mouseClick(fixture, 20, 20);
+        compare(fixture.backgroundClicks, 0);
+        mouseClick(findChild(dialog, "sftpClipboardCancel"));
+        if (dialog.visible) {
+            mouseClick(fixture, 20, 20);
+            compare(fixture.backgroundClicks, 0);
+        }
+        tryCompare(dialog, "visible", false);
+        mouseClick(fixture, 20, 20);
+        compare(fixture.backgroundClicks, 1);
+    }
+
+    function test_delayedClipboardResultNeverChangesRemoteDestination() {
+        verify(dialog.requestUpload("/test/subfolder", "test@fixture"));
+        verify(!dialog.requestUpload("/test/other", "test@fixture"));
+        compare(clipboard.reads, 1);
+        dialog.session = replacement;
+        clipboard.filesReady(snapshot(), "");
+        verify(!dialog.visible);
+        compare(fixture.requests.length, 0);
+
+        dialog.session = original;
+        verify(dialog.requestUpload("/test/subfolder", "test@fixture"));
+        clipboard.filesReady(snapshot(), "");
+        tryCompare(dialog, "opened", true);
+        compare(dialog.targetDirectory, "/test/subfolder");
+        mouseClick(findChild(dialog, "sftpClipboardCancel"));
+        tryCompare(dialog, "visible", false);
+    }
+
+    function test_noFilesAndClipboardFailureAreNotUploads() {
+        verify(dialog.requestUpload("/test", "test@fixture"));
+        clipboard.filesReady([], "");
+        compare(readErrors.signalArguments[0][0], "empty");
+        verify(dialog.requestUpload("/test", "test@fixture"));
+        clipboard.filesReady([], "unavailable");
+        compare(readErrors.signalArguments[1][0], "unavailable");
+        verify(!dialog.visible);
+        compare(fixture.requests.length, 0);
+    }
+}

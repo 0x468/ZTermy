@@ -495,6 +495,59 @@ TestCase {
         compare(files.selectedPaths(), ["/fixture/c"]);
     }
 
+    function exerciseClipboardRouting(pane, listName, editorName, readerName, dialogName) {
+        const reader = findChild(pane, readerName);
+        const dialog = findChild(pane, dialogName);
+        const input = findChild(pane, editorName);
+        const list = findChild(pane, listName);
+        verify(reader && dialog && input && list);
+        sidebarBackend.lastUpload = null;
+        const initialReads = reader.reads;
+        input.forceActiveFocus();
+        tryCompare(input, "activeFocus", true);
+        keyClick(Qt.Key_V, Qt.ControlModifier);
+        compare(reader.reads, initialReads);
+        const folderRow = Array.from({
+            length: files.count
+        }, (_, index) => files.get(index).remotePath).indexOf("/fixture/b");
+        verify(folderRow >= 0);
+        files.setSelected(folderRow, true);
+        list.currentIndex = folderRow;
+        list.forceActiveFocus();
+        tryCompare(list, "activeFocus", true);
+        keyClick(Qt.Key_V, Qt.ControlModifier);
+        compare(reader.reads, initialReads + 1);
+        compare(sidebarBackend.lastUpload, null);
+        reader.filesReady([
+            {
+                label: "local.txt",
+                url: "file:///C:/fixture/local.txt"
+            }
+        ], "");
+        tryCompare(dialog, "opened", true);
+        mouseClick(findChild(dialog, "sftpClipboardUpload"));
+        compare(sidebarBackend.lastUpload.session, mockConnection);
+        compare(sidebarBackend.lastUpload.directory, "/fixture/b");
+        compare(sidebarBackend.lastUpload.urls, ["file:///C:/fixture/local.txt"]);
+        tryCompare(dialog, "visible", false);
+    }
+
+    function test_workspaceAndSidebarFilePasteOnlyActsInTheFileList() {
+        files.clearSelection();
+        exerciseClipboardRouting(remote, "sftpWorkspaceRemoteList", "sftpWorkspaceRemotePath", "sftpWorkspaceFileClipboard", "sftpWorkspaceClipboardUpload");
+        remote.visible = false;
+        sidebar.visible = true;
+        sidebarBackend.activeSftpPreviewSession = mockConnection;
+        try {
+            exerciseClipboardRouting(sidebar, "sftpFileList", "sftpPathField", "sftpSidebarFileClipboard", "sftpSidebarClipboardUpload");
+        } finally {
+            files.clearSelection();
+            sidebarBackend.activeSftpPreviewSession = null;
+            sidebar.visible = false;
+            remote.visible = true;
+        }
+    }
+
     function test_workspaceAndSidebarOfferPackedDownloadForTheSameSelection() {
         files.selectRange(1, 2, true);
         const selection = files.selectedPaths();
