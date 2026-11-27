@@ -450,6 +450,7 @@ public:
     Q_INVOKABLE bool removeTerminalTheme(const QString &id);
     Q_INVOKABLE QObject *createSftpLocalPane(QObject *owner);
     Q_INVOKABLE QObject *openSftpBrowsePane(const QString &sourceId, bool fromTerminal = false);
+    Q_INVOKABLE QObject *reopenSftpBrowsePane(QObject *current, const QString &encoding);
     Q_INVOKABLE bool enqueueSftpWorkspaceRemoteCopy(QObject *source, QObject *target, const QString &path);
     Q_INVOKABLE bool enqueueSftpWorkspaceBatch(QObject *source, QObject *target, const QString &sourceDirectory,
                                                const QString &destinationDirectory, const QStringList &paths,
@@ -811,9 +812,7 @@ private:
     using TerminalTabKind = TerminalSessionKind;
     using TerminalSelectionAction = ztermy::TerminalSelectionAction;
     using ClosedTerminalDescription = ClosedTerminalSession;
-
     struct PortForwardingRuntime;
-
     void connectTerminalSignals(ui::TerminalItem &terminal, const QString &paneId);
     void connectLocalTabSignals(TerminalTab &tab);
     void updateTerminalStatus(TerminalTab &tab, const terminal::TerminalSnapshotPtr &snapshot);
@@ -979,6 +978,8 @@ private:
     void scheduleSshReconnect(TerminalTab &tab, ssh::SshFailureKind failure);
     void attemptSshReconnect(const QString &tabId, std::uint64_t generation);
     [[nodiscard]] bool startSftpSession(TerminalTab &tab);
+    QObject *makeSftpBrowsePane(ssh::SshConnectionRequest request, const QString &initialPath, const QString &profileId,
+                                sftp::TransferRequestProvider provider, const QString &filenameEncoding);
     [[nodiscard]] std::expected<ssh::SshConnectionRequest, sftp::TransferCredentialError>
     sftpConnectionRequest(const TerminalTab &tab);
     [[nodiscard]] sftp::TransferRequestProvider transferRequestProvider(const QString &profileId);
@@ -1028,7 +1029,6 @@ private:
     void updateTelemetryVisibility();
 
     static constexpr std::size_t maximumTerminalTabs = 32;
-
     QPointer<ui::TerminalItem> m_terminal;
     QHash<QString, QPointer<ui::TerminalItem>> m_terminalViewports;
     QHash<QString, QPointer<QObject>> m_terminalInputBindings;

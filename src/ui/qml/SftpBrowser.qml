@@ -13,6 +13,14 @@ Item {
     readonly property var directoryModel: controller.activeSftpDirectoryModel
     readonly property string directoryPath: controller.activeSftpPath
     readonly property bool compactToolbar: width < 520
+    readonly property bool showOwnershipColumns: width >= 580
+
+    component MetadataText: Text {
+        color: Theme.textSubtle
+        font.family: Theme.uiFont
+        font.pixelSize: Theme.textCompact
+        elide: Text.ElideRight
+    }
     property string pendingPath: ""
     property string pendingDownloadPath: ""
     property var pendingDownloadSize: 0
@@ -492,11 +500,9 @@ Item {
                     Layout.fillWidth: true
                     text: browser.sortLabel(qsTr("Name"), "name")
                     onClicked: browser.sortBy("name")
-                    contentItem: Text {
+                    contentItem: MetadataText {
                         text: nameHeader.text
                         color: Theme.textMuted
-                        font.family: Theme.uiFont
-                        font.pixelSize: Theme.textCompact
                         font.weight: Font.DemiBold
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -511,11 +517,9 @@ Item {
                     visible: !browser.compactToolbar && browser.controller.activeSftpShowModifiedColumn
                     text: browser.sortLabel(qsTr("Modified"), "modified")
                     onClicked: browser.sortBy("modified")
-                    contentItem: Text {
+                    contentItem: MetadataText {
                         text: modifiedHeader.text
                         color: Theme.textMuted
-                        font.family: Theme.uiFont
-                        font.pixelSize: Theme.textCompact
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Item {}
@@ -529,11 +533,9 @@ Item {
                     visible: browser.controller.activeSftpShowSizeColumn
                     text: browser.sortLabel(qsTr("Size"), "size")
                     onClicked: browser.sortBy("size")
-                    contentItem: Text {
+                    contentItem: MetadataText {
                         text: sizeHeader.text
                         color: Theme.textMuted
-                        font.family: Theme.uiFont
-                        font.pixelSize: Theme.textCompact
                         horizontalAlignment: Text.AlignRight
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -548,14 +550,22 @@ Item {
                     visible: !browser.compactToolbar && browser.controller.activeSftpShowTypeColumn
                     text: browser.sortLabel(qsTr("Type"), "type")
                     onClicked: browser.sortBy("type")
-                    contentItem: Text {
+                    contentItem: MetadataText {
                         text: typeHeader.text
                         color: Theme.textMuted
-                        font.family: Theme.uiFont
-                        font.pixelSize: Theme.textCompact
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Item {}
+                }
+                Repeater {
+                    model: [qsTranslate("SftpPermissionsDialog", "Owner"), qsTranslate("SftpPermissionsDialog", "Group")]
+                    delegate: MetadataText {
+                        required property string modelData
+                        Layout.preferredWidth: 64
+                        visible: browser.showOwnershipColumns
+                        text: modelData
+                        color: Theme.textMuted
+                    }
                 }
             }
         }
@@ -597,6 +607,7 @@ Item {
 
                 readonly property bool isDirectory: entryType === "directory"
                 readonly property bool isParent: name === ".."
+                readonly property var ownership: browser.showOwnershipColumns ? browser.directoryModel.entry(index) : null
 
                 width: ListView.view.width
                 height: 42
@@ -691,34 +702,34 @@ Item {
                         font.pixelSize: Theme.textBody
                     }
 
-                    Text {
+                    MetadataText {
                         Layout.preferredWidth: 82
                         visible: !browser.compactToolbar && browser.controller.activeSftpShowModifiedColumn
                         text: fileDelegate.modifiedUtcSeconds ? Qt.formatDateTime(new Date(Number(fileDelegate.modifiedUtcSeconds) * 1000), "MM-dd HH:mm") : "—"
-                        color: Theme.textSubtle
-                        elide: Text.ElideRight
-                        font.family: Theme.uiFont
-                        font.pixelSize: Theme.textCompact
                     }
 
-                    Text {
+                    MetadataText {
                         Layout.preferredWidth: 62
                         visible: browser.controller.activeSftpShowSizeColumn
                         text: fileDelegate.isDirectory ? "—" : browser.formatSize(fileDelegate.size)
-                        color: Theme.textSubtle
                         horizontalAlignment: Text.AlignRight
-                        font.family: Theme.uiFont
-                        font.pixelSize: Theme.textCompact
                     }
 
-                    Text {
+                    MetadataText {
                         Layout.preferredWidth: 64
                         visible: !browser.compactToolbar && browser.controller.activeSftpShowTypeColumn
                         text: fileDelegate.isDirectory ? qsTr("Folder") : fileDelegate.entryType === "file" ? qsTr("File") : fileDelegate.entryType
-                        color: Theme.textSubtle
-                        elide: Text.ElideRight
-                        font.family: Theme.uiFont
-                        font.pixelSize: Theme.textCompact
+                    }
+                    Repeater {
+                        model: [fileDelegate.ownership?.ownerId ?? null, fileDelegate.ownership?.groupId ?? null]
+                        delegate: MetadataText {
+                            required property var modelData
+                            required property int index
+                            objectName: "sftpSidebarOwnership-" + index
+                            Layout.preferredWidth: 64
+                            visible: browser.showOwnershipColumns
+                            text: fileDelegate.isParent ? "" : typeof modelData === "number" ? String(modelData) : "—"
+                        }
                     }
 
                     Row {

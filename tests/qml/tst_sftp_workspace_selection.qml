@@ -82,6 +82,8 @@ TestCase {
         ListElement {
             name: "a"
             remotePath: "/fixture/a"
+            ownerId: 0
+            groupId: 42
             entryType: "file"
             selected: false
             size: 1
@@ -337,6 +339,39 @@ TestCase {
                 this.accepted = action === Qt.CopyAction;
             }
         };
+    }
+
+    function test_ownershipColumnsKeepRootIdAndHideInNarrowPanes() {
+        const row = Array.from({ length: files.count }, (_, index) => index).find(index => files.entry(index).remotePath === "/fixture/a");
+        verify(row !== undefined);
+        const oldWidth = fixture.width;
+        const cell = (list, prefix, column) => {
+            const item = list.itemAtIndex(row);
+            return item ? findChild(item.contentItem ?? item, prefix + column) : null;
+        };
+        const list = findChild(remote, "sftpWorkspaceRemoteList");
+        const sideList = findChild(sidebar, "sftpFileList");
+        try {
+            fixture.width = 640;
+            tryVerify(() => cell(list, "sftpWorkspaceOwnership-", 0)?.visible);
+            compare(cell(list, "sftpWorkspaceOwnership-", 0).text, "0");
+            compare(cell(list, "sftpWorkspaceOwnership-", 1).text, "42");
+            fixture.width = 470;
+            tryVerify(() => !cell(list, "sftpWorkspaceOwnership-", 0)?.visible);
+
+            remote.visible = false;
+            sidebar.visible = true;
+            fixture.width = 640;
+            tryVerify(() => cell(sideList, "sftpSidebarOwnership-", 0)?.visible);
+            compare(cell(sideList, "sftpSidebarOwnership-", 0).text, "0");
+            compare(cell(sideList, "sftpSidebarOwnership-", 1).text, "42");
+            fixture.width = 470;
+            tryVerify(() => !cell(sideList, "sftpSidebarOwnership-", 0)?.visible);
+        } finally {
+            fixture.width = oldWidth;
+            sidebar.visible = false;
+            remote.visible = true;
+        }
     }
 
     function test_treeDisclosureKeepsTheCurrentDirectory() {

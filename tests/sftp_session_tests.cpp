@@ -844,6 +844,16 @@ void SftpSessionTests::workspaceDropsRouteAcrossLoopbackEndpoints()
     QVERIFY(savedSource->toggleCurrentBookmark());
     QVERIFY(savedSource->bookmarkedPaths().isEmpty());
     QCOMPARE(savedTarget->bookmarkedPaths(), QStringList{savedTargetHome});
+    QCOMPARE(savedSource->filenameEncoding(), QStringLiteral("utf-8"));
+    QVERIFY(!controller.reopenSftpBrowsePane(savedSource, QStringLiteral("invalid")));
+    auto *redecoded = qobject_cast<Pane *>(controller.reopenSftpBrowsePane(savedSource, QStringLiteral("gb18030")));
+    QVERIFY(redecoded && redecoded != savedSource);
+    QTRY_COMPARE(redecoded->state(), Pane::State::Ready);
+    QCOMPARE(redecoded->path(), savedSourceHome);
+    QCOMPARE(redecoded->filenameEncoding(), QStringLiteral("gb18030"));
+    QCOMPARE(savedSource->filenameEncoding(), QStringLiteral("utf-8"));
+    QCOMPARE(savedTarget->filenameEncoding(), QStringLiteral("utf-8"));
+    redecoded->close();
     savedSource->close();
     savedTarget->close();
 

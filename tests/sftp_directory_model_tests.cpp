@@ -21,6 +21,7 @@ private slots:
     void tracksSelectionAndClearsItOnRefresh();
     void selectsVisibleRangesAndSkipsParentEntry();
     void exposesParentDirectoryOutsideRoot();
+    void exposesOwnershipWithoutConfusingMissingValuesWithRoot();
     void handlesLargeDirectoryWithinBudget();
     void expandsTreeDirectoriesLazilyAndSurfacesErrors();
     void refreshReopensBranchesWithoutOverridingCollapse();
@@ -146,6 +147,21 @@ void SftpDirectoryModelTests::expandsTreeDirectoriesLazilyAndSurfacesErrors()
     QVERIFY(model.toggleExpanded(0));
     QCOMPARE(model.rowCount(), 4);
     QCOMPARE(requestSpy.count(), 2);
+}
+
+void SftpDirectoryModelTests::exposesOwnershipWithoutConfusingMissingValuesWithRoot()
+{
+    using namespace ztermy::sftp;
+    const auto entries = std::make_shared<const DirectoryListing>(DirectoryListing{
+        DirectoryEntry{.name = "a", .remotePath = "/a", .type = EntryType::RegularFile, .ownerId = 0, .groupId = 42},
+        DirectoryEntry{.name = "b", .remotePath = "/b", .type = EntryType::RegularFile},
+    });
+    SftpDirectoryModel model;
+    model.setEntries(entries, QStringLiteral("/"));
+    QCOMPARE(model.data(model.index(0), SftpDirectoryModel::OwnerIdRole), QVariant::fromValue(std::uint32_t{0}));
+    QCOMPARE(model.entry(0).value(QStringLiteral("groupId")), QVariant::fromValue(std::uint32_t{42}));
+    QVERIFY(!model.data(model.index(1), SftpDirectoryModel::OwnerIdRole).isValid());
+    QVERIFY(!model.entry(1).value(QStringLiteral("groupId")).isValid());
 }
 
 void SftpDirectoryModelTests::refreshReopensBranchesWithoutOverridingCollapse()

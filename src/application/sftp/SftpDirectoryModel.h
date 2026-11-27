@@ -46,6 +46,8 @@ public:
         ExpandableRole,
         LoadingRole,
         LoadErrorRole,
+        OwnerIdRole,
+        GroupIdRole,
     };
 
     explicit SftpDirectoryModel(QObject *parent = nullptr);

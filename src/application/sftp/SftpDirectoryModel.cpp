@@ -114,6 +114,10 @@ QVariant SftpDirectoryModel::data(const QModelIndex &index, const int role) cons
             return item->modifiedUtcSeconds ? QVariant::fromValue<qlonglong>(*item->modifiedUtcSeconds) : QVariant{};
         case PermissionsRole:
             return item->permissions;
+        case OwnerIdRole:
+            return item->ownerId ? QVariant::fromValue(*item->ownerId) : QVariant{};
+        case GroupIdRole:
+            return item->groupId ? QVariant::fromValue(*item->groupId) : QVariant{};
         case HiddenRole:
             return hiddenRemoteName(item->name);
         case SelectedRole:
@@ -155,6 +159,8 @@ QHash<int, QByteArray> SftpDirectoryModel::roleNames() const
         {ExpandableRole, QByteArrayLiteral("expandable")},
         {LoadingRole, QByteArrayLiteral("loading")},
         {LoadErrorRole, QByteArrayLiteral("loadError")},
+        {OwnerIdRole, QByteArrayLiteral("ownerId")},
+        {GroupIdRole, QByteArrayLiteral("groupId")},
     };
 }
 
@@ -374,6 +380,8 @@ QVariantMap SftpDirectoryModel::entry(const int row) const
         {QStringLiteral("modifiedUtcSeconds"),
          item->modifiedUtcSeconds ? QVariant::fromValue<qlonglong>(*item->modifiedUtcSeconds) : QVariant{}},
         {QStringLiteral("permissions"), item->permissions},
+        {QStringLiteral("ownerId"), data(index(row), OwnerIdRole)},
+        {QStringLiteral("groupId"), data(index(row), GroupIdRole)},
         {QStringLiteral("hidden"), hiddenRemoteName(item->name)},
         {QStringLiteral("selected"), m_selectedPaths.contains(item->remotePath)},
         {QStringLiteral("depth"), data(index(row), DepthRole)},

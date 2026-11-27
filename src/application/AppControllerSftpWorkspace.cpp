@@ -177,8 +177,48 @@ QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool f
         if (!request)
             return nullptr;
         provider = transferRequestProvider(profileId);
+        if (const auto *saved = workbench::findProfileWorkspaceState(m_workspaceState, profile->id))
+            filenameEncoding = QString::fromStdString(saved->sftpFilenameEncoding);
     }
 
+    return makeSftpBrowsePane(std::move(*request), initialPath, profileId, std::move(provider), filenameEncoding);
+}
+
+QObject *AppController::reopenSftpBrowsePane(QObject *current, const QString &encoding)
+{
+    if (m_shutdownStarted)
+        return nullptr;
+    setCredentialOperationError({});
+    auto *pane = qobject_cast<sftp::SftpBrowsePane *>(current);
+    if (!pane || pane->parent() != this || pane->mutationPending()
+        || (pane->state() != sftp::SftpBrowsePane::State::Ready
+            && pane->state() != sftp::SftpBrowsePane::State::DirectoryError)
+        || (encoding != QStringLiteral("utf-8") && encoding != QStringLiteral("gb18030")))
+        return nullptr;
+    const auto &endpoint = pane->transferEndpoint();
+    if (!endpoint.requestProvider || encoding == endpoint.filenameEncoding)
+        return nullptr;
+    auto request = endpoint.requestProvider();
+    if (!request)
+    {
+        setCredentialOperationError(
+            request.error() == sftp::TransferCredentialError::Locked
+                ? tr("Unlock the credential vault to browse remote files.")
+                : tr("This SSH session needs a saved credential before remote files can be opened."));
+        return nullptr;
+    }
+    auto path = pane->path();
+    if (std::ranges::any_of(std::as_const(path), [](QChar character) {
+            return character.unicode() > 127;
+        }))
+        path.clear();
+    return makeSftpBrowsePane(std::move(*request), path, endpoint.profileId, endpoint.requestProvider, encoding);
+}
+
+QObject *AppController::makeSftpBrowsePane(ssh::SshConnectionRequest request, const QString &initialPath,
+                                           const QString &profileId, sftp::TransferRequestProvider provider,
+                                           const QString &filenameEncoding)
+{
     auto pane = std::make_unique<sftp::SftpBrowsePane>(sftp::SftpClientFactory{}, this);
     pane->bindTransferEndpoint(
         {.profileId = profileId, .requestProvider = std::move(provider), .filenameEncoding = filenameEncoding});
@@ -224,7 +264,7 @@ QObject *AppController::openSftpBrowsePane(const QString &sourceId, const bool f
         if (owner->state() == sftp::SftpBrowsePane::State::Closed)
             owner->deleteLater();
     });
-    if (!pane->open(std::move(*request), initialPath))
+    if (!pane->open(std::move(request), initialPath))
         return nullptr;
     return pane.release();
 }

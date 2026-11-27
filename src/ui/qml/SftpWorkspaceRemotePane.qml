@@ -21,12 +21,14 @@ Item {
     property int selectionAnchorRow: -1
     property string clipboardReadError: ""
     readonly property bool wideList: width >= 480
+    readonly property bool showOwnershipColumns: width >= 580
     signal downloadRequested(var paths)
     signal packedDownloadRequested(var paths)
     signal duplicateRequested(var paths)
     signal copyToOtherPaneRequested(string path)
     signal copyBatchToOtherPaneRequested(var paths)
     signal copyPathTextRequested(var paths)
+    signal filenameEncodingRequested(string encoding)
     readonly property var directoryModel: connection ? connection.directoryModel : null
 
     function dropDirectoryAt(position) {
@@ -341,6 +343,58 @@ Item {
             text: pane.clipboardReadError
         }
 
+        RowLayout {
+            objectName: "sftpWorkspaceOwnershipHeader"
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 60
+            visible: pane.showOwnershipColumns && fileList.count > 0
+            spacing: 8
+
+            Text {
+                Layout.fillWidth: true
+                text: qsTranslate("SftpBrowser", "Name")
+                color: Theme.textMuted
+                font.pixelSize: Theme.textCompact
+            }
+            Repeater {
+                model: [
+                    {
+                        label: qsTranslate("SftpBrowser", "Modified"),
+                        width: 80
+                    },
+                    {
+                        label: qsTranslate("SftpBrowser", "Size"),
+                        width: 60,
+                        right: true
+                    },
+                    {
+                        label: qsTranslate("SftpBrowser", "Type"),
+                        width: 48,
+                        optional: true
+                    },
+                    {
+                        label: qsTranslate("SftpPermissionsDialog", "Owner"),
+                        width: 64
+                    },
+                    {
+                        label: qsTranslate("SftpPermissionsDialog", "Group"),
+                        width: 64
+                    }
+                ]
+                delegate: Text {
+                    required property var modelData
+                    Layout.preferredWidth: modelData.width
+                    visible: !modelData.optional || pane.directoryModel?.sortColumn === "type"
+                    text: modelData.label
+                    color: Theme.textMuted
+                    font.pixelSize: Theme.textCompact
+                    horizontalAlignment: modelData.right ? Text.AlignRight : Text.AlignLeft
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
         ListView {
             id: fileList
 
@@ -392,6 +446,7 @@ Item {
                 required property var modifiedUtcSeconds
                 readonly property bool isDirectory: entryType === "directory"
                 readonly property var treeEntry: pane.treeView ? pane.directoryModel.entry(index) : ({})
+                readonly property var ownership: pane.showOwnershipColumns ? pane.directoryModel.entry(index) : null
                 width: fileList.width
                 height: pane.compactRows ? 30 : 38
                 text: name
@@ -526,6 +581,20 @@ Item {
                         elide: Text.ElideRight
                         font.pixelSize: Theme.textCompact
                     }
+                    Repeater {
+                        model: [row.ownership?.ownerId ?? null, row.ownership?.groupId ?? null]
+                        delegate: Text {
+                            required property var modelData
+                            required property int index
+                            objectName: "sftpWorkspaceOwnership-" + index
+                            Layout.preferredWidth: 64
+                            visible: pane.showOwnershipColumns
+                            text: row.name === ".." ? "" : typeof modelData === "number" ? String(modelData) : "—"
+                            color: Theme.textMuted
+                            font.pixelSize: Theme.textCompact
+                            elide: Text.ElideRight
+                        }
+                    }
                 }
 
                 AppIconButton {
@@ -616,90 +685,15 @@ Item {
         }
     }
 
-    AppMenu {
+    SftpWorkspaceRemoteViewMenu {
         id: viewMenu
 
-        objectName: "sftpWorkspaceRemoteViewMenu"
-
-        AppMenuItem {
-            objectName: "sftpWorkspaceToggleTreeView"
-            text: pane.treeView ? qsTranslate("SftpBrowser", "List view") : qsTranslate("SftpBrowser", "Tree view")
-            enabled: pane.canNavigate && pane.directoryModel?.viewMode !== undefined
-            onTriggered: {
-                entryMenu.close();
-                pane.directoryModel.viewMode = pane.treeView ? "list" : "tree";
-                pane.rememberAnchor(-1, "");
-            }
-        }
-
-        AppMenuItem {
-            objectName: "sftpWorkspacePasteFiles"
-            text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
-            enabled: clipboardUpload.ready
-            onTriggered: pane.requestClipboardUpload()
-        }
-        AppMenuSeparator {}
-
-        AppMenuItem {
-            text: qsTranslate("SftpBrowser", "Show hidden files")
-            checkable: true
-            checked: pane.directoryModel?.showHidden ?? false
-            onToggled: pane.directoryModel.showHidden = checked
-        }
-        AppMenuItem {
-            text: qsTranslate("SftpBrowser", "Copy path")
-            enabled: pane.status === "Ready" && pane.connection.path.length > 0
-            onTriggered: pane.copyPathTextRequested([pane.connection.path])
-        }
-        AppMenuItem {
-            text: qsTranslate("SftpBrowser", "Directories first")
-            checkable: true
-            checked: pane.directoryModel?.directoriesFirst ?? false
-            onToggled: pane.directoryModel.directoriesFirst = checked
-        }
-        AppMenuItem {
-            text: qsTr("Compact list")
-            checkable: true
-            checked: pane.compactRows
-            onToggled: pane.compactRows = checked
-        }
-        AppMenuSeparator {}
-        ButtonGroup {
-            id: sortGroup
-        }
-        AppMenuItem {
-            text: qsTranslate("SftpBrowser", "Name")
-            checkable: true
-            checked: pane.directoryModel?.sortColumn === "name"
-            ButtonGroup.group: sortGroup
-            onTriggered: pane.directoryModel.sortColumn = "name"
-        }
-        AppMenuItem {
-            text: qsTranslate("SftpBrowser", "Modified")
-            checkable: true
-            checked: pane.directoryModel?.sortColumn === "modified"
-            ButtonGroup.group: sortGroup
-            onTriggered: pane.directoryModel.sortColumn = "modified"
-        }
-        AppMenuItem {
-            text: qsTranslate("SftpBrowser", "Size")
-            checkable: true
-            checked: pane.directoryModel?.sortColumn === "size"
-            ButtonGroup.group: sortGroup
-            onTriggered: pane.directoryModel.sortColumn = "size"
-        }
-        AppMenuItem {
-            text: qsTranslate("SftpBrowser", "Type")
-            checkable: true
-            checked: pane.directoryModel?.sortColumn === "type"
-            ButtonGroup.group: sortGroup
-            onTriggered: pane.directoryModel.sortColumn = "type"
-        }
-        AppMenuItem {
-            text: qsTr("Descending")
-            checkable: true
-            checked: pane.directoryModel ? !pane.directoryModel.sortAscending : false
-            onToggled: pane.directoryModel.sortAscending = !checked
+        browser: pane
+        canPaste: clipboardUpload.ready
+        onTreeViewRequested: {
+            entryMenu.close();
+            pane.directoryModel.viewMode = pane.treeView ? "list" : "tree";
+            pane.rememberAnchor(-1, "");
         }
     }
 

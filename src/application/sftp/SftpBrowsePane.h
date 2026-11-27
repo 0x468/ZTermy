@@ -19,6 +19,7 @@ class SftpBrowsePane final : public QObject
     Q_PROPERTY(QString homePath READ homePath NOTIFY changed)
     Q_PROPERTY(State state READ state NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString filenameEncoding READ filenameEncoding CONSTANT)
     Q_PROPERTY(bool mutationPending READ mutationPending NOTIFY changed)
     Q_PROPERTY(bool mutationFailed READ mutationFailed NOTIFY changed)
     Q_PROPERTY(bool placesAvailable READ placesAvailable CONSTANT)
@@ -58,6 +59,7 @@ public:
     [[nodiscard]] bool mutationFailed() const noexcept;
     void bindTransferEndpoint(TransferEndpoint endpoint);
     [[nodiscard]] const TransferEndpoint &transferEndpoint() const noexcept;
+    [[nodiscard]] QString filenameEncoding() const { return m_transferEndpoint.filenameEncoding; }
     void bindPlaces(std::function<QStringList(bool bookmarks)> read,
                     std::function<bool(const QString &path, bool toggleBookmark)> write);
     [[nodiscard]] bool placesAvailable() const noexcept;

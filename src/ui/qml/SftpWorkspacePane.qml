@@ -174,6 +174,19 @@ Rectangle {
             previous?.close();
         }
 
+        function changeFilenameEncoding(encoding) {
+            const previous = connection;
+            const next = workspace.controller.reopenSftpBrowsePane(previous, encoding);
+            if (!next) {
+                error = workspace.controller.credentialOperationError || qsTranslate("ztermy::AppController", "The SFTP connection failed.");
+                return;
+            }
+            connection = next;
+            error = "";
+            workspace.connectionError = "";
+            previous.close();
+        }
+
         onShowingLocalChanged: ensureLocalBrowser()
         Component.onCompleted: ensureLocalBrowser()
         Component.onDestruction: connection?.close()
@@ -323,6 +336,7 @@ Rectangle {
                 canDownload: page.otherPage?.localReady ?? false
                 canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"
                 onDownloadRequested: paths => page.queueSelection(paths)
+                onFilenameEncodingRequested: encoding => endpoint.changeFilenameEncoding(encoding)
                 onPackedDownloadRequested: paths => page.queueSelection(paths, true)
                 onDuplicateRequested: paths => page.side.workspace.queueDuplicate(endpoint.connection, paths)
                 onCopyToOtherPaneRequested: path => {

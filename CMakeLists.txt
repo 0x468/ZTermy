@@ -1428,6 +1428,10 @@ set_source_files_properties(
     PROPERTIES QT_RESOURCE_ALIAS SftpWorkspaceRemotePane.qml
 )
 set_source_files_properties(
+    src/ui/qml/SftpWorkspaceRemoteViewMenu.qml
+    PROPERTIES QT_RESOURCE_ALIAS SftpWorkspaceRemoteViewMenu.qml
+)
+set_source_files_properties(
     src/ui/qml/SftpEntryNamePopup.qml
     PROPERTIES QT_RESOURCE_ALIAS SftpEntryNamePopup.qml
 )
@@ -1728,6 +1732,7 @@ qt_add_qml_module(ztermy
         src/ui/qml/SftpUploadDropArea.qml
         src/ui/qml/SftpWorkspacePane.qml
         src/ui/qml/SftpWorkspaceRemotePane.qml
+        src/ui/qml/SftpWorkspaceRemoteViewMenu.qml
         src/ui/qml/SftpEntryNamePopup.qml
         src/ui/qml/SftpPathBar.qml
         src/ui/qml/SftpRemoteDeletionDialog.qml

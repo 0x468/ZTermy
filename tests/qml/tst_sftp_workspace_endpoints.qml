@@ -16,7 +16,10 @@ TestCase {
         property var previewSession: null
         property string status: "Connecting"
         property string path: ""
+        property string homePath: "/"
+        property string filenameEncoding: "utf-8"
         property bool mutationFailed: false
+        property bool mutationPending: false
         property int closeCount: 0
         signal changed
         signal hostKeyConfirmationRequired(string endpoint, string algorithm, string fingerprint)
@@ -32,6 +35,10 @@ TestCase {
     }
     MockConnection {
         id: hostB
+    }
+    MockConnection {
+        id: redecoded
+        filenameEncoding: "gb18030"
     }
     MockConnection {
         id: handoff
@@ -152,6 +159,10 @@ TestCase {
             return id === "a" ? hostA : id === "b" ? hostB : null;
         }
 
+        function reopenSftpBrowsePane(current, encoding) {
+            return current === hostB && encoding === "gb18030" ? redecoded : null;
+        }
+
         function activateTerminalTab(id) {
             ++terminalActivations;
             activeTerminalTabId = id;
@@ -230,6 +241,38 @@ TestCase {
     function choose(picker, index) {
         picker.currentIndex = index;
         picker.activated(index);
+    }
+
+    function test_filenameEncodingOnlyReplacesItsOwnEndpoint() {
+        const left = findChild(workspace, "sftpWorkspaceLeftEndpoint");
+        const right = findChild(workspace, "sftpSavedHostPicker");
+        const aBefore = hostA.closeCount;
+        const bBefore = hostB.closeCount;
+        const variantBefore = redecoded.closeCount;
+        try {
+            hostB.status = "Ready";
+            hostB.path = "/fixture";
+            choose(left, 1);
+            choose(right, 2);
+            const remote = findChild(workspace, "sftpWorkspaceRightRemoteFiles");
+            const view = findChild(remote, "sftpWorkspaceViewOptions");
+            const menu = findChild(remote, "sftpWorkspaceRemoteViewMenu");
+            mouseClick(view);
+            tryCompare(menu, "opened", true);
+            findChild(remote, "sftpWorkspaceEncodingGb18030").triggered();
+            tryCompare(workspace, "fileConnection", redecoded);
+            compare(right.currentIndex, 2);
+            compare(hostA.closeCount, aBefore);
+            compare(hostB.closeCount, bBefore + 1);
+        } finally {
+            choose(left, 0);
+            choose(right, 0);
+            hostA.closeCount = aBefore;
+            hostB.closeCount = bBefore;
+            redecoded.closeCount = variantBefore;
+            hostB.status = "Connecting";
+            hostB.path = "";
+        }
     }
 
     function test_connectionOwnership() {
