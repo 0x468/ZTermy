@@ -5,6 +5,7 @@
 #include "domain/sftp/TransferPlanner.h"
 #include "infrastructure/sftp/TransferBatchRecoveryStore.h"
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -28,7 +29,7 @@ struct TransferBatchReceipt final
 {
     TransferBatch batch;
     // Child task ID -> actual committed destination, including conflict renames.
-    std::unordered_map<std::string, std::string> writtenFiles;
+    QHash<std::string, std::string> writtenFiles;
 };
 
 using TransferBatchCompletion = std::function<void(const TransferBatchReceipt &)>;

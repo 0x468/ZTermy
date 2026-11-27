@@ -640,16 +640,13 @@ void TransferBatchCoordinator::deliverCompletion(const TransferBatch &batch)
                 continue;
             const auto *outcome = m_transferManager.fileOutcome(entry.childTaskId);
             if (outcome && outcome->kind == TransferExecutionResultKind::Completed && !outcome->destination.empty())
-                receipt.writtenFiles.emplace(entry.childTaskId, outcome->destination);
+                receipt.writtenFiles.insert(entry.childTaskId, outcome->destination);
         }
     }
-    QMetaObject::invokeMethod(
-        this,
-        [this, completion = std::move(completion), receipt = std::move(receipt)] {
-            if (!m_stopRequested)
-                completion(receipt);
-        },
-        Qt::QueuedConnection);
+    QTimer::singleShot(0, this, [this, completion = std::move(completion), receipt = std::move(receipt)] {
+        if (!m_stopRequested)
+            completion(receipt);
+    });
 }
 
 void TransferBatchCoordinator::persistRecovery()

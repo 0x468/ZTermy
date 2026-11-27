@@ -23,6 +23,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -30,6 +31,8 @@
 
 namespace
 {
+
+static_assert(std::is_nothrow_move_constructible_v<ztermy::sftp::TransferBatchReceipt>);
 
 struct RemoteState final
 {
@@ -400,8 +403,8 @@ void TransferBatchCoordinatorTests::copiesLocalFolderAndFileRootsWithoutConnecti
     QCOMPARE(receipt.batch.status, TransferBatchStatus::Completed);
     QCOMPARE(summarizeTransferBatch(receipt.batch).completedCount, receipt.batch.entries.size());
     QCOMPARE(receipt.writtenFiles.size(), 2U);
-    QVERIFY(std::ranges::any_of(receipt.writtenFiles, [&fixed](const auto &item) {
-        return item.second == fixed.toUtf8().toStdString();
+    QVERIFY(std::ranges::any_of(receipt.writtenFiles, [&fixed](const auto &destination) {
+        return destination == fixed.toUtf8().toStdString();
     }));
     QCOMPARE(read(fixed), QByteArrayLiteral("local fixture"));
     QCOMPARE(read(target + QStringLiteral("/single.txt")), QByteArrayLiteral("another root"));
@@ -521,7 +524,7 @@ void TransferBatchCoordinatorTests::verifiesRemoteContentAtTheCommittedDestinati
 
     // A separately authenticated endpoint can still resolve to the same file.
     auto aliasReceipt = receipt;
-    aliasReceipt.writtenFiles.at("verify:file") = "/input/name";
+    aliasReceipt.writtenFiles.insert("verify:file", "/input/name");
     BatchClient alias(source);
     const auto aliased = finishTransferredRemoteMove(aliasReceipt, from, &alias, {});
     QVERIFY(aliased.removedRoots.empty() && aliased.recoveryPaths.empty());
@@ -578,7 +581,7 @@ void TransferBatchCoordinatorTests::copiesMultipleRemoteRootsIncludingEmptyDirec
     QCOMPARE(summarizeTransferBatch(receipts.front().batch).skippedCount, 2U);
     QCOMPARE(summarizeTransferBatch(receipts.front().batch).transferredBytes, 4U);
     QCOMPARE(receipts.front().writtenFiles.size(), 1U);
-    QCOMPARE(receipts.front().writtenFiles.begin()->second, std::string("/to/project/data"));
+    QCOMPARE(receipts.front().writtenFiles.cbegin().value(), std::string("/to/project/data"));
     QVERIFY(deliveredTransferSourceRoots(receipts.front().batch).empty());
     const auto tasks = manager.snapshot();
     QCOMPARE(tasks->size(), 2U);
@@ -880,8 +883,8 @@ void TransferBatchCoordinatorTests::copiesBetweenLoopbackSftpServers()
     QTRY_VERIFY(copyReceipt.has_value());
     const auto verified = verifyWrittenTransferTrees(*copyReceipt, verifySource->get(), editing->get(), {});
     QCOMPARE(verified.size(), 2U);
-    QVERIFY(std::ranges::any_of(copyReceipt->writtenFiles, [](const auto &file) {
-        return file.second == "/target/readme-copy.txt";
+    QVERIFY(std::ranges::any_of(std::as_const(copyReceipt->writtenFiles), [](const auto &destination) {
+        return destination == "/target/readme-copy.txt";
     }));
     std::optional<TransferBatchReceipt> moveReceipt;
     QVERIFY(coordinator.enqueue({.batchId = "loopback-move",

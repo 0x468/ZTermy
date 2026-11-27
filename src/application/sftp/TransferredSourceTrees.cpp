@@ -53,7 +53,7 @@ std::optional<QByteArray> fingerprint(SftpClient *remote, TransferSourceTree &tr
     if (!original || original->type != EntryType::RegularFile || original->size != size
         || !file.open(QIODevice::ReadOnly))
         return std::nullopt;
-    std::array<char, 64 * 1024> buffer{};
+    std::array<char, 64UZ * 1024> buffer{};
     QCryptographicHash hash(QCryptographicHash::Sha256);
     std::uint64_t readBytes = 0;
     while (!stopToken.stop_requested())
@@ -153,13 +153,13 @@ std::vector<MatchingTransferredSourceTree> verifyWrittenTransferTrees(const Tran
                 const auto destination = targetTree->stat(root + entry.relativePath, stopToken);
                 return destination && destination->type == EntryType::Directory;
             }
-            const auto destination = receipt.writtenFiles.find(entry.childTaskId);
-            if (destination == receipt.writtenFiles.end())
+            const auto destination = receipt.writtenFiles.constFind(entry.childTaskId);
+            if (destination == receipt.writtenFiles.cend())
                 return false;
             const auto before = fingerprint(source, *sourceTree, entry.sourcePath, entry.totalBytes, stopToken);
             if (!before)
                 return false;
-            const auto after = fingerprint(target, *targetTree, destination->second, entry.totalBytes, stopToken);
+            const auto after = fingerprint(target, *targetTree, destination.value(), entry.totalBytes, stopToken);
             return after && *before == *after;
         });
     });
@@ -230,9 +230,9 @@ SftpMoveCleanupResult finishTransferredMove(const TransferBatchReceipt &receipt,
         for (auto &entry : tree.entries | std::views::reverse)
         {
             entry.sourcePath = parked + entry.sourcePath.substr(tree.root.size());
-            if (const auto written = receipt.writtenFiles.find(entry.childTaskId);
-                written != receipt.writtenFiles.end())
-                staged.writtenFiles.emplace(*written);
+            if (const auto written = receipt.writtenFiles.constFind(entry.childTaskId);
+                written != receipt.writtenFiles.cend())
+                staged.writtenFiles.insert(written.key(), written.value());
             staged.batch.entries.push_back(std::move(entry));
         }
 
