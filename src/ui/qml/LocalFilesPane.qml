@@ -12,6 +12,8 @@ Rectangle {
     property bool canUpload: false
     property bool canCopyLocally: false
     property bool canDuplicate: false
+    property var enqueueClipboardCopy: null
+    property string clipboardReadError: ""
     property var selection: new Set()
     property string selectionAnchor: ""
     readonly property var selectedPaths: Array.from(selection)
@@ -25,6 +27,7 @@ Rectangle {
     onDirectoryPathChanged: {
         selection = new Set();
         selectionAnchor = "";
+        clipboardReadError = "";
     }
     onEntriesChanged: {
         if (selection.size === 0 && !selectionAnchor)
@@ -62,6 +65,17 @@ Rectangle {
 
     function handleSelectionKey(event) {
         const index = localFileList.currentIndex;
+        if (clipboard.acceptsShortcut(event)) {
+            event.accepted = true;
+            if (event.isAutoRepeat)
+                return;
+            const entry = entries[index];
+            if (event.key === Qt.Key_C)
+                clipboard.captureCopy(selectedPaths.length > 0 ? selectedPaths : entry ? [entry.path] : []);
+            else
+                clipboard.requestPaste(entry?.directory && selectedPaths.length === 1 && selection.has(entry.path) ? entry.path : directoryPath, "");
+            return;
+        }
         if (event.key === Qt.Key_A && event.modifiers === Qt.ControlModifier) {
             selection = new Set(entries.map(entry => entry.path));
             selectionAnchor = entries[index]?.path ?? "";
@@ -108,7 +122,18 @@ Rectangle {
         property var sourceBrowser: null
         property string archivePath: ""
         property string archiveName: ""
+        property string pasteDirectory: ""
 
+        AppMenuItem {
+            text: qsTranslate("SftpClipboardUploadDialog", "Copy")
+            enabled: clipboard.ready && entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
+            onTriggered: clipboard.captureCopy(entryMenu.paths)
+        }
+        AppMenuItem {
+            text: qsTranslate("SftpClipboardUploadDialog", "Paste files")
+            enabled: clipboard.ready && entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
+            onTriggered: clipboard.requestPaste(entryMenu.pasteDirectory, "")
+        }
         AppMenuItem {
             objectName: "sftpWorkspaceLocalDuplicateEntry"
             text: qsTranslate("SftpSidebarEntryActions", "Create a copy")
@@ -122,6 +147,19 @@ Rectangle {
             enabled: entryMenu.sourceBrowser === pane.fileBrowser && entryMenu.sourceDirectory === pane.directoryPath
             onTriggered: localArchiveDialog.presentExtraction(entryMenu.archivePath, entryMenu.archiveName)
         }
+    }
+
+    SftpClipboardUploadDialog {
+        id: clipboard
+
+        objectName: "sftpWorkspaceLocalClipboard"
+        session: pane.fileBrowser
+        cutSession: null
+        directory: pane.directoryPath
+        ready: pane.visible && pane.canDuplicate && !!pane.enqueueClipboardCopy
+        enqueueCopy: pane.enqueueClipboardCopy
+        enqueueUpload: () => false
+        onReadFailed: code => pane.clipboardReadError = clipboard.messageForError(code)
     }
 
     SftpArchiveDialog {
@@ -191,7 +229,7 @@ Rectangle {
 
         StatusMessage {
             Layout.fillWidth: true
-            text: pane.fileBrowser.error
+            text: pane.fileBrowser.error || pane.clipboardReadError
             kind: "error"
         }
 
@@ -204,6 +242,10 @@ Rectangle {
             clip: true
             spacing: 4
             model: pane.entries
+            Keys.onShortcutOverride: event => {
+                if (clipboard.acceptsShortcut(event))
+                    event.accepted = true;
+            }
             Keys.onPressed: event => pane.handleSelectionKey(event)
 
             Rectangle {
@@ -335,6 +377,7 @@ Rectangle {
                             entryMenu.sourceBrowser = pane.fileBrowser;
                             entryMenu.archivePath = isArchive ? fileRow.modelData.path : "";
                             entryMenu.archiveName = isArchive ? fileRow.modelData.name : "";
+                            entryMenu.pasteDirectory = fileRow.modelData.directory ? fileRow.modelData.path : pane.directoryPath;
                             if (!pane.canDuplicate && entryMenu.paths.length !== 1)
                                 return;
                             entryMenu.popup();

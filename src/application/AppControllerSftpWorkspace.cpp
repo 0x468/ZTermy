@@ -7,7 +7,9 @@
 #include <QUrl>
 #include <QUuid>
 
+#include <algorithm>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -37,6 +39,12 @@ bool directLocalChild(const QString &directory, const QString &path)
     return QDir::isAbsolutePath(path) && !path.contains(QChar::Null)
            && QFileInfo(QDir::cleanPath(path)).absolutePath() == directory;
 }
+
+struct RemoteWorkspaceEndpoint final
+{
+    sftp::SftpBrowsePane::TransferEndpoint transfer;
+    QString currentDirectory;
+};
 
 bool enqueueExternalUpload(sftp::TransferBatchCoordinator *coordinator, const QString &endpointId,
                            const sftp::TransferRequestProvider &requestProvider, const QString &filenameEncoding,
@@ -233,18 +241,36 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
                                               const QString &destinationDirectory, const QStringList &paths,
                                               const bool preferPacked)
 {
-    if (source == target || !m_transferBatchCoordinator || paths.isEmpty()
+    if (!source || !target || !m_transferBatchCoordinator || paths.isEmpty()
         || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots))
         return false;
 
-    const auto *fromRemote = readyPane(source, this);
-    const auto *toRemote = readyPane(target, this);
+    const auto remoteEndpoint = [this](QObject *object) -> std::optional<RemoteWorkspaceEndpoint> {
+        if (const auto *pane = readyPane(object, this))
+            return RemoteWorkspaceEndpoint{.transfer = pane->transferEndpoint(), .currentDirectory = pane->path()};
+        // A sidebar selection can outlive tab focus, but not its exact SFTP worker.
+        const auto found = std::ranges::find_if(m_tabs, [object](const auto &tab) {
+            return tab->kind == TerminalTabKind::Ssh && object == tab->sftpSession.get()
+                   && tab->sftpState == QStringLiteral("ready");
+        });
+        if (found == m_tabs.end())
+            return std::nullopt;
+        const auto &tab = **found;
+        return RemoteWorkspaceEndpoint{
+            .transfer = {.profileId = tab.sourceProfileId,
+                         .requestProvider = terminalTransferRequestProvider(tab),
+                         .filenameEncoding = tab.sftpFilenameEncoding},
+            .currentDirectory = tab.sftpPath,
+        };
+    };
+    const auto fromRemote = remoteEndpoint(source);
+    const auto toRemote = remoteEndpoint(target);
     const auto *fromLocal = readyLocalPane(source);
     const auto *toLocal = readyLocalPane(target);
     if ((!fromRemote && !fromLocal) || (!toRemote && !toLocal))
         return false;
-    const auto *origin = fromRemote ? &fromRemote->transferEndpoint() : nullptr;
-    const auto *recipient = toRemote ? &toRemote->transferEndpoint() : nullptr;
+    const auto *origin = fromRemote ? &fromRemote->transfer : nullptr;
+    const auto *recipient = toRemote ? &toRemote->transfer : nullptr;
     if ((origin && (origin->profileId.isEmpty() || !origin->requestProvider))
         || (recipient && (recipient->profileId.isEmpty() || !recipient->requestProvider)))
         return false;
@@ -265,7 +291,7 @@ bool AppController::enqueueSftpWorkspaceBatch(QObject *source, QObject *target, 
     if (toRemote)
     {
         const auto normalized = sftp::normalizeRemotePath(utf8String(destinationDirectory));
-        const auto current = utf8String(toRemote->path());
+        const auto current = utf8String(toRemote->currentDirectory);
         if (!normalized || (*normalized != current && sftp::parentRemotePath(*normalized) != current))
             return false;
         targetDirectory = *normalized;

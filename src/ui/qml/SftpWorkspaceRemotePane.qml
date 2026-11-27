@@ -10,6 +10,7 @@ Item {
     required property var connection
     property var workspacePage: null
     property var enqueueExternalUpload: null
+    property var enqueueClipboardCopy: null
     property string endpointLabel: ""
     property Item focusRestoreItem: null
     property bool canDownload: false
@@ -599,6 +600,11 @@ Item {
             onTriggered: pane.requestClipboardUpload(entryMenu.entryPath)
         }
         AppMenuItem {
+            text: qsTranslate("SftpClipboardUploadDialog", "Copy")
+            enabled: !!pane.enqueueClipboardCopy && pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
+            onTriggered: clipboardUpload.captureCopy(entryMenu.copyPaths)
+        }
+        AppMenuItem {
             text: qsTranslate("SftpClipboardUploadDialog", "Cut")
             enabled: pane.canChangeFiles && entryMenu.sourceConnection === pane.connection
             onTriggered: clipboardUpload.captureCut(entryMenu.copyPaths)
@@ -750,6 +756,7 @@ Item {
             const submit = pane.enqueueExternalUpload;
             return submit(urls, target);
         }
+        enqueueCopy: pane.enqueueClipboardCopy
         onSessionChanged: pane.clipboardReadError = ""
         onDirectoryChanged: pane.clipboardReadError = ""
         onReadFailed: code => pane.clipboardReadError = clipboardUpload.messageForError(code)

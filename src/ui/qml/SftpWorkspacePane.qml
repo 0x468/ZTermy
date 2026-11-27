@@ -41,6 +41,10 @@ Rectangle {
         connectionError = controller.enqueueSftpDuplicate(endpoint, paths) ? "" : qsTranslate("ztermy::AppController", "The SFTP transfer could not be queued.");
     }
 
+    function queueClipboardCopy(source, target, from, to, paths) {
+        return source === target && from === to ? controller.enqueueSftpDuplicate(source, paths) : controller.enqueueSftpWorkspaceBatch(source, target, from, to, paths);
+    }
+
     function beginFileDrag(page, paths) {
         fileDrag = {
             page,
@@ -289,6 +293,7 @@ Rectangle {
                 canUpload: endpoint.localReady && page.otherPage?.connection?.status === "Ready"
                 canCopyLocally: endpoint.localReady && (page.otherPage?.localReady ?? false) && endpoint.localBrowser.path !== page.otherPage.localBrowser.path
                 canDuplicate: endpoint.localReady
+                enqueueClipboardCopy: (source, from, directory, paths) => page.visible && page.side.workspace.queueClipboardCopy(source, endpoint.localBrowser, from, directory, paths)
                 onUploadRequested: paths => page.queueSelection(paths)
                 onCopyRequested: paths => page.queueSelection(paths)
                 onDuplicateRequested: paths => page.side.workspace.queueDuplicate(endpoint.localBrowser, paths)
@@ -312,6 +317,7 @@ Rectangle {
                 workspacePage: page
                 focusRestoreItem: endpoint.focusItem
                 enqueueExternalUpload: (urls, directory) => page.visible && page.side.workspace.queueExternalUpload(endpoint.connection, directory, urls)
+                enqueueClipboardCopy: (source, from, directory, paths) => page.visible && page.side.workspace.queueClipboardCopy(source, endpoint.connection, from, directory, paths)
                 canDownload: page.otherPage?.localReady ?? false
                 canCopyToOtherPane: page.otherPage?.connection?.status === "Ready"
                 onDownloadRequested: paths => page.queueSelection(paths)

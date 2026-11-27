@@ -211,6 +211,8 @@ async def run(
         assert not (cut_root / "cut-éxample.txt").exists()
         print("Verified same-endpoint cut moved only reported roots without overwriting a conflict.")
         assert (project.parent / "readme.txt").read_bytes() == b"source fixture"
+        assert (cut_destination / "readme.txt").read_bytes() == b"source fixture"
+        print("Verified cross-directory copy in one pane preserved its original.")
         assert (project.parent / "readme (copy).txt").read_bytes() == b"existing sibling"
         assert (project.parent / "readme (copy 2).txt").read_bytes() == b"source fixture"
         assert (project.parent / "项目 (copy)" / "数据.bin").read_bytes() == payload

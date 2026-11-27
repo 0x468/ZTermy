@@ -49,6 +49,12 @@ Item {
         readonly property bool sourceAvailable: actions.available && actions.fileBrowser.isCurrentDownloadOrigin(origin)
 
         AppMenuItem {
+            text: qsTranslate("SftpClipboardUploadDialog", "Copy")
+            enabled: menu.sourceAvailable
+            onTriggered: actions.fileBrowser.copyFileEntries(menu.downloadPaths)
+        }
+
+        AppMenuItem {
             text: qsTranslate("SftpClipboardUploadDialog", "Cut")
             enabled: menu.sourceAvailable
             onTriggered: actions.fileBrowser.cutFileEntries(menu.downloadPaths)

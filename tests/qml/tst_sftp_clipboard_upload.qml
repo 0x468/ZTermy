@@ -36,6 +36,7 @@ TestCase {
         property string result: "native"
         property string requestedTarget: ""
         property var capturedPaths: []
+        property var copySnapshot: ({})
         signal cutFinished(var owner, string source, string target, bool complete)
 
         function captureCut(owner, directory, paths) {
@@ -45,6 +46,13 @@ TestCase {
         function pasteCut(owner, target) {
             requestedTarget = target;
             return result;
+        }
+        function captureCopy(owner, source, directory, paths) {
+            copySnapshot = { owner, directory, paths };
+            return true;
+        }
+        function copySelection() {
+            return copySnapshot;
         }
     }
     MouseArea {
@@ -92,6 +100,7 @@ TestCase {
         cut.result = "native";
         cut.requestedTarget = "";
         cut.capturedPaths = [];
+        cut.copySnapshot = ({});
     }
 
     function snapshot() {
@@ -218,5 +227,28 @@ TestCase {
         dialog.directory = "/new";
         cut.cutFinished(original, "/test", "/new", true);
         compare(directoryMoves.count, 2);
+    }
+
+    function test_copyPreservesCapturedOwnerAndDirectories() {
+        dialog.captureCopy(["/test/file.txt"]);
+        dialog.session = replacement;
+        dialog.directory = "/receiving";
+        cut.result = "copy";
+        const calls = [];
+        dialog.enqueueCopy = (owner, from, target, paths) => {
+            calls.push({ owner, from, target, paths });
+            return true;
+        };
+        try {
+            verify(dialog.requestPaste("/receiving", ""));
+            compare(calls.length, 1);
+            compare(calls[0].owner, original);
+            compare(calls[0].from, "/test");
+            compare(calls[0].target, "/receiving");
+            compare(calls[0].paths, ["/test/file.txt"]);
+            compare(clipboard.reads, 0);
+        } finally {
+            dialog.enqueueCopy = null;
+        }
     }
 }

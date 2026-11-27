@@ -48,6 +48,10 @@ Item {
         clipboardUpload.captureCut(paths);
     }
 
+    function copyFileEntries(paths) {
+        clipboardUpload.captureCopy(paths);
+    }
+
     function uploadDirectoryAt(point) {
         if (!fileList.contains(point))
             return "";
@@ -1108,6 +1112,7 @@ Item {
             objectName: "sftpSidebarFileClipboard"
         }
         enqueueUpload: (owner, target, urls) => browser.controller.enqueueSftpUploadDrop(owner, target, urls)
+        enqueueCopy: (owner, from, target, paths) => owner === session && from === target ? browser.controller.enqueueSftpDuplicate(owner, paths) : browser.controller.enqueueSftpWorkspaceBatch(owner, session, from, target, paths)
         onSessionChanged: browser.clipboardReadError = ""
         onReadFailed: code => browser.clipboardReadError = clipboardUpload.messageForError(code)
         onDirectoryMoved: browser.controller.refreshSftpDirectory()

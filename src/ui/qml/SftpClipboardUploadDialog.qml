@@ -22,11 +22,12 @@ Dialog {
     property var pendingRead: null
     readonly property bool originAvailable: ready && !!ownerSession && ownerSession === session && ownerDirectory === directory
     required property var enqueueUpload
+    property var enqueueCopy: null
     signal readFailed(string errorCode)
     signal directoryMoved
 
     function acceptsShortcut(event) {
-        return ready && event.modifiers === Qt.ControlModifier && (event.key === Qt.Key_V || (cutSession && event.key === Qt.Key_X));
+        return ready && event.modifiers === Qt.ControlModifier && (event.key === Qt.Key_V || (cutSession && event.key === Qt.Key_X) || (enqueueCopy && event.key === Qt.Key_C));
     }
 
     function handleShortcut(event, model, currentIndex, label) {
@@ -39,7 +40,11 @@ Dialog {
             requestPaste(targetForSelection(model, currentIndex), label);
         } else {
             const entry = model?.entry(currentIndex);
-            captureCut(model?.selectedCount > 0 ? model.selectedPaths() : entry?.name !== ".." && entry?.remotePath ? [entry.remotePath] : []);
+            const paths = model?.selectedCount > 0 ? model.selectedPaths() : entry?.name !== ".." && entry?.remotePath ? [entry.remotePath] : [];
+            if (event.key === Qt.Key_C)
+                captureCopy(paths);
+            else
+                captureCut(paths);
         }
     }
 
@@ -49,6 +54,12 @@ Dialog {
         readFailed(internalClipboard.captureCut(cutSession, directory, paths) ? "" : "cut-rejected");
     }
 
+    function captureCopy(paths) {
+        if (!ready || !session || !paths.length)
+            return;
+        readFailed(internalClipboard.captureCopy(session, cutSession, directory, paths) ? "" : "copy-rejected");
+    }
+
     function requestPaste(target, label) {
         if (!ready || !target || visible)
             return false;
@@ -56,6 +67,12 @@ Dialog {
         if (result === "native") {
             readFailed("");
             return requestUpload(target, label);
+        }
+        if (result === "copy") {
+            const selection = internalClipboard.copySelection();
+            const queued = selection.owner && enqueueCopy && enqueueCopy(selection.owner, selection.directory, target, selection.paths);
+            readFailed(queued ? "" : "copy-rejected");
+            return !!queued;
         }
         readFailed(result);
         return !result;
@@ -69,8 +86,10 @@ Dialog {
     function messageForError(code) {
         if (!code)
             return "";
+        if (code === "copy-rejected")
+            return qsTr("Could not queue the file copy.");
         if (code === "cut-expired")
-            return qsTr("The connection that supplied these files has closed.");
+            return qsTr("The source of these clipboard files is no longer available.");
         if (code === "cut-endpoint")
             return qsTr("Paste cut files within the same connection.");
         if (code === "cut-pending")

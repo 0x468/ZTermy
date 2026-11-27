@@ -1,6 +1,8 @@
 #include "SftpInternalClipboard.h"
 
 #include "application/sftp/SftpSession.h"
+#include "application/workbench/LocalFileBrowserController.h"
+#include "domain/sftp/TransferBatch.h"
 #include "platform/windows/WindowsFileClipboard.h"
 
 namespace ztermy::ui
@@ -21,22 +23,61 @@ SftpInternalClipboard::SftpInternalClipboard(QObject *parent) : QObject(parent) 
 
 bool SftpInternalClipboard::captureCut(QObject *session, const QString &directory, const QStringList &paths)
 {
+    return capture(session, session, directory, paths, sftp::FileClipboardOperation::Cut);
+}
+
+bool SftpInternalClipboard::captureCopy(QObject *owner, QObject *session, const QString &directory,
+                                        const QStringList &paths)
+{
+    return capture(owner, session, directory, paths, sftp::FileClipboardOperation::Copy);
+}
+
+bool SftpInternalClipboard::capture(QObject *owner, QObject *session, const QString &directory,
+                                    const QStringList &paths, sftp::FileClipboardOperation operation)
+{
     auto *source = qobject_cast<sftp::SftpSession *>(session);
-    if (!source || !source->running()
+    const auto *local = session == nullptr && operation == sftp::FileClipboardOperation::Copy
+                            ? qobject_cast<workbench::LocalFileBrowserController *>(owner)
+                            : nullptr;
+    if (!owner
+        || (local ? local->path() != directory || local->busy() || !local->error().isEmpty()
+                  : !source || !source->running())
+        || paths.size() > static_cast<qsizetype>(sftp::maximumTransferSourceRoots)
         || !m_clipboard.capture({.sourceInstance = "active-session",
                                  .directory = directory.toStdString(),
                                  .paths = nativePaths(paths),
-                                 .operation = sftp::FileClipboardOperation::Cut}))
+                                 .operation = operation}))
         return false;
 
     disconnect(m_sourceStopped);
     m_source = source;
+    m_sourceOwner = owner;
+    m_sourceIsLocal = local != nullptr;
     m_systemSequence = platform::windowsClipboardSequence();
-    m_sourceStopped = connect(source, &sftp::SftpSession::runningChanged, this, [this](bool running) {
-        if (!running)
-            m_source.clear();
-    });
+    if (source)
+        m_sourceStopped = connect(source, &sftp::SftpSession::runningChanged, this, [this](bool running) {
+            if (!running)
+                m_source.clear();
+        });
     return true;
+}
+
+bool SftpInternalClipboard::sourceAvailable() const
+{
+    return m_sourceOwner && (m_sourceIsLocal || (m_source && m_source->running()));
+}
+
+QVariantMap SftpInternalClipboard::copySelection() const
+{
+    const auto selection = m_clipboard.snapshot();
+    if (!selection || selection->selection.operation != sftp::FileClipboardOperation::Copy || !sourceAvailable())
+        return {};
+    QStringList paths;
+    for (const auto &path : selection->selection.paths)
+        paths.push_back(QString::fromStdString(path));
+    return {{QStringLiteral("owner"), QVariant::fromValue(m_sourceOwner.data())},
+            {QStringLiteral("directory"), QString::fromStdString(selection->selection.directory)},
+            {QStringLiteral("paths"), paths}};
 }
 
 QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target)
@@ -44,8 +85,10 @@ QString SftpInternalClipboard::pasteCut(QObject *session, const QString &target)
     const auto selection = m_clipboard.snapshot();
     if (!selection || m_systemSequence != platform::windowsClipboardSequence())
         return QStringLiteral("native");
-    if (!m_source || !m_source->running())
+    if (!sourceAvailable())
         return QStringLiteral("cut-expired");
+    if (selection->selection.operation == sftp::FileClipboardOperation::Copy)
+        return QStringLiteral("copy");
     if (m_source.data() != session)
         return QStringLiteral("cut-endpoint");
     if (m_move)

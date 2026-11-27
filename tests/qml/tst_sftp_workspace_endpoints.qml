@@ -160,6 +160,24 @@ TestCase {
         controller: backend
     }
 
+    QtObject {
+        id: internalFileClipboard
+
+        property var copied: ({})
+        signal cutFinished(var owner, string source, string target, bool complete)
+
+        function captureCopy(owner, session, directory, paths) {
+            copied = { owner, session, directory, paths };
+            return true;
+        }
+        function pasteCut(owner, target) {
+            return copied.owner ? "copy" : "native";
+        }
+        function copySelection() {
+            return copied;
+        }
+    }
+
     function choose(picker, index) {
         picker.currentIndex = index;
         picker.activated(index);
@@ -294,6 +312,49 @@ TestCase {
         leftLocal.entries = [];
         rightLocal.entries = [];
         choose(right, 0);
+    }
+
+    function test_fileClipboardCopiesBetweenLocalPanesWithListFocus() {
+        failOnWarning(/TypeError|ReferenceError|Binding loop|Unable to assign/);
+        const right = findChild(workspace, "sftpSavedHostPicker");
+        choose(right, right.indexOfValue("@local"));
+        const leftFiles = findChild(workspace, "sftpWorkspaceLeftLocalFiles");
+        const rightFiles = findChild(workspace, "sftpWorkspaceRightLocalFiles");
+        const leftClipboard = findChild(leftFiles, "sftpWorkspaceLocalClipboard");
+        const rightClipboard = findChild(rightFiles, "sftpWorkspaceLocalClipboard");
+        leftClipboard.internalClipboard = internalFileClipboard;
+        rightClipboard.internalClipboard = internalFileClipboard;
+        internalFileClipboard.copied = ({});
+        leftLocal.entries = [{ name: "file.txt", path: "C:/left/file.txt", directory: false, size: 4 }];
+        rightLocal.entries = [{ name: "folder", path: "C:/right/folder", directory: true, size: 0 }];
+        const leftList = findChild(leftFiles, "localFileList");
+        const rightList = findChild(rightFiles, "localFileList");
+        try {
+            tryVerify(() => !!leftList.itemAtIndex(0) && !!rightList.itemAtIndex(0));
+            const leftInput = findChild(leftFiles, "sftpWorkspaceLocalPath");
+            leftInput.forceActiveFocus();
+            tryCompare(leftInput, "activeFocus", true);
+            keyClick(Qt.Key_C, Qt.ControlModifier);
+            verify(!internalFileClipboard.copied.owner);
+            mouseClick(leftList.itemAtIndex(0), 28, 24);
+            keyClick(Qt.Key_C, Qt.ControlModifier);
+            compare(internalFileClipboard.copied.owner, leftLocal);
+            compare(internalFileClipboard.copied.session, null);
+            compare(internalFileClipboard.copied.paths, ["C:/left/file.txt"]);
+            mouseClick(rightList.itemAtIndex(0), 28, 24);
+            keyClick(Qt.Key_V, Qt.ControlModifier);
+            compare(backend.lastBatch.source, leftLocal);
+            compare(backend.lastBatch.target, rightLocal);
+            compare(backend.lastBatch.destination, "C:/right/folder");
+            compare(backend.lastBatch.paths, ["C:/left/file.txt"]);
+        } finally {
+            leftClipboard.internalClipboard = SftpInternalClipboard;
+            rightClipboard.internalClipboard = SftpInternalClipboard;
+            internalFileClipboard.copied = ({});
+            leftLocal.entries = [];
+            rightLocal.entries = [];
+            choose(right, 0);
+        }
     }
 
     function test_rightLocalOwnsPathAndTransferDirection() {

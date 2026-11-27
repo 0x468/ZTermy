@@ -8014,6 +8014,14 @@
 <context>
     <name>SftpClipboardUploadDialog</name>
     <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Could not queue the file copy.</source>
+        <translation>无法将文件复制加入队列。</translation>
+    </message>
+    <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1020"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1097"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="526"/>
@@ -8026,8 +8034,8 @@
         <translation>剪切</translation>
     </message>
     <message>
-        <source>The connection that supplied these files has closed.</source>
-        <translation>剪切这些文件的连接已关闭。</translation>
+        <source>The source of these clipboard files is no longer available.</source>
+        <translation>剪贴板中文件的来源已不可用。</translation>
     </message>
     <message>
         <source>Paste cut files within the same connection.</source>
