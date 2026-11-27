@@ -1134,6 +1134,7 @@ Item {
         id: entryActions
         anchors.fill: parent
         fileBrowser: browser
+        onUploadRequested: (folder, destination) => pickers.pickUpload(folder, destination)
     }
 
     SftpRemoteDeletionDialog {

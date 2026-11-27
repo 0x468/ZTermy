@@ -9,6 +9,7 @@ Item {
     readonly property var session: fileBrowser.controller.activeSftpPreviewSession
     readonly property bool available: fileBrowser.visible && fileBrowser.controller.activeSftpState === "ready"
     property bool moveRejected: false
+    signal uploadRequested(bool folder, string destination)
 
     onAvailableChanged: {
         if (!available) {
@@ -54,6 +55,23 @@ Item {
         property var origin: null
         property string sourceDirectory: ""
         readonly property bool sourceAvailable: actions.available && actions.fileBrowser.isCurrentDownloadOrigin(origin)
+        readonly property bool canUploadHere: sourceAvailable && !!origin?.session && sourceDirectory === actions.fileBrowser.directoryPath
+
+        AppMenuItem {
+            objectName: "sftpSidebarUploadFilesHere"
+            text: qsTranslate("SftpBrowser", "Upload files")
+            visible: menu.fileIsDirectory
+            enabled: menu.canUploadHere
+            onTriggered: actions.uploadRequested(false, menu.filePath)
+        }
+
+        AppMenuItem {
+            objectName: "sftpSidebarUploadFolderHere"
+            text: qsTranslate("SftpBrowser", "Upload folder")
+            visible: menu.fileIsDirectory
+            enabled: menu.canUploadHere
+            onTriggered: actions.uploadRequested(true, menu.filePath)
+        }
 
         AppMenuItem {
             text: qsTranslate("SftpClipboardUploadDialog", "Copy")

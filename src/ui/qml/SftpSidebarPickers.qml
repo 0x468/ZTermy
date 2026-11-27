@@ -10,8 +10,8 @@ Item {
     property alias downloadFile: downloadDialog
     property alias downloadBatch: downloadBatchDialog
 
-    function pickUpload(folder) {
-        nativeUpload.pick(folder, "");
+    function pickUpload(folder, destination) {
+        nativeUpload.pick(folder, destination);
     }
 
     function clearDownload() {

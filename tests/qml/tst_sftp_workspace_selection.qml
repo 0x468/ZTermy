@@ -787,6 +787,9 @@ TestCase {
         sidebar.visible = true;
         sidebarBackend.activeSftpPreviewSession = mockConnection;
         const picker = findChild(sidebar, "sftpSidebarNativeUpload");
+        const list = findChild(sidebar, "sftpFileList");
+        const menu = findChild(sidebar, "sftpSidebarEntryMenu");
+        const uploadHere = findChild(sidebar, "sftpSidebarUploadFolderHere");
         verify(picker);
         const paths = ["file:///C:/fixture/folder"];
         try {
@@ -797,6 +800,21 @@ TestCase {
             compare(sidebarBackend.lastUpload.session, mockConnection);
             compare(sidebarBackend.lastUpload.directory, "/fixture");
             compare(sidebarBackend.lastUpload.urls, paths);
+
+            const folderRow = Array.from({ length: files.count }, (_, index) => index).find(index => files.entry(index).remotePath === "/fixture/b");
+            verify(folderRow !== undefined);
+            tryVerify(() => !!list.itemAtIndex(folderRow));
+            mouseClick(list.itemAtIndex(folderRow), 90, 15, Qt.RightButton);
+            tryCompare(menu, "opened", true);
+            verify(uploadHere.visible && uploadHere.enabled);
+            verify(picker.capture(menu.filePath));
+            sidebarBackend.activeSftpPath = "/another-directory";
+            verify(!uploadHere.enabled);
+            sidebarBackend.activeSftpPath = "/fixture";
+            menu.close();
+            tryCompare(menu, "visible", false);
+            verify(picker.submit(paths));
+            compare(sidebarBackend.lastUpload.directory, "/fixture/b");
 
             sidebarBackend.lastUpload = null;
             verify(picker.capture(""));
@@ -810,6 +828,8 @@ TestCase {
             verify(!picker.submit(paths));
             compare(sidebarBackend.lastUpload, null);
         } finally {
+            menu.close();
+            tryCompare(menu, "visible", false);
             picker.clear();
             sidebarBackend.activeSftpPath = "/fixture";
             sidebarBackend.activeSftpPreviewSession = null;

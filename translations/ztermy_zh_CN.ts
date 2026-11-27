@@ -7453,7 +7453,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="414"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="167"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="185"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="859"/>
         <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="130"/>
         <source>Extract archive</source>
@@ -7500,7 +7500,7 @@
         <translation>归档</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="160"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="178"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="852"/>
         <location filename="../src/ui/qml/SftpArchiveDialog.qml" line="130"/>
         <source>Create archive</source>
@@ -7670,7 +7670,7 @@
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="322"/>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="397"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="257"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="72"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="90"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="766"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemoteViewMenu.qml" line="47"/>
         <source>Copy path</source>
@@ -7775,6 +7775,7 @@
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1012"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1092"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="62"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="736"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemoteViewMenu.qml" line="23"/>
         <location filename="../src/ui/qml/SftpLocalUploadPicker.qml" line="56"/>
@@ -7891,7 +7892,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="749"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="78"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="96"/>
         <source>Download</source>
         <translation>下载</translation>
     </message>
@@ -7910,7 +7911,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="777"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="174"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="192"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="866"/>
         <location filename="../src/ui/qml/SftpRemoteDeletionDialog.qml" line="16"/>
         <source>Delete</source>
@@ -8015,6 +8016,7 @@
     <message>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1017"/>
         <location filename="../src/ui/qml/SftpBrowser.qml" line="1096"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="70"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="742"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemoteViewMenu.qml" line="28"/>
         <location filename="../src/ui/qml/SftpLocalUploadPicker.qml" line="65"/>
@@ -8115,7 +8117,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="386"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="59"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="77"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="755"/>
         <location filename="../src/ui/qml/SftpClipboardUploadDialog.qml" line="259"/>
         <source>Copy</source>
@@ -8138,7 +8140,7 @@
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="391"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="65"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="83"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="760"/>
         <source>Cut</source>
         <translation>剪切</translation>
@@ -8304,7 +8306,7 @@
     <name>SftpPermissionsDialog</name>
     <message>
         <location filename="../src/ui/qml/SftpPermissionsDialog.qml" line="64"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="126"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="144"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="822"/>
         <source>Permissions</source>
         <translation>权限</translation>
@@ -8381,62 +8383,62 @@
     <name>SftpSidebarEntryActions</name>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="397"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="72"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="90"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="766"/>
         <source>Copy paths</source>
         <translation>复制路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="89"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="107"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="808"/>
         <source>Packed download</source>
         <translation>打包下载</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="111"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="129"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="782"/>
         <source>Open in default app</source>
         <translation>用默认应用打开</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="119"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="137"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="789"/>
         <source>Open with…</source>
         <translation>打开方式…</translation>
     </message>
     <message>
         <location filename="../src/ui/qml/LocalFilesPane.qml" line="408"/>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="151"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="169"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="846"/>
         <source>Create a copy</source>
         <translation>创建副本</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="144"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="162"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="839"/>
         <source>Move to parent folder</source>
         <translation>移到上一级</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="133"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="151"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="828"/>
         <source>Move to folder…</source>
         <translation>移到指定目录…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="187"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="205"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="879"/>
         <source>Absolute remote folder path</source>
         <translation>远端目录的绝对路径</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="188"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="206"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="880"/>
         <source>Move</source>
         <translation>移动</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="198"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="216"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="889"/>
         <source>The move could not be queued. Check the destination folder.</source>
         <translation>未能提交移动，请检查目标目录。</translation>
@@ -8445,7 +8447,7 @@
 <context>
     <name>SftpTextEditDialog</name>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="103"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="121"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="776"/>
         <location filename="../src/ui/qml/SftpTextEditDialog.qml" line="136"/>
         <source>Edit remote text</source>
@@ -8521,7 +8523,7 @@
         <translation>无法将此文件预览为 UTF-8 文本。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="96"/>
+        <location filename="../src/ui/qml/SftpSidebarEntryActions.qml" line="114"/>
         <location filename="../src/ui/qml/SftpWorkspaceRemotePane.qml" line="771"/>
         <source>Preview text</source>
         <translation>预览文本</translation>
