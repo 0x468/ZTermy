@@ -13,6 +13,7 @@ private slots:
     void disablesResizeAreasWhenMaximized();
     void immersiveStripPreservesDragResizeAndTerminalInput();
     void constrainsMaximizedClientToWorkArea();
+    void restoringToAdjacentMonitorKeepsTheClientWidth();
     void scalesMinimumTrackSizeForDpi();
     void tracksClientAreaAnimationPreference();
     void tracksHighContrastPreference();
@@ -144,6 +145,22 @@ void WindowHitTestTests::constrainsMaximizedClientToWorkArea()
     QCOMPARE(constrainMaximizedClientRect(workArea, workArea).y, workArea.y);
     QCOMPARE(constrainMaximizedClientRect(workArea, workArea).width, workArea.width);
     QCOMPARE(constrainMaximizedClientRect(workArea, workArea).height, workArea.height);
+}
+
+void WindowHitTestTests::restoringToAdjacentMonitorKeepsTheClientWidth()
+{
+    using ztermy::windowing::Rect;
+    constexpr Rect previousWorkArea{.x = -2560, .y = 0, .width = 2560, .height = 1396};
+    constexpr Rect targetWorkArea{.x = 0, .y = 0, .width = 2560, .height = 1392};
+    constexpr Rect proposed{.x = -8, .y = -8, .width = 2576, .height = 1408};
+
+    // The restore rectangle overlaps the previous screen only by its resize border.
+    QCOMPARE(constrainMaximizedClientRect(proposed, previousWorkArea).width, 8);
+    const auto restored = constrainMaximizedClientRect(proposed, targetWorkArea);
+    QCOMPARE(restored.x, targetWorkArea.x);
+    QCOMPARE(restored.y, targetWorkArea.y);
+    QCOMPARE(restored.width, targetWorkArea.width);
+    QCOMPARE(restored.height, targetWorkArea.height);
 }
 
 void WindowHitTestTests::scalesMinimumTrackSizeForDpi()

@@ -519,11 +519,12 @@ bool NativeWindow::nativeEvent(const QByteArray &eventType, void *message, qintp
                     reinterpret_cast<NCCALCSIZE_PARAMS *>(nativeMessage->lParam); // NOLINT(performance-no-int-to-ptr)
                 if (parameters != nullptr && IsZoomed(windowHandle) != FALSE)
                 {
-                    const HMONITOR monitor = MonitorFromWindow(windowHandle, MONITOR_DEFAULTTONEAREST);
+                    // The HWND can still refer to the previous monitor during restoration.
+                    const RECT proposed = parameters->rgrc[0];
+                    const HMONITOR monitor = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
                     MONITORINFO monitorInfo{.cbSize = sizeof(MONITORINFO)};
                     if (GetMonitorInfoW(monitor, &monitorInfo) != FALSE)
                     {
-                        const RECT proposed = parameters->rgrc[0];
                         const RECT workArea = monitorInfo.rcWork;
                         const windowing::Rect constrained =
                             windowing::constrainMaximizedClientRect({.x = proposed.left,

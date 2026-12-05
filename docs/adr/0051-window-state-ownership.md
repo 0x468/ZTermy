@@ -52,6 +52,13 @@ exemption.
   fails builds that bypass it.
 - Native paths (`WM_SYSCOMMAND` from the non-client maximize button, taskbar
   and `Win+Down` minimize) remain native and already preserve the flag.
+- For the main window's maximized `WM_NCCALCSIZE`, select the display from the
+  proposed screen rectangle before intersecting it with the work area. The HWND
+  may still refer to another display during taskbar restore. In a reproduced
+  case, the wrong work area clipped a 2576-pixel proposal to its 8-pixel resize
+  border. Win32 stayed at 8 pixels while Qt reported 2560 and emitted frame
+  submissions, so a repaint could not fix it. Diagnose geometry and frame
+  presentation separately; sample native and Qt geometry at the same time.
 - The pure rules and the `QWindow` behaviour are unit tested on the offscreen
   platform; the Windows placement flag is checked by
   `ztermy_window_runtime_smoke` for the main window and by
