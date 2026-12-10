@@ -1,10 +1,10 @@
 # ztermy
 
-一个面向 Windows 11 的原生 Rust 桌面终端项目。当前处于工程起步阶段。运行程序可以查看开发版本和构建信息。首个终端工作流将在产品定义阶段确定。
+Windows 11 x64 原生 SSH 终端。可用密码或私钥打开会话，在标签页中操作 Shell，用同一连接浏览、上传和下载文件。
 
 ## 在 Windows 上运行
 
-准备 x64 MSVC 工具链、Windows SDK、rustup 和 PowerShell 7。Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载提供本机编译工具。rustup 会根据仓库中的 `rust-toolchain.toml` 选择 Rust、rustfmt 和 Clippy 版本。[微软的环境说明](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup)
+准备 x64 MSVC 工具链、Windows SDK、CMake、rustup 和 PowerShell 7。Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载提供本机编译工具。rustup 根据仓库中的 `rust-toolchain.toml` 选择 Rust、rustfmt 和 Clippy。[微软的环境说明](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup)
 
 从包含 `Cargo.toml` 的项目根目录运行。
 
@@ -25,7 +25,18 @@ pwsh -NoProfile -File ./scripts/check.ps1
 pwsh -NoProfile -File ./scripts/check.ps1 -Native
 ```
 
-第一条与 Windows CI 使用同一入口，检查格式、Clippy、测试和 Release 构建。第二条需要已登录的 Windows 桌面，会将同一个 Release EXE 复制到临时空目录，验证窗口、版本、对话框和退出。脚本负责关闭自己启动的进程。
+第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面从临时目录启动 Release 程序，验证表单错误、标签页隔离及窗口退出。配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证和文件往返，追加 `-Native` 从实际窗口验证私钥登录及文件面板。
+
+## 常用操作
+
+| 操作 | 入口 |
+| --- | --- |
+| 新建、关闭标签页 | Ctrl+Shift+T、Ctrl+Shift+W |
+| 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
+| 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
+| 传输文件 | 连接后打开“远端文件”。点击目录浏览，点击文件选择下载位置，“上传”选择本地文件。 |
+
+主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
 
 ## 项目记录
 
@@ -34,3 +45,4 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 - [里程碑与验收条件](docs/ROADMAP.md)
 - [阶段验收记录](docs/PROGRESS.md)
 - [技术决策和依赖版本依据](docs/adr/0001-native-rust.md)
+- [SSH 会话、终端与传输约定](docs/adr/0002-ssh-workspace.md)

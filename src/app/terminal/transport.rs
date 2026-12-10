@@ -1,0 +1,62 @@
+use russh::{Channel, ChannelMsg, client};
+use tokio::{runtime::Handle, sync::mpsc};
+use ztermy::terminal::GridSize;
+
+pub(super) enum Command {
+    Input(Vec<u8>),
+    Resize(GridSize),
+}
+pub(super) enum Output {
+    Packet(ChannelMsg),
+    Closed(String),
+}
+
+pub(super) fn start(
+    channel: Channel<client::Msg>,
+    runtime: &Handle,
+) -> (mpsc::UnboundedSender<Command>, mpsc::Receiver<Output>) {
+    let (send, mut input) = mpsc::unbounded_channel();
+    let (output, receive) = mpsc::channel(16);
+    let (mut read, write) = channel.split();
+    runtime.spawn(async move {
+        let reader = async {
+            let mut reason = "连接已断开".to_owned();
+            while let Some(packet) = read.wait().await {
+                match packet {
+                    ChannelMsg::Data { .. } | ChannelMsg::ExtendedData { .. } => {
+                        if output.send(Output::Packet(packet)).await.is_err() {
+                            break;
+                        }
+                    }
+                    ChannelMsg::ExitStatus { exit_status } => {
+                        reason = format!("Shell 已退出 · {exit_status}")
+                    }
+                    ChannelMsg::ExitSignal { .. } => reason = "远端 Shell 被终止".to_owned(),
+                    ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+            reason
+        };
+        let writer = async {
+            while let Some(command) = input.recv().await {
+                let result = match command {
+                    Command::Input(bytes) => write.data_bytes(bytes).await,
+                    Command::Resize(size) => {
+                        write
+                            .window_change(size.cols.into(), size.rows.into(), 0, 0)
+                            .await
+                    }
+                };
+                if result.is_err() {
+                    return "无法写入远端终端".to_owned();
+                }
+            }
+            let _ = write.close().await;
+            "会话已关闭".to_owned()
+        };
+        let reason = tokio::select! { end = reader => end, end = writer => end };
+        let _ = output.send(Output::Closed(reason)).await;
+    });
+    (send, receive)
+}

@@ -1,7 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-// The official GPUI test macro expands to absolute paths under `::gpui`.
-#[cfg(test)]
+// GPUI's action and test macros resolve their generated paths under ::gpui.
 extern crate gpui_kit as gpui;
 
 mod app;

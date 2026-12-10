@@ -1,68 +1,81 @@
 use gpui_kit::{
-    AppContext, TestAppContext, VisualTestContext, base::Root, component::ActiveTheme, px, size,
-    test::TestWindowExt,
+    AppContext, TestAppContext, VisualTestContext,
+    base::Root,
+    px, size,
+    test::{TestQueryExt, TestWindowExt},
 };
+use tokio::{runtime::Runtime, sync::oneshot};
+use ztermy::ssh::HostQuestion;
 
-use super::About;
+use super::{Workspace, bind_keys, identity};
 
-fn about_window(cx: &mut TestAppContext, reduced: bool) -> &mut VisualTestContext {
+fn workspace<'a>(cx: &'a mut TestAppContext, runtime: &Runtime) -> &'a mut VisualTestContext {
     cx.update(|cx| {
         gpui_kit::init(cx);
-        cx.set_reduce_motion(reduced);
+        bind_keys(cx);
+        cx.set_reduce_motion(true);
     });
-    let (_, ui) =
-        cx.add_window_view(|window, cx| Root::new(cx.new(|_| About::default()), window, cx));
-    ui.simulate_resize(size(px(440.), px(280.)));
+    let (_, ui) = cx.add_window_view(|window, cx| {
+        let workspace = cx.new(|cx| Workspace::new(runtime.handle().clone(), window, cx));
+        Root::new(workspace, window, cx)
+    });
+    ui.simulate_resize(size(px(940.), px(640.)));
     ui.update(|window, cx| window.render_frame(cx));
     ui
 }
 
 #[gpui_kit::test]
-fn reduced_motion_keeps_the_keyboard_round_trip_immediate(cx: &mut TestAppContext) {
-    let ui = about_window(cx, true);
+fn a_new_tab_does_not_inherit_or_erase_the_previous_connection_error(cx: &mut TestAppContext) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let ui = workspace(cx, &rt);
     ui.update(|window, cx| {
-        window.press("tab", cx);
-        assert_eq!(window.find("build-info").focused(), Some(true));
-        window.press("enter", cx);
-        assert!(window.find("back").visible());
-        window.press("escape", cx);
-        assert!(window.try_find("back").is_none());
-        assert_eq!(window.find("build-info").focused(), Some(true));
+        window.click("connect", cx);
+        window.render_frame(cx);
+        let has_error = |window: &gpui_kit::Window| {
+            window
+                .elements()
+                .iter()
+                .any(|item| item.visible() && item.value() == Some("请输入主机地址"))
+        };
+        assert!(has_error(window));
+        window.click("new-tab", cx);
+        window.render_frame(cx);
+        assert!(!has_error(window));
+        window.click("close-tab", cx);
+        window.render_frame(cx);
+        assert!(has_error(window));
     });
 }
 
 #[gpui_kit::test]
-fn dialog_moves_on_entry_and_remains_mounted_through_exit(cx: &mut TestAppContext) {
-    let ui = about_window(cx, false);
-    let (start, duration) = ui.update(|window, cx| {
-        window.click("build-info", cx);
-        (
-            window.find("back").bounds().top(),
-            cx.theme().motion_tokens().duration_normal,
-        )
-    });
-    ui.background_executor.advance_clock(duration / 2);
-    let middle = ui.update(|window, cx| {
-        window.render_frame(cx);
-        window.find("back").bounds().top()
-    });
-    ui.background_executor.advance_clock(duration);
+fn closing_a_first_use_prompt_cannot_trust_the_host(cx: &mut TestAppContext) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let ui = workspace(cx, &rt);
+    let (answer, mut decision) = oneshot::channel();
     ui.update(|window, cx| {
-        window.render_frame(cx);
-        let end = window.find("back").bounds().top();
-        assert!(
-            start < middle && middle <= end,
-            "entry positions: {start:?}, {middle:?}, {end:?}"
+        identity::confirm(
+            HostQuestion {
+                host: "example.invalid:22".into(),
+                algorithm: "ssh-ed25519".into(),
+                fingerprint: "SHA256:example".into(),
+                decision: answer,
+            },
+            window,
+            cx,
         );
-        window.click("back", cx);
-        assert!(window.try_find("back").is_some());
-        // A click at the underlying trigger must not reopen the retiring dialog.
-        window.click("build-info", cx);
-    });
-    ui.background_executor
-        .advance_clock(duration + std::time::Duration::from_millis(16));
-    ui.update(|window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("back").is_none());
+        assert!(window.find("trust-host").visible());
+        window.press("escape", cx);
+        assert!(window.try_find("trust-host").is_none());
     });
+    assert!(matches!(
+        decision.try_recv(),
+        Ok(false) | Err(oneshot::error::TryRecvError::Closed)
+    ));
 }

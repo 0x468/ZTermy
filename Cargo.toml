@@ -8,7 +8,17 @@ rust-version = "1.100.1"
 publish = false
 
 [dependencies]
+alacritty_terminal = { version = "0.26.0", default-features = false }
+anyhow = "1"
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit.git", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f", default-features = false, features = ["gpui-pre", "component", "assets"] }
+hex = "0.4"
+russh = "0.66.1"
+russh-sftp = { version = "4.0.0", features = ["raw-string"] }
+sha2 = "0.11.3"
+tempfile = "3"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs", "macros"] }
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
 
 [dev-dependencies]
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit.git", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f", default-features = false, features = ["test-support"] }

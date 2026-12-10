@@ -1,139 +1,181 @@
+mod files;
+mod form;
+mod identity;
+mod pane;
+mod terminal;
+
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
-use gpui_kit::component::{
-    ActiveTheme, Disableable, WindowExt,
-    button::{Button, ButtonVariants},
-    dialog::DialogEntrance,
-    label::Label,
+use crate::NAME;
+use gpui_kit::{
+    component::{
+        ActiveTheme, IconName, Sizable,
+        button::{Button, ButtonVariants},
+        tab::{Tab, TabBar},
+    },
+    *,
 };
-use gpui_kit::*;
+use pane::{Pane, Renamed};
+use tokio::runtime::{Builder, Handle};
 
-use crate::{NAME, VERSION};
+actions!(workspace, [NewTab, CloseTab, NextTab, PreviousTab]);
 
-#[derive(Default)]
-struct About {
-    details_open: bool,
+struct Workspace {
+    tabs: Vec<Entity<Pane>>,
+    active: usize,
+    runtime: Handle,
 }
 
-struct BuildInfo;
-
-impl Render for BuildInfo {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(Label::new(format!(
-                "目标平台  {} / {}",
-                std::env::consts::OS,
-                std::env::consts::ARCH
-            )))
-            .child(Label::new("界面框架  GPUI + GPUI Kit"))
+impl Workspace {
+    fn new(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut workspace = Self {
+            tabs: vec![],
+            active: 0,
+            runtime,
+        };
+        workspace.add(window, cx);
+        workspace
     }
-}
 
-impl About {
-    fn show_build_info(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.details_open {
+    fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = cx.new(|cx| Pane::new(self.runtime.clone(), window, cx));
+        cx.subscribe(&pane, |_, _, _: &Renamed, cx| cx.notify())
+            .detach();
+        self.tabs.push(pane);
+        self.select(self.tabs.len() - 1, window, cx);
+    }
+
+    fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active != index
+            && let Some(previous) = self.tabs.get(self.active)
+        {
+            previous.update(cx, |pane, cx| pane.select(false, window, cx));
+        }
+        self.active = index;
+        self.tabs[index].update(cx, |pane, cx| pane.select(true, window, cx));
+        cx.notify();
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.len() == 1 {
+            window.remove_window();
             return;
         }
-        let details = cx.new(|_| BuildInfo);
-        self.details_open = true;
-        cx.notify();
-        // The dialog owns the view until Kit unmounts its final exit frame.
-        cx.observe_release(&details, |this, _, cx| {
-            this.details_open = false;
-            cx.notify();
-        })
-        .detach();
-        window.open_dialog(cx, move |dialog, _, _| {
-            dialog
-                .title("构建信息")
-                .w(px(320.))
-                .entrance(DialogEntrance::FadeSlide)
-                .close_button(false)
-                .child(details.clone())
-                .footer(
-                    Button::new("back")
-                        .primary()
-                        .label("返回")
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                )
-        });
+        self.tabs.remove(self.active);
+        self.select(self.active.min(self.tabs.len() - 1), window, cx);
     }
 }
 
-impl Render for About {
+impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = cx.theme().typography_tokens().xl;
+        let mut tabs = TabBar::new("sessions")
+            .underline()
+            .small()
+            .selected_index(self.active)
+            .on_click(cx.listener(|this, i: &usize, window, cx| this.select(*i, window, cx)));
+        for pane in &self.tabs {
+            tabs = tabs.child(Tab::new().label(pane.read(cx).title()));
+        }
         div()
             .size_full()
             .flex()
             .flex_col()
-            .justify_between()
-            .p_6()
+            .key_context("Workspace")
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        Label::new(NAME)
-                            .text_size(heading.size)
-                            .line_height(heading.line_height)
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        Label::new(format!("版本 {VERSION}"))
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-            )
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                this.select((this.active + 1) % this.tabs.len(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+                this.select(
+                    (this.active + this.tabs.len() - 1) % this.tabs.len(),
+                    window,
+                    cx,
+                )
+            }))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .h(px(42.))
+                    .gap_1()
+                    .px_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(div().flex_1().min_w_0().child(tabs))
                     .child(
-                        Button::new("build-info")
+                        Button::new("new-tab")
                             .ghost()
-                            .label("构建信息")
-                            .disabled(self.details_open)
-                            .on_click(cx.listener(Self::show_build_info)),
+                            .small()
+                            .icon(IconName::Plus)
+                            .accessibility_label("新建标签页")
+                            .tooltip("新建标签页 · Ctrl+Shift+T")
+                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     )
                     .child(
-                        Button::new("close-window")
-                            .label("关闭窗口")
-                            .disabled(self.details_open)
-                            .on_click(|_, window, _| window.remove_window()),
+                        Button::new("close-tab")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Close)
+                            .accessibility_label("关闭标签页")
+                            .tooltip("关闭标签页 · Ctrl+Shift+W")
+                            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
                     ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.tabs[self.active].clone()),
             )
     }
 }
 
+fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
+        KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
+    ]);
+}
+
 pub fn run() -> ExitCode {
+    let runtime = match Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Could not start session runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let handle = runtime.handle().clone();
     let status = Rc::new(Cell::new(ExitCode::SUCCESS));
     let window_status = Rc::clone(&status);
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            bind_keys(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
                 }
             })
             .detach();
-
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(440.), px(280.)), cx)),
-                window_min_size: Some(size(px(360.), px(260.))),
+                window_bounds: Some(WindowBounds::centered(None, size(px(940.), px(640.)), cx)),
+                window_min_size: Some(size(px(455.), px(420.))),
                 ..Default::default()
             };
-            let opening = gpui_kit::open_window(options, cx, |window, cx| {
+            let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title(NAME);
-                cx.new(|_| About::default())
+                cx.new(|cx| Workspace::new(handle, window, cx))
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = opening.await {

@@ -6,6 +6,7 @@
 *.p12
 /.env
 /.env.local
+/.local/
 /.claude/
 /.codegraph/
 /.playwright-mcp/

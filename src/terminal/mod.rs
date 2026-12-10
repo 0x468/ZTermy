@@ -1,0 +1,186 @@
+pub mod palette;
+
+use std::{cell::RefCell, rc::Rc};
+
+use alacritty_terminal::{
+    Term,
+    event::{Event, EventListener, WindowSize},
+    grid::Dimensions,
+    term::{Config, Osc52, TermMode, cell::Flags},
+    vte::ansi::Processor,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GridSize {
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl GridSize {
+    pub fn new(cols: u16, rows: u16) -> Self {
+        Self {
+            cols: cols.max(2),
+            rows: rows.max(1),
+        }
+    }
+}
+
+impl Dimensions for GridSize {
+    fn columns(&self) -> usize {
+        self.cols.into()
+    }
+    fn screen_lines(&self) -> usize {
+        self.rows.into()
+    }
+    fn total_lines(&self) -> usize {
+        self.screen_lines()
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Replies(Rc<RefCell<Vec<Event>>>);
+
+impl EventListener for Replies {
+    fn send_event(&self, event: Event) {
+        if matches!(
+            event,
+            Event::PtyWrite(_) | Event::TextAreaSizeRequest(_) | Event::ColorRequest(_, _)
+        ) {
+            self.0.borrow_mut().push(event);
+        }
+    }
+}
+
+pub struct Screen {
+    pub term: Term<Replies>,
+    parser: Processor,
+    replies: Replies,
+    size: WindowSize,
+}
+
+impl Screen {
+    pub fn new(grid: GridSize) -> Self {
+        let config = Config {
+            osc52: Osc52::Disabled,
+            ..Config::default()
+        };
+        let replies = Replies::default();
+        Self {
+            term: Term::new(config, &grid, replies.clone()),
+            parser: Processor::new(),
+            replies,
+            size: WindowSize {
+                num_cols: grid.cols,
+                num_lines: grid.rows,
+                cell_width: 0,
+                cell_height: 0,
+            },
+        }
+    }
+
+    pub fn resize(&mut self, grid: GridSize, cell_width: u16, cell_height: u16) -> bool {
+        let changed = (self.size.num_cols, self.size.num_lines) != (grid.cols, grid.rows);
+        self.size = WindowSize {
+            num_cols: grid.cols,
+            num_lines: grid.rows,
+            cell_width,
+            cell_height,
+        };
+        if changed {
+            self.term.resize(grid);
+        }
+        changed
+    }
+
+    pub fn feed(&mut self, bytes: &[u8], mut reply: impl FnMut(String)) {
+        self.parser.advance(&mut self.term, bytes);
+        for event in self.replies.0.borrow_mut().drain(..) {
+            match event {
+                Event::PtyWrite(text) => reply(text),
+                Event::TextAreaSizeRequest(format) => reply(format(self.size)),
+                Event::ColorRequest(index, format) => {
+                    let rgb =
+                        self.term.colors()[index].unwrap_or_else(|| palette::default_rgb(index));
+                    reply(format(rgb));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn paste(&self, text: &str) -> String {
+        if self.term.mode().contains(TermMode::BRACKETED_PASTE) {
+            // A pasted terminator must not be able to end the shell's paste mode.
+            format!("\x1b[200~{}\x1b[201~", text.replace(['\x1b', '\x03'], ""))
+        } else {
+            text.replace("\r\n", "\n").replace('\n', "\r")
+        }
+    }
+
+    pub fn visible_text(&self) -> String {
+        let mut text = String::new();
+        let mut end_of_text = 0;
+        for cell in self.term.grid().display_iter() {
+            if cell.point.column.0 == 0 && !text.is_empty() {
+                text.truncate(text.trim_end_matches(' ').len());
+                text.push('\n');
+            }
+            if cell
+                .flags
+                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            {
+                continue;
+            }
+            if cell.flags.contains(Flags::HIDDEN) {
+                text.push(' ');
+            } else {
+                text.push(cell.c);
+                if let Some(marks) = cell.zerowidth() {
+                    text.extend(marks);
+                }
+                if cell.c != ' ' {
+                    end_of_text = text.len();
+                }
+            }
+        }
+        text.truncate(end_of_text);
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::{
+        index::{Column, Line, Point},
+        term::cell::Flags,
+    };
+
+    #[test]
+    fn split_utf8_and_terminal_queries_survive_an_alternate_screen_round_trip() {
+        let mut screen = Screen::new(GridSize::new(80, 24));
+        let mut reply = String::new();
+        for byte in "中e\u{301}\x1b[6n\x1b[?1049hfullscreen\x1b[?1049l".bytes() {
+            screen.feed(&[byte], |s| reply.push_str(&s));
+        }
+        let row = &screen.term.grid()[Line(0)];
+        assert_eq!(row[Column(0)].c, '中');
+        assert!(row[Column(1)].flags.contains(Flags::WIDE_CHAR_SPACER));
+        assert_eq!(row[Column(2)].zerowidth(), Some(&['\u{301}'][..]));
+        assert_eq!(
+            screen.term.grid().cursor.point,
+            Point::new(Line(0), Column(3))
+        );
+        assert_eq!(reply, "\x1b[1;4R");
+        screen.feed(b"\r\n\x1b[8msecret\x1b[28m", |_| {});
+        assert_eq!(screen.visible_text(), "中e\u{301}");
+    }
+
+    #[test]
+    fn paste_cannot_terminate_bracketing_from_the_clipboard() {
+        let mut screen = Screen::new(GridSize::new(80, 24));
+        assert_eq!(screen.paste("a\r\nb\n"), "a\rb\r");
+        screen.feed(b"\x1b[?2004h", |_| {});
+        assert_eq!(screen.paste("a\x1b[201~b"), "\x1b[200~a[201~b\x1b[201~");
+    }
+}
