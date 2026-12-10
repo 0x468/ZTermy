@@ -1,14 +1,8 @@
-use gpui_kit::prelude::FluentBuilder;
+mod view;
+
 use std::{path::PathBuf, sync::Arc};
 
-use gpui_kit::{
-    component::{
-        ActiveTheme, Disableable, IconName, Sizable,
-        button::{Button, ButtonVariants},
-        label::Label,
-    },
-    *,
-};
+use gpui_kit::*;
 use russh_sftp::{
     client::SftpSession,
     protocol::{FileType, SftpString},
@@ -28,47 +22,71 @@ struct ActiveTransfer {
     stop: Option<oneshot::Sender<()>>,
 }
 
+enum TransferNotice {
+    Text(String),
+    CheckStaging(transfer::UnconfirmedUpload),
+}
+
 pub(super) struct Files {
     connection: Arc<Connection>,
     sftp: Option<Arc<SftpSession>>,
     runtime: Handle,
     path: SftpString,
     entries: Vec<Entry>,
-    loading: bool,
+    listing: Option<Task<()>>,
     transfer: Option<ActiveTransfer>,
-    message: Option<String>,
+    listing_error: Option<String>,
+    transfer_message: Option<TransferNotice>,
 }
 
 impl Files {
-    pub fn new(
-        connection: Arc<Connection>,
-        runtime: Handle,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut view = Self {
+    pub fn new(connection: Arc<Connection>, runtime: Handle) -> Self {
+        Self {
             connection,
             sftp: None,
             runtime,
             path: ".".into(),
             entries: Vec::new(),
-            loading: false,
+            listing: None,
             transfer: None,
-            message: None,
-        };
-        view.list(".".into(), window, cx);
-        view
+            listing_error: None,
+            transfer_message: None,
+        }
+    }
+
+    pub fn reconnect(&mut self, connection: Arc<Connection>) {
+        self.listing = None;
+        self.sftp = None;
+        self.connection = connection;
+    }
+
+    pub fn reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sftp.is_none() && self.listing.is_none() && !self.connection.is_closed() {
+            self.list(self.path.clone(), window, cx);
+        }
     }
 
     fn busy(&self) -> bool {
-        self.loading || self.transfer.is_some()
+        self.listing.is_some() || self.transfer.is_some() || self.connection.is_closed()
+    }
+
+    fn parent(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The last directory may have been removed while disconnected. Resolve
+        // its parent from the canonical name without traversing the missing child.
+        let bytes = self.path.as_bytes();
+        let bytes = bytes.strip_suffix(b"/").unwrap_or(bytes);
+        self.path = match bytes.iter().rposition(|&byte| byte == b'/') {
+            Some(separator) => SftpString::from(&bytes[..separator.max(1)]),
+            None => "..".into(),
+        };
+        self.entries.clear();
+        self.list(self.path.clone(), window, cx);
     }
 
     fn list(&mut self, path: SftpString, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.sftp.clone();
         let connection = self.connection.clone();
-        self.loading = true;
-        self.message = None;
+        self.listing_error = None;
         let job = self.runtime.spawn(async move {
             let sftp = match session {
                 Some(sftp) => sftp,
@@ -92,22 +110,21 @@ impl Files {
             });
             Ok::<_, anyhow::Error>((sftp, path, entries))
         });
-        cx.spawn_in(window, async move |view, cx| {
+        self.listing = Some(cx.spawn_in(window, async move |view, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = view.update_in(cx, |files, _, cx| {
-                files.loading = false;
+                files.listing = None;
                 match result {
                     Ok((sftp, path, entries)) => {
                         files.sftp = Some(sftp);
                         files.path = path;
                         files.entries = entries;
                     }
-                    Err(error) => files.message = Some(format!("读取目录失败 · {error:#}")),
+                    Err(error) => files.listing_error = Some(format!("读取目录失败 · {error:#}")),
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
@@ -172,7 +189,7 @@ impl Files {
             .unwrap_or(local.as_os_str())
             .to_string_lossy()
             .into_owned();
-        self.message = Some(format!("{name} · 0 B"));
+        self.transfer_message = Some(TransferNotice::Text(format!("{name} · 0 B")));
         self.transfer = Some(ActiveTransfer { stop: Some(stop) });
         let mut job = self.runtime.spawn(async move {
             let update = |n| {
@@ -191,67 +208,29 @@ impl Files {
                     Ok(()) = progress.changed() => {
                         let bytes = *progress.borrow_and_update();
                         if view.update_in(cx, |files, _, cx| {
-                            files.message = Some(format!("{name} · {}", byte_size(bytes))); cx.notify();
+                            files.transfer_message = Some(TransferNotice::Text(format!("{name} · {}", byte_size(bytes))));
+                            cx.notify();
                         }).is_err() { return; }
                     }
                 }
             };
             let _ = view.update_in(cx, |files, window, cx| {
                 files.transfer = None;
-                if upload && result.is_ok() { files.list(files.path.clone(), window, cx); }
-                files.message = Some(match result {
-                    Ok(n) => format!("{name} · {} 已完成", byte_size(n)),
-                    Err(error) => format!("{error:#}"),
+                if upload && result.is_ok() && files.sftp.is_some() {
+                    files.list(files.path.clone(), window, cx);
+                }
+                files.transfer_message = Some(match result {
+                    Ok(n) => TransferNotice::Text(format!("{name} · {} 已完成", byte_size(n))),
+                    Err(error) => match error.downcast_ref::<transfer::UnconfirmedUpload>() {
+                        Some(staging) => TransferNotice::CheckStaging(staging.clone()),
+                        None => TransferNotice::Text(format!("{error:#}")),
+                    },
                 });
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
-    }
-
-    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
-        range
-            .map(|index| {
-                let entry = &self.entries[index];
-                let folder = entry.kind.is_dir();
-                let name = entry.name.to_string_lossy().into_owned();
-                let icon = if folder {
-                    IconName::Folder
-                } else {
-                    IconName::File
-                };
-                div()
-                    .h(px(34.))
-                    .w_full()
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_1()
-                    .child(
-                        div().flex_1().min_w_0().overflow_hidden().child(
-                            Button::new(("file", index))
-                                .ghost()
-                                .small()
-                                .icon(icon)
-                                .label(name)
-                                .disabled(self.busy() || !(folder || entry.kind.is_file()))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open(index, window, cx)
-                                })),
-                        ),
-                    )
-                    .when(!folder, |row| {
-                        row.when_some(entry.size, |row, n| {
-                            row.child(
-                                Label::new(byte_size(n))
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
-                            )
-                        })
-                    })
-            })
-            .collect()
     }
 }
 
@@ -267,96 +246,4 @@ fn byte_size(n: u64) -> String {
         value /= 1024.;
     }
     format!("{value:.1} TiB")
-}
-
-impl Render for Files {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let busy = self.busy();
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(cx.theme().background)
-            .child(
-                div()
-                    .p_2()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .items_center()
-                            .child(Label::new("远端文件").font_weight(FontWeight::SEMIBOLD))
-                            .child(
-                                Button::new("upload")
-                                    .small()
-                                    .label("上传")
-                                    .disabled(busy || self.sftp.is_none())
-                                    .on_click(cx.listener(Self::upload)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                Button::new("parent")
-                                    .small()
-                                    .ghost()
-                                    .label("上一级")
-                                    .disabled(busy || self.path == "/")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.list(this.path.join(".."), window, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new("refresh-files")
-                                    .small()
-                                    .ghost()
-                                    .label("刷新")
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.list(this.path.clone(), window, cx)
-                                    })),
-                            ),
-                    )
-                    .child(
-                        Label::new(self.path.to_string_lossy().into_owned())
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-            )
-            .child(
-                uniform_list(
-                    "files-list",
-                    self.entries.len(),
-                    cx.processor(|this, range, _, cx| this.rows(range, cx)),
-                )
-                .flex_1(),
-            )
-            .when(self.loading, |panel| {
-                panel.child(Label::new("读取中…").m_2())
-            })
-            .when_some(self.message.clone(), |panel, text| {
-                panel.child(div().p_2().child(Label::new(text)))
-            })
-            .when_some(self.transfer.as_ref(), |panel, active| {
-                panel.child(
-                    Button::new("cancel-transfer")
-                        .label("取消传输")
-                        .disabled(active.stop.is_none())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(stop) = this.transfer.as_mut().and_then(|t| t.stop.take()) {
-                                let _ = stop.send(());
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
-    }
 }

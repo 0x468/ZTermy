@@ -25,7 +25,9 @@ pwsh -NoProfile -File ./scripts/check.ps1
 pwsh -NoProfile -File ./scripts/check.ps1 -Native
 ```
 
-第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、退出码、重启和进程回收。配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证和文件往返，追加 `-Native` 从实际窗口验证私钥登录及文件面板。
+第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、退出码、重启和进程回收。
+
+配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
 ## 常用操作
 
@@ -35,7 +37,10 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 打开本机 Shell | 点击标签栏加号旁的下拉按钮，或按 Ctrl+Shift+Space，再选择 PowerShell 或命令提示符。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
+| SSH 断线后继续 | 在原标签点击“重新连接”。无口令私钥直接连接，使用密码或私钥口令时重新输入。取消或失败后仍可查看断线前的输出。 |
 | 传输文件 | 连接后打开“远端文件”。点击目录浏览，点击文件选择下载位置，“上传”选择本地文件。 |
+
+同一主机、端口和账号重连后，再次打开“远端文件”会回到上次的目录。若上传中断且远端清理未得到确认，面板保留暂存路径，便于核对服务器上的文件。
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
 

@@ -9,57 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 
-Add-Type -TypeDefinition @'
-using System;
-using System.ComponentModel;
-using System.Runtime.InteropServices;
-
-public static class LocalWindowInput {
-    [DllImport("user32.dll", SetLastError=true)]
-    static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr key, IntPtr data);
-    [DllImport("user32.dll", SetLastError=true)]
-    static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
-
-    static void Post(IntPtr hwnd, uint message, int key, int data) {
-        if (!PostMessageW(hwnd, message, (IntPtr)key, (IntPtr)data))
-            throw new Win32Exception();
-    }
-    public static void Text(IntPtr hwnd, string text) {
-        foreach (char unit in text) Post(hwnd, 0x0102, unit, 1);
-    }
-    public static void Enter(IntPtr hwnd) {
-        Key(hwnd, 13, 0x1C);
-    }
-    public static void Key(IntPtr hwnd, int key, int scan) {
-        int data = (scan << 16) | 1;
-        Post(hwnd, 0x0100, key, data);
-        Post(hwnd, 0x0101, key, data | unchecked((int)0xC0000000));
-    }
-    public static void Resize(IntPtr hwnd, int width, int height) {
-        if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0016))
-            throw new Win32Exception();
-    }
-}
-'@
-
-function Read-Terminal {
-    $document = $window.FindFirst($tree::Descendants, (Named '终端'))
-    if ($document) {
-        $document.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
-    }
-}
-
-function Wait-Text([string]$Pattern) {
-    Wait-For {
-        $match = [regex]::Match([string](Read-Terminal), $Pattern)
-        if ($match.Success) { $match }
-    } "terminal output matching $Pattern"
-}
-
-function Send-Line([string]$Text) {
-    [LocalWindowInput]::Text($handle, $Text)
-    [LocalWindowInput]::Enter($handle)
-}
+. (Join-Path $PSScriptRoot 'terminal-input.ps1')
 
 function Find-Tab([string]$Name) {
     $type = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
@@ -82,9 +32,9 @@ function Select-Shell([string]$Name) {
     Invoke-Button '选择终端类型'
     $type = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
     $null = Wait-For { $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($type, (Named $Name))) } "menu item $Name"
-    [LocalWindowInput]::Key($handle, 0x28, 0x50)
-    if ($Name -eq '命令提示符') { [LocalWindowInput]::Key($handle, 0x28, 0x50) }
-    [LocalWindowInput]::Enter($handle)
+    [TerminalWindowInput]::Key($handle, 0x28, 0x50)
+    if ($Name -eq '命令提示符') { [TerminalWindowInput]::Key($handle, 0x28, 0x50) }
+    [TerminalWindowInput]::Enter($handle)
     Wait-Tab $Name
 }
 
@@ -115,7 +65,7 @@ function Measure-Echo([string]$Scenario, [string]$Prefix) {
         $marker = "$sequence-42"
         $command = "'$sequence-{0}' -f 42"
         $pending = $command.Substring(0, $command.Length - 1)
-        [LocalWindowInput]::Text($handle, $pending)
+        [TerminalWindowInput]::Text($handle, $pending)
         $null = Wait-For {
             $screen = [string](Read-Terminal)
             $screen.Contains($pending) -and -not $screen.Contains($command)
@@ -124,10 +74,10 @@ function Measure-Echo([string]$Scenario, [string]$Prefix) {
         $resultPattern = "(?m)^$marker\s*$"
         $key = $command.Substring($command.Length - 1)
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        [LocalWindowInput]::Text($handle, $key)
+        [TerminalWindowInput]::Text($handle, $key)
         $character = Wait-MeasuredText $clock $keyPattern
         $clock.Restart()
-        [LocalWindowInput]::Enter($handle)
+        [TerminalWindowInput]::Enter($handle)
         $result = Wait-MeasuredText $clock $resultPattern
         if ($index -gt 10) {
             $typed.Add($character)
@@ -196,7 +146,7 @@ try {
     Send-Line "'SIZE-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+)\s*$'
     $rect = $window.Current.BoundingRectangle
-    [LocalWindowInput]::Resize($handle, [int]($rect.Width - 180), [int]($rect.Height - 110))
+    [TerminalWindowInput]::Resize($handle, [int]($rect.Width - 180), [int]($rect.Height - 110))
     $null = Wait-For { $window.Current.BoundingRectangle.Width -lt ($rect.Width - 100) } 'resized application window'
     Send-Line "'RESIZED-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     $resized = Wait-Text '(?m)^RESIZED-(\d+)x(\d+)\s*$'

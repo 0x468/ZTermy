@@ -11,9 +11,32 @@ use gpui_kit::{
     },
     *,
 };
+use zeroize::Zeroizing;
 use ztermy::ssh::{Credentials, Endpoint};
 
 use super::pane::Pane;
+
+#[derive(Clone)]
+pub(super) struct Login {
+    pub endpoint: Endpoint,
+    pub key: Option<PathBuf>,
+}
+
+impl Login {
+    pub fn title(&self) -> String {
+        format!("{}@{}", self.endpoint.user, self.endpoint.host)
+    }
+
+    pub fn credentials(&self, secret: Zeroizing<String>) -> Credentials {
+        match &self.key {
+            Some(path) => Credentials::Key {
+                path: path.clone(),
+                passphrase: (!secret.is_empty()).then_some(secret),
+            },
+            None => Credentials::Password(secret),
+        }
+    }
+}
 
 pub(super) struct Form {
     pub host: Entity<InputState>,
@@ -45,24 +68,37 @@ impl Form {
         cx.new(|cx| InputState::new(window, cx).masked(true))
     }
 
-    pub fn request(&self, cx: &App) -> Result<(Endpoint, Credentials)> {
+    pub fn login(&self, cx: &App) -> Result<Login> {
         let endpoint = Endpoint::new(
             &self.host.read(cx).value(),
             &self.port.read(cx).value(),
             &self.user.read(cx).value(),
         )?;
-        let secret = self.secret.read(cx).text().to_string();
-        let credentials = if self.key_auth {
+        let key = if self.key_auth {
             let path = self.key.read(cx).value();
             ensure!(!path.trim().is_empty(), "请选择私钥文件");
-            Credentials::Key {
-                path: PathBuf::from(path.trim()),
-                passphrase: (!secret.is_empty()).then(|| secret.into()),
-            }
+            Some(PathBuf::from(path.trim()))
         } else {
-            Credentials::Password(secret.into())
+            None
         };
-        Ok((endpoint, credentials))
+        Ok(Login { endpoint, key })
+    }
+
+    pub fn load(&mut self, login: &Login, window: &mut Window, cx: &mut App) {
+        let endpoint = &login.endpoint;
+        for (field, value) in [
+            (&self.host, endpoint.host.clone()),
+            (&self.port, endpoint.port.to_string()),
+            (&self.user, endpoint.user.clone()),
+        ] {
+            field.update(cx, |field, cx| field.set_value(value, window, cx));
+        }
+        self.key_auth = login.key.is_some();
+        if let Some(path) = &login.key {
+            self.key.update(cx, |field, cx| {
+                field.set_value(path.to_string_lossy().into_owned(), window, cx)
+            });
+        }
     }
 }
 
@@ -161,28 +197,41 @@ impl Pane {
         if let Some(error) = &self.error {
             body = body.child(Label::new(error.clone()).text_color(cx.theme().danger));
         }
-        body = if busy {
-            body.child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .child(Label::new("正在连接…"))
-                    .child(
-                        Button::new("cancel-connect")
-                            .label("取消")
-                            .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-                    ),
-            )
-        } else {
-            body.child(
-                Button::new("connect")
+        body =
+            if busy {
+                body.child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .child(Label::new("正在连接…"))
+                        .child(
+                            Button::new("cancel-connect").label("取消").on_click(
+                                cx.listener(|this, _, window, cx| this.cancel(window, cx)),
+                            ),
+                        ),
+                )
+            } else {
+                let connect = Button::new("connect")
                     .primary()
                     .icon(IconName::ArrowRight)
                     .label("连接")
-                    .on_click(cx.listener(|this, _, window, cx| this.connect(window, cx))),
-            )
-        };
+                    .on_click(cx.listener(|pane, _, window, cx| pane.connect(window, cx)));
+                if self.editing_connection() {
+                    body.child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .justify_end()
+                            .child(Button::new("back-to-terminal").label("返回终端").on_click(
+                                cx.listener(|pane, _, window, cx| pane.cancel(window, cx)),
+                            ))
+                            .child(connect),
+                    )
+                } else {
+                    body.child(connect)
+                }
+            };
         div()
             .id("connect-scroll")
             .size_full()

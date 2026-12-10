@@ -16,6 +16,9 @@ use tokio::{
 use uuid::Uuid;
 use ztermy::ssh::{Connection, Credentials, Endpoint, HostQuestion, transfer};
 
+#[path = "ssh_live/interruption.rs"]
+mod interruption;
+
 #[tokio::test]
 #[ignore = "requires the owner-provisioned SSH test machine"]
 async fn password_and_key_complete_the_same_terminal_and_file_workflow() -> Result<()> {
@@ -71,6 +74,9 @@ async fn password_and_key_complete_the_same_terminal_and_file_workflow() -> Resu
         .await??;
         timeout(Duration::from_secs(15), terminal(&session, &user)).await??;
         timeout(Duration::from_secs(45), files(&session, local.path())).await??;
+        if index == 1 {
+            interruption::files(&session, &endpoint, &expected).await?;
+        }
         session.disconnect().await?;
         drop(session);
         let prompts = timeout(Duration::from_secs(5), trust).await??;

@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([switch]$Native)
+param([switch]$Native, [switch]$SilentLink)
 $ErrorActionPreference = 'Stop'
 $lab = Join-Path $PSScriptRoot '../.local/ssh-lab'
 $fixture = Get-Content -LiteralPath (Join-Path $lab 'settings.json') -Raw | ConvertFrom-Json
@@ -29,11 +29,14 @@ try {
     $null = $start.Environment.Remove('ZTERMY_LAB_PASSWORD')
 }
 
-if ($Native) {
+if ($Native -or $SilentLink) {
     & cargo build --manifest-path (Join-Path $root 'Cargo.toml') --locked --target x86_64-pc-windows-msvc --release
     if ($LASTEXITCODE -ne 0) { throw 'Building native SSH client failed' }
     $metadata = & cargo metadata --manifest-path (Join-Path $root 'Cargo.toml') --no-deps --locked --format-version 1 | ConvertFrom-Json
     $release = Join-Path $metadata.target_directory 'x86_64-pc-windows-msvc/release/ztermy.exe'
-    & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ssh-window.ps1') -Executable $release -Lab $lab
+    $windowArgs = @('-NoLogo', '-NoProfile', '-NonInteractive', '-MTA', '-ExecutionPolicy', 'Bypass',
+        '-File', (Join-Path $PSScriptRoot 'ssh-window.ps1'), '-Executable', $release, '-Lab', $lab)
+    if ($SilentLink) { $windowArgs += '-SilentLink' }
+    & powershell.exe @windowArgs
     if ($LASTEXITCODE -ne 0) { throw 'SSH window verification failed' }
 }

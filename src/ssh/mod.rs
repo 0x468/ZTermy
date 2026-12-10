@@ -61,6 +61,10 @@ pub enum Credentials {
 pub struct Connection(client::Handle<trust::HostVerifier>);
 
 impl Connection {
+    pub fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
+
     pub async fn connect(
         endpoint: &Endpoint,
         credentials: Credentials,
@@ -77,7 +81,7 @@ impl Connection {
         socket.set_nodelay(true)?;
         let verifier = trust::HostVerifier::new(pins, endpoint.authority(), questions);
         let config = client::Config {
-            keepalive_interval: Some(Duration::from_secs(30)),
+            keepalive_interval: Some(Duration::from_secs(15)),
             ..Default::default()
         };
         let mut handle = client::connect_stream(Arc::new(config), socket, verifier).await?;

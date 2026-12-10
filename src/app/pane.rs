@@ -1,14 +1,13 @@
-use gpui_kit::prelude::FluentBuilder;
+mod view;
+
 use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
     component::{
-        ActiveTheme, WindowExt,
-        button::{Button, ButtonVariants},
+        WindowExt,
         dialog::DialogId,
         input::{InputEvent, InputState},
-        label::Label,
     },
     *,
 };
@@ -20,7 +19,7 @@ use ztermy::{
 
 use super::{
     files::Files,
-    form::Form,
+    form::{Form, Login},
     identity,
     terminal::{Exited, Terminal},
 };
@@ -39,12 +38,25 @@ impl Drop for Pending {
 }
 
 struct Session {
-    name: String,
+    login: Login,
+    prompt_on_retry: bool,
     connection: Arc<Connection>,
     terminal: Entity<Terminal>,
     files: Option<Entity<Files>>,
     show_files: bool,
-    ended: Option<String>,
+    ended: Option<Ended>,
+}
+
+struct Ended {
+    message: String,
+    view: RetryView,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RetryView {
+    Screen,
+    Secret,
+    Settings,
 }
 
 pub(super) struct Pane {
@@ -77,7 +89,7 @@ impl Pane {
 
     fn listen_enter(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(field, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) && this.pending.is_none() {
+            if matches!(event, InputEvent::PressEnter { .. }) {
                 this.connect(window, cx);
             }
         })
@@ -90,14 +102,22 @@ impl Pane {
     }
 
     pub(super) fn title(&self) -> String {
-        if let Some(session) = &self.session {
-            return session.name.clone();
-        }
         match &self.pending {
             Some(pending) if pending.question.is_some() => format!("待确认 · {}", pending.name),
             Some(pending) => pending.name.clone(),
-            None => "新建连接".into(),
+            None => self
+                .session
+                .as_ref()
+                .map_or_else(|| "新建连接".into(), |s| s.login.title()),
         }
+    }
+
+    fn retry_view(&self) -> Option<RetryView> {
+        self.session.as_ref()?.ended.as_ref().map(|end| end.view)
+    }
+
+    pub(super) fn editing_connection(&self) -> bool {
+        self.retry_view() == Some(RetryView::Settings)
     }
 
     pub(super) fn select(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -114,7 +134,11 @@ impl Pane {
     }
 
     pub(super) fn focus_content(&self, window: &mut Window, cx: &mut App) {
-        if let Some(session) = &self.session {
+        if self.retry_view() == Some(RetryView::Secret) && self.pending.is_none() {
+            window.focus(&self.form.secret.focus_handle(cx), cx);
+        } else if let Some(session) = &self.session
+            && !self.editing_connection()
+        {
             window.focus(&session.terminal.focus_handle(cx), cx);
         } else {
             window.focus(&self.form.host.focus_handle(cx), cx);
@@ -127,17 +151,25 @@ impl Pane {
         {
             window.close_dialog_by_id(id, cx);
         }
+        if let Some(end) = self.session.as_mut().and_then(|s| s.ended.as_mut()) {
+            end.view = RetryView::Screen;
+            self.error = None;
+            self.reset_secret(window, cx);
+        }
         self.focus_content(window, cx);
         cx.emit(Renamed);
         cx.notify();
     }
 
     pub(super) fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let request = self
-            .form
-            .request(cx)
-            .and_then(|(endpoint, credentials)| Ok((endpoint, credentials, host_directory()?)));
-        let (endpoint, credentials, pins) = match request {
+        if self.pending.is_some() {
+            return;
+        }
+        let login = match &self.session {
+            Some(session) if !self.editing_connection() => Ok(session.login.clone()),
+            _ => self.form.login(cx),
+        };
+        let (login, pins) = match login.and_then(|login| Ok((login, host_directory()?))) {
             Ok(fields) => fields,
             Err(error) => {
                 self.error = Some(error.to_string());
@@ -146,10 +178,14 @@ impl Pane {
             }
         };
         self.error = None;
+        let secret = self.form.secret.read(cx).text().to_string();
+        let prompt_on_retry = login.key.is_none() || !secret.is_empty();
+        let credentials = login.credentials(secret.into());
         self.reset_secret(window, cx);
         let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
         let initial = GridSize::new(80, 24);
-        let name = format!("{}@{}", endpoint.user, endpoint.host);
+        let name = login.title();
+        let endpoint = login.endpoint.clone();
         let mut worker = self.runtime.spawn(async move {
             let connection = Connection::connect(&endpoint, credentials, pins, ask).await?;
             let shell = connection.shell(initial.cols, initial.rows).await?;
@@ -175,23 +211,21 @@ impl Pane {
                 }
             };
             let _ = view.update_in(cx, |pane, window, cx| {
-                let Some(pending) = pane.pending.take() else { return; };
+                pane.pending = None;
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Ok((connection, shell)) => {
                         let terminal = cx.new(|cx| Terminal::ssh(shell, &pane.runtime, initial, cx));
-                        cx.subscribe_in(&terminal, window, |pane, _, event: &Exited, _, cx| {
-                            if let Some(session) = &mut pane.session { session.ended = Some(event.0.clone()); }
-                            cx.notify();
-                        }).detach();
-                        pane.session = Some(Session {
-                            name: pending.name.clone(), connection, terminal,
-                            files: None, show_files: false, ended: None,
-                        });
-                        if pane.active { pane.focus_content(window, cx); }
+                        pane.install_session(login, prompt_on_retry, connection, terminal, window, cx);
                     }
                     Err(error) => {
                         pane.error = Some(format!("{error:#}"));
-                        if pane.active { window.focus(&pane.form.secret.focus_handle(cx), cx); }
+                        if pane.active {
+                            if pane.session.is_none() || pane.editing_connection() {
+                                window.focus(&pane.form.secret.focus_handle(cx), cx);
+                            } else {
+                                pane.focus_content(window, cx);
+                            }
+                        }
                     }
                 }
                 cx.emit(Renamed);
@@ -209,17 +243,65 @@ impl Pane {
         cx.notify();
     }
 
+    fn install_session(
+        &mut self,
+        login: Login,
+        prompt_on_retry: bool,
+        connection: Arc<Connection>,
+        terminal: Entity<Terminal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let files = self
+            .session
+            .take()
+            .filter(|session| {
+                let previous = &session.login.endpoint;
+                previous.user == login.endpoint.user
+                    && previous.authority() == login.endpoint.authority()
+            })
+            .and_then(|session| session.files);
+        if let Some(files) = &files {
+            files.update(cx, |files, _| files.reconnect(connection.clone()));
+        }
+        cx.subscribe_in(&terminal, window, |pane, _, event: &Exited, _, cx| {
+            if let Some(session) = &mut pane.session {
+                session.ended = Some(Ended {
+                    message: event.0.clone(),
+                    view: RetryView::Screen,
+                });
+                if let Some(files) = &session.files {
+                    files.update(cx, |_, cx| cx.notify());
+                }
+            }
+            cx.notify();
+        })
+        .detach();
+        self.session = Some(Session {
+            login,
+            prompt_on_retry,
+            connection,
+            terminal,
+            files,
+            show_files: false,
+            ended: None,
+        });
+        if self.active {
+            self.focus_content(window, cx);
+        }
+    }
+
     fn toggle_files(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = &mut self.session else {
             return;
         };
-        if session.files.is_none() {
-            session.files = Some(cx.new(|cx| {
-                Files::new(session.connection.clone(), self.runtime.clone(), window, cx)
-            }));
-        }
         session.show_files = !session.show_files;
-        if !session.show_files {
+        if session.show_files {
+            let files = session.files.get_or_insert_with(|| {
+                cx.new(|_| Files::new(session.connection.clone(), self.runtime.clone()))
+            });
+            files.update(cx, |files, cx| files.reveal(window, cx));
+        } else {
             self.focus_content(window, cx);
         }
         cx.notify();
@@ -237,81 +319,4 @@ fn host_directory() -> Result<PathBuf> {
             .join("ztermy")
             .join("hosts"),
     )
-}
-
-impl Render for Pane {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(session) = &self.session else {
-            return self.render_form(cx).into_any_element();
-        };
-        let narrow = window.viewport_size().width < px(760.);
-        let toggle = if session.show_files {
-            "收起文件"
-        } else {
-            "远端文件"
-        };
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .when(!narrow || !session.show_files, |body| {
-                        body.child(div().flex_1().min_w_0().child(session.terminal.clone()))
-                    })
-                    .when(session.show_files, |body| {
-                        body.when_some(session.files.clone(), |body, files| {
-                            body.child(
-                                div()
-                                    .when(narrow, |panel| panel.flex_1())
-                                    .when(!narrow, |panel| panel.w(px(310.)))
-                                    .border_l_1()
-                                    .border_color(cx.theme().border)
-                                    .child(files),
-                            )
-                        })
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .h(px(38.))
-                    .px_3()
-                    .items_center()
-                    .justify_between()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Label::new(session.ended.clone().unwrap_or_else(|| "已连接".into()))
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .when(session.ended.is_some(), |row| {
-                                row.child(Button::new("reconnect").label("重新连接").on_click(
-                                    cx.listener(|pane, _, window, cx| {
-                                        pane.session = None;
-                                        pane.error = None;
-                                        window.focus(&pane.form.secret.focus_handle(cx), cx);
-                                        cx.emit(Renamed);
-                                        cx.notify();
-                                    }),
-                                ))
-                            })
-                            .child(
-                                Button::new("show-files")
-                                    .ghost()
-                                    .label(toggle)
-                                    .on_click(cx.listener(Self::toggle_files)),
-                            ),
-                    ),
-            )
-            .into_any_element()
-    }
 }

@@ -2,11 +2,20 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [Parameter(Mandatory)][string]$Lab
+    [Parameter(Mandatory)][string]$Lab,
+    [switch]$SilentLink
 )
 
 $ErrorActionPreference = 'Stop'
+trap {
+    Write-Output $_.Exception.Message
+    Write-Output $_.ScriptStackTrace
+    exit 1
+}
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
+. (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'ssh-test-link.ps1')
+. (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $knownHosts = (Resolve-Path (Join-Path $Lab 'known_hosts')).Path
 $lookup = if ([int]$fixture.port -eq 22) { $fixture.host } else { "[$($fixture.host)]:$($fixture.port)" }
@@ -29,8 +38,39 @@ function Set-Field([string]$Name, [string]$Value) {
     $pattern.SetValue($Value)
 }
 
+function Focus-Terminal {
+    $null = Wait-For {
+        $terminal = $window.FindFirst($tree::Descendants,(Named '终端'))
+        $terminal -and $terminal.Current.HasKeyboardFocus
+    } 'terminal ready for keyboard input'
+}
+
+function Enter-Secret([string]$Text) {
+    $field = Wait-For { Find-Control '密码' ([System.Windows.Automation.ControlType]::Edit) } 'password input'
+    $field.SetFocus()
+    $null = Wait-For {
+        $focused = $element::FocusedElement
+        $focused.Current.ProcessId -eq $process.Id -and $focused.Current.IsPassword -and $focused.Current.Name -eq '密码'
+    } 'focused masked password input in the test instance'
+    [TerminalWindowInput]::Text($handle, $Text)
+}
+
 $stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('ztermy-ssh-' + [guid]::NewGuid().ToString('N')))).FullName
+$directory = '.0-ztermy-ui-' + [guid]::NewGuid().ToString('N')
+$payload = Join-Path $stage 'payload.bin'
+$created = $false
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$link = $null
+$keyLink = $null
 try {
+    $keyHome = (Invoke-FixtureCommand 'pwd').Trim()
+    Invoke-FixtureCommand "mkdir -m 700 -- $directory"
+    $created = $true
+    $bytes = New-Object byte[] (2MB)
+    [Random]::new(42).NextBytes($bytes)
+    [IO.File]::WriteAllBytes($payload, $bytes)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
     $start = [Diagnostics.ProcessStartInfo]::new($Executable)
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $stage
@@ -38,13 +78,15 @@ try {
     $process = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-ForSshWindow
-        Set-Field '主机' $fixture.host
-        Set-Field '端口' ([string]$fixture.port)
+        $handle = [IntPtr]$window.Current.NativeWindowHandle
+        Set-Field '主机' '127.0.0.1'
+        Set-Field '端口' ([string]$port)
         Set-Field '用户名' $fixture.key_user
         $tab = Wait-For { Find-Control '私钥登录' ([System.Windows.Automation.ControlType]::TabItem) } 'key authentication tab'
         $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Set-Field '私钥文件' $fixture.private_key
         Invoke-Button '连接'
+        $link = Accept-TestLink
         $null = Wait-For { Find-Button '信任并连接' } 'host identity prompt'
         $verified = $fingerprints | Where-Object { $window.FindFirst($tree::Descendants, (Named $_)) }
         if (-not $verified) { throw 'Host fingerprint mismatch' }
@@ -52,18 +94,166 @@ try {
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; if ($upload -and $upload.Current.IsEnabled) { $upload } } 'SFTP directory'
+        Invoke-Button '收起文件'
+        $null = Wait-For { -not (Find-Button '上传') } 'file panel closed'
+        Focus-Terminal
+        Send-Line "printf 'BEFORE-%s\n' 42"
+        $null = Wait-Text '(?m)^BEFORE-42\s*$'
+        $dropClock = [Diagnostics.Stopwatch]::StartNew()
+        $link.Dispose()
+        $link = $null
+        $null = Wait-For { Find-Button '重新连接' } 'unexpected link loss'
+        $dropMs = [math]::Round($dropClock.Elapsed.TotalMilliseconds)
+        $null = Wait-Text '(?m)^BEFORE-42\s*$'
+
+        Invoke-Button '编辑连接'
+        Set-Field '主机' 'discarded.invalid'
+        Invoke-Button '返回终端'
+        $null = Wait-Text '(?m)^BEFORE-42\s*$'
+
+        Invoke-Button '重新连接'
+        $null = Wait-For {
+            if (Find-Button '连接') { throw 'Key reconnect discarded the terminal and returned to the initial form' }
+            Find-Button '取消'
+        } 'in-place key retry'
+        $null = Wait-Text '(?m)^BEFORE-42\s*$'
+        $stalled = Accept-TestClient
+        try { Invoke-Button '取消' } finally { $stalled.Dispose() }
+        $null = Wait-For { Find-Button '重新连接' } 'old terminal after cancelling retry'
+        $null = Wait-Text '(?m)^BEFORE-42\s*$'
+        Focus-Terminal
+        Send-Line "printf 'STALE-%s\n' 99"
+
+        Invoke-Button '重新连接'
+        $refused = Accept-TestClient
+        $refused.Dispose()
+        $null = Wait-For { Find-Button '重新连接' } 'failed retry leaving the old session available'
+        $null = Wait-Text '(?m)^BEFORE-42\s*$'
+        Invoke-Button '重新连接'
+        $link = Accept-TestLink
+        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'new authenticated shell'
+        Focus-Terminal
+        Send-Line "printf 'AFTER-%s\n' 43"
+        $null = Wait-Text '(?m)^AFTER-43\s*$'
+        if ((Read-Terminal) -match '(?m)^(BEFORE-42|STALE-99)\s*$') { throw 'Old input or output leaked into the replacement shell' }
+        Invoke-Button '远端文件'
+        $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'SFTP after reconnect'
+        $part = Test-InterruptedUpload $link $directory $payload
+        Invoke-Button '重新连接'
+        $link = Accept-TestLink
+        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'key session after interrupted upload'
+        Invoke-Button '远端文件'
+        $null = Wait-For {
+            $partial = Find-Button $part
+            $partial -and $partial.Current.IsEnabled -and (Find-StagingNotice $directory) -eq $part
+        } 'same directory, same error and the actual partial file after reauthentication'
+        if (Find-Button 'payload.bin') { throw 'Interrupted upload unexpectedly occupied its final name' }
+        if ($SilentLink) {
+            Invoke-Button '收起文件'
+            $null = Wait-For { -not (Find-Button '上传') } 'file panel closed before idle test'
+            Focus-Terminal
+            Send-Line "sleep 65 && printf 'QUIET-%s\n' 74"
+            $null = Wait-Text '(?m)^QUIET-74\s*$' 80
+            $silence = [Diagnostics.Stopwatch]::StartNew()
+            $link.StopForwarding()
+            $null = Wait-For { Find-Button '重新连接' } 'keepalive detecting a silent network' 65
+            $lossSeconds = [math]::Round($silence.Elapsed.TotalSeconds, 1)
+            if ($link.DiscardedBytes -eq 0) { throw 'Silent link received no traffic before disconnect' }
+            if ($lossSeconds -lt 45) { throw 'Session closed before multiple keepalives could time out' }
+            $null = Wait-Text '(?m)^QUIET-74\s*$'
+            $link.Dispose()
+            Invoke-Button '重新连接'
+            $link = Accept-TestLink
+            $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'shell after silent link loss'
+            Invoke-Button '远端文件'
+            $null = Wait-For { Find-Button $part } 'original remote directory after silent link loss'
+            Write-Output "PASS healthy idle for 65 s, silent link loss observed in $lossSeconds s, last screen and directory recovered"
+        }
+        $keyLink = $link
+        $link = $null
+        Invoke-Button '新建标签页'
+        Set-Field '主机' '127.0.0.1'
+        Set-Field '端口' ([string]$port)
+        Set-Field '用户名' $fixture.password_user
+        $credential = Import-Clixml -LiteralPath (Join-Path $Lab 'password.clixml')
+        Enter-Secret ($credential.GetNetworkCredential().Password)
+        [TerminalWindowInput]::Enter($handle)
+        $link = Accept-TestLink
+        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'password session connected'
+        Focus-Terminal
+        Send-Line "printf 'PASSUSER-%s\n' 72"
+        $null = Wait-Text '(?m)^PASSUSER-72\s*$'
+        $link.Dispose()
+        $link = $null
+        Invoke-Button '重新连接'
+        Enter-Secret 'discarded-entry'
+        if ($listener.Pending()) { throw 'Password retry connected before submission' }
+        $null = Wait-Text '(?m)^PASSUSER-72\s*$'
+        Invoke-Button '取消'
+        $null = Wait-For { -not (Find-Control '密码' ([System.Windows.Automation.ControlType]::Edit)) } 'credential prompt cancelled'
+        Invoke-Button '重新连接'
+        Enter-Secret ($credential.GetNetworkCredential().Password)
+        [TerminalWindowInput]::Enter($handle)
+        $link = Accept-TestLink
+        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'password session reconnected'
+        Focus-Terminal
+        Send-Line "printf 'RETURN-%s\n' 73"
+        $null = Wait-Text '(?m)^RETURN-73\s*$'
+        Invoke-Button '关闭标签页'
+        $null = Wait-For { Find-Button '收起文件' } 'original key session with its file panel'
+        $keyLink.Dispose()
+        $keyLink = $null
+        $null = Wait-For { Find-Button '重新连接' } 'key session closed before its directory disappears'
+        Invoke-FixtureCommand "rm -- $directory/$part && rmdir -- $directory"
+        $created = $false
+        Invoke-Button '重新连接'
+        $link = Accept-TestLink
+        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'reconnected key shell'
+        Invoke-Button '远端文件'
+        $null = Wait-For {
+            $labels = $window.FindAll($tree::Descendants, [System.Windows.Automation.PropertyCondition]::new(
+                $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))
+            $labels | Where-Object { $_.Current.Name.StartsWith('读取目录失败') } | Select-Object -First 1
+        } 'directory removed while offline'
+        Invoke-Button '上一级'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named $keyHome)) } 'reachable parent of removed remote directory'
+        $link.Dispose()
+        $link = $null
+        Invoke-Button '编辑连接'
+        Set-Field '用户名' $fixture.password_user
+        $tab = Find-Control '密码登录' ([System.Windows.Automation.ControlType]::TabItem)
+        $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Enter-Secret ($credential.GetNetworkCredential().Password)
+        [TerminalWindowInput]::Enter($handle)
+        $link = Accept-TestLink
+        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'different account in the same tab'
+        Invoke-Button '远端文件'
+        $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'new account files'
+        if ((Find-StagingNotice $directory) -or $window.FindFirst($tree::Descendants,(Named $keyHome))) {
+            throw 'File state from the previous account appeared after changing login'
+        }
         Invoke-Button '关闭标签页'
         if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Window did not exit normally' }
-        Write-Output "PASS native SSH terminal and SFTP directory (private key)"
+        Write-Output "PASS key link loss observed in $dropMs ms, cancelled edits, cancelled and failed retries, recovered shell and SFTP"
+        Write-Output 'PASS fresh password after cancelled prompt, independent key tab, no replay of disconnected input'
+        Write-Output 'PASS native upload interrupted in flight, actual partial file and its location visible after reconnect'
+        Write-Output 'PASS removed remote directory escaped to its parent, file state isolated after changing account'
     } finally {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
         $process.Dispose()
     }
 } finally {
+    if ($link) { $link.Dispose() }
+    if ($keyLink) { $keyLink.Dispose() }
+    $listener.Stop()
     $pins = Join-Path $stage 'hosts'
     if ([IO.Directory]::Exists($pins)) {
         [IO.Directory]::EnumerateFiles($pins) | ForEach-Object { [IO.File]::Delete($_) }
         [IO.Directory]::Delete($pins)
     }
+    [IO.File]::Delete($payload)
     [IO.Directory]::Delete($stage)
+    if ($created) {
+        Invoke-FixtureCommand "find $directory -maxdepth 1 -type f \( -name '.ztermy-*.part' -o -name 'payload.bin' \) -delete && rmdir -- $directory"
+    }
 }

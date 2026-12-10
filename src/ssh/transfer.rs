@@ -1,12 +1,14 @@
 use std::{
+    borrow::Cow,
+    fmt,
     path::Path,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
 use russh_sftp::{
-    client::SftpSession,
-    protocol::{OpenFlags, SftpString},
+    client::{SftpSession, error::Error as SftpError},
+    protocol::{OpenFlags, SftpString, StatusCode},
 };
 use tokio::{
     fs::File,
@@ -14,6 +16,26 @@ use tokio::{
     sync::oneshot,
 };
 use uuid::Uuid;
+
+#[derive(Clone, Debug)]
+pub struct UnconfirmedUpload {
+    pub path: SftpString,
+}
+
+impl UnconfirmedUpload {
+    pub fn display_path(&self) -> Cow<'_, str> {
+        match self.path.to_str() {
+            Ok(path) => Cow::Borrowed(path),
+            Err(_) => Cow::Owned(format!("{:?}", self.path)),
+        }
+    }
+}
+
+impl fmt::Display for UnconfirmedUpload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "请核对远端暂存文件 {}", self.display_path())
+    }
+}
 
 /// Uploads to a new name. An interrupted stream never truncates the destination.
 pub async fn upload(
@@ -35,7 +57,13 @@ pub async fn upload(
             &staging,
             OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
         )
-        .await?;
+        .await
+        .map_err(|error| match error {
+            SftpError::Status(_) => anyhow::Error::new(error).context("无法创建远端暂存文件"),
+            _ => anyhow::Error::new(error).context(UnconfirmedUpload {
+                path: staging.clone(),
+            }),
+        })?;
     let result = async {
         let bytes = copy(source, &mut dest, cancel, progress).await?;
         dest.shutdown().await?;
@@ -46,12 +74,16 @@ pub async fn upload(
         Ok(bytes)
     }
     .await;
-    if result.is_err() {
-        let _ = dest.shutdown().await;
-        drop(dest);
-        let _ = sftp.remove_file(staging).await;
+    let Err(error) = result else { return result };
+    let _ = dest.shutdown().await;
+    drop(dest);
+    match sftp.remove_file(&staging).await {
+        Ok(()) => Err(error),
+        Err(SftpError::Status(status)) if status.status_code == StatusCode::NoSuchFile => {
+            Err(error)
+        }
+        Err(_) => Err(error.context(UnconfirmedUpload { path: staging })),
     }
-    result
 }
 
 pub async fn download(

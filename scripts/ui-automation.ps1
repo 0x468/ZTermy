@@ -7,14 +7,15 @@ function Named([string]$Name) {
     [System.Windows.Automation.PropertyCondition]::new($element::NameProperty, $Name)
 }
 
-function Wait-For([scriptblock]$Read, [string]$Description) {
+function Wait-For([scriptblock]$Read, [string]$Description, [int]$Seconds = 12) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $interval = if ($Seconds -gt 20) { 250 } else { 40 }
     do {
         if ($process.HasExited) { throw "Application exited before $Description (code $($process.ExitCode))" }
         $result = & $Read
         if ($result) { return $result }
-        Start-Sleep -Milliseconds 40
-    } while ($timer.Elapsed.TotalSeconds -lt 12)
+        Start-Sleep -Milliseconds $interval
+    } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
     $process.Refresh()
     throw "Timed out waiting for $Description (window '$($process.MainWindowTitle)', handle $($process.MainWindowHandle), responding $($process.Responding))"
 }

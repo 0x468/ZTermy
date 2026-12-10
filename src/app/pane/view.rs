@@ -1,0 +1,167 @@
+use gpui_kit::{
+    component::{
+        ActiveTheme,
+        button::{Button, ButtonVariants},
+        input::{Input, InputContentType},
+        label::Label,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+
+use super::{Pane, RetryView, Session};
+
+impl Pane {
+    fn reconnect(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Session {
+            prompt_on_retry,
+            ended: Some(end),
+            ..
+        }) = &mut self.session
+        else {
+            return;
+        };
+        if *prompt_on_retry && end.view == RetryView::Screen {
+            end.view = RetryView::Secret;
+            self.error = None;
+            self.focus_content(window, cx);
+            cx.notify();
+        } else {
+            self.connect(window, cx);
+        }
+    }
+
+    fn edit_connection(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Session {
+            login,
+            ended: Some(end),
+            ..
+        }) = &mut self.session
+        else {
+            return;
+        };
+        end.view = RetryView::Settings;
+        self.form.load(login, window, cx);
+        self.reset_secret(window, cx);
+        self.error = None;
+        self.focus_content(window, cx);
+        cx.notify();
+    }
+
+    fn session_bar(&self, session: &Session, cx: &mut Context<Self>) -> Div {
+        let pending = self.pending.is_some();
+        let end = session.ended.as_ref();
+        let secret = !pending && end.is_some_and(|end| end.view == RetryView::Secret);
+        let status = if pending {
+            "正在连接…"
+        } else {
+            self.error
+                .as_deref()
+                .or_else(|| end.map(|end| end.message.as_str()))
+                .unwrap_or("已连接")
+        };
+        let mut bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .min_h(px(38.))
+            .py_1()
+            .px_3()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(Label::new(status.to_owned()).flex_1().min_w_0().text_color(
+                if self.error.is_some() {
+                    cx.theme().danger
+                } else {
+                    cx.theme().muted_foreground
+                },
+            ));
+        if secret {
+            let label = if session.login.key.is_some() {
+                "私钥口令"
+            } else {
+                "密码"
+            };
+            bar = bar.child(Label::new(label)).child(
+                div().w(px(160.)).child(
+                    Input::new(&self.form.secret)
+                        .aria_label(label)
+                        .content_type(InputContentType::Password),
+                ),
+            );
+        }
+        if pending || secret {
+            bar = bar.child(
+                Button::new("cancel-reconnect")
+                    .ghost()
+                    .label("取消")
+                    .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx))),
+            );
+        }
+        if !pending && end.is_some() {
+            if !secret {
+                bar = bar.child(
+                    Button::new("edit-connection")
+                        .ghost()
+                        .label("编辑连接")
+                        .on_click(cx.listener(Self::edit_connection)),
+                );
+            }
+            bar = bar.child(
+                Button::new("reconnect")
+                    .label("重新连接")
+                    .on_click(cx.listener(Self::reconnect)),
+            );
+        }
+        if !pending && !secret && (session.files.is_some() || !session.connection.is_closed()) {
+            bar = bar.child(
+                Button::new("show-files")
+                    .ghost()
+                    .label(if session.show_files {
+                        "收起文件"
+                    } else {
+                        "远端文件"
+                    })
+                    .on_click(cx.listener(Self::toggle_files)),
+            );
+        }
+        bar
+    }
+}
+
+impl Render for Pane {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(session) = self.session.as_ref().filter(|_| !self.editing_connection()) else {
+            return self.render_form(cx).into_any_element();
+        };
+        let narrow = window.viewport_size().width < px(760.);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(!narrow || !session.show_files, |body| {
+                        body.child(div().flex_1().min_w_0().child(session.terminal.clone()))
+                    })
+                    .when(session.show_files, |body| {
+                        body.when_some(session.files.clone(), |body, files| {
+                            body.child(
+                                div()
+                                    .when(narrow, |panel| panel.flex_1())
+                                    .when(!narrow, |panel| panel.w(px(310.)))
+                                    .border_l_1()
+                                    .border_color(cx.theme().border)
+                                    .child(files),
+                            )
+                        })
+                    }),
+            )
+            .child(self.session_bar(session, cx))
+            .into_any_element()
+    }
+}
