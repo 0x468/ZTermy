@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="ztermy" Language="1033" Manufacturer="ztermy"
+           Version="$(var.PackageVersion)" UpgradeCode="423BD25B-EB52-4C25-B20C-2CDD6CDE8178">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
+    <Media Id="1" Cabinet="ztermy.cab" EmbedCab="yes"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown"/>
+
+    <Upgrade Id="423BD25B-EB52-4C25-B20C-2CDD6CDE8178">
+      <UpgradeVersion Minimum="0.0.0" Maximum="$(var.PackageVersion)" Property="OLDERPRODUCTS"/>
+      <UpgradeVersion Minimum="$(var.PackageVersion)" OnlyDetect="yes" Property="SAMEORNEWER"/>
+    </Upgrade>
+    <Condition Message="Uninstall the installed version of ztermy before installing this package.">
+      Installed OR NOT SAMEORNEWER
+    </Condition>
+    <InstallExecuteSequence>
+      <RemoveExistingProducts After="InstallInitialize"/>
+    </InstallExecuteSequence>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="ztermy">
+            <Component Id="Application" Guid="C2937917-501C-4D1F-822E-096829FEB5E9" Win64="yes">
+              <File Id="Terminal" Name="ztermy.exe" Source="ztermy.exe" DefaultVersion="$(var.FileVersion)"/>
+              <File Id="Runtime" Name="vcruntime140.dll" Source="vcruntime140.dll" DefaultVersion="$(var.RuntimeVersion)"/>
+              <File Id="Notices" Name="THIRD-PARTY-NOTICES.txt" Source="THIRD-PARTY-NOTICES.txt"/>
+              <File Id="RustNotices" Name="RUST-STDLIB-NOTICES.html" Source="RUST-STDLIB-NOTICES.html"/>
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="ztermy" Target="[#Terminal]"/>
+              <RemoveFolder Id="RemoveProgramDirectory" On="uninstall"/>
+              <RegistryValue Id="Installation" Root="HKCU" Key="Software\ztermy\Installer"
+                             Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="TerminalFeature" Title="ztermy" Level="1">
+      <ComponentRef Id="Application"/>
+    </Feature>
+  </Product>
+</Wix>

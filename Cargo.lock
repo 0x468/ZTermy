@@ -10689,6 +10689,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "conpty-oxide",
+ "embed-resource",
  "gpui-kit",
  "hex",
  "russh",

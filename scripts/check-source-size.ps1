@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 $ErrorActionPreference = 'Stop'
-$patterns = @('*.rs', '*.ps1', '*.psm1', '*.sh', '*.py', '*.js', '*.ts', '*.c', '*.h', '*.cpp', '*.hpp', '*.yml', '*.yaml')
+$patterns = @('*.rs', '*.ps1', '*.psm1', '*.sh', '*.py', '*.js', '*.ts', '*.c', '*.h', '*.cpp', '*.hpp', '*.yml', '*.yaml', '*.rc', '*.wxs', '*.hbs')
 $paths = git ls-files -z --cached --others --exclude-standard -- @patterns
 if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate project source files' }
 foreach ($path in ($paths -split "\x00" | Where-Object { $_ })) {

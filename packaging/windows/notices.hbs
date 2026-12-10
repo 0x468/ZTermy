@@ -1,0 +1,14 @@
+Rust standard library notices are in RUST-STDLIB-NOTICES.html.
+
+{{#each licenses}}
+{{name}}
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}  {{{crate.repository}}}
+{{#if (eq ../id "MPL-2.0")}}
+  https://crates.io/api/v1/crates/{{crate.name}}/{{crate.version}}/download
+{{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

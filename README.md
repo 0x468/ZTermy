@@ -4,6 +4,10 @@ Windows 11 x64 原生终端。可在独立标签页中使用本机 PowerShell、
 
 ## 在 Windows 上运行
 
+拿到 x64 MSI 后，双击安装，从开始菜单打开 **ztermy**。升级时先保存终端工作并关闭窗口，再打开新版 MSI。在 Windows 设置的“已安装的应用”中卸载后，已保存的 SSH 主机指纹继续保留。需要退回旧版时，卸载当前版后打开已归档的旧 MSI。
+
+### 从源码构建
+
 准备 x64 MSVC 工具链、Windows SDK、CMake、rustup 和 PowerShell 7。Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载提供本机编译工具。rustup 根据仓库中的 `rust-toolchain.toml` 选择 Rust、rustfmt 和 Clippy。[微软的环境说明](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup)
 
 从包含 `Cargo.toml` 的项目根目录运行。
@@ -31,6 +35,13 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
+制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。以下用已归档的测试包 `0.0.2` 验证升级，运行机器需启用 Windows Sandbox。
+
+```powershell
+./scripts/package.ps1 -PackageVersion 0.0.3
+./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.2-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.3-windows-x64.msi
+```
+
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。输出包含原始样本、P50、P95 和独立进程的资源读数。
 
 ## 常用操作
@@ -57,3 +68,4 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 - [技术决策和依赖版本依据](docs/adr/0001-native-rust.md)
 - [SSH 会话、终端与传输约定](docs/adr/0002-ssh-workspace.md)
 - [本机 Shell 与进程生命周期](docs/adr/0003-local-shell.md)
+- [Windows 安装、升级与回退](docs/adr/0004-windows-installer.md)

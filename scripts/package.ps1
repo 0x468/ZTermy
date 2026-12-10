@@ -1,0 +1,76 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateScript({
+        $_.Major -le 255 -and $_.Minor -le 255 -and $_.Build -ge 0 -and $_.Build -le 65535 -and $_.Revision -eq -1
+    })][version]$PackageVersion,
+    [string]$OutputDirectory = 'dist',
+    [string]$Wixl = 'wixl',
+    [string]$CargoAbout = 'cargo-about'
+)
+
+$ErrorActionPreference = 'Stop'
+$target = 'x86_64-pc-windows-msvc'
+$root = (Get-Item -LiteralPath $PSScriptRoot).Parent.FullName
+$resources = Join-Path $root 'packaging/windows'
+$output = [IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)).FullName
+$name = "ztermy-$PackageVersion-windows-x64.msi"
+$package = Join-Path $output $name
+if ([IO.File]::Exists($package)) { throw "Package already exists: $package. Use -OutputDirectory for a separate rebuild." }
+$wix = (Get-Command $Wixl -CommandType Application).Source
+$about = (Get-Command $CargoAbout -CommandType Application).Source
+if ((& $wix --version) -ne '0.106' -or (& $about --version) -ne 'cargo-about 0.9.3') {
+    throw 'Packaging requires wixl 0.106 and cargo-about 0.9.3.'
+}
+$stage = [IO.Directory]::CreateDirectory((Join-Path $output ("ztermy-msi-" + [guid]::NewGuid()))).FullName
+Push-Location $root
+try {
+    & cargo build --locked --release --target $target
+    if ($LASTEXITCODE) { throw 'Release build failed.' }
+    $json = & cargo metadata --locked --format-version 1 --filter-platform $target
+    if ($LASTEXITCODE) { throw 'Cannot resolve the locked package metadata.' }
+    $metadata = $json | ConvertFrom-Json
+    $executable = Join-Path $metadata.target_directory "$target/release/ztermy.exe"
+
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json -utf8 | ConvertFrom-Json
+    $vs = $installation.installationPath
+    $distribution = if ($installation.catalog.productLineVersion -eq '18') {
+        'https://learn.microsoft.com/visualstudio/releases/2026/redistribution'
+    } else { 'https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files' }
+    $redist = (Get-Content -LiteralPath (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt') -Raw).Trim()
+    $runtime = Get-Item -Path (Join-Path $vs "VC/Redist/MSVC/$redist/x64/Microsoft.VC*.CRT/vcruntime140.dll")
+    Copy-Item -LiteralPath $runtime.FullName -Destination $stage
+    Copy-Item -LiteralPath $executable -Destination (Join-Path $stage 'ztermy.exe')
+    Copy-Item -LiteralPath (Join-Path $resources 'ztermy.wxs') -Destination $stage
+    $sysroot = & rustc --print sysroot
+    Copy-Item -LiteralPath (Join-Path $sysroot 'share/doc/rust/COPYRIGHT-library.html') -Destination (Join-Path $stage 'RUST-STDLIB-NOTICES.html')
+
+    $notices = Join-Path $stage 'THIRD-PARTY-NOTICES.txt'
+    & $about generate --frozen --fail --config "$resources/about.toml" --output-file $notices "$resources/notices.hbs"
+    if ($LASTEXITCODE) { throw 'Third-party notice generation failed.' }
+    $assets = $metadata.packages | Where-Object name -eq 'gpui-kit-assets'
+    $lucide = Join-Path (Split-Path -LiteralPath $assets.manifest_path) 'LICENSE-LUCIDE'
+    $crypto = $metadata.packages | Where-Object name -eq 'aws-lc-sys'
+    $cryptoNotices = Join-Path (Split-Path -LiteralPath $crypto.manifest_path) 'LICENSE'
+    Add-Content -LiteralPath $notices -Value @(
+        "AWS-LC native code ($($crypto.version))", (Get-Content -LiteralPath $cryptoNotices -Raw),
+        'Lucide icons', (Get-Content -LiteralPath $lucide -Raw),
+        "Microsoft Visual C++ Runtime $($runtime.VersionInfo.FileVersion)", $runtime.VersionInfo.LegalCopyright,
+        $distribution
+    ) -Encoding utf8
+
+    $file = (Get-Item -LiteralPath $executable).VersionInfo
+    $fileVersion = $file.FileMajorPart, $file.FileMinorPart, $file.FileBuildPart, $file.FilePrivatePart -join '.'
+    Set-Location -LiteralPath $stage
+    & $wix -a x64 -D "PackageVersion=$PackageVersion" -D "FileVersion=$fileVersion" -D "RuntimeVersion=$($runtime.VersionInfo.FileVersion)" -o $name ztermy.wxs
+    if ($LASTEXITCODE) { throw 'MSI compilation failed.' }
+    [IO.File]::Move((Join-Path $stage $name), $package)
+    Get-FileHash -LiteralPath $package
+} finally {
+    Pop-Location
+    $created = (Get-Item -LiteralPath $stage)
+    if ($created.Parent.FullName -eq $output -and $created.Name.StartsWith('ztermy-msi-')) {
+        Remove-Item -LiteralPath $created.FullName -Recurse -Force
+    }
+}
