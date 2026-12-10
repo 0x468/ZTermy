@@ -1,5 +1,26 @@
 # 阶段记录
 
+## 2026-12-11 · M2 反复开关标签的资源留存
+
+在同一窗口反复打开 PowerShell，写入 512 行滚屏，关闭标签后返回原连接表单。每次通过 Windows 进程句柄确认对应 Shell 已退出。独立启动两个 Release 进程，各预热 5 次，分别测 40 轮和 160 轮。每 10 轮返回同一个表单，静置 900 ms，再采集 3 秒的进程 CPU 和结束时的句柄与内存。CPU 以一个逻辑核为 100%。私有提交量按 Windows Private Bytes 计，工作集含驻留的共享页。[Windows 私有字节](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.privatememorysize64) · [工作集](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.workingset64)
+
+| 独立运行 | 私有提交量，MiB | 工作集，MiB | 句柄 | 各检查点空闲 CPU |
+| --- | --- | --- | --- | --- |
+| 40 轮，最终采样脚本 | 73.44 → 74.57 | 72.45 → 73.73 | 620 → 622 | 0.52%–2.07% |
+| 160 轮 | 72.56 → 75.86 | 71.78 → 75.35 | 618 → 606 | 0%–3.12% |
+
+两个进程均使用提交 `8d7caff` 的 Release。每一轮都读到了本轮 Shell 的 PID，关页后等待该进程退出成功。在另一组 160 轮对照中，每个检查点主动回收测试驱动自身的托管对象，应用私有提交量仍从 72.43 增至 75.11 MiB。
+
+另起进程用 Windows SDK 调试器只读比较 80 轮前后的地址空间。`!address -summary` 中 Heap 总范围均为 36.965 MiB，已提交的可读写页从 29.590 增至 30.738 MiB。进程计数无法区分堆内活对象和分配器保留的空闲块，连续增长的归属留待分配栈对照。
+
+一次桌面验收收到 UI Automation 的 `Unsupported Pattern`。驱动现在等到按钮提供 `Invoke` 后才执行一次，并直接读取终端值属性。相同发行版复测，空闲时单字符和命令提交的 P95 分别为 32.78 和 17.28 ms，另一标签持续输出时分别为 35.43 和 18.81 ms，四项均在 50 ms 预算内。
+
+`scripts/native-smoke.ps1 -Measure` 与上述采样共用同一计数方法。保留系统文件缓存、从临时空目录启动五次，表单就绪中位 493.1 ms（433.0–538.3 ms）。空闲表单的私有提交量中位 71.06 MiB、工作集中位 67.64 MiB、句柄均为 604，三秒空闲 CPU 中位 1.56%。最终版本通过 `scripts/check.ps1 -Native` 和 `scripts/ssh-lab.ps1 -Native`。
+
+```powershell
+powershell.exe -NoProfile -MTA -File scripts/local-window.ps1 -Executable target/x86_64-pc-windows-msvc/release/ztermy.exe -ResourceCycles 160
+```
+
 ## 2026-12-11 · M2 本机 Shell
 
 用户在同一窗口打开本机 PowerShell、命令提示符和 SSH，随时切回原会话。从标签栏选择 Shell，复用现有终端网格、输入与绘制。正常退出保留最后一屏和退出码，可以原地重新打开。关闭标签须回收该会话的进程，其他标签继续工作。验收包括 Windows 真进程、交互回显、调整尺寸和关闭时仍有子进程的场景。[本机会话决定](adr/0003-local-shell.md)

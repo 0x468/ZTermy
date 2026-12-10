@@ -24,18 +24,9 @@ try {
             $window = Wait-ForSshWindow
             if ($Measure) {
                 $readyMs = $launch.Elapsed.TotalMilliseconds
-                Start-Sleep -Milliseconds 900
-                $process.Refresh()
-                $initialCpu = $process.TotalProcessorTime
-                $idle = [Diagnostics.Stopwatch]::StartNew()
-                Start-Sleep -Milliseconds 3000
-                $process.Refresh()
-                [pscustomobject]@{
-                    ready_ms = [math]::Round($readyMs, 1)
-                    private_mib = [math]::Round($process.PrivateMemorySize64 / 1MB, 1)
-                    working_set_mib = [math]::Round($process.WorkingSet64 / 1MB, 1)
-                    idle_cpu_one_core_pct = [math]::Round(100 * ($process.TotalProcessorTime - $initialCpu).TotalSeconds / $idle.Elapsed.TotalSeconds, 2)
-                } | ConvertTo-Json -Compress
+                $metrics = Measure-IdleProcess $process
+                $metrics['ready_ms'] = [math]::Round($readyMs, 1)
+                $metrics | ConvertTo-Json -Compress
             }
             if ($mode -eq 'workspace') {
                 Invoke-Button '连接'

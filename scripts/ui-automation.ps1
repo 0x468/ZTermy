@@ -40,9 +40,26 @@ function Find-Button([string]$Name) {
 }
 
 function Invoke-Button([string]$Name) {
-    $button = Wait-For {
+    $invoke = Wait-For {
         $candidate = Find-Button $Name
-        if ($candidate -and $candidate.Current.IsEnabled -and -not $candidate.Current.IsOffscreen) { $candidate }
-    } "$Name (visible and enabled)"
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $pattern = $null
+        if ($candidate -and $candidate.Current.IsEnabled -and -not $candidate.Current.IsOffscreen -and
+            $candidate.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern }
+    } "$Name (visible and invokable)"
+    $invoke.Invoke()
+}
+
+function Measure-IdleProcess([Diagnostics.Process]$TargetProcess) {
+    Start-Sleep -Milliseconds 900
+    $TargetProcess.Refresh()
+    $cpu = $TargetProcess.TotalProcessorTime
+    $idle = [Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep -Milliseconds 3000
+    $TargetProcess.Refresh()
+    [ordered]@{
+        private_mib = [math]::Round($TargetProcess.PrivateMemorySize64 / 1MB, 2)
+        working_set_mib = [math]::Round($TargetProcess.WorkingSet64 / 1MB, 2)
+        handles = $TargetProcess.HandleCount
+        idle_cpu_one_core_pct = [math]::Round(100 * ($TargetProcess.TotalProcessorTime - $cpu).TotalSeconds / $idle.Elapsed.TotalSeconds, 2)
+    }
 }
