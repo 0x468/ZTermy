@@ -1,0 +1,13 @@
+/target/
+/build/
+/dist/
+/.signing/
+*.pfx
+*.p12
+/.env
+/.env.local
+/.claude/
+/.codegraph/
+/.playwright-mcp/
+/.vscode/
+/*.local.md

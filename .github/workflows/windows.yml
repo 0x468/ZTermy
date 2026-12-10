@@ -1,0 +1,22 @@
+name: Windows quality checks
+on:
+  push:
+    branches: [rewrite/rust]
+  pull_request:
+    branches: [rewrite/rust]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Format, lint, test and build
+        shell: pwsh
+        run: ./scripts/check.ps1

@@ -1,0 +1,17 @@
+#:schema https://raw.githubusercontent.com/rust-lang/cargo/3acc79c0c841844675bc53a605922dbfc441e750/crates/cargo-util-schemas/manifest.schema.json
+
+[package]
+name = "ztermy"
+version = "0.1.0-dev.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+[dependencies]
+gpui-kit = { git = "https://github.com/longbridge/gpui-kit.git", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f", default-features = false, features = ["gpui-pre", "component", "assets"] }
+
+[dev-dependencies]
+gpui-kit = { git = "https://github.com/longbridge/gpui-kit.git", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f", default-features = false, features = ["test-support"] }
+
+[lints.rust]
+unsafe_code = "forbid"
