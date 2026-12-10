@@ -72,6 +72,9 @@ try {
     Send-Line 'for /L %i in (1,1,80) do @echo IME-HISTORY-%i'
     $null = Wait-Text '(?m)^IME-HISTORY-80\s*$'
     Start-Reading ZTERMY_IME_B 'IME-B>'
+    $liveTop = (Start-Pinyin).Current.BoundingRectangle.Top
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled live-row reference closes'
     $area = $document.Current.BoundingRectangle
     [ImeKeyboard]::ScrollUp($handle, [int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
     $null = Wait-For {
@@ -79,14 +82,26 @@ try {
         $screen -match 'IME-HISTORY-' -and $screen -notmatch '(?m)^IME-B>$'
     } 'history with the input line offscreen'
     $panel = Start-Pinyin
-    $null = Wait-Text '(?m)^IME-B>$' 3
     $beforeCandidate = $panel.Current.BoundingRectangle
+    if ([math]::Abs($beforeCandidate.Top - $liveTop) -gt 2) {
+        throw "First candidate opened at y=$($beforeCandidate.Top), live input row was y=$liveTop"
+    }
+    $null = Wait-Text '(?m)^IME-B>$' 3
     $frame = $window.Current.BoundingRectangle
     [TerminalWindowInput]::Resize($handle, [int]($frame.Width - 100), [int]($frame.Height - 135))
-    $panel = Wait-For {
-        $current = Get-CandidatePanel
-        if ($current -and ($beforeCandidate.Top - $current.Current.BoundingRectangle.Top) -gt 70) { $current }
-    } 'candidate following the live input line after resize'
+    $positions = [Collections.Generic.HashSet[int]]::new()
+    try {
+        $panel = Wait-For {
+            $current = Get-CandidatePanel
+            if ($current) {
+                $top = $current.Current.BoundingRectangle.Top
+                $null = $positions.Add([int]$top)
+                if (($beforeCandidate.Top - $top) -gt 70) { $current }
+            }
+        } 'candidate following the live input line after resize'
+    } catch {
+        throw "$($_.Exception.Message). Candidate top before resize $($beforeCandidate.Top), after resize [$($positions -join ', ')]."
+    }
     $afterCandidate = $panel.Current.BoundingRectangle
     Commit-Candidate $panel 0 ZTERMY_IME_B
     Write-Output "PASS composition returns from scrollback; resizing moves candidate from y=$($beforeCandidate.Top) to y=$($afterCandidate.Top)"

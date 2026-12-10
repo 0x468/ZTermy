@@ -13,7 +13,7 @@ use super::{Terminal, paint};
 pub(super) struct Composition {
     text: SharedString,
     selection: Range<usize>,
-    last_bounds: Option<Bounds<Pixels>>,
+    anchor: Option<Bounds<Pixels>>,
 }
 
 impl Composition {
@@ -74,7 +74,7 @@ impl Terminal {
             None,
         );
         let area = self.geometry.area;
-        let caret = self.caret_bounds();
+        let caret = self.input_cell_bounds();
         let width = (line.width + px(1.)).min(area.size.width);
         let left = caret.left().min(area.right() - width);
         let (byte, _) = boundary(text, self.ime.selection.end);
@@ -120,8 +120,10 @@ impl Terminal {
                 window.paint_quad(fill(caret, preview.foreground));
             },
         );
-        if self.ime.last_bounds != Some(selection) {
-            self.ime.last_bounds = Some(selection);
+        // GPUI anchors a single marked line at its first visible character.
+        let anchor = preview.range_bounds(0..0);
+        if self.ime.anchor != Some(anchor) {
+            self.ime.anchor = Some(anchor);
             window.invalidate_character_coordinates();
         }
     }
@@ -209,7 +211,7 @@ impl EntityInputHandler for Terminal {
     ) -> Option<Bounds<Pixels>> {
         Some(match self.preview(window) {
             Some(preview) => preview.range_bounds(range),
-            None => self.caret_bounds(),
+            None => self.input_cell_bounds(),
         })
     }
 
@@ -232,9 +234,33 @@ impl EntityInputHandler for Terminal {
 #[cfg(test)]
 mod tests {
     use super::Terminal;
+    use alacritty_terminal::grid::Scroll;
     use gpui_kit::{EntityInputHandler, TestAppContext, px, size, test::TestWindowExt};
     use tokio::sync::mpsc;
     use ztermy::terminal::GridSize;
+
+    #[gpui_kit::test]
+    fn first_candidate_uses_the_live_row_before_the_ime_sends_text(cx: &mut TestAppContext) {
+        let (input, _commands) = mpsc::unbounded_channel();
+        let (_output, packets) = mpsc::channel(1);
+        let (terminal, ui) =
+            cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(30, 6), cx));
+        ui.simulate_resize(size(px(220.), px(160.)));
+        ui.update(|window, cx| {
+            window.render_frame(cx);
+            terminal.update(cx, |view, cx| {
+                view.screen.feed(&b"history\r\n".repeat(36), |_| {});
+                let area = view.geometry.area;
+                let live = view.bounds_for_range(0..0, area, window, cx).unwrap();
+                view.screen.term.scroll_display(Scroll::Delta(8));
+                let first = view.bounds_for_range(0..0, area, window, cx).unwrap();
+                assert_eq!(view.screen.term.grid().display_offset(), 8);
+                assert_eq!(first, live);
+                view.replace_and_mark_text_in_range(None, "n", None, window, cx);
+                assert_eq!(view.screen.term.grid().display_offset(), 0);
+            });
+        });
+    }
 
     #[gpui_kit::test]
     fn composition_at_the_margin_keeps_its_text_and_active_caret_in_view(cx: &mut TestAppContext) {
@@ -254,10 +280,11 @@ mod tests {
                 let area = view.geometry.area;
                 let preedit = view.bounds_for_range(0..6, area, window, cx).unwrap();
                 let caret = view.bounds_for_range(6..6, area, window, cx).unwrap();
-                assert!(preedit.left() < view.caret_bounds().left());
+                assert!(preedit.left() < view.input_cell_bounds().left());
                 assert!(preedit.size.width > view.geometry.width * 5.);
                 assert!(caret.right() <= area.right());
-                assert_eq!(view.ime.last_bounds, Some(caret));
+                let anchor = view.bounds_for_range(0..0, area, window, cx);
+                assert_eq!(view.ime.anchor, anchor);
 
                 let text = "拼".repeat(80) + "𠮷";
                 view.replace_and_mark_text_in_range(None, &text, Some(2..2), window, cx);

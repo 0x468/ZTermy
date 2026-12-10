@@ -143,14 +143,11 @@ impl Terminal {
         }
     }
 
-    pub(super) fn caret_bounds(&self) -> Bounds<Pixels> {
-        let grid = self.screen.term.grid();
-        let cursor = grid.cursor.point;
+    pub(super) fn input_cell_bounds(&self) -> Bounds<Pixels> {
+        // Windows requests the candidate anchor before the first preedit reveals this row.
+        let cursor = self.screen.term.grid().cursor.point;
         Bounds::new(
-            self.geometry.position(
-                cursor.column.0,
-                cursor.line.0 + grid.display_offset() as i32,
-            ),
+            self.geometry.position(cursor.column.0, cursor.line.0),
             size(self.geometry.width, self.geometry.height),
         )
     }
