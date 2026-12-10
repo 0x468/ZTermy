@@ -31,6 +31,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
+在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。输出包含原始样本、P50、P95 和独立进程的资源读数。
+
 ## 常用操作
 
 | 操作 | 入口 |

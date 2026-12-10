@@ -24,17 +24,6 @@ function Wait-MeasuredText([Diagnostics.Stopwatch]$Clock, [string]$Pattern) {
     } while ($true)
 }
 
-function Get-SampleStats([string]$Scenario, [string]$Action, [double[]]$Samples) {
-    $ordered = @($samples | Sort-Object)
-    [pscustomobject]@{
-        scenario = $Scenario
-        action = $Action
-        samples_ms = $samples
-        p50_ms = [math]::Round(($ordered[19] + $ordered[20]) / 2, 2)
-        p95_ms = $ordered[37]
-    }
-}
-
 function Measure-Echo([string]$Scenario, [string]$Prefix) {
     $typed = [Collections.Generic.List[double]]::new()
     $submitted = [Collections.Generic.List[double]]::new()

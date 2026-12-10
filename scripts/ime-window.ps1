@@ -14,11 +14,11 @@ function Start-Reading([string]$Variable, [string]$Prompt) {
 
 function Start-Pinyin([switch]$EditSpelling) {
     if ($EditSpelling) {
-        [ImeKeyboard]::Keys($handle, [int[]][char[]]'NIX')
+        [TerminalWindowInput]::PressKeys($handle, [int[]][char[]]'NIX')
         $null = Wait-For { Get-CandidatePanel } 'candidates before correcting the spelling'
-        [ImeKeyboard]::Keys($handle, [int[]](@(8) + [int[]][char[]]'HAO'))
+        [TerminalWindowInput]::PressKeys($handle, [int[]](@(8) + [int[]][char[]]'HAO'))
     } else {
-        [ImeKeyboard]::Keys($handle, [int[]][char[]]'NIHAO')
+        [TerminalWindowInput]::PressKeys($handle, [int[]][char[]]'NIHAO')
     }
     Wait-For {
         $panel = Get-CandidatePanel
@@ -31,9 +31,9 @@ function Commit-Candidate($Panel, [int]$Index, [string]$Variable) {
         $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))
     $choice = $items[$Index].Current.Name
     $key = if ($Index -eq 0) { 0x20 } else { 0x31 + $Index }
-    [ImeKeyboard]::Keys($handle, $key)
+    [TerminalWindowInput]::PressKeys($handle, $key)
     $null = Wait-For { -not (Get-CandidatePanel) } 'committed candidate closes'
-    [ImeKeyboard]::Keys($handle, 13)
+    [TerminalWindowInput]::PressKeys($handle, 13)
     $null = Wait-Text '(?m)^ZT>\s*$'
     # Display the variable directly. Its value is never interpreted as a command.
     Send-Line ('set ' + $Variable)
@@ -52,17 +52,17 @@ try {
     Select-Shell '命令提示符'
     $null = Wait-Text '(?m)^ZT>\s*$'
     $document = $window.FindFirst($tree::Descendants, (Named '终端'))
-    $previous = [ImeKeyboard]::Layout($handle)
+    $previous = [TerminalWindowInput]::Layout($handle)
     $chinese = [ImeKeyboard]::ChineseLayout()
     if ($previous -ne $chinese) {
         [ImeKeyboard]::RequestLayout($handle, $chinese)
-        $null = Wait-For { [ImeKeyboard]::Layout($handle) -eq $chinese } 'Chinese layout on the test window'
+        $null = Wait-For { [TerminalWindowInput]::Layout($handle) -eq $chinese } 'Chinese layout on the test window'
     }
 
     Start-Reading ZTERMY_IME_A 'IME-A>'
     $panel = Start-Pinyin
     $null = Wait-Text '(?m)^IME-A>$'
-    [ImeKeyboard]::Keys($handle, 27)
+    [TerminalWindowInput]::PressKeys($handle, 27)
     $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled candidate closes'
     $null = Wait-Text '(?m)^IME-A>$'
     $panel = Start-Pinyin -EditSpelling
@@ -101,9 +101,9 @@ try {
     Write-Output "PASS Space commits the exact candidate two cells from the right edge ($width columns)"
 } finally {
     try {
-        if (-not $process.HasExited -and $previous -and [ImeKeyboard]::Layout($handle) -ne $previous) {
+        if (-not $process.HasExited -and $previous -and [TerminalWindowInput]::Layout($handle) -ne $previous) {
             [ImeKeyboard]::RequestLayout($handle, $previous)
-            $null = Wait-For { [ImeKeyboard]::Layout($handle) -eq $previous } 'previous test-window input profile restored'
+            $null = Wait-For { [TerminalWindowInput]::Layout($handle) -eq $previous } 'previous test-window input profile restored'
         }
     } finally {
         if (-not $process.HasExited -and (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000))) {

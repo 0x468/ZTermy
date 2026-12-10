@@ -64,3 +64,15 @@ function Measure-IdleProcess([Diagnostics.Process]$TargetProcess) {
         idle_cpu_one_core_pct = [math]::Round(100 * ($TargetProcess.TotalProcessorTime - $cpu).TotalSeconds / $idle.Elapsed.TotalSeconds, 2)
     }
 }
+
+function Get-SampleStats([string]$Scenario, [string]$Action, [double[]]$Samples) {
+    $ordered = @($Samples | Sort-Object)
+    $middle = ($ordered.Count - 1) / 2
+    [pscustomobject]@{
+        scenario = $Scenario
+        action = $Action
+        samples_ms = $Samples
+        p50_ms = [math]::Round(($ordered[[int][math]::Floor($middle)] + $ordered[[int][math]::Ceiling($middle)]) / 2, 2)
+        p95_ms = $ordered[[int][math]::Ceiling(0.95 * $ordered.Count) - 1]
+    }
+}
