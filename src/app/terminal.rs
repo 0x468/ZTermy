@@ -1,3 +1,4 @@
+mod ime;
 mod input;
 mod local;
 mod paint;
@@ -25,8 +26,7 @@ pub(super) struct Terminal {
     input: mpsc::UnboundedSender<Command>,
     focus: FocusHandle,
     geometry: paint::Geometry,
-    marked: String,
-    marked_selection: std::ops::Range<usize>,
+    ime: ime::Composition,
     drag: bool,
     scroll_remainder: f32,
     sync_timer: Option<(Instant, Task<()>)>,
@@ -104,8 +104,7 @@ impl Terminal {
             input,
             focus: cx.focus_handle(),
             geometry: paint::Geometry::default(),
-            marked: String::new(),
-            marked_selection: 0..0,
+            ime: ime::Composition::default(),
             drag: false,
             scroll_remainder: 0.,
             sync_timer: None,
@@ -140,11 +139,16 @@ impl Terminal {
         });
     }
 
-    fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+    fn reveal_input(&mut self, cx: &mut Context<Self>) {
         if self.screen.term.grid().display_offset() != 0 {
             self.screen.term.scroll_display(Scroll::Bottom);
+            self.scroll_remainder = 0.;
             cx.notify();
         }
+    }
+
+    fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        self.reveal_input(cx);
         let _ = self.input.send(Command::Input(bytes));
     }
 
@@ -189,6 +193,9 @@ impl Terminal {
     }
 
     fn scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.ime.active() {
+            return;
+        }
         self.scroll_remainder +=
             ev.delta.pixel_delta(self.geometry.height).y / self.geometry.height;
         let lines = self.scroll_remainder.trunc() as i32;

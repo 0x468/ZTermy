@@ -12,7 +12,7 @@ pub(super) struct Geometry {
     pub area: Bounds<Pixels>,
     pub width: Pixels,
     pub height: Pixels,
-    font_size: Pixels,
+    pub(super) font_size: Pixels,
 }
 
 impl Default for Geometry {
@@ -32,11 +32,11 @@ impl Geometry {
     }
 }
 
-fn ink(color: Rgb) -> Hsla {
+pub(super) fn ink(color: Rgb) -> Hsla {
     rgb(u32::from_be_bytes([0, color.r, color.g, color.b])).into()
 }
 
-fn text_run(len: usize, color: Hsla, flags: Flags) -> TextRun {
+pub(super) fn text_run(len: usize, color: Hsla, flags: Flags) -> TextRun {
     let mut face = font("Consolas");
     if flags.contains(Flags::BOLD) {
         face.weight = FontWeight::BOLD;
@@ -155,7 +155,7 @@ impl Terminal {
         )
     }
 
-    pub(super) fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    pub(super) fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let content = self.screen.term.renderable_content();
         let background = ink(palette::background(content.colors));
         let cursor = ink(palette::resolve(
@@ -163,8 +163,9 @@ impl Terminal {
             content.colors,
         ));
         window.paint_quad(fill(bounds, background));
-        let shape = if !self.focus.is_focused(window) && content.cursor.shape != CursorShape::Hidden
-        {
+        let shape = if self.ime.active() {
+            CursorShape::Hidden
+        } else if !self.focus.is_focused(window) && content.cursor.shape != CursorShape::Hidden {
             CursorShape::HollowBlock
         } else {
             content.cursor.shape
@@ -270,28 +271,7 @@ impl Terminal {
                 }
                 _ => {}
             }
-            if !self.marked.is_empty() {
-                let run = text_run(self.marked.len(), cursor, Flags::UNDERLINE);
-                let line = window.text_system().shape_line(
-                    self.marked.clone().into(),
-                    self.geometry.font_size,
-                    &[run],
-                    None,
-                );
-                let origin = self.caret_bounds().origin;
-                window.paint_quad(fill(
-                    Bounds::new(origin, size(line.width, self.geometry.height)),
-                    background,
-                ));
-                let _ = line.paint(
-                    origin,
-                    self.geometry.height,
-                    TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
-            }
         }
+        self.paint_composition(background, window, cx);
     }
 }

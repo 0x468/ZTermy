@@ -11,30 +11,8 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 
-function Find-Tab([string]$Name) {
-    $type = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
-    $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($type, (Named $Name)))
-}
-
-function Wait-Tab([string]$Name) {
-    $null = Wait-For {
-        $tab = Find-Tab $Name
-        $tab -and $tab.GetCurrentPropertyValue([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty)
-    } "selected $Name tab"
-}
-
 function Switch-Tab([string]$Name) {
     (Find-Tab $Name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    Wait-Tab $Name
-}
-
-function Select-Shell([string]$Name) {
-    Invoke-Button '选择终端类型'
-    $type = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
-    $null = Wait-For { $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($type, (Named $Name))) } "menu item $Name"
-    [TerminalWindowInput]::Key($handle, 0x28, 0x50)
-    if ($Name -eq '命令提示符') { [TerminalWindowInput]::Key($handle, 0x28, 0x50) }
-    [TerminalWindowInput]::Enter($handle)
     Wait-Tab $Name
 }
 

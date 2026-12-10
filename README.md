@@ -27,6 +27,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、退出码、重启和进程回收。
 
+安装微软拼音并启用中文模式的桌面可追加 `-Ime`。测试在前台专用窗口输入拼音，核对系统候选、取消、行末选词与缩放后的定位。
+
 配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
 ## 常用操作

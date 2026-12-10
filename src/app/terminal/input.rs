@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use alacritty_terminal::term::TermMode;
 use gpui_kit::*;
 
@@ -103,7 +101,7 @@ impl Terminal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.marked.is_empty() {
+        if self.ime.active() {
             return;
         }
         let key = &ev.keystroke;
@@ -124,88 +122,6 @@ impl Terminal {
         }
         window.prevent_default();
         cx.stop_propagation();
-    }
-}
-
-impl EntityInputHandler for Terminal {
-    fn text_for_range(
-        &mut self,
-        range: Range<usize>,
-        adjusted: &mut Option<Range<usize>>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<String> {
-        let units: Vec<_> = self.marked.encode_utf16().collect();
-        let start = range.start.min(units.len());
-        let end = range.end.clamp(start, units.len());
-        *adjusted = Some(start..end);
-        Some(String::from_utf16_lossy(&units[start..end]))
-    }
-    fn selected_text_range(
-        &mut self,
-        _: bool,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<UTF16Selection> {
-        Some(UTF16Selection {
-            range: self.marked_selection.clone(),
-            reversed: false,
-        })
-    }
-    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        (!self.marked.is_empty()).then(|| 0..self.marked.encode_utf16().count())
-    }
-    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.marked.clear();
-        self.marked_selection = 0..0;
-        cx.notify();
-    }
-    fn replace_text_in_range(
-        &mut self,
-        _: Option<Range<usize>>,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.unmark_text(window, cx);
-        if !text.is_empty() {
-            self.send(text.as_bytes().to_vec(), cx);
-        }
-    }
-    fn replace_and_mark_text_in_range(
-        &mut self,
-        _: Option<Range<usize>>,
-        text: &str,
-        selected: Option<Range<usize>>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.marked = text.to_owned();
-        let end = text.encode_utf16().count();
-        self.marked_selection = selected.unwrap_or(end..end);
-        cx.notify();
-    }
-    fn bounds_for_range(
-        &mut self,
-        _: Range<usize>,
-        _: Bounds<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<Bounds<Pixels>> {
-        Some(self.caret_bounds())
-    }
-    fn character_index_for_point(
-        &mut self,
-        _: Point<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<usize> {
-        None
-    }
-    fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = item.text() {
-            self.send(self.screen.paste(&text).into_bytes(), cx);
-        }
     }
 }
 

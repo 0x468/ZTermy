@@ -1,0 +1,115 @@
+﻿#Requires -Version 5.1
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Executable)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ui-automation.ps1')
+. (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'ime-input.ps1')
+
+function Start-Reading([string]$Variable, [string]$Prompt) {
+    Send-Line ('set /p "' + $Variable + '=' + $Prompt + '"')
+    $null = Wait-Text ('(?m)^' + [regex]::Escape($Prompt) + '$')
+}
+
+function Start-Pinyin([switch]$EditSpelling) {
+    if ($EditSpelling) {
+        [ImeKeyboard]::Keys($handle, [int[]][char[]]'NIX')
+        $null = Wait-For { Get-CandidatePanel } 'candidates before correcting the spelling'
+        [ImeKeyboard]::Keys($handle, [int[]](@(8) + [int[]][char[]]'HAO'))
+    } else {
+        [ImeKeyboard]::Keys($handle, [int[]][char[]]'NIHAO')
+    }
+    Wait-For {
+        $panel = Get-CandidatePanel
+        if ($panel -and $panel.FindFirst($tree::Descendants, (Named '你好'))) { $panel }
+    } 'Microsoft Pinyin candidates for nihao'
+}
+
+function Commit-Candidate($Panel, [int]$Index, [string]$Variable) {
+    $items = $Panel.FindAll($tree::Descendants, [System.Windows.Automation.PropertyCondition]::new(
+        $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))
+    $choice = $items[$Index].Current.Name
+    $key = if ($Index -eq 0) { 0x20 } else { 0x31 + $Index }
+    [ImeKeyboard]::Keys($handle, $key)
+    $null = Wait-For { -not (Get-CandidatePanel) } 'committed candidate closes'
+    [ImeKeyboard]::Keys($handle, 13)
+    $null = Wait-Text '(?m)^ZT>\s*$'
+    # Display the variable directly. Its value is never interpreted as a command.
+    Send-Line ('set ' + $Variable)
+    $null = Wait-Text ('(?m)^' + $Variable + '=' + [regex]::Escape($choice) + '$')
+}
+
+$start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
+$start.UseShellExecute = $false
+$start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
+$start.EnvironmentVariables['PROMPT'] = 'ZT$G'
+$process = [Diagnostics.Process]::Start($start)
+$previous = $null
+try {
+    $window = Wait-ForSshWindow
+    $handle = [IntPtr]$window.Current.NativeWindowHandle
+    Select-Shell '命令提示符'
+    $null = Wait-Text '(?m)^ZT>\s*$'
+    $document = $window.FindFirst($tree::Descendants, (Named '终端'))
+    $previous = [ImeKeyboard]::Layout($handle)
+    $chinese = [ImeKeyboard]::ChineseLayout()
+    if ($previous -ne $chinese) {
+        [ImeKeyboard]::RequestLayout($handle, $chinese)
+        $null = Wait-For { [ImeKeyboard]::Layout($handle) -eq $chinese } 'Chinese layout on the test window'
+    }
+
+    Start-Reading ZTERMY_IME_A 'IME-A>'
+    $panel = Start-Pinyin
+    $null = Wait-Text '(?m)^IME-A>$'
+    [ImeKeyboard]::Keys($handle, 27)
+    $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled candidate closes'
+    $null = Wait-Text '(?m)^IME-A>$'
+    $panel = Start-Pinyin -EditSpelling
+    Commit-Candidate $panel 1 ZTERMY_IME_A
+    Write-Output 'PASS real Pinyin preedit, Escape, corrected spelling, numeric candidate and exact shell value'
+
+    Send-Line 'for /L %i in (1,1,80) do @echo IME-HISTORY-%i'
+    $null = Wait-Text '(?m)^IME-HISTORY-80\s*$'
+    Start-Reading ZTERMY_IME_B 'IME-B>'
+    $area = $document.Current.BoundingRectangle
+    [ImeKeyboard]::ScrollUp($handle, [int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
+    $null = Wait-For {
+        $screen = Read-Terminal
+        $screen -match 'IME-HISTORY-' -and $screen -notmatch '(?m)^IME-B>$'
+    } 'history with the input line offscreen'
+    $panel = Start-Pinyin
+    $null = Wait-Text '(?m)^IME-B>$' 3
+    $beforeCandidate = $panel.Current.BoundingRectangle
+    $frame = $window.Current.BoundingRectangle
+    [TerminalWindowInput]::Resize($handle, [int]($frame.Width - 100), [int]($frame.Height - 135))
+    $panel = Wait-For {
+        $current = Get-CandidatePanel
+        if ($current -and ($beforeCandidate.Top - $current.Current.BoundingRectangle.Top) -gt 70) { $current }
+    } 'candidate following the live input line after resize'
+    $afterCandidate = $panel.Current.BoundingRectangle
+    Commit-Candidate $panel 0 ZTERMY_IME_B
+    Write-Output "PASS composition returns from scrollback; resizing moves candidate from y=$($beforeCandidate.Top) to y=$($afterCandidate.Top)"
+
+    Send-Line 'powershell.exe -NoProfile -NonInteractive -Command "[Console]::WriteLine(''GRID-{0}'',[Console]::WindowWidth)"'
+    $width = [int](Wait-Text '(?m)^GRID-(\d+)\s*$').Groups[1].Value
+    $edge = 'EDGE' + ('=' * ($width - 7)) + '>'
+    Start-Reading ZTERMY_IME_EDGE $edge
+    $panel = Start-Pinyin
+    $null = Wait-Text ('(?m)^' + [regex]::Escape($edge) + '$')
+    Commit-Candidate $panel 0 ZTERMY_IME_EDGE
+    Write-Output "PASS Space commits the exact candidate two cells from the right edge ($width columns)"
+} finally {
+    try {
+        if (-not $process.HasExited -and $previous -and [ImeKeyboard]::Layout($handle) -ne $previous) {
+            [ImeKeyboard]::RequestLayout($handle, $previous)
+            $null = Wait-For { [ImeKeyboard]::Layout($handle) -eq $previous } 'previous test-window input profile restored'
+        }
+    } finally {
+        if (-not $process.HasExited -and (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000))) {
+            $process.Kill()
+            $process.WaitForExit()
+        }
+        $process.Dispose()
+    }
+}

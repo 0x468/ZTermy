@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([switch]$Native)
+param([switch]$Native, [switch]$Ime)
 
 $ErrorActionPreference = 'Stop'
 $target = 'x86_64-pc-windows-msvc'
@@ -17,13 +17,17 @@ try {
     Invoke-Cargo @('clippy', '--locked', '--all-targets', '--target', $target, '--', '-D', 'warnings')
     Invoke-Cargo @('test', '--locked', '--target', $target)
     Invoke-Cargo @('build', '--locked', '--release', '--target', $target)
-    if ($Native) {
+    if ($Native -or $Ime) {
         $metadata = Invoke-Cargo @('metadata', '--locked', '--format-version', '1', '--no-deps') | ConvertFrom-Json
         $exe = Join-Path $metadata.target_directory "$target/release/ztermy.exe"
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'native-smoke.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native window checks failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'local-window.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native local shell checks failed ($LASTEXITCODE)" }
+        if ($Ime) {
+            & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ime-window.ps1') -Executable $exe
+            if ($LASTEXITCODE -ne 0) { throw "Native IME checks failed ($LASTEXITCODE)" }
+        }
     }
 } finally {
     Pop-Location
