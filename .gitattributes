@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.png binary
 *.ico binary
+packaging/windows/conpty/* -text !eol whitespace=cr-at-eol

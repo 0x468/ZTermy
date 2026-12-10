@@ -68,9 +68,13 @@ pub(super) fn start(shell: Shell, runtime: &Handle, size: GridSize) -> Channels 
     runtime.spawn(async move {
         let run = async {
             let session = tokio::task::spawn_blocking(move || {
+                #[cfg(feature = "bundled-conpty")]
+                let backend = ConPtyBackend::auto()?;
+                #[cfg(not(feature = "bundled-conpty"))]
+                let backend = ConPtyBackend::system()?;
                 let options = SessionOptions::new()
                     .size(Size::try_new(size.cols, size.rows)?)
-                    .backend(ConPtyBackend::system()?);
+                    .backend(backend);
                 shell
                     .command()?
                     .spawn_with(options)

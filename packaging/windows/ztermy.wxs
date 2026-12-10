@@ -33,12 +33,19 @@
               <RegistryValue Id="Installation" Root="HKCU" Key="Software\ztermy\Installer"
                              Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
             </Component>
+            <Component Id="ConsoleBackend" Guid="60CB31B4-5F90-47B0-8767-17522C1F0971" Win64="yes">
+              <File Id="ConPty" Name="conpty.dll" Source="conpty.dll" DefaultVersion="$(var.ConPtyVersion)"/>
+              <File Id="ConsoleHost" Name="OpenConsole.exe" Source="OpenConsole.exe" DefaultVersion="$(var.ConPtyVersion)"/>
+              <RegistryValue Id="ConsoleBackendVersion" Root="HKCU" Key="Software\ztermy\Installer"
+                             Name="ConPTY" Type="string" Value="$(var.ConPtyVersion)" KeyPath="yes"/>
+            </Component>
           </Directory>
         </Directory>
       </Directory>
     </Directory>
     <Feature Id="TerminalFeature" Title="ztermy" Level="1">
       <ComponentRef Id="Application"/>
+      <ComponentRef Id="ConsoleBackend"/>
     </Feature>
   </Product>
 </Wix>

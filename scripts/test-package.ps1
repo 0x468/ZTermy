@@ -11,7 +11,7 @@ $inputs = [IO.Directory]::CreateDirectory((Join-Path $run 'inputs')).FullName
 $results = [IO.Directory]::CreateDirectory((Join-Path $run 'results')).FullName
 Copy-Item -LiteralPath $PreviousPackage -Destination (Join-Path $inputs 'previous.msi')
 Copy-Item -LiteralPath $CandidatePackage -Destination (Join-Path $inputs 'candidate.msi')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer/guest.ps1'), (Join-Path $PSScriptRoot 'ui-automation.ps1') -Destination $inputs
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer/guest.ps1'), (Join-Path $PSScriptRoot 'ui-automation.ps1'), (Join-Path $PSScriptRoot 'terminal-input.ps1') -Destination $inputs
 $damaged = Join-Path $inputs 'damaged.msi'
 Copy-Item -LiteralPath $CandidatePackage -Destination $damaged
 $badCab = Join-Path $run 'incomplete.cab'

@@ -14,7 +14,7 @@ Push-Location (Join-Path $PSScriptRoot '..')
 try {
     & (Join-Path $PSScriptRoot 'check-source-size.ps1')
     Invoke-Cargo @('fmt', '--all', '--', '--check')
-    Invoke-Cargo @('clippy', '--locked', '--all-targets', '--target', $target, '--', '-D', 'warnings')
+    Invoke-Cargo @('clippy', '--locked', '--all-targets', '--all-features', '--target', $target, '--', '-D', 'warnings')
     Invoke-Cargo @('test', '--locked', '--target', $target)
     Invoke-Cargo @('build', '--locked', '--release', '--target', $target)
     if ($Native -or $Ime) {

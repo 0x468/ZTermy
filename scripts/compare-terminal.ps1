@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Executable,
-    [ValidateRange(1, 8)][int]$Pairs = 2
+    [ValidateRange(1, 8)][int]$Pairs = 2,
+    [string]$BaselineExecutable
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,9 +11,14 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'compare/pixel.ps1')
 $workload = Join-Path $PSScriptRoot 'compare/workload.ps1'
-$releaseExe = (Resolve-Path -LiteralPath $Executable).ProviderPath
-$releaseVersion = (& $releaseExe --version | Out-String).Trim()
-$wt = (Get-Command wt.exe -CommandType Application).Source
+$builds = @{ ztermy = (Resolve-Path -LiteralPath $Executable).ProviderPath }
+$comparison = if ($BaselineExecutable) {
+    $builds.baseline = (Resolve-Path -LiteralPath $BaselineExecutable).ProviderPath
+    'baseline'
+} else {
+    $wt = (Get-Command wt.exe -CommandType Application).Source
+    'WindowsTerminal'
+}
 $stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('ztermy-compare-' + [guid]::NewGuid().ToString('N')))).FullName
 $grid = $null
 
@@ -28,16 +34,30 @@ function Wait-NamedWindow([string]$Tag) {
 
 function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated) {
     $samples = [Collections.Generic.List[double]]::new()
+    $lower = [Collections.Generic.List[double]]::new()
     $colors = @(0xC99326, 0x246FD1) # COLORREF for the two workload frames
     $cpu = $null
     foreach ($i in 1..50) {
-        if ($i -eq 11 -and $Dedicated) { $process.Refresh(); $cpu = $process.TotalProcessorTime }
-        $clock = [Diagnostics.Stopwatch]::StartNew()
+        if ($i -eq 11) {
+            $consoleProcess.Refresh()
+            $consoleCpu = $consoleProcess.TotalProcessorTime
+            if ($Dedicated) { $process.Refresh(); $cpu = $process.TotalProcessorTime }
+        }
+        $startTime = [Diagnostics.Stopwatch]::GetTimestamp()
         [TerminalWindowInput]::PressKeys($handle, $Key)
-        [TerminalPixel]::WaitFor($handle, $colors[$i % 2])
-        if ($i -gt 10) { $samples.Add([math]::Round($clock.Elapsed.TotalMilliseconds, 2)) }
+        $bounds = $pixel.WaitFor($colors[$i % 2], $startTime)
+        if ($i -gt 10) {
+            $lower.Add([math]::Round($bounds[0], 2))
+            $samples.Add([math]::Round($bounds[1], 2))
+        }
     }
     $result = Get-SampleStats $Name $Action $samples.ToArray()
+    $bounds = Get-SampleStats $Name $Action $lower.ToArray()
+    $result | Add-Member -NotePropertyName lower_ms -NotePropertyValue $bounds.samples_ms
+    $result | Add-Member -NotePropertyName p50_lower_ms -NotePropertyValue $bounds.p50_ms
+    $result | Add-Member -NotePropertyName p95_lower_ms -NotePropertyValue $bounds.p95_ms
+    $consoleProcess.Refresh()
+    $result | Add-Member -NotePropertyName console_cpu_ms -NotePropertyValue ([math]::Round(($consoleProcess.TotalProcessorTime - $consoleCpu).TotalMilliseconds, 2))
     if ($Dedicated) {
         $process.Refresh()
         $result | Add-Member -NotePropertyName process_cpu_ms -NotePropertyValue ([math]::Round(($process.TotalProcessorTime - $cpu).TotalMilliseconds, 2))
@@ -51,10 +71,13 @@ function Compare-Window([string]$Name) {
     $command = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $workload + '" -ReadyFile "' + $ready + '"'
     $window = $null
     $process = $null
+    $consoleProcess = $null
+    $pixel = $null
     $dedicated = $true
     try {
-        if ($Name -eq 'ztermy') {
-            $start = [Diagnostics.ProcessStartInfo]::new($releaseExe)
+        $existingConsoles = @(Get-Process -Name OpenConsole, conhost -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+        if ($builds.ContainsKey($Name)) {
+            $start = [Diagnostics.ProcessStartInfo]::new($builds[$Name])
             $start.UseShellExecute = $false
             $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
             $start.EnvironmentVariables['PROMPT'] = 'ZT$G'
@@ -80,20 +103,31 @@ function Compare-Window([string]$Name) {
         $actualGrid = "$($info.columns),$($info.rows)"
         if ($script:grid -and $script:grid -ne $actualGrid) { throw "Expected grid $grid, got $actualGrid" }
         $script:grid = $actualGrid
-        [TerminalPixel]::WaitFor($handle, 0xC99326)
+        $pixel = [TerminalPixel]::new($handle)
+        $null = $pixel.WaitFor(0xC99326, [Diagnostics.Stopwatch]::GetTimestamp())
+        $hostFilter = "ParentProcessId = $($process.Id) AND (Name = 'OpenConsole.exe' OR Name = 'conhost.exe')"
+        $hosts = @(Get-CimInstance Win32_Process -Filter $hostFilter -Property ProcessId | Where-Object { $_.ProcessId -notin $existingConsoles })
+        if ($hosts.Count -ne 1) { throw "Expected one new console host for $Name, found $($hosts.Count)." }
+        $consoleProcess = [Diagnostics.Process]::GetProcessById($hosts[0].ProcessId)
         $idle = if ($dedicated) { Measure-IdleProcess $process }
+        $consoleProcess.Refresh()
+        $console = [ordered]@{
+            name = $consoleProcess.ProcessName; version = $consoleProcess.MainModule.FileVersionInfo.ProductVersion
+            private_mib = [math]::Round($consoleProcess.PrivateMemorySize64 / 1MB, 2)
+            working_set_mib = [math]::Round($consoleProcess.WorkingSet64 / 1MB, 2)
+        }
         $echo = Measure-Frames $Name 'key_to_tile' 0x76 $dedicated
         $burst = Measure-Frames $Name '2048_lines_to_tile' 0x77 $dedicated
-        $version = if ($Name -eq 'ztermy') { $releaseVersion } else { $process.MainModule.FileVersionInfo.ProductVersion }
         [pscustomobject]@{
-            terminal = $Name; version = $version; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash
+            terminal = $Name; version = $process.MainModule.FileVersionInfo.ProductVersion; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash
             client_px = [TerminalPixel]::ClientSize($handle)
             grid = $grid; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
-            idle = $idle; echo = $echo; burst = $burst
+            idle = $idle; console_host = $console; echo = $echo; burst = $burst
         } | ConvertTo-Json -Compress -Depth 5
         [TerminalWindowInput]::PressKeys($handle, 27)
     } finally {
-        if ($Name -eq 'ztermy' -and $process -and -not $process.HasExited) {
+        if ($pixel) { $pixel.Dispose() }
+        if ($builds.ContainsKey($Name) -and $process -and -not $process.HasExited) {
             if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
         } elseif ($window) {
             try {
@@ -102,6 +136,7 @@ function Compare-Window([string]$Name) {
                 }
             } catch [System.Windows.Automation.ElementNotAvailableException] {}
         }
+        if ($consoleProcess) { $consoleProcess.Dispose() }
         if ($process) { $process.Dispose() }
         foreach ($file in @($ready, "$ready.new")) {
             if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
@@ -111,7 +146,7 @@ function Compare-Window([string]$Name) {
 
 try {
     foreach ($pair in 1..$Pairs) {
-        $order = if ($pair % 2) { 'ztermy', 'WindowsTerminal' } else { 'WindowsTerminal', 'ztermy' }
+        $order = if ($pair % 2) { 'ztermy', $comparison } else { $comparison, 'ztermy' }
         foreach ($terminal in $order) { Compare-Window $terminal }
     }
 } finally {

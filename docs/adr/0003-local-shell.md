@@ -5,3 +5,5 @@
 本机和 SSH 共用输入、终端查询、尺寸更新、渲染与有界输出队列。只有 SSH 会话持有凭据表单和远端文件面板。本机正常退出保留最后输出及 Windows 退出码，可在原位置重新打开。启动或 I/O 失败提供具体原因。关闭标签或窗口结束所属 Windows Job 内的进程。
 
 采用已发布的 `conpty-oxide 0.1.2`（MIT OR Apache-2.0），仅启用 Tokio 接口。它封装系统 ConPTY、异步管道、进程等待和 Job 生命周期，应用沿用共享运行时。上游在此版修正了注册进程观察失败时的清理，并纳入重复创建和输出积压时的回收测试。[版本记录](https://github.com/P4suta/conpty-oxide/blob/v0.1.2/CHANGELOG.md) · [异步会话接口](https://docs.rs/conpty-oxide/0.1.2/conpty_oxide/tokio/index.html) · [Windows 伪控制台](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
+
+本机输出延迟的同机对照促使安装版采用微软发行的独立 ConPTY。MSI 构建启用 `bundled-conpty`，由上游校验可执行文件旁的 DLL 与宿主配对并缓存结果。缺少可用配对时使用系统实现。普通 Cargo 构建直接选择系统 ConPTY。这样开发机离线构建无需额外下载，安装版的控制台版本能随 MSI 一起升级和回退。[后端选择](https://docs.rs/conpty-oxide/0.1.2/conpty_oxide/struct.ConPtyBackend.html#method.auto) · [同机实测](../PROGRESS.md)

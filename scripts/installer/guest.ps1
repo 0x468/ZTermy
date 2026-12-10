@@ -39,7 +39,16 @@ function Confirm-Installation([string]$Code, [string]$ExpectedHash) {
     if ((Get-FileHash -LiteralPath $pin).Hash -ne $pinHash) { throw 'Saved host fingerprint changed' }
 }
 
-function Start-InstalledTerminal {
+function Read-MsiConsoleVersion([string]$Path) {
+    $db = $installed.OpenDatabase($Path, 0)
+    $view = $db.OpenView('SELECT `Version` FROM `File` WHERE `File` = ''ConPty''')
+    $null = $view.Execute()
+    $record = $view.Fetch()
+    if ($record) { $record.StringData(1) }
+    $null = $view.Close()
+}
+
+function Start-InstalledTerminal([switch]$RunShell, [string]$ConsoleVersion) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $start = [Diagnostics.ProcessStartInfo]::new($shortcut)
     $start.UseShellExecute = $true
@@ -58,6 +67,25 @@ function Start-InstalledTerminal {
         $process.Refresh()
         $runtime = $process.Modules | Where-Object ModuleName -eq 'vcruntime140.dll'
         if ($runtime.FileName -ne (Join-Path $program 'vcruntime140.dll')) { throw 'Terminal did not load its packaged VC runtime' }
+        if ($RunShell) {
+            $handle = [IntPtr]$window.Current.NativeWindowHandle
+            Select-Shell '命令提示符'
+            $null = Wait-Text '>\s*$'
+            Send-Line 'echo LOCAL-%PROCESSOR_ARCHITECTURE%'
+            $null = Wait-Text '(?m)^LOCAL-AMD64\s*$'
+            if ($ConsoleVersion) {
+                $process.Refresh()
+                $dll = $process.Modules | Where-Object ModuleName -eq 'conpty.dll'
+                if ($dll.FileName -ne (Join-Path $program 'conpty.dll')) { throw 'Local shell did not load the installed ConPTY DLL' }
+                $console = Get-Process -Name OpenConsole -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $program 'OpenConsole.exe')
+                if (!$console) { throw 'Local shell did not start the installed console host' }
+                foreach ($version in $dll.FileVersionInfo, $console.MainModule.FileVersionInfo) {
+                    $numeric = $version.FileMajorPart, $version.FileMinorPart, $version.FileBuildPart, $version.FilePrivatePart -join '.'
+                    if ($numeric -ne $ConsoleVersion) { throw "Unexpected running ConPTY version: $numeric" }
+                }
+                $report.console_version = $dll.FileVersionInfo.ProductVersion
+            }
+        }
         if (!$process.CloseMainWindow()) { throw 'Installed terminal rejected the Windows close request' }
         if (!$process.WaitForExit(5000)) { throw 'Installed terminal stayed open after the close request' }
         if ($process.ExitCode -ne 0) { throw "Installed terminal exited with code '$($process.ExitCode)'" }
@@ -71,6 +99,8 @@ function Start-InstalledTerminal {
 try {
     if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'This verification requires a disposable Windows Sandbox.' }
     . (Join-Path $inputs 'ui-automation.ps1')
+    . (Join-Path $inputs 'terminal-input.ps1')
+    $env:ZTERMY_TEST_ISOLATED_SHELLS = '1'
     $os = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $report.os = "$($os.CurrentBuild).$($os.UBR)"
     $report.system_vcruntime = Test-Path "$env:SystemRoot\System32\vcruntime140.dll"
@@ -109,7 +139,7 @@ try {
     $report.candidate_exe = (Get-FileHash -LiteralPath $exe).Hash
     if ($installed.ProductState($old) -eq 5) { throw 'Upgrade left the old product registered' }
     Confirm-Installation $new $report.candidate_exe
-    $report.upgraded_window_ms = Start-InstalledTerminal
+    $report.upgraded_window_ms = Start-InstalledTerminal -RunShell -ConsoleVersion (Read-MsiConsoleVersion $candidate)
     $report.product_version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
     $report.runtime_version = (Get-Item -LiteralPath (Join-Path $program 'vcruntime140.dll')).VersionInfo.FileVersion
     $report.notices_bytes = (Get-Item -LiteralPath (Join-Path $program 'THIRD-PARTY-NOTICES.txt')).Length
