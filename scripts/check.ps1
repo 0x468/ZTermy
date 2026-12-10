@@ -22,6 +22,8 @@ try {
         $exe = Join-Path $metadata.target_directory "$target/release/ztermy.exe"
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'native-smoke.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native window checks failed ($LASTEXITCODE)" }
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'local-window.ps1') -Executable $exe
+        if ($LASTEXITCODE -ne 0) { throw "Native local shell checks failed ($LASTEXITCODE)" }
     }
 } finally {
     Pop-Location

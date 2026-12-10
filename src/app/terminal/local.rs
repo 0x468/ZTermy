@@ -1,0 +1,149 @@
+use std::{env, path::PathBuf};
+
+use anyhow::{Context as _, Result};
+use bytes::Bytes;
+use conpty_oxide::{
+    ConPtyBackend, SessionOptions, Size,
+    tokio::{Command as PtyCommand, OwnedReadHalf, Session},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    runtime::Handle,
+    sync::mpsc,
+};
+use ztermy::terminal::GridSize;
+
+use super::transport::{Channels, Command, OUTPUT_CAPACITY, Output};
+
+#[derive(Clone, Copy)]
+pub(in crate::app) enum Shell {
+    PowerShell,
+    Cmd,
+}
+
+impl Shell {
+    pub(in crate::app) fn name(self) -> &'static str {
+        match self {
+            Self::PowerShell => "PowerShell",
+            Self::Cmd => "命令提示符",
+        }
+    }
+
+    fn command(self) -> Result<PtyCommand> {
+        let system = PathBuf::from(env::var_os("SystemRoot").context("找不到 Windows 系统目录")?)
+            .join("System32");
+        let executable = match self {
+            Self::PowerShell => env::var_os("PATH")
+                .and_then(|paths| {
+                    env::split_paths(&paths)
+                        .filter(|path| path.is_absolute())
+                        .map(|path| path.join("pwsh.exe"))
+                        .find(|path| path.is_file())
+                })
+                .unwrap_or_else(|| system.join(r"WindowsPowerShell\v1.0\powershell.exe")),
+            Self::Cmd => system.join("cmd.exe"),
+        };
+        let mut command = PtyCommand::new(executable);
+        command.current_dir(env::home_dir().context("找不到 Windows 用户目录")?);
+        if env::var_os("ZTERMY_TEST_ISOLATED_SHELLS").as_deref() == Some("1".as_ref()) {
+            match self {
+                Self::PowerShell => command.args([
+                    "-NoProfile", "-NoExit", "-Command",
+                    concat!(
+                        "if (Get-Command Set-PSReadLineOption -ErrorAction Ignore) { ",
+                        "Set-PSReadLineOption -HistorySaveStyle SaveNothing -HistorySavePath ",
+                        "([IO.Path]::Combine([IO.Path]::GetTempPath(), [guid]::NewGuid().ToString())) }"
+                    ),
+                ]),
+                Self::Cmd => command.arg("/D"),
+            };
+        }
+        Ok(command)
+    }
+}
+
+pub(super) fn start(shell: Shell, runtime: &Handle, size: GridSize) -> Channels {
+    let (send, input) = mpsc::unbounded_channel();
+    let (output, receive) = mpsc::channel(OUTPUT_CAPACITY);
+    runtime.spawn(async move {
+        let run = async {
+            let session = tokio::task::spawn_blocking(move || {
+                let options = SessionOptions::new()
+                    .size(Size::try_new(size.cols, size.rows)?)
+                    .backend(ConPtyBackend::system()?);
+                shell
+                    .command()?
+                    .spawn_with(options)
+                    .context("无法启动本机 Shell")
+            })
+            .await??;
+            interact(session, input, &output).await
+        };
+        let reason = tokio::select! {
+            _ = output.closed() => return,
+            result = run => match result {
+                Ok(Some(code)) => format!("Shell 已退出 · {code}"),
+                Ok(None) => return,
+                Err(error) => format!("{error:#}"),
+            },
+        };
+        let _ = output.send(Output::Closed(reason)).await;
+    });
+    (send, receive)
+}
+
+async fn interact(
+    session: Session,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+    output: &mpsc::Sender<Output>,
+) -> Result<Option<u32>> {
+    let mut parts = session.into_parts();
+    let read = read_output(&mut parts.output, output);
+    tokio::pin!(read);
+    let write = async {
+        while let Some(command) = commands.recv().await {
+            match command {
+                Command::Input(bytes) => parts
+                    .input
+                    .write_all(&bytes)
+                    .await
+                    .context("无法写入本机终端")?,
+                Command::Resize(grid) => parts
+                    .controller
+                    .resize(Size::try_new(grid.cols, grid.rows)?)
+                    .context("无法调整本机终端大小")?,
+            }
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    let status = tokio::select! {
+        status = parts.child.wait() => status?,
+        result = &mut read => {
+            result?;
+            return Ok(Some(parts.child.wait().await?.code()));
+        }
+        result = write => match (result, parts.child.try_wait()?) {
+            (_, Some(status)) => status,
+            (Ok(()), None) => return Ok(None),
+            (Err(error), None) => return Err(error),
+        },
+    };
+    // ConPTY may still have a final rendered frame after the root process exits.
+    read.await?;
+    Ok(Some(status.code()))
+}
+
+async fn read_output(pipe: &mut OwnedReadHalf, output: &mpsc::Sender<Output>) -> Result<()> {
+    let mut buffer = vec![0; 32 * 1024];
+    loop {
+        let count = pipe.read(&mut buffer).await.context("无法读取本机终端")?;
+        if count == 0
+            || output
+                .send(Output::Data(Bytes::copy_from_slice(&buffer[..count])))
+                .await
+                .is_err()
+        {
+            return Ok(());
+        }
+    }
+}

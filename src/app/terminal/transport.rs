@@ -12,12 +12,12 @@ pub(super) enum Output {
     Closed(String),
 }
 
-pub(super) fn start(
-    channel: Channel<client::Msg>,
-    runtime: &Handle,
-) -> (mpsc::UnboundedSender<Command>, mpsc::Receiver<Output>) {
+pub(super) const OUTPUT_CAPACITY: usize = 16;
+pub(super) type Channels = (mpsc::UnboundedSender<Command>, mpsc::Receiver<Output>);
+
+pub(super) fn start(channel: Channel<client::Msg>, runtime: &Handle) -> Channels {
     let (send, mut input) = mpsc::unbounded_channel();
-    let (output, receive) = mpsc::channel(16);
+    let (output, receive) = mpsc::channel(OUTPUT_CAPACITY);
     let (mut read, write) = channel.split();
     runtime.spawn(async move {
         let reader = async {

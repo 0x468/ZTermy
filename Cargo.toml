@@ -11,6 +11,7 @@ publish = false
 alacritty_terminal = { version = "0.26.0", default-features = false }
 anyhow = "1"
 bytes = "1.12.2"
+conpty-oxide = { version = "0.1.2", default-features = false, features = ["tokio"] }
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit.git", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f", default-features = false, features = ["gpui-pre", "component", "assets"] }
 hex = "0.4"
 russh = "0.66.1"

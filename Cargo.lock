@@ -1193,6 +1193,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "conpty-oxide"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17f99041be76720d952c719b4f405f538019fe111c3512b3b337d1261a4eee87"
+dependencies = [
+ "thiserror 2.0.21",
+ "tokio",
+ "windows-spawn",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "console_error_panic_hook"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9857,6 +9869,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-spawn"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2de3bd5b666ddb82bdd91c438afbe6a413fc21725d10e3e0b8d1d1c4afdd91c6"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "windows-strings"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10667,6 +10688,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "bytes",
+ "conpty-oxide",
  "gpui-kit",
  "hex",
  "russh",

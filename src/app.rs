@@ -2,6 +2,7 @@ mod files;
 mod form;
 mod identity;
 mod pane;
+mod tab;
 mod terminal;
 
 use std::{cell::Cell, process::ExitCode, rc::Rc};
@@ -11,19 +12,35 @@ use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable,
         button::{Button, ButtonVariants},
+        menu::DropdownMenu,
         tab::{Tab, TabBar},
     },
     *,
 };
 use pane::{Pane, Renamed};
+use tab::{LocalTab, SessionTab};
+use terminal::Shell;
 use tokio::runtime::{Builder, Handle};
 
-actions!(workspace, [NewTab, CloseTab, NextTab, PreviousTab]);
+actions!(
+    workspace,
+    [
+        NewTab,
+        ChooseProfile,
+        NewPowerShell,
+        NewCmd,
+        CloseTab,
+        NextTab,
+        PreviousTab
+    ]
+);
 
 struct Workspace {
-    tabs: Vec<Entity<Pane>>,
+    tabs: Vec<SessionTab>,
     active: usize,
     runtime: Handle,
+    focus: FocusHandle,
+    profile_trigger: FocusHandle,
 }
 
 impl Workspace {
@@ -32,6 +49,8 @@ impl Workspace {
             tabs: vec![],
             active: 0,
             runtime,
+            focus: cx.focus_handle(),
+            profile_trigger: cx.focus_handle(),
         };
         workspace.add(window, cx);
         workspace
@@ -41,18 +60,24 @@ impl Workspace {
         let pane = cx.new(|cx| Pane::new(self.runtime.clone(), window, cx));
         cx.subscribe(&pane, |_, _, _: &Renamed, cx| cx.notify())
             .detach();
-        self.tabs.push(pane);
+        self.tabs.push(SessionTab::Ssh(pane));
+        self.select(self.tabs.len() - 1, window, cx);
+    }
+
+    fn add_local(&mut self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = cx.new(|cx| LocalTab::new(shell, self.runtime.clone(), cx));
+        self.tabs.push(SessionTab::Local(tab));
         self.select(self.tabs.len() - 1, window, cx);
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.active != index
-            && let Some(previous) = self.tabs.get(self.active)
+            && let Some(SessionTab::Ssh(previous)) = self.tabs.get(self.active)
         {
             previous.update(cx, |pane, cx| pane.select(false, window, cx));
         }
         self.active = index;
-        self.tabs[index].update(cx, |pane, cx| pane.select(true, window, cx));
+        self.tabs[index].activate(window, cx);
         cx.notify();
     }
 
@@ -73,17 +98,29 @@ impl Render for Workspace {
             .small()
             .selected_index(self.active)
             .on_click(cx.listener(|this, i: &usize, window, cx| this.select(*i, window, cx)));
-        for pane in &self.tabs {
-            tabs = tabs.child(Tab::new().label(pane.read(cx).title()));
+        for tab in &self.tabs {
+            tabs = tabs.child(Tab::new().label(tab.title(cx)));
         }
+        let menu_action = self.focus.clone();
+        let trigger = self.profile_trigger.clone();
         div()
             .size_full()
             .flex()
             .flex_col()
             .key_context("Workspace")
+            .track_focus(&self.focus)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
+            .on_action(move |_: &ChooseProfile, window, cx| {
+                trigger.dispatch_action(&base::actions::Confirm { secondary: false }, window, cx);
+            })
+            .on_action(cx.listener(|this, _: &NewPowerShell, window, cx| {
+                this.add_local(Shell::PowerShell, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &NewCmd, window, cx| this.add_local(Shell::Cmd, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.select((this.active + 1) % this.tabs.len(), window, cx)
@@ -111,8 +148,30 @@ impl Render for Workspace {
                             .small()
                             .icon(IconName::Plus)
                             .accessibility_label("新建标签页")
-                            .tooltip("新建标签页 · Ctrl+Shift+T")
+                            .tooltip("新建 SSH 连接 · Ctrl+Shift+T")
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                    )
+                    .child(
+                        Button::new("tab-profiles")
+                            .ghost()
+                            .small()
+                            .icon(IconName::ChevronDown)
+                            .accessibility_label("选择终端类型")
+                            .track_focus(&self.profile_trigger)
+                            .on_click(move |event, window, cx| {
+                                // The Kit popover opens on mouse-down. Keyboard activation has no mouse-down.
+                                if !matches!(event, ClickEvent::Mouse(_)) {
+                                    menu_action.dispatch_action(&ChooseProfile, window, cx);
+                                }
+                            })
+                            .tooltip("选择终端类型 · Ctrl+Shift+Space")
+                            .dropdown_menu_with_anchor(Anchor::TopRight, |menu, _, _| {
+                                menu.accessibility_label("终端类型")
+                                    .menu(Shell::PowerShell.name(), Box::new(NewPowerShell))
+                                    .menu(Shell::Cmd.name(), Box::new(NewCmd))
+                                    .separator()
+                                    .menu("SSH 连接", Box::new(NewTab))
+                            }),
                     )
                     .child(
                         Button::new("close-tab")
@@ -128,7 +187,7 @@ impl Render for Workspace {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .child(self.tabs[self.active].clone()),
+                    .child(self.tabs[self.active].view()),
             )
     }
 }
@@ -136,6 +195,7 @@ impl Render for Workspace {
 fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-space", ChooseProfile, Some("Workspace")),
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),

@@ -51,6 +51,29 @@ fn a_new_tab_does_not_inherit_or_erase_the_previous_connection_error(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContext) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let ui = workspace(cx, &rt);
+    let original = ui.update(|window, cx| {
+        let original = window.focused(cx).unwrap();
+        window.press("ctrl-shift-space", cx);
+        original
+    });
+    ui.update(|window, cx| {
+        assert_eq!(window.find("popup-menu").focused(), Some(true));
+        window.press("escape", cx);
+    });
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("popup-menu").is_none());
+        assert!(original.is_focused(window));
+    });
+}
+
+#[gpui_kit::test]
 fn closing_a_first_use_prompt_cannot_trust_the_host(cx: &mut TestAppContext) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()

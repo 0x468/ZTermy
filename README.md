@@ -1,6 +1,6 @@
 # ztermy
 
-Windows 11 x64 原生 SSH 终端。可用密码或私钥打开会话，在标签页中操作 Shell，用同一连接浏览、上传和下载文件。
+Windows 11 x64 原生终端。可在独立标签页中使用本机 PowerShell、命令提示符与 SSH。远端会话支持密码或私钥登录，以及文件浏览、上传和下载。
 
 ## 在 Windows 上运行
 
@@ -25,13 +25,14 @@ pwsh -NoProfile -File ./scripts/check.ps1
 pwsh -NoProfile -File ./scripts/check.ps1 -Native
 ```
 
-第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面从临时目录启动 Release 程序，验证表单错误、标签页隔离及窗口退出。配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证和文件往返，追加 `-Native` 从实际窗口验证私钥登录及文件面板。
+第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、退出码、重启和进程回收。配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证和文件往返，追加 `-Native` 从实际窗口验证私钥登录及文件面板。
 
 ## 常用操作
 
 | 操作 | 入口 |
 | --- | --- |
 | 新建、关闭标签页 | Ctrl+Shift+T、Ctrl+Shift+W |
+| 打开本机 Shell | 点击标签栏加号旁的下拉按钮，或按 Ctrl+Shift+Space，再选择 PowerShell 或命令提示符。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
 | 传输文件 | 连接后打开“远端文件”。点击目录浏览，点击文件选择下载位置，“上传”选择本地文件。 |
@@ -46,3 +47,4 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 - [阶段验收记录](docs/PROGRESS.md)
 - [技术决策和依赖版本依据](docs/adr/0001-native-rust.md)
 - [SSH 会话、终端与传输约定](docs/adr/0002-ssh-workspace.md)
+- [本机 Shell 与进程生命周期](docs/adr/0003-local-shell.md)

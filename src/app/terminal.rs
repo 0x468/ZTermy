@@ -1,4 +1,5 @@
 mod input;
+mod local;
 mod paint;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ use std::time::Instant;
 use tokio::sync::mpsc;
 use ztermy::terminal::{GridSize, Screen};
 
+pub(super) use local::Shell;
 use transport::{Command, Output};
 
 pub(super) struct Terminal {
@@ -35,6 +37,16 @@ pub(super) struct Exited(pub String);
 impl EventEmitter<Exited> for Terminal {}
 
 impl Terminal {
+    pub(super) fn local(
+        shell: Shell,
+        runtime: &tokio::runtime::Handle,
+        initial: GridSize,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (input, output) = local::start(shell, runtime, initial);
+        Self::new(input, output, initial, cx)
+    }
+
     pub(super) fn ssh(
         channel: Channel<client::Msg>,
         runtime: &tokio::runtime::Handle,
