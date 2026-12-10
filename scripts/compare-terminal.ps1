@@ -79,6 +79,7 @@ function Compare-Window([string]$Name) {
         if ($builds.ContainsKey($Name)) {
             $start = [Diagnostics.ProcessStartInfo]::new($builds[$Name])
             $start.UseShellExecute = $false
+            $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
             $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
             $start.EnvironmentVariables['PROMPT'] = 'ZT$G'
             $process = [Diagnostics.Process]::Start($start)

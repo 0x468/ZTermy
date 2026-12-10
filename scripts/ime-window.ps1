@@ -42,6 +42,7 @@ function Commit-Candidate($Panel, [int]$Index, [string]$Variable) {
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
+$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $start.EnvironmentVariables['PROMPT'] = 'ZT$G'
 $process = [Diagnostics.Process]::Start($start)

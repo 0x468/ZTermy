@@ -4,7 +4,7 @@ Windows 11 x64 原生终端。可在独立标签页中使用本机 PowerShell、
 
 ## 在 Windows 上运行
 
-拿到 x64 MSI 后，双击安装，从开始菜单打开 **ztermy**。升级时先保存终端工作并关闭窗口，再打开新版 MSI。在 Windows 设置的“已安装的应用”中卸载后，已保存的 SSH 主机指纹继续保留。需要退回旧版时，卸载当前版后打开已归档的旧 MSI。
+拿到 x64 MSI 后，双击安装，从开始菜单打开 **ztermy**。升级时先保存终端工作并关闭窗口，再打开新版 MSI。在 Windows 设置的“已安装的应用”中卸载后，常用连接与 SSH 主机指纹继续保留。需要退回旧版时，卸载当前版后打开已归档的旧 MSI。
 
 ### 从源码构建
 
@@ -35,11 +35,15 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
+`-Saved` 验证保存两个账号、重开程序、离线编辑与移除。已有加密测试私钥时，可运行 `scripts/ssh-saved-window.ps1`，另外传入 `-ProtectedKey` 与 `-PassphraseFile`。后者是当前用户用 `Export-Clixml` 保存的测试用 PSCredential。
+
+用 Windows PowerShell 5.1 的 `-MTA` 运行 `scripts/native-smoke.ps1 -Executable <发行版路径> -CompareSaved`，交替测量空列表及一千条常用连接下的启动时间和空闲资源。
+
 制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。打包脚本从 NuGet 取固定的微软 ConPTY，离线时用 `-ConPtyPackage` 指向同一份 nupkg。升级验收需启用 Windows Sandbox。
 
 ```powershell
-./scripts/package.ps1 -PackageVersion 0.0.4
-./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.3-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.4-windows-x64.msi
+./scripts/package.ps1 -PackageVersion 0.0.6
+./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.4-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.6-windows-x64.msi
 ```
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
@@ -54,11 +58,12 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | SSH 断线后继续 | 在原标签点击“重新连接”。无口令私钥直接连接，使用密码或私钥口令时重新输入。取消或失败后仍可查看断线前的输出。 |
+| 下次使用同一 SSH 账号 | 连接成功后点击底部星标。在新 SSH 标签选择该账号。列表支持上下键、Home、End 和 Enter。条目旁的设置按钮可修改或移除连接。 |
 | 传输文件 | 连接后打开“远端文件”。点击目录浏览，点击文件选择下载位置，“上传”选择本地文件。 |
 
 同一主机、端口和账号重连后，再次打开“远端文件”会回到上次的目录。若上传中断且远端清理未得到确认，面板保留暂存路径，便于核对服务器上的文件。
 
-主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
+主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
 
 ## 项目记录
 
@@ -70,3 +75,4 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 - [SSH 会话、终端与传输约定](docs/adr/0002-ssh-workspace.md)
 - [本机 Shell 与进程生命周期](docs/adr/0003-local-shell.md)
 - [Windows 安装、升级与回退](docs/adr/0004-windows-installer.md)
+- [常用 SSH 连接与存储](docs/adr/0005-saved-ssh-connections.md)

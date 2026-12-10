@@ -10,18 +10,19 @@ use gpui_kit::{
 };
 
 use super::{Pane, RetryView, Session};
+use crate::app::saved::SavedView;
 
 impl Pane {
     fn reconnect(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Session {
-            prompt_on_retry,
+            login,
             ended: Some(end),
             ..
         }) = &mut self.session
         else {
             return;
         };
-        if *prompt_on_retry && end.view == RetryView::Screen {
+        if login.requires_secret() && end.view == RetryView::Screen {
             end.view = RetryView::Secret;
             self.error = None;
             self.focus_content(window, cx);
@@ -78,7 +79,7 @@ impl Pane {
                 },
             ));
         if secret {
-            let label = if session.login.key.is_some() {
+            let label = if session.login.key_path().is_some() {
                 "私钥口令"
             } else {
                 "密码"
@@ -115,6 +116,7 @@ impl Pane {
             );
         }
         if !pending && !secret && (session.files.is_some() || !session.connection.is_closed()) {
+            bar = bar.child(self.bookmark_button(&session.login, cx));
             bar = bar.child(
                 Button::new("show-files")
                     .ghost()
@@ -126,6 +128,9 @@ impl Pane {
                     .on_click(cx.listener(Self::toggle_files)),
             );
         }
+        if let Some(error) = self.saved_error(cx) {
+            bar = bar.child(self.catalog_error(error, cx));
+        }
         bar
     }
 }
@@ -133,7 +138,10 @@ impl Pane {
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(session) = self.session.as_ref().filter(|_| !self.editing_connection()) else {
-            return self.render_form(cx).into_any_element();
+            if let SavedView::Open(login) = &self.saved_view {
+                return self.saved_prompt(login, cx).into_any_element();
+            }
+            return self.render_form(window, cx).into_any_element();
         };
         let narrow = window.viewport_size().width < px(760.);
         div()

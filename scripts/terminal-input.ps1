@@ -45,10 +45,18 @@ public static class TerminalWindowInput {
         if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Test window lost foreground focus.");
         var inputs = new Input[keys.Length * 2];
         var layout = Layout(hwnd);
+        const uint mapVkToScanExtended = 4, scanCode = 8, extendedKey = 1, keyUp = 2;
         for (int i = 0; i < inputs.Length; i++) {
+            uint key = (uint)keys[i / 2];
+            uint scan = MapVirtualKeyExW(key, mapVkToScanExtended, layout);
+            uint flags = scanCode;
+            // Some layouts return the shared keypad scan code even for a navigation-cluster key.
+            bool navigation = key >= (uint)ConsoleKey.PageUp && key <= (uint)ConsoleKey.DownArrow;
+            if (navigation || (scan >> 8) == 0xE0) flags |= extendedKey;
+            if (i % 2 == 1) flags |= keyUp;
             inputs[i].type = 1;
-            inputs[i].payload.keyboard.scan = (ushort)MapVirtualKeyExW((uint)keys[i / 2], 0, layout);
-            inputs[i].payload.keyboard.flags = (uint)(8 | ((i % 2) * 2)); // scan code; release on odd indices
+            inputs[i].payload.keyboard.scan = (ushort)(scan & 0xff);
+            inputs[i].payload.keyboard.flags = flags;
         }
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
             throw new Win32Exception();

@@ -17,44 +17,10 @@ trap {
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'ssh-test-link.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
+. (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $knownHosts = (Resolve-Path (Join-Path $Lab 'known_hosts')).Path
-$lookup = if ([int]$fixture.port -eq 22) { $fixture.host } else { "[$($fixture.host)]:$($fixture.port)" }
-$records = @(& ssh-keygen.exe -F $lookup -f $knownHosts | Where-Object { $_ -and -not $_.StartsWith('#') })
-if ($LASTEXITCODE -ne 0 -or $records.Count -eq 0) { throw 'No recorded key for this endpoint' }
-$fingerprints = @($records | ssh-keygen.exe -lf - -E sha256 | ForEach-Object { ($_ -split '\s+')[1] })
-if ($LASTEXITCODE -ne 0 -or $fingerprints.Count -eq 0) { throw 'Independent host keys required' }
-
-function Find-Control([string]$Name, [System.Windows.Automation.ControlType]$Type) {
-    $role = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, $Type)
-    $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new((Named $Name), $role))
-}
-
-function Set-Field([string]$Name, [string]$Value) {
-    $field = Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::Edit) } "input $Name"
-    $pattern = $null
-    if (-not $field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-        throw "Input '$Name' does not expose UI Automation ValuePattern"
-    }
-    $pattern.SetValue($Value)
-}
-
-function Focus-Terminal {
-    $null = Wait-For {
-        $terminal = $window.FindFirst($tree::Descendants,(Named '终端'))
-        $terminal -and $terminal.Current.HasKeyboardFocus
-    } 'terminal ready for keyboard input'
-}
-
-function Enter-Secret([string]$Text) {
-    $field = Wait-For { Find-Control '密码' ([System.Windows.Automation.ControlType]::Edit) } 'password input'
-    $field.SetFocus()
-    $null = Wait-For {
-        $focused = $element::FocusedElement
-        $focused.Current.ProcessId -eq $process.Id -and $focused.Current.IsPassword -and $focused.Current.Name -eq '密码'
-    } 'focused masked password input in the test instance'
-    [TerminalWindowInput]::Text($handle, $Text)
-}
+$fingerprints = @(Get-LabFingerprints $fixture $knownHosts)
 
 $stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('ztermy-ssh-' + [guid]::NewGuid().ToString('N')))).FullName
 $directory = '.0-ztermy-ui-' + [guid]::NewGuid().ToString('N')

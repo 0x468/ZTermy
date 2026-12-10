@@ -2,6 +2,7 @@ mod files;
 mod form;
 mod identity;
 mod pane;
+mod saved;
 mod tab;
 mod terminal;
 
@@ -18,6 +19,7 @@ use gpui_kit::{
     *,
 };
 use pane::{Pane, Renamed};
+use saved::SavedConnections;
 use tab::{LocalTab, SessionTab};
 use terminal::Shell;
 use tokio::runtime::{Builder, Handle};
@@ -39,16 +41,24 @@ struct Workspace {
     tabs: Vec<SessionTab>,
     active: usize,
     runtime: Handle,
+    saved: Entity<SavedConnections>,
     focus: FocusHandle,
     profile_trigger: FocusHandle,
 }
 
 impl Workspace {
-    fn new(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        runtime: Handle,
+        directory: anyhow::Result<std::path::PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let saved = cx.new(|_| SavedConnections::new(directory));
         let mut workspace = Self {
             tabs: vec![],
             active: 0,
             runtime,
+            saved,
             focus: cx.focus_handle(),
             profile_trigger: cx.focus_handle(),
         };
@@ -57,7 +67,7 @@ impl Workspace {
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = cx.new(|cx| Pane::new(self.runtime.clone(), window, cx));
+        let pane = cx.new(|cx| Pane::new(self.runtime.clone(), self.saved.clone(), window, cx));
         cx.subscribe(&pane, |_, _, _: &Renamed, cx| cx.notify())
             .detach();
         self.tabs.push(SessionTab::Ssh(pane));
@@ -235,7 +245,7 @@ pub fn run() -> ExitCode {
             };
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title(NAME);
-                cx.new(|cx| Workspace::new(handle, window, cx))
+                cx.new(|cx| Workspace::new(handle, saved::data_directory(), window, cx))
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = opening.await {

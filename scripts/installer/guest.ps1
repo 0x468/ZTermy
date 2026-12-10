@@ -7,6 +7,7 @@ $exe = Join-Path $program 'ztermy.exe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ztermy.lnk'
 $hostsDirectory = Join-Path $env:LOCALAPPDATA 'ztermy\hosts'
 $pin = Join-Path $hostsDirectory ('ab' * 32)
+$catalog = Join-Path $env:LOCALAPPDATA 'ztermy\connections.json'
 $installed = New-Object -ComObject WindowsInstaller.Installer
 $report = [ordered]@{ steps = [ordered]@{} }
 
@@ -36,7 +37,12 @@ function Confirm-Installation([string]$Code, [string]$ExpectedHash) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     if ($link.TargetPath -ne $exe) { throw "Unexpected Start menu target: $($link.TargetPath)" }
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $ExpectedHash) { throw 'Installed executable hash changed' }
+    Confirm-UserData
+}
+
+function Confirm-UserData {
     if ((Get-FileHash -LiteralPath $pin).Hash -ne $pinHash) { throw 'Saved host fingerprint changed' }
+    if ((Get-FileHash -LiteralPath $catalog).Hash -ne $catalogHash) { throw 'Saved connections changed' }
 }
 
 function Read-MsiConsoleVersion([string]$Path) {
@@ -122,6 +128,8 @@ try {
     $null = [IO.Directory]::CreateDirectory($hostsDirectory)
     [IO.File]::WriteAllText($pin, "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU`n")
     $pinHash = (Get-FileHash -LiteralPath $pin).Hash
+    [IO.File]::WriteAllText($catalog, '{"version":1,"connections":[{"endpoint":{"host":"saved.example.invalid","port":2222,"user":"ops"},"auth":{"method":"password"}}]}')
+    $catalogHash = (Get-FileHash -LiteralPath $catalog).Hash
     Confirm-Installation $old $report.previous_exe
 
     $damaged = Join-Path $env:TEMP 'damaged.msi'
@@ -149,11 +157,12 @@ try {
     Confirm-Installation $new $report.candidate_exe
     Invoke-Installer 'uninstall' '/x' $new
     if ((Test-Path $program) -or (Test-Path $shortcut) -or $installed.ProductState($new) -eq 5) { throw 'Uninstall left an installation entry or payload' }
-    if ((Get-FileHash -LiteralPath $pin).Hash -ne $pinHash) { throw 'Uninstall changed saved host data' }
+    Confirm-UserData
     Invoke-Installer 'restore-archive' '/i' $previous
     Confirm-Installation $old $report.previous_exe
     $report.archive_window_ms = Start-InstalledTerminal
     Invoke-Installer 'remove-archive' '/x' $old
+    Confirm-UserData
     $report.passed = $true
 } catch {
     $report.passed = $false

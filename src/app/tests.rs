@@ -16,7 +16,9 @@ fn workspace<'a>(cx: &'a mut TestAppContext, runtime: &Runtime) -> &'a mut Visua
         cx.set_reduce_motion(true);
     });
     let (_, ui) = cx.add_window_view(|window, cx| {
-        let workspace = cx.new(|cx| Workspace::new(runtime.handle().clone(), window, cx));
+        let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let workspace =
+            cx.new(|cx| Workspace::new(runtime.handle().clone(), Ok(directory), window, cx));
         Root::new(workspace, window, cx)
     });
     ui.simulate_resize(size(px(940.), px(640.)));

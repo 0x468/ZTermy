@@ -1,42 +1,21 @@
-use std::path::PathBuf;
-
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, IconName, Sizable,
         button::{Button, ButtonVariants},
+        checkbox::Checkbox,
         input::{Input, InputContentType, InputState},
         label::Label,
         tab::{Tab, TabBar},
     },
     *,
 };
-use zeroize::Zeroizing;
-use ztermy::ssh::{Credentials, Endpoint};
+use ztermy::ssh::{
+    Endpoint,
+    profiles::{Authentication, Login},
+};
 
-use super::pane::Pane;
-
-#[derive(Clone)]
-pub(super) struct Login {
-    pub endpoint: Endpoint,
-    pub key: Option<PathBuf>,
-}
-
-impl Login {
-    pub fn title(&self) -> String {
-        format!("{}@{}", self.endpoint.user, self.endpoint.host)
-    }
-
-    pub fn credentials(&self, secret: Zeroizing<String>) -> Credentials {
-        match &self.key {
-            Some(path) => Credentials::Key {
-                path: path.clone(),
-                passphrase: (!secret.is_empty()).then_some(secret),
-            },
-            None => Credentials::Password(secret),
-        }
-    }
-}
+use super::{pane::Pane, saved::SavedView};
 
 pub(super) struct Form {
     pub host: Entity<InputState>,
@@ -68,20 +47,24 @@ impl Form {
         cx.new(|cx| InputState::new(window, cx).masked(true))
     }
 
-    pub fn login(&self, cx: &App) -> Result<Login> {
+    pub fn login(&self, ask_passphrase: bool, cx: &App) -> Result<Login> {
         let endpoint = Endpoint::new(
             &self.host.read(cx).value(),
             &self.port.read(cx).value(),
             &self.user.read(cx).value(),
         )?;
-        let key = if self.key_auth {
+        let auth = if self.key_auth {
             let path = self.key.read(cx).value();
             ensure!(!path.trim().is_empty(), "请选择私钥文件");
-            Some(PathBuf::from(path.trim()))
+            let path = std::path::absolute(path.trim()).context("无法定位私钥文件")?;
+            Authentication::Key {
+                path,
+                ask_passphrase,
+            }
         } else {
-            None
+            Authentication::Password
         };
-        Ok(Login { endpoint, key })
+        Ok(Login { endpoint, auth })
     }
 
     pub fn load(&mut self, login: &Login, window: &mut Window, cx: &mut App) {
@@ -93,8 +76,8 @@ impl Form {
         ] {
             field.update(cx, |field, cx| field.set_value(value, window, cx));
         }
-        self.key_auth = login.key.is_some();
-        if let Some(path) = &login.key {
+        self.key_auth = login.key_path().is_some();
+        if let Some(path) = login.key_path() {
             self.key.update(cx, |field, cx| {
                 field.set_value(path.to_string_lossy().into_owned(), window, cx)
             });
@@ -112,9 +95,10 @@ fn field(label: &'static str, control: impl IntoElement) -> Div {
 }
 
 impl Pane {
-    pub(super) fn render_form(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_form(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let form = &self.form;
-        let busy = self.pending.is_some();
+        let editing = matches!(self.saved_view, SavedView::Edit(_));
+        let busy = self.pending.is_some() || editing && self.saved_busy(cx);
         let input =
             |state: &Entity<InputState>, label| Input::new(state).aria_label(label).disabled(busy);
         let theme = cx.theme();
@@ -131,10 +115,14 @@ impl Pane {
             .flex_col()
             .gap_4()
             .child(
-                Label::new("SSH 连接")
-                    .text_size(heading.size)
-                    .line_height(heading.line_height)
-                    .font_weight(FontWeight::SEMIBOLD),
+                Label::new(if editing {
+                    "编辑已保存的连接"
+                } else {
+                    "SSH 连接"
+                })
+                .text_size(heading.size)
+                .line_height(heading.line_height)
+                .font_weight(FontWeight::SEMIBOLD),
             )
             .child(
                 div()
@@ -190,15 +178,34 @@ impl Pane {
                     ),
             ));
         }
-        body = body.child(field(
-            secret_label,
-            input(&form.secret, secret_label).content_type(InputContentType::Password),
-        ));
+        if let SavedView::Edit(edit) = &self.saved_view {
+            if form.key_auth {
+                body = body.child(
+                    Checkbox::new("prompt-for-passphrase")
+                        .label("连接时询问私钥口令")
+                        .checked(edit.ask_passphrase)
+                        .disabled(busy)
+                        .on_click(cx.listener(|pane, checked: &bool, _, cx| {
+                            if let SavedView::Edit(edit) = &mut pane.saved_view {
+                                edit.ask_passphrase = *checked;
+                                cx.notify();
+                            }
+                        })),
+                );
+            }
+        } else {
+            body = body.child(field(
+                secret_label,
+                input(&form.secret, secret_label).content_type(InputContentType::Password),
+            ));
+        }
         if let Some(error) = &self.error {
             body = body.child(Label::new(error.clone()).text_color(cx.theme().danger));
         }
         body =
-            if busy {
+            if editing {
+                body.child(self.saved_edit_actions(cx))
+            } else if busy {
                 body.child(
                     div()
                         .flex()
@@ -232,10 +239,20 @@ impl Pane {
                     body.child(connect)
                 }
             };
+        let content = self.with_saved_connections(body, window, cx);
         div()
             .id("connect-scroll")
             .size_full()
             .overflow_y_scroll()
+            .on_key_down(cx.listener(|pane, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape"
+                    && matches!(pane.saved_view, SavedView::Edit(_))
+                    && !pane.saved_busy(cx)
+                {
+                    pane.cancel_saved_edit(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .child(
                 div()
                     .min_h_full()
@@ -245,7 +262,7 @@ impl Pane {
                     .items_center()
                     .justify_center()
                     .p_6()
-                    .child(body),
+                    .child(content),
             )
     }
 

@@ -1,8 +1,7 @@
 mod view;
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
-use anyhow::{Context as _, Result};
 use gpui_kit::{
     component::{
         WindowExt,
@@ -13,14 +12,15 @@ use gpui_kit::{
 };
 use tokio::{runtime::Handle, sync::mpsc, task::AbortHandle};
 use ztermy::{
-    ssh::{Connection, HostQuestion},
+    ssh::{Connection, HostQuestion, profiles::Login},
     terminal::GridSize,
 };
 
 use super::{
     files::Files,
-    form::{Form, Login},
+    form::Form,
     identity,
+    saved::{SavedConnections, SavedView},
     terminal::{Exited, Terminal},
 };
 
@@ -39,7 +39,6 @@ impl Drop for Pending {
 
 struct Session {
     login: Login,
-    prompt_on_retry: bool,
     connection: Arc<Connection>,
     terminal: Entity<Terminal>,
     files: Option<Entity<Files>>,
@@ -60,10 +59,14 @@ enum RetryView {
 }
 
 pub(super) struct Pane {
-    active: bool,
+    pub(super) active: bool,
     runtime: Handle,
     session: Option<Session>,
     pub form: Form,
+    pub(super) saved: Entity<SavedConnections>,
+    pub(super) saved_view: SavedView,
+    pub(super) saved_row_focus: FocusHandle,
+    pub(super) saved_scroll: UniformListScrollHandle,
     pub pending: Option<Pending>,
     pub error: Option<String>,
 }
@@ -72,8 +75,14 @@ pub(super) struct Renamed;
 impl EventEmitter<Renamed> for Pane {}
 
 impl Pane {
-    pub fn new(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        runtime: Handle,
+        saved: Entity<SavedConnections>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let form = Form::new(window, cx);
+        cx.observe(&saved, |_, _, cx| cx.notify()).detach();
         for field in [&form.host, &form.port, &form.user, &form.secret, &form.key] {
             Self::listen_enter(field, window, cx);
         }
@@ -84,13 +93,21 @@ impl Pane {
             pending: None,
             error: None,
             form,
+            saved,
+            saved_view: SavedView::List(None),
+            saved_row_focus: cx.focus_handle(),
+            saved_scroll: UniformListScrollHandle::new(),
         }
     }
 
     fn listen_enter(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(field, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
-                this.connect(window, cx);
+                if matches!(this.saved_view, SavedView::Edit(_)) {
+                    this.save_edited(window, cx);
+                } else {
+                    this.connect(window, cx);
+                }
             }
         })
         .detach();
@@ -123,6 +140,9 @@ impl Pane {
     pub(super) fn select(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.active = active;
         if active {
+            if self.session.is_none() {
+                self.saved.update(cx, |saved, cx| saved.refresh(cx));
+            }
             self.focus_content(window, cx);
             if let Some(pending) = &mut self.pending
                 && let Some(question) = pending.question.take()
@@ -134,6 +154,9 @@ impl Pane {
     }
 
     pub(super) fn focus_content(&self, window: &mut Window, cx: &mut App) {
+        if self.focus_saved(window, cx) {
+            return;
+        }
         if self.retry_view() == Some(RetryView::Secret) && self.pending.is_none() {
             window.focus(&self.form.secret.focus_handle(cx), cx);
         } else if let Some(session) = &self.session
@@ -155,6 +178,10 @@ impl Pane {
             end.view = RetryView::Screen;
             self.error = None;
             self.reset_secret(window, cx);
+        } else if let SavedView::Open(login) = &self.saved_view {
+            self.saved_view = SavedView::List(Some(login.clone()));
+            self.reset_secret(window, cx);
+            self.error = None;
         }
         self.focus_content(window, cx);
         cx.emit(Renamed);
@@ -165,11 +192,16 @@ impl Pane {
         if self.pending.is_some() {
             return;
         }
-        let login = match &self.session {
-            Some(session) if !self.editing_connection() => Ok(session.login.clone()),
-            _ => self.form.login(cx),
+        let secret: zeroize::Zeroizing<String> =
+            self.form.secret.read(cx).text().to_string().into();
+        let login = match (&self.saved_view, &self.session) {
+            (SavedView::Open(login), _) => Ok(login.clone()),
+            (_, Some(session)) if !self.editing_connection() => Ok(session.login.clone()),
+            _ => self.form.login(!secret.is_empty(), cx),
         };
-        let (login, pins) = match login.and_then(|login| Ok((login, host_directory()?))) {
+        let (login, pins) = match login
+            .and_then(|login| Ok((login, self.saved.read(cx).directory()?.join("hosts"))))
+        {
             Ok(fields) => fields,
             Err(error) => {
                 self.error = Some(error.to_string());
@@ -178,9 +210,7 @@ impl Pane {
             }
         };
         self.error = None;
-        let secret = self.form.secret.read(cx).text().to_string();
-        let prompt_on_retry = login.key.is_none() || !secret.is_empty();
-        let credentials = login.credentials(secret.into());
+        let credentials = login.credentials(secret);
         self.reset_secret(window, cx);
         let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
         let initial = GridSize::new(80, 24);
@@ -215,12 +245,14 @@ impl Pane {
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Ok((connection, shell)) => {
                         let terminal = cx.new(|cx| Terminal::ssh(shell, &pane.runtime, initial, cx));
-                        pane.install_session(login, prompt_on_retry, connection, terminal, window, cx);
+                        pane.install_session(login, connection, terminal, window, cx);
                     }
                     Err(error) => {
                         pane.error = Some(format!("{error:#}"));
                         if pane.active {
-                            if pane.session.is_none() || pane.editing_connection() {
+                            if (pane.session.is_none() || pane.editing_connection())
+                                && !matches!(pane.saved_view, SavedView::Open(_))
+                            {
                                 window.focus(&pane.form.secret.focus_handle(cx), cx);
                             } else {
                                 pane.focus_content(window, cx);
@@ -239,6 +271,9 @@ impl Pane {
             _wait: wait,
             identity: None,
         });
+        if self.active && matches!(self.saved_view, SavedView::Open(_)) {
+            self.focus_content(window, cx);
+        }
         cx.emit(Renamed);
         cx.notify();
     }
@@ -246,7 +281,6 @@ impl Pane {
     fn install_session(
         &mut self,
         login: Login,
-        prompt_on_retry: bool,
         connection: Arc<Connection>,
         terminal: Entity<Terminal>,
         window: &mut Window,
@@ -255,11 +289,7 @@ impl Pane {
         let files = self
             .session
             .take()
-            .filter(|session| {
-                let previous = &session.login.endpoint;
-                previous.user == login.endpoint.user
-                    && previous.authority() == login.endpoint.authority()
-            })
+            .filter(|session| session.login.same_account(&login))
             .and_then(|session| session.files);
         if let Some(files) = &files {
             files.update(cx, |files, _| files.reconnect(connection.clone()));
@@ -277,9 +307,9 @@ impl Pane {
             cx.notify();
         })
         .detach();
+        self.saved_view = SavedView::List(None);
         self.session = Some(Session {
             login,
-            prompt_on_retry,
             connection,
             terminal,
             files,
@@ -306,17 +336,4 @@ impl Pane {
         }
         cx.notify();
     }
-}
-
-fn host_directory() -> Result<PathBuf> {
-    if let Some(directory) = std::env::var_os("ZTERMY_DATA_DIR") {
-        let path = PathBuf::from(directory);
-        anyhow::ensure!(path.is_absolute(), "ZTERMY_DATA_DIR 需要绝对路径");
-        return Ok(path.join("hosts"));
-    }
-    Ok(
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").context("找不到 Windows 本地数据目录")?)
-            .join("ztermy")
-            .join("hosts"),
-    )
 }

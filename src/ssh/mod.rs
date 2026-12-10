@@ -1,3 +1,4 @@
+pub mod profiles;
 pub mod transfer;
 mod trust;
 
@@ -6,12 +7,13 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use anyhow::{Context, Result, ensure};
 use russh::{Channel, client, keys::PrivateKeyWithHashAlg};
 use russh_sftp::client::SftpSession;
+use serde::{Deserialize, Serialize};
 use tokio::{net::TcpStream, sync::mpsc, time::timeout};
 use zeroize::Zeroizing;
 
 pub use trust::HostQuestion;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Endpoint {
     pub host: String,
     pub port: u16,
