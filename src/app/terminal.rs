@@ -1,5 +1,7 @@
 mod input;
 mod paint;
+#[cfg(test)]
+mod tests;
 mod transport;
 
 use alacritty_terminal::{
@@ -9,7 +11,8 @@ use alacritty_terminal::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use russh::{Channel, ChannelMsg, client};
+use russh::{Channel, client};
+use std::time::Instant;
 use tokio::sync::mpsc;
 use ztermy::terminal::{GridSize, Screen};
 
@@ -24,6 +27,7 @@ pub(super) struct Terminal {
     marked_selection: std::ops::Range<usize>,
     drag: bool,
     scroll_remainder: f32,
+    sync_timer: Option<(Instant, Task<()>)>,
     _events: Task<()>,
 }
 
@@ -31,41 +35,55 @@ pub(super) struct Exited(pub String);
 impl EventEmitter<Exited> for Terminal {}
 
 impl Terminal {
-    pub(super) fn new(
+    pub(super) fn ssh(
         channel: Channel<client::Msg>,
         runtime: &tokio::runtime::Handle,
         initial: GridSize,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (input, mut output) = transport::start(channel, runtime);
-        let events = cx.spawn_in(window, async move |view, cx| {
+        let (input, output) = transport::start(channel, runtime);
+        Self::new(input, output, initial, cx)
+    }
+
+    fn new(
+        input: mpsc::UnboundedSender<Command>,
+        mut output: mpsc::Receiver<Output>,
+        initial: GridSize,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let events = cx.spawn(async move |view, cx| {
             while let Some(first) = output.recv().await {
-                let updated = view.update_in(cx, |terminal, _, cx| {
+                let Ok(backlog) = view.update(cx, |terminal, cx| {
                     let mut next = Some(first);
                     let mut bytes = 0;
                     while let Some(packet) = next {
                         match packet {
-                            Output::Packet(
-                                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. },
-                            ) => {
+                            Output::Data(data) => {
                                 bytes += data.len();
                                 terminal.screen.feed(&data, |reply| {
                                     let _ = terminal.input.send(Command::Input(reply.into_bytes()));
                                 });
                             }
-                            Output::Closed(message) => cx.emit(Exited(message)),
-                            _ => {}
+                            Output::Closed(message) => {
+                                if terminal.screen.sync_deadline().is_some() {
+                                    terminal.finish_sync();
+                                }
+                                cx.emit(Exited(message));
+                            }
                         }
                         if bytes >= 256 * 1024 {
                             break;
                         }
                         next = output.try_recv().ok();
                     }
+                    terminal.schedule_sync_timeout(cx);
                     cx.notify();
-                });
-                if updated.is_err() {
+                    !output.is_empty()
+                }) else {
                     break;
+                };
+                if backlog {
+                    tokio::task::yield_now().await;
                 }
             }
         });
@@ -78,8 +96,36 @@ impl Terminal {
             marked_selection: 0..0,
             drag: false,
             scroll_remainder: 0.,
+            sync_timer: None,
             _events: events,
         }
+    }
+
+    fn schedule_sync_timeout(&mut self, cx: &mut Context<Self>) {
+        let deadline = self.screen.sync_deadline();
+        if self.sync_timer.as_ref().map(|(time, _)| *time) == deadline {
+            return;
+        }
+        self.sync_timer = deadline.map(|time| {
+            let timer = cx
+                .background_executor()
+                .timer(time.saturating_duration_since(Instant::now()));
+            let task = cx.spawn(async move |view, cx| {
+                timer.await;
+                let _ = view.update(cx, |terminal, cx| {
+                    terminal.sync_timer = None;
+                    terminal.finish_sync();
+                    cx.notify();
+                });
+            });
+            (time, task)
+        });
+    }
+
+    fn finish_sync(&mut self) {
+        self.screen.finish_sync(|reply| {
+            let _ = self.input.send(Command::Input(reply.into_bytes()));
+        });
     }
 
     fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {

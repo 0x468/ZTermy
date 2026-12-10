@@ -1,3 +1,4 @@
+use bytes::Bytes;
 use russh::{Channel, ChannelMsg, client};
 use tokio::{runtime::Handle, sync::mpsc};
 use ztermy::terminal::GridSize;
@@ -7,7 +8,7 @@ pub(super) enum Command {
     Resize(GridSize),
 }
 pub(super) enum Output {
-    Packet(ChannelMsg),
+    Data(Bytes),
     Closed(String),
 }
 
@@ -23,8 +24,8 @@ pub(super) fn start(
             let mut reason = "连接已断开".to_owned();
             while let Some(packet) = read.wait().await {
                 match packet {
-                    ChannelMsg::Data { .. } | ChannelMsg::ExtendedData { .. } => {
-                        if output.send(Output::Packet(packet)).await.is_err() {
+                    ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                        if output.send(Output::Data(data)).await.is_err() {
                             break;
                         }
                     }

@@ -178,7 +178,7 @@ impl Pane {
                 let Some(pending) = pane.pending.take() else { return; };
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Ok((connection, shell)) => {
-                        let terminal = cx.new(|cx| Terminal::new(shell, &pane.runtime, initial, window, cx));
+                        let terminal = cx.new(|cx| Terminal::ssh(shell, &pane.runtime, initial, cx));
                         cx.subscribe_in(&terminal, window, |pane, _, event: &Exited, _, cx| {
                             if let Some(session) = &mut pane.session { session.ended = Some(event.0.clone()); }
                             cx.notify();

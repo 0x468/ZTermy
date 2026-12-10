@@ -1,6 +1,6 @@
 pub mod palette;
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use alacritty_terminal::{
     Term,
@@ -92,8 +92,21 @@ impl Screen {
         changed
     }
 
-    pub fn feed(&mut self, bytes: &[u8], mut reply: impl FnMut(String)) {
+    pub fn feed(&mut self, bytes: &[u8], reply: impl FnMut(String)) {
         self.parser.advance(&mut self.term, bytes);
+        self.send_replies(reply);
+    }
+
+    pub fn sync_deadline(&self) -> Option<Instant> {
+        self.parser.sync_timeout().sync_timeout()
+    }
+
+    pub fn finish_sync(&mut self, reply: impl FnMut(String)) {
+        self.parser.stop_sync(&mut self.term);
+        self.send_replies(reply);
+    }
+
+    fn send_replies(&self, mut reply: impl FnMut(String)) {
         for event in self.replies.0.borrow_mut().drain(..) {
             match event {
                 Event::PtyWrite(text) => reply(text),
