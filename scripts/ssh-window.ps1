@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][string]$Lab,
-    [switch]$SilentLink
+    [switch]$SilentLink,
+    [switch]$Vim
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,6 +98,10 @@ try {
         Invoke-Button '收起文件'
         $null = Wait-For { -not (Find-Button '上传') } 'file panel closed'
         Focus-Terminal
+        if ($Vim) {
+            . (Join-Path $PSScriptRoot 'ssh-vim.ps1')
+            Test-VimPointer $directory
+        }
         Send-Line "printf 'BEFORE-%s\n' 42"
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
         $dropClock = [Diagnostics.Stopwatch]::StartNew()

@@ -33,7 +33,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 安装微软拼音并启用中文模式的桌面可追加 `-Ime`。测试在前台专用窗口输入拼音，核对系统候选、取消、行末选词与缩放后的定位。
 
-配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
+配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
 制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。以下用已归档的测试包 `0.0.2` 验证升级，运行机器需启用 Windows Sandbox。
 
@@ -52,6 +52,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 打开本机 Shell | 点击标签栏加号旁的下拉按钮，或按 Ctrl+Shift+Space，再选择 PowerShell 或命令提示符。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
+| 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | SSH 断线后继续 | 在原标签点击“重新连接”。无口令私钥直接连接，使用密码或私钥口令时重新输入。取消或失败后仍可查看断线前的输出。 |
 | 传输文件 | 连接后打开“远端文件”。点击目录浏览，点击文件选择下载位置，“上传”选择本地文件。 |
 

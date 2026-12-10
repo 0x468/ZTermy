@@ -17,6 +17,10 @@ public static class TerminalWindowInput {
     struct Input { public uint type; public Payload payload; }
 
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)]
+    struct Position { public int x, y; }
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool ScreenToClient(IntPtr hwnd, ref Position point);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int process);
     [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyExW(uint key, uint mode, IntPtr layout);
@@ -65,6 +69,11 @@ public static class TerminalWindowInput {
         int data = (scan << 16) | 1;
         Post(hwnd, 0x0100, key, data);
         Post(hwnd, 0x0101, key, data | unchecked((int)0xC0000000));
+    }
+    public static void Pointer(IntPtr hwnd, uint message, int screenX, int screenY, int buttons) {
+        var p = new Position { x = screenX, y = screenY };
+        if (message != 0x020A && !ScreenToClient(hwnd, ref p)) throw new Win32Exception();
+        Post(hwnd, message, buttons, (p.x & 0xffff) | (p.y << 16));
     }
     public static void Resize(IntPtr hwnd, int width, int height) {
         if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0016))

@@ -3,6 +3,10 @@ use gpui_kit::*;
 
 use super::Terminal;
 
+pub(super) fn cursor_key(final_byte: u8, app_cursor: bool) -> [u8; 3] {
+    [0x1b, if app_cursor { b'O' } else { b'[' }, final_byte]
+}
+
 fn sequence(key: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
     let m = key.modifiers;
     if m.platform || (m.control && m.alt && key.key_char.is_some()) {
@@ -10,25 +14,20 @@ fn sequence(key: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
     }
     let modifier = 1 + u8::from(m.shift) + 2 * u8::from(m.alt) + 4 * u8::from(m.control);
     let final_byte = match key.key.as_str() {
-        "up" => Some('A'),
-        "down" => Some('B'),
-        "right" => Some('C'),
-        "left" => Some('D'),
-        "home" => Some('H'),
-        "end" => Some('F'),
+        "up" => Some(b'A'),
+        "down" => Some(b'B'),
+        "right" => Some(b'C'),
+        "left" => Some(b'D'),
+        "home" => Some(b'H'),
+        "end" => Some(b'F'),
         _ => None,
     };
     if let Some(byte) = final_byte {
-        return Some(
-            if modifier > 1 {
-                format!("\x1b[1;{modifier}{byte}")
-            } else if app_cursor {
-                format!("\x1bO{byte}")
-            } else {
-                format!("\x1b[{byte}")
-            }
-            .into_bytes(),
-        );
+        return Some(if modifier > 1 {
+            format!("\x1b[1;{modifier}{}", char::from(byte)).into_bytes()
+        } else {
+            cursor_key(byte, app_cursor).to_vec()
+        });
     }
     let numbered = match key.key.as_str() {
         "insert" => 2,

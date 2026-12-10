@@ -1,7 +1,10 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use gpui_kit::{AppContext, TestAppContext};
+use gpui_kit::{
+    AppContext, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, point, px,
+    test::TestWindowExt,
+};
 use tokio::sync::mpsc;
 use ztermy::terminal::GridSize;
 
@@ -33,4 +36,103 @@ fn incomplete_synchronized_frame_is_presented_and_replies_even_when_the_pty_goes
     cx.run_until_parked();
     assert_eq!(screen(), "XYZ");
     assert!(terminal.read_with(cx, |view, _| view.sync_timer.is_none()));
+}
+
+fn input_bytes(commands: &mut mpsc::UnboundedReceiver<Command>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    while let Ok(command) = commands.try_recv() {
+        if let Command::Input(input) = command {
+            bytes.extend(input);
+        }
+    }
+    bytes
+}
+
+#[gpui_kit::test]
+fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestAppContext) {
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (output, packets) = mpsc::channel(4);
+    let (view, ui) =
+        cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(80, 24), cx));
+    output
+        .try_send(Output::Data(Bytes::from_static(
+            b"abcdef\x1b[?1003h\x1b[?1006h",
+        )))
+        .unwrap();
+    ui.run_until_parked();
+    let geometry = ui.update(|window, cx| {
+        window.render_frame(cx);
+        view.read(cx).geometry
+    });
+    let at = |x: f32| geometry.area.origin + point(geometry.width * x, geometry.height * 0.5);
+    let shift = Modifiers {
+        shift: true,
+        ..Default::default()
+    };
+    let plain = Modifiers::default();
+    ui.simulate_mouse_down(at(0.1), MouseButton::Left, shift);
+    ui.simulate_mouse_move(at(2.9), MouseButton::Left, plain);
+    ui.simulate_mouse_up(at(2.9), MouseButton::Left, plain);
+    ui.simulate_keystrokes("ctrl-shift-c");
+    assert_eq!(
+        ui.read_from_clipboard().unwrap().text().as_deref(),
+        Some("abc")
+    );
+    assert!(input_bytes(&mut commands).is_empty());
+
+    ui.simulate_mouse_move(at(3.2), None, plain);
+    ui.simulate_mouse_move(at(3.7), None, plain);
+    ui.simulate_mouse_down(at(3.7), MouseButton::Right, plain);
+    ui.simulate_mouse_move(at(4.2), MouseButton::Right, shift);
+    ui.simulate_mouse_up(point(px(-20.), px(-20.)), MouseButton::Right, shift);
+    assert_eq!(
+        input_bytes(&mut commands),
+        b"\x1b[<35;4;1M\x1b[<2;4;1M\x1b[<38;5;1M\x1b[<6;1;1m"
+    );
+}
+
+#[gpui_kit::test]
+fn partial_wheel_movement_does_not_leak_across_history_pagers_and_mouse_tracking(
+    cx: &mut TestAppContext,
+) {
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (output, packets) = mpsc::channel(4);
+    let (view, ui) =
+        cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(80, 24), cx));
+    let geometry = ui.update(|window, cx| {
+        window.render_frame(cx);
+        view.read(cx).geometry
+    });
+    let wheel = |lines| ScrollEvent {
+        position: geometry.area.origin + point(geometry.width * 2.5, geometry.height * 1.5),
+        delta: ScrollDelta::Pixels(point(px(0.), geometry.height * lines)),
+        ..Default::default()
+    };
+    ui.simulate_event(wheel(0.75));
+    output
+        .try_send(Output::Data(Bytes::from_static(b"\x1b[?1049h\x1b[?1h")))
+        .unwrap();
+    ui.run_until_parked();
+    ui.simulate_event(wheel(0.5));
+    assert!(input_bytes(&mut commands).is_empty());
+    ui.simulate_event(wheel(0.5));
+    assert_eq!(input_bytes(&mut commands), b"\x1bOA");
+    output
+        .try_send(Output::Data(Bytes::from_static(b"\x1b[?1l")))
+        .unwrap();
+    ui.run_until_parked();
+    ui.simulate_event(wheel(-2.));
+    assert_eq!(input_bytes(&mut commands), b"\x1b[B\x1b[B");
+    output
+        .try_send(Output::Data(Bytes::from_static(b"\x1b[?1000h\x1b[?1006h")))
+        .unwrap();
+    ui.run_until_parked();
+    ui.simulate_event(wheel(2.));
+    assert_eq!(input_bytes(&mut commands), b"\x1b[<64;3;2M\x1b[<64;3;2M");
+    output
+        .try_send(Output::Data(Bytes::from_static(b"\x1b[?1000l\x1b[?1007l")))
+        .unwrap();
+    ui.run_until_parked();
+    ui.simulate_event(wheel(-2.));
+    assert!(input_bytes(&mut commands).is_empty());
 }

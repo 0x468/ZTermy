@@ -2,15 +2,12 @@ mod ime;
 mod input;
 mod local;
 mod paint;
+mod pointer;
 #[cfg(test)]
 mod tests;
 mod transport;
 
-use alacritty_terminal::{
-    grid::{Dimensions, Scroll},
-    index::{Column, Line, Point as CellPoint, Side},
-    selection::{Selection, SelectionType},
-};
+use alacritty_terminal::{grid::Scroll, term::TermMode};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use russh::{Channel, client};
@@ -27,8 +24,7 @@ pub(super) struct Terminal {
     focus: FocusHandle,
     geometry: paint::Geometry,
     ime: ime::Composition,
-    drag: bool,
-    scroll_remainder: f32,
+    pointer: pointer::Pointer,
     sync_timer: Option<(Instant, Task<()>)>,
     _events: Task<()>,
 }
@@ -105,8 +101,7 @@ impl Terminal {
             focus: cx.focus_handle(),
             geometry: paint::Geometry::default(),
             ime: ime::Composition::default(),
-            drag: false,
-            scroll_remainder: 0.,
+            pointer: pointer::Pointer::default(),
             sync_timer: None,
             _events: events,
         }
@@ -142,7 +137,7 @@ impl Terminal {
     fn reveal_input(&mut self, cx: &mut Context<Self>) {
         if self.screen.term.grid().display_offset() != 0 {
             self.screen.term.scroll_display(Scroll::Bottom);
-            self.scroll_remainder = 0.;
+            self.pointer.reset_scroll();
             cx.notify();
         }
     }
@@ -150,60 +145,6 @@ impl Terminal {
     fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
         self.reveal_input(cx);
         let _ = self.input.send(Command::Input(bytes));
-    }
-
-    fn cell_at(&self, point: Point<Pixels>) -> (CellPoint, Side) {
-        let grid = &self.screen.term;
-        let local = point - self.geometry.area.origin;
-        let x = (local.x / self.geometry.width).max(0.);
-        let y = (local.y / self.geometry.height).floor() as i32;
-        let row = y.clamp(0, grid.screen_lines() as i32 - 1) - grid.grid().display_offset() as i32;
-        let column = (x as usize).min(grid.columns() - 1);
-        (
-            CellPoint::new(Line(row), Column(column)),
-            if x.fract() < 0.5 {
-                Side::Left
-            } else {
-                Side::Right
-            },
-        )
-    }
-
-    fn mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
-        let (cell, side) = self.cell_at(ev.position);
-        let selection = match ev.click_count {
-            2 => SelectionType::Semantic,
-            3.. => SelectionType::Lines,
-            _ => SelectionType::Simple,
-        };
-        self.screen.term.selection = Some(Selection::new(selection, cell, side));
-        self.drag = true;
-        cx.notify();
-    }
-
-    fn mouse_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.drag && ev.pressed_button == Some(MouseButton::Left) {
-            let (cell, side) = self.cell_at(ev.position);
-            if let Some(selection) = &mut self.screen.term.selection {
-                selection.update(cell, side);
-                cx.notify();
-            }
-        }
-    }
-
-    fn scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.ime.active() {
-            return;
-        }
-        self.scroll_remainder +=
-            ev.delta.pixel_delta(self.geometry.height).y / self.geometry.height;
-        let lines = self.scroll_remainder.trunc() as i32;
-        if lines != 0 {
-            self.scroll_remainder -= lines as f32;
-            self.screen.term.scroll_display(Scroll::Delta(lines));
-            cx.notify();
-        }
     }
 }
 
@@ -217,6 +158,8 @@ impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
         let layout = entity.clone();
+        let tracking_mouse = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
+        let shift = window.modifiers().shift;
         div()
             .id("terminal")
             .size_full()
@@ -228,14 +171,27 @@ impl Render for Terminal {
             .when(window.is_a11y_active(), |view| {
                 view.aria_value(self.screen.visible_text())
             })
-            .cursor_text()
+            .when(!tracking_mouse || shift, |view| view.cursor_text())
+            .when(tracking_mouse, |view| {
+                view.on_modifiers_changed(cx.listener(
+                    move |_, event: &ModifiersChangedEvent, _, cx| {
+                        if event.modifiers.shift != shift {
+                            cx.notify();
+                        }
+                    },
+                ))
+            })
             .on_key_down(cx.listener(Self::key_down))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_any_mouse_down(cx.listener(Self::mouse_down))
             .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.drag = false),
-            )
+            .map(|mut view| {
+                view.interactivity()
+                    .on_any_mouse_up(cx.listener(Self::mouse_up));
+                for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
+                    view = view.on_mouse_up_out(button, cx.listener(Self::mouse_up));
+                }
+                view
+            })
             .on_scroll(cx.listener(Self::scroll))
             .child(
                 canvas(

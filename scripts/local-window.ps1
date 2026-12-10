@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
     [switch]$Measure,
-    [uint32]$ResourceCycles
+    [uint32]$ResourceCycles,
+    [string]$Pager
 )
 
 $ErrorActionPreference = 'Stop'
@@ -110,6 +111,22 @@ try {
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     Select-Shell 'PowerShell'
     $null = Wait-Text '>\s*$'
+    if ($Pager) {
+        $less = (Resolve-Path -LiteralPath $Pager).Path.Replace("'", "''")
+        Send-Line "`$env:LESSHISTFILE='-'; 1..200 | % { 'PAGER-{0:d3}' -f `$_ } | & '$less' --mouse; 'PAGER-' + 'CLOSED'"
+        $null = Wait-Text '(?m)^PAGER-001\s*$'
+        $bounds = $window.FindFirst($tree::Descendants, (Named '终端')).Current.BoundingRectangle
+        $x = [int]($bounds.Left + $bounds.Width / 2)
+        $y = [int]($bounds.Top + $bounds.Height / 2)
+        [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (-120 -shl 16))
+        $null = Wait-For {
+            $screen = Read-Terminal
+            $screen -match '(?m)^PAGER-\d+' -and $screen -notmatch '(?m)^PAGER-001\s*$'
+        } 'local less scrolling its own input'
+        [TerminalWindowInput]::Text($handle, 'q')
+        $null = Wait-Text '(?m)^PAGER-CLOSED\s*$'
+        Write-Output 'PASS mouse wheel in local less via PowerShell and ConPTY'
+    }
     Send-Line "'SIZE-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+)\s*$'
     $rect = $window.Current.BoundingRectangle
