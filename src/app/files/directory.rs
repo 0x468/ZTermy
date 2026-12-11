@@ -12,13 +12,19 @@ pub(super) struct Entry {
 
 impl Entry {
     pub fn can_open(&self) -> bool {
-        self.kind.is_dir() || self.kind.is_file()
+        !self.kind.is_other()
     }
 }
 
 pub(super) enum Target {
     Directory(SftpString),
     Address(SftpString),
+    OpenLink(SftpString),
+}
+
+pub(super) enum Resolved {
+    Directory(Directory),
+    Download { path: SftpString, name: SftpString },
 }
 
 pub(super) fn input_path(directory: &SftpString, input: &str) -> SftpString {
@@ -64,28 +70,43 @@ pub(super) struct Directory {
     pub file: Option<usize>,
 }
 
-pub(super) fn read_error(error: &anyhow::Error) -> String {
-    if let Some(SftpError::Status(status)) = error.downcast_ref() {
-        match status.status_code {
-            StatusCode::NoSuchFile => return "路径不存在".into(),
-            StatusCode::PermissionDenied => return "没有权限读取此路径".into(),
-            _ => {}
+pub(super) fn read_error(error: &anyhow::Error, opening_link: bool) -> String {
+    match error.downcast_ref::<SftpError>() {
+        Some(SftpError::Status(status)) if status.status_code == StatusCode::NoSuchFile => {
+            if opening_link {
+                "链接目标不存在"
+            } else {
+                "路径不存在"
+            }
+            .into()
         }
+        Some(SftpError::Status(status)) if status.status_code == StatusCode::PermissionDenied => {
+            "没有权限读取此路径".into()
+        }
+        Some(_) => format!("无法读取远端路径 · {error:#}"),
+        None => format!("{error:#}"),
     }
-    format!("读取目录失败 · {error:#}")
 }
 
-impl Directory {
-    pub async fn read(sftp: &SftpSession, target: Target) -> Result<Self> {
-        let (path, file) = match target {
-            Target::Directory(path) => (sftp.canonicalize(path).await?, None),
-            Target::Address(path) => {
-                let path = sftp.canonicalize(path).await?;
+impl Target {
+    pub async fn resolve(self, sftp: &SftpSession) -> Result<Resolved> {
+        let opening_link = matches!(self, Self::OpenLink(_));
+        let (path, file) = match self {
+            Self::Directory(path) => (sftp.canonicalize(path).await?, None),
+            Self::Address(requested) | Self::OpenLink(requested) => {
+                let path = sftp.canonicalize(&requested).await?;
                 let kind = sftp.metadata(&path).await?.file_type();
                 if kind.is_dir() {
                     (path, None)
                 } else {
-                    ensure!(kind.is_file(), "该路径不是目录或普通文件");
+                    ensure!(kind.is_file(), "目标不是目录或普通文件");
+                    if opening_link {
+                        let (_, name) = split_parent(&requested);
+                        return Ok(Resolved::Download {
+                            path,
+                            name: name.into(),
+                        });
+                    }
                     let (parent, file) = split_parent(&path);
                     (parent, Some(SftpString::from(file)))
                 }
@@ -109,10 +130,10 @@ impl Directory {
         let file = file
             .map(|name| file_index(&entries, name.as_bytes()).context("文件已移走，请重新定位"))
             .transpose()?;
-        Ok(Self {
+        Ok(Resolved::Directory(Directory {
             path,
             entries,
             file,
-        })
+        }))
     }
 }

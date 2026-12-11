@@ -18,12 +18,13 @@ impl Files {
         range
             .map(|index| {
                 let entry = &self.entries[index];
-                let folder = entry.kind.is_dir();
-                let name = entry.name.to_string_lossy().into_owned();
-                let icon = if folder {
-                    IconName::Folder
+                let name: SharedString = entry.name.to_string_lossy().into_owned().into();
+                let (icon, label) = if entry.kind.is_symlink() {
+                    (IconName::ExternalLink, format!("{name} · 符号链接").into())
+                } else if entry.kind.is_dir() {
+                    (IconName::Folder, name.clone())
                 } else {
-                    IconName::File
+                    (IconName::File, name.clone())
                 };
                 let muted = cx.theme().muted_foreground;
                 let selected = self.navigation.selected == Some(index);
@@ -34,8 +35,8 @@ impl Files {
                     .items_center()
                     .gap_2()
                     .child(Icon::new(icon).small().text_color(muted))
-                    .child(div().min_w_0().flex_1().truncate().child(name.clone()))
-                    .when(!folder, |row| {
+                    .child(div().min_w_0().flex_1().truncate().child(name))
+                    .when(entry.kind.is_file(), |row| {
                         row.when_some(entry.size, |row, n| {
                             row.child(
                                 Label::new(byte_size(n))
@@ -63,8 +64,8 @@ impl Files {
                             .px_2()
                             .selected(selected)
                             .when(selected, |button| button.track_focus(&self.navigation.row))
-                            .accessibility_label(name.clone())
-                            .tooltip(name)
+                            .accessibility_label(label.clone())
+                            .tooltip(label)
                             .child(content)
                             .disabled(self.busy() || self.sftp.is_none() || !entry.can_open())
                             .on_click(cx.listener(move |files, _, window, cx| {
@@ -143,7 +144,11 @@ impl Files {
                             .disabled(busy)
                             .on_click(cx.listener(|files, _, window, cx| {
                                 files.navigation.editing = false;
-                                files.list(Target::Directory(files.path.clone()), window, cx);
+                                files.open_target(
+                                    Target::Directory(files.path.clone()),
+                                    window,
+                                    cx,
+                                );
                             })),
                     )
                     .child(

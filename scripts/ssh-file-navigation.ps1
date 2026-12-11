@@ -30,6 +30,69 @@ function Confirm-RemoteDirectory([string]$Path) {
     [TerminalWindowInput]::PressKeys($handle, 27)
 }
 
+function Test-FileLinks([string]$RemoteHome, [string]$Directory, [string]$StagePath, [SshTestLink]$Link) {
+    $root = "$Directory/links"
+    $latest = 'latest 日志.log'
+    $local = Join-Path $StagePath $latest
+    $prepare = @'
+umask 077 && mkdir -p '{0}/release' && cd '{0}' && old=$(printf 'old-\377.log') && printf FIRST > "release/$old" && printf NEXT > release/new.log && ln -s release current && ln -s "current/$old" '{1}' && ln -s missing broken && mkfifo queue && ln -s queue queue-link
+'@
+    try {
+        Invoke-FixtureCommand ($prepare -f $root,$latest)
+        Invoke-Button '远端文件'
+        Edit-RemoteAddress
+        Submit-RemoteAddress "~/$root"
+        Wait-FileRow 'release'
+        Invoke-Button 'current · 符号链接'
+        Wait-FileRow 'new.log'
+        Confirm-RemoteDirectory "$RemoteHome/$root/release"
+        [TerminalWindowInput]::Chord($handle, @(18,38))
+        Wait-FileRow 'release'
+
+        Invoke-Button 'broken · 符号链接'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '链接目标不存在')) } 'missing link target'
+        Wait-FileRow 'broken · 符号链接'
+        Invoke-FixtureCommand ("ln -s release '{0}/missing'" -f $root)
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        Wait-FileRow 'new.log'
+        [TerminalWindowInput]::Chord($handle, @(18,38))
+        Wait-FileRow 'release'
+        Invoke-Button 'queue-link · 符号链接'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '目标不是目录或普通文件')) } 'link to a named pipe'
+
+        $wide = $window.Current.BoundingRectangle
+        [TerminalWindowInput]::Resize($handle, 540, 510)
+        Invoke-Button "$latest · 符号链接"
+        $null = Wait-For { Find-FilePicker } 'file link opens Save As'
+        Invoke-FixtureCommand ("ln -sfn release/new.log '{0}/{1}'" -f $root,$latest)
+        Complete-FilePicker $local -Save -ExpectedName $latest
+        $null = Wait-For { [IO.File]::Exists($local) -and [IO.File]::ReadAllText($local) -ceq 'FIRST' } 'download of the originally resolved file'
+        Wait-FileRow "$latest · 符号链接"
+
+        $Link.HoldReplies()
+        try {
+            [TerminalWindowInput]::PressKeys($handle, 13)
+            $null = Wait-For { $Link.HoldingReply -and $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'held file link resolution'
+            [TerminalWindowInput]::PressKeys($handle, 27)
+            Invoke-Button '远端文件'
+            Wait-FileRow "$latest · 符号链接"
+        } finally { $Link.ResumeReplies() }
+        Edit-RemoteAddress
+        Submit-RemoteAddress '~'
+        $null = Wait-For { Find-Button $Directory } 'account home before removing the link fixture'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        Send-Line 'printf "LINKS-%s\n" DONE'
+        $null = Wait-Text '(?m)^LINKS-DONE\s*$'
+        if (Find-FilePicker) { throw 'A dismissed file link opened Save As over the Shell' }
+        [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
+        Write-Output 'PASS directory link, repaired target, FIFO, original bytes and suggested name after rotation, Shell input after dismissing a delayed link'
+    } finally {
+        [IO.File]::Delete($local)
+        Invoke-FixtureCommand ("find '{0}' -depth -delete" -f $root)
+    }
+}
+
 function Test-FileNavigation([string]$RemoteHome, [string]$Directory, [string]$StagePath, [SshTestLink]$Link) {
     $root = "$Directory/build outputs"
     $logs = "$root/nightly"

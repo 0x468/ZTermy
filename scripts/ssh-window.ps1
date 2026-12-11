@@ -62,6 +62,7 @@ try {
         Invoke-Button '信任并连接'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
         Test-FileNavigation $keyHome $directory $stage $link
+        Test-FileLinks $keyHome $directory $stage $link
         Focus-Terminal
         . (Join-Path $PSScriptRoot 'ssh-selection.ps1')
         Test-SshSelectionScroll

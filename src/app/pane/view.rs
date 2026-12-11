@@ -99,6 +99,9 @@ impl Pane {
             return;
         };
         session.show_files = false;
+        if let Some(files) = &session.files {
+            files.update(cx, |files, _| files.cancel_read());
+        }
         self.focus_content(window, cx);
         cx.emit(TabChanged);
         cx.notify();

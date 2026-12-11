@@ -12,7 +12,7 @@ use tokio::{
 };
 use ztermy::ssh::{Connection, transfer};
 
-use directory::{Directory, Entry, Target, split_parent};
+use directory::{Entry, Resolved, Target, split_parent};
 use navigation::Navigation;
 
 pub(super) struct DismissFiles;
@@ -80,8 +80,12 @@ impl Files {
 
     pub fn reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sftp.is_none() && self.listing.is_none() && !self.connection.is_closed() {
-            self.list(Target::Directory(self.path.clone()), window, cx);
+            self.open_target(Target::Directory(self.path.clone()), window, cx);
         }
+    }
+
+    pub(super) fn cancel_read(&mut self) {
+        self.listing = None;
     }
 
     fn busy(&self) -> bool {
@@ -98,20 +102,21 @@ impl Files {
             self.navigation.selected = None;
         }
         self.navigation.editing = false;
-        self.list(Target::Directory(parent), window, cx);
+        self.open_target(Target::Directory(parent), window, cx);
     }
 
-    fn list(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_target(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.sftp.clone();
         let connection = self.connection.clone();
+        let opening_link = matches!(target, Target::OpenLink(_));
         self.listing_error = None;
         let job = self.runtime.spawn(async move {
             let sftp = match session {
                 Some(sftp) => sftp,
                 None => Arc::new(connection.files().await?),
             };
-            let directory = Directory::read(&sftp, target).await?;
-            Ok::<_, anyhow::Error>((sftp, directory))
+            let resolved = target.resolve(&sftp).await?;
+            Ok::<_, anyhow::Error>((sftp, resolved))
         });
         let worker = job.abort_handle();
         let wait = cx.spawn_in(window, async move |view, cx| {
@@ -119,11 +124,22 @@ impl Files {
             let _ = view.update_in(cx, |files, window, cx| {
                 files.listing = None;
                 match result {
-                    Ok((sftp, directory)) => {
+                    Ok((sftp, resolved)) => {
                         files.sftp = Some(sftp);
-                        files.show_directory(directory, window, cx);
+                        match resolved {
+                            Resolved::Directory(directory) => {
+                                files.show_directory(directory, window, cx)
+                            }
+                            Resolved::Download { path, name } => {
+                                if files.navigation.panel.contains_focused(window, cx) {
+                                    Self::choose_download(path, &name, window, cx);
+                                }
+                            }
+                        }
                     }
-                    Err(error) => files.listing_error = Some(directory::read_error(&error)),
+                    Err(error) => {
+                        files.listing_error = Some(directory::read_error(&error, opening_link))
+                    }
                 }
                 cx.notify();
             });
@@ -163,12 +179,26 @@ impl Files {
         let entry = &self.entries[index];
         let remote = self.path.join(&entry.name);
         if entry.kind.is_dir() {
-            self.list(Target::Directory(remote), window, cx);
+            self.open_target(Target::Directory(remote), window, cx);
             return;
         }
         window.focus(&self.navigation.row, cx);
+        if entry.kind.is_symlink() {
+            self.open_target(Target::OpenLink(remote), window, cx);
+            return;
+        }
+        self.listing_error = None;
+        Self::choose_download(remote, &entry.name, window, cx);
         cx.notify();
-        let name = entry.name.to_string_lossy();
+    }
+
+    fn choose_download(
+        remote: SftpString,
+        name: &SftpString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = name.to_string_lossy();
         let suggested = (!name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*']))
             .then_some(name.as_ref());
         let picker = cx.prompt_for_new_path(&std::env::home_dir().unwrap_or_default(), suggested);
@@ -231,7 +261,7 @@ impl Files {
                 if result.is_ok() && upload_directory.as_ref() == Some(&files.path)
                     && files.sftp.is_some() && files.listing.is_none() && !files.navigation.editing
                 {
-                    files.list(Target::Directory(files.path.clone()), window, cx);
+                    files.open_target(Target::Directory(files.path.clone()), window, cx);
                 }
                 files.transfer_message = Some(match result {
                     Ok(n) => TransferNotice::Text(format!("{name} · {} 已完成", byte_size(n))),

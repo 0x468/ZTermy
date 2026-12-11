@@ -96,7 +96,7 @@ impl Files {
             self.listing_error = None;
             self.focus_row(index, window, cx);
         } else {
-            self.list(Target::Address(path), window, cx);
+            self.open_target(Target::Address(path), window, cx);
         }
     }
 

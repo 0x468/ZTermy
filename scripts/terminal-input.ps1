@@ -35,6 +35,9 @@ public static class TerminalWindowInput {
     [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, IntPtr key, string text,
         uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, IntPtr key, System.Text.StringBuilder text,
+        uint flags, uint timeout, out IntPtr result);
 
     static void Post(IntPtr hwnd, uint message, int key, int data) {
         if (!PostMessageW(hwnd, message, (IntPtr)key, (IntPtr)data))
@@ -79,8 +82,15 @@ public static class TerminalWindowInput {
     public static void Enter(IntPtr hwnd) {
         Key(hwnd, 13, 0x1C);
     }
-    public static void SelectFile(IntPtr filename, IntPtr button, string path) {
+    public static void SelectFile(IntPtr filename, IntPtr button, string path, string expectedName) {
         IntPtr accepted;
+        if (!String.IsNullOrEmpty(expectedName)) {
+            var name = new System.Text.StringBuilder(expectedName.Length + 2);
+            if (SendMessageTimeoutW(filename, 0x000D, (IntPtr)name.Capacity, name, 2, 3000, out accepted) == IntPtr.Zero)
+                throw new Win32Exception();
+            if (name.ToString() != expectedName)
+                throw new InvalidOperationException("Expected file name '" + expectedName + "', got '" + name + "'.");
+        }
         if (SendMessageTimeoutW(filename, 0x000C, IntPtr.Zero, path, 2, 3000, out accepted) == IntPtr.Zero ||
             accepted == IntPtr.Zero) throw new Win32Exception();
         Post(button, 0x00F5, 0, 0);

@@ -11,15 +11,17 @@ function Select-Upload([string]$LocalPath) {
     Complete-FilePicker $LocalPath
 }
 
-function Complete-FilePicker([string]$LocalPath, [switch]$Save) {
+function Find-FilePicker {
     $owner = [System.Windows.Automation.PropertyCondition]::new($element::ProcessIdProperty, [int]$process.Id)
     $class = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, '#32770')
-    $dialog = Wait-For {
-        foreach ($top in $element::RootElement.FindAll($tree::Children, $owner)) {
-            $candidate = $top.FindFirst($tree::Subtree, $class)
-            if ($candidate) { return $candidate }
-        }
-    } 'native file picker owned by the test process'
+    foreach ($top in $element::RootElement.FindAll($tree::Children, $owner)) {
+        $candidate = $top.FindFirst($tree::Subtree, $class)
+        if ($candidate) { return $candidate }
+    }
+}
+
+function Complete-FilePicker([string]$LocalPath, [switch]$Save, [string]$ExpectedName) {
+    $dialog = Wait-For { Find-FilePicker } 'native file picker owned by the test process'
     $edit = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, 'Edit')
     $id = if ($Save) { '1001' } else { '1148' }
     $nameId = [System.Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, $id)
@@ -29,7 +31,7 @@ function Complete-FilePicker([string]$LocalPath, [switch]$Save) {
     $button = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, 'Button')
     $openId = [System.Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, '1')
     $confirm = $dialog.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($button, $openId))
-    [TerminalWindowInput]::SelectFile([IntPtr]$field.Current.NativeWindowHandle, [IntPtr]$confirm.Current.NativeWindowHandle, $LocalPath)
+    [TerminalWindowInput]::SelectFile([IntPtr]$field.Current.NativeWindowHandle, [IntPtr]$confirm.Current.NativeWindowHandle, $LocalPath, $ExpectedName)
 }
 
 function Find-StagingNotice([string]$Directory) {
