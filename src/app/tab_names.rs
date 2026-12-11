@@ -1,6 +1,6 @@
 use gpui_kit::{
     component::{
-        Sizable,
+        Icon, IconName, Sizable,
         input::{Input, InputEvent, InputState},
         menu::PopupMenuItem,
         tab::{Tab, TabBar},
@@ -122,7 +122,7 @@ impl Workspace {
             {
                 edit.tab(label, cx)
             } else {
-                let tooltip = session
+                let mut tooltip = session
                     .custom_name
                     .as_ref()
                     .and_then(|name| {
@@ -131,9 +131,16 @@ impl Workspace {
                             .map(|source| format!("{name}\n{source}").into())
                     })
                     .unwrap_or_else(|| label.clone());
-                Tab::new()
-                    .label(label)
-                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                let tab = if let Some(reason) = session.end_reason(cx) {
+                    tooltip = format!("{tooltip}\n{reason}").into();
+                    Tab::new()
+                        .aria_label(format!("{label} · {reason}"))
+                        .child(Icon::new(IconName::Ban).small().mr_1p5())
+                        .child(div().min_w_0().truncate().child(label))
+                } else {
+                    Tab::new().label(label)
+                };
+                tab.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.select(index, window, cx);
                         if event.click_count() == 2 {

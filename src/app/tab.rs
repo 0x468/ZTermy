@@ -50,6 +50,13 @@ impl SessionTab {
         }
     }
 
+    pub fn end_reason<'a>(&self, cx: &'a App) -> Option<&'a str> {
+        match &self.content {
+            TabContent::Ssh(pane) => pane.read(cx).end_reason(),
+            TabContent::Local(tab) => tab.read(cx).ended.as_deref(),
+        }
+    }
+
     pub fn activate(&self, window: &mut Window, cx: &mut App) {
         match &self.content {
             TabContent::Ssh(pane) => pane.update(cx, |pane, cx| pane.select(true, window, cx)),

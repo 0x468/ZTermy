@@ -43,6 +43,7 @@ try {
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $stage
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
+    $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
     $process = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-ForSshWindow
@@ -79,11 +80,20 @@ try {
         }
         Send-Line "printf 'BEFORE-%s\n' 42"
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
+        $keyTitle = "$($fixture.key_user)@127.0.0.1:$port"
+        Select-Shell '命令提示符'
+        Focus-Terminal
+        [TerminalWindowInput]::Text($handle,'echo FOCUS-%PROCESSOR_')
+        $null = Wait-Text 'echo FOCUS-%PROCESSOR_'
         $dropClock = [Diagnostics.Stopwatch]::StartNew()
         $link.Dispose()
         $link = $null
-        $null = Wait-For { Find-Button '重新连接' } 'unexpected link loss'
+        $null = Wait-For { Find-Tab "$keyTitle · 连接已断开" } 'link loss visible on the background SSH tab'
         $dropMs = [math]::Round($dropClock.Elapsed.TotalMilliseconds)
+        Send-Line 'ARCHITECTURE%'
+        $null = Wait-Text '(?m)^FOCUS-AMD64\s*$'
+        Invoke-Button '关闭标签页'
+        Wait-Tab "$keyTitle · 连接已断开"
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
 
         Invoke-Button '编辑连接'
@@ -112,6 +122,7 @@ try {
         Invoke-Button '重新连接'
         $link = Accept-TestLink
         $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'new authenticated shell'
+        Wait-Tab $keyTitle
         Focus-Terminal
         Send-Line "printf 'AFTER-%s\n' 43"
         $null = Wait-Text '(?m)^AFTER-43\s*$'
@@ -213,9 +224,14 @@ try {
         if (Find-StagingNotice $directory) {
             throw 'File state from the previous account appeared after changing login'
         }
+        Invoke-Button '收起文件'
+        Focus-Terminal
+        Send-Line 'exit 23'
+        Wait-Tab "$($fixture.password_user)@127.0.0.1:$port · Shell 已退出 · 23"
         Invoke-Button '关闭标签页'
         if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Window did not exit normally' }
-        Write-Output "PASS key link loss observed in $dropMs ms, cancelled edits, cancelled and failed retries, recovered shell and SFTP"
+        Write-Output "PASS background key tab showed link loss in $dropMs ms while CMD completed pending input; key retry cleared the marker, remote shell exit reported code 23"
+        Write-Output 'PASS cancelled edits, cancelled and failed retries, recovered shell and SFTP'
         Write-Output 'PASS fresh password after cancelled prompt, independent key tab, no replay of disconnected input'
         Write-Output 'PASS native upload interrupted in flight, actual partial file and its location visible after reconnect'
         Write-Output 'PASS removed remote directory escaped to its parent, file state isolated after changing account'

@@ -194,6 +194,7 @@ try {
     $null = Wait-Text '>\s*$'
     Send-Line '(for /L %n in (1,1,2048) do @echo TAIL-%n)&echo CMD-%PROCESSOR_ARCHITECTURE%&exit /b 29'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'Shell 已退出 · 29')) } 'true cmd.exe exit code'
+    Wait-Tab '命令提示符 · Shell 已退出 · 29'
     $tail = (2041..2048 | ForEach-Object { "TAIL-$_" }) -join '\r?\n'
     $null = Wait-Text "(?m)^$tail\r?\nCMD-AMD64\s*$"
     if ($Measure) { Assert-OutputHistory 2048 }
@@ -202,6 +203,7 @@ try {
         $screen = Read-Terminal
         $screen -match '>\s*$' -and $screen -notmatch 'CMD-AMD64'
     } 'fresh command prompt'
+    Wait-Tab '命令提示符'
     Send-Line 'echo AGAIN-%PROCESSOR_ARCHITECTURE%'
     $null = Wait-Text '(?m)^AGAIN-AMD64\s*$'
     Invoke-Button '关闭标签页'
@@ -248,7 +250,7 @@ try {
     }
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
-    Select-Shell 'PowerShell'
+    Invoke-Button 'PowerShell'
     $null = Wait-For { Find-Button '重新打开' } 'recoverable launch failure'
     $type = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
     $messages = $window.FindAll($tree::Descendants, $type) | ForEach-Object { $_.Current.Name }

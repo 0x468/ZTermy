@@ -143,6 +143,10 @@ impl Pane {
         self.pending.as_ref().is_some_and(|p| p.question.is_some())
     }
 
+    pub(super) fn end_reason(&self) -> Option<&str> {
+        Some(&self.session.as_ref()?.ended.as_ref()?.message)
+    }
+
     fn retry_view(&self) -> Option<RetryView> {
         self.session.as_ref()?.ended.as_ref().map(|end| end.view)
     }
@@ -334,7 +338,7 @@ impl Pane {
             },
         )
         .detach();
-        cx.subscribe_in(&terminal, window, |pane, _, event: &Exited, _, cx| {
+        cx.subscribe(&terminal, |pane, _, event: &Exited, cx| {
             if let Some(session) = &mut pane.session {
                 session.ended = Some(Ended {
                     message: event.0.clone(),
@@ -343,6 +347,7 @@ impl Pane {
                 if let Some(files) = &session.files {
                     files.update(cx, |_, cx| cx.notify());
                 }
+                cx.emit(TabChanged);
             }
             cx.notify();
         })
