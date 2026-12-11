@@ -1,3 +1,4 @@
+pub mod clipboard;
 pub mod profiles;
 pub mod transfer;
 mod trust;

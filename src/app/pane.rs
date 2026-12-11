@@ -21,7 +21,7 @@ use super::{
     form::Form,
     identity,
     saved::{SavedConnections, SavedView},
-    terminal::{Exited, Terminal},
+    terminal::{Exited, ImagePasteChanged, Terminal},
 };
 
 pub(super) struct Pending {
@@ -150,6 +150,10 @@ impl Pane {
                 pending.identity = Some(identity::confirm(question, window, cx));
                 cx.emit(TabChanged);
             }
+        } else if let Some(session) = &self.session {
+            session
+                .terminal
+                .update(cx, |term, cx| term.cancel_image_paste(cx));
         }
     }
 
@@ -244,7 +248,7 @@ impl Pane {
                 pane.pending = None;
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Ok((connection, shell)) => {
-                        let terminal = cx.new(|cx| Terminal::ssh(shell, &pane.runtime, initial, cx));
+                        let terminal = cx.new(|cx| Terminal::ssh(shell, connection.clone(), &pane.runtime, initial, cx));
                         pane.install_session(login, connection, terminal, window, cx);
                     }
                     Err(error) => {
@@ -294,6 +298,8 @@ impl Pane {
         if let Some(files) = &files {
             files.update(cx, |files, _| files.reconnect(connection.clone()));
         }
+        cx.subscribe(&terminal, |_, _, _: &ImagePasteChanged, cx| cx.notify())
+            .detach();
         cx.subscribe_in(&terminal, window, |pane, _, event: &Exited, _, cx| {
             if let Some(session) = &mut pane.session {
                 session.ended = Some(Ended {

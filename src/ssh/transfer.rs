@@ -111,7 +111,7 @@ pub async fn download(
     Ok(bytes)
 }
 
-async fn copy(
+pub(super) async fn copy(
     mut read: impl AsyncRead + Unpin,
     mut write: impl AsyncWrite + Unpin,
     mut cancel: oneshot::Receiver<()>,

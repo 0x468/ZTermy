@@ -239,7 +239,7 @@ impl Pane {
                     body.child(connect)
                 }
             };
-        let content = self.with_saved_connections(body, window, cx);
+        let content = self.landing_content(body, window, cx);
         div()
             .id("connect-scroll")
             .size_full()

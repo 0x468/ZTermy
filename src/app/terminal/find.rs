@@ -122,6 +122,7 @@ impl Terminal {
     }
 
     pub(in crate::app) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_image_paste(cx);
         if let Some(find) = &self.find {
             find.field.update(cx, |field, cx| {
                 field.focus(window, cx);

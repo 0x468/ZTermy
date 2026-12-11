@@ -47,8 +47,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。打包脚本从 NuGet 取固定的微软 ConPTY，离线时用 `-ConPtyPackage` 指向同一份 nupkg。升级验收需启用 Windows Sandbox。
 
 ```powershell
-./scripts/package.ps1 -PackageVersion 0.0.15
-./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.13-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.15-windows-x64.msi -Appearance
+./scripts/package.ps1 -PackageVersion 0.0.16
+./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.15-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.16-windows-x64.msi -Appearance
 ```
 
 需要验证读屏播报时，追加 `-NvdaLauncher <NVDA 官方安装程序路径>`。脚本在断网沙盒内运行便携版 NVDA，核对终端类型、查找结果与返回终端的实际播报，并通过辅助功能接口打开 SSH 标签页。[NVDA 下载](https://www.nvaccess.org/download/)
@@ -62,9 +62,10 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 操作 | 入口 |
 | --- | --- |
 | 新建、关闭标签页 | Ctrl+Shift+T、Ctrl+Shift+W |
-| 打开本机 Shell | Ctrl+Shift+Space 或标签栏的下拉按钮打开菜单。用上下键选取 PowerShell 或命令提示符，Enter 打开，Escape 回到原输入位置。 |
+| 打开本机 Shell | 在新建页点击 PowerShell 或命令提示符。会话中也可从标签栏的下拉按钮或 Ctrl+Shift+Space 打开菜单，用上下键选取，Enter 打开，Escape 返回。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
+| 粘贴截图到远端 | 在 Windows 复制截图，在 SSH 标签按 Ctrl+Shift+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。 |
 | 查找终端内容 | Ctrl+Shift+F 或标签栏的放大镜。输入文字后，Enter 向后查找，Shift+Enter 向前查找。Escape 返回终端，Ctrl+Shift+C 可复制当前匹配。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | SSH 断线后继续 | 在原标签点击“重新连接”。无口令私钥直接连接，使用密码或私钥口令时重新输入。取消或失败后仍可查看断线前的输出。 |
@@ -86,3 +87,4 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 - [本机 Shell 与进程生命周期](docs/adr/0003-local-shell.md)
 - [Windows 安装、升级与回退](docs/adr/0004-windows-installer.md)
 - [常用 SSH 连接与存储](docs/adr/0005-saved-ssh-connections.md)
+- [SSH 图片粘贴与远端文件保留](docs/adr/0006-ssh-clipboard-images.md)

@@ -10692,6 +10692,7 @@ dependencies = [
  "embed-resource",
  "gpui-kit",
  "hex",
+ "image",
  "regex",
  "russh",
  "russh-sftp",

@@ -21,6 +21,7 @@ bytes = "1.12.2"
 conpty-oxide = { version = "0.1.2", default-features = false, features = ["tokio"] }
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit.git", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f", default-features = false, features = ["gpui-pre", "component", "assets"] }
 hex = "0.4"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case"] }
 russh = "0.66.1"
 russh-sftp = { version = "4.0.0", features = ["raw-string"] }

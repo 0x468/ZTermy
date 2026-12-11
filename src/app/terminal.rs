@@ -1,4 +1,5 @@
 mod find;
+mod image_paste;
 mod ime;
 mod input;
 mod local;
@@ -12,10 +13,11 @@ use alacritty_terminal::{grid::Scroll, term::TermMode};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use russh::{Channel, client};
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 use tokio::sync::mpsc;
 use ztermy::terminal::{GridSize, Screen};
 
+pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
 pub(super) use local::Shell;
 use transport::{Command, Output};
 
@@ -27,6 +29,8 @@ pub(super) struct Terminal {
     ime: ime::Composition,
     pointer: pointer::Pointer,
     find: Option<find::FindBar>,
+    remote_paste: Option<image_paste::RemotePaste>,
+    paste_progress: Option<PasteProgress>,
     sync_timer: Option<(Instant, Task<()>)>,
     _events: Task<()>,
 }
@@ -50,12 +54,15 @@ impl Terminal {
 
     pub(super) fn ssh(
         channel: Channel<client::Msg>,
+        connection: Arc<ztermy::ssh::Connection>,
         runtime: &tokio::runtime::Handle,
         initial: GridSize,
         cx: &mut Context<Self>,
     ) -> Self {
         let (input, output) = transport::start(channel, runtime);
-        Self::new(input, output, initial, cx)
+        let mut term = Self::new(input, output, initial, cx);
+        term.remote_paste = Some(image_paste::RemotePaste::new(connection, runtime.clone()));
+        term
     }
 
     fn new(
@@ -78,6 +85,7 @@ impl Terminal {
                                 });
                             }
                             Output::Closed(message) => {
+                                terminal.cancel_image_paste(cx);
                                 if terminal.screen.sync_deadline().is_some() {
                                     terminal.finish_sync();
                                 }
@@ -109,6 +117,8 @@ impl Terminal {
             ime: ime::Composition::default(),
             pointer: pointer::Pointer::default(),
             find: None,
+            remote_paste: None,
+            paste_progress: None,
             sync_timer: None,
             _events: events,
         }
@@ -150,12 +160,13 @@ impl Terminal {
         }
     }
 
-    fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+    fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) -> bool {
+        self.cancel_image_paste(cx);
         if self.screen.term.selection.take().is_some() {
             cx.notify();
         }
         self.reveal_input(cx);
-        let _ = self.input.send(Command::Input(bytes));
+        self.input.send(Command::Input(bytes)).is_ok()
     }
 }
 

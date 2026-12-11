@@ -135,8 +135,16 @@ $children = @()
 try {
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
-    Select-Shell 'PowerShell'
+    Set-Field '主机' 'draft.example.invalid'
+    Invoke-Button 'PowerShell'
+    Wait-Tab 'PowerShell'
     $null = Wait-Text '>\s*$'
+    Switch-Tab '新建连接'
+    $draft = Find-Control '主机' ([System.Windows.Automation.ControlType]::Edit)
+    if ($draft.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'draft.example.invalid') {
+        throw 'Opening a local shell discarded the SSH draft'
+    }
+    Switch-Tab 'PowerShell'
     if ($Pager) {
         $less = (Resolve-Path -LiteralPath $Pager).Path.Replace("'", "''")
         Send-Line "`$env:LESSHISTFILE='-'; 1..200 | % { 'PAGER-{0:d3}' -f `$_ } | & '$less' --mouse; 'PAGER-' + 'CLOSED'"
@@ -173,7 +181,9 @@ try {
         $children += [Diagnostics.Process]::GetProcessById([int]$group.Value)
     }
 
-    Select-Shell '命令提示符'
+    Switch-Tab '新建连接'
+    Invoke-Button '命令提示符'
+    Wait-Tab '命令提示符'
     $null = Wait-Text '>\s*$'
     Send-Line '(for /L %n in (1,1,2048) do @echo TAIL-%n)&echo CMD-%PROCESSOR_ARCHITECTURE%&exit /b 29'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'Shell 已退出 · 29')) } 'true cmd.exe exit code'

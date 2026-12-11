@@ -111,8 +111,8 @@ impl Terminal {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
         } else if key.modifiers.control && key.modifiers.shift && key.key == "v" {
-            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                self.send(self.screen.paste(&text).into_bytes(), cx);
+            if let Some(item) = cx.read_from_clipboard() {
+                self.paste_clipboard(item, cx);
             }
         } else if let Some(bytes) =
             sequence(key, self.screen.term.mode().contains(TermMode::APP_CURSOR))

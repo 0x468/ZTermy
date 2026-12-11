@@ -1,6 +1,7 @@
 mod files;
 mod form;
 mod identity;
+mod landing;
 mod pane;
 mod profile_menu;
 mod saved;

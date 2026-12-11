@@ -11,10 +11,10 @@ use gpui_kit::{
 
 use super::{Pane, RetryView, Session, TabChanged};
 use crate::app::saved::SavedView;
-use crate::app::terminal::Terminal;
+use crate::app::terminal::{PasteProgress, Terminal};
 
 impl Pane {
-    pub(super) fn narrow(window: &Window) -> bool {
+    pub(in crate::app) fn narrow(window: &Window) -> bool {
         window.viewport_size().width < px(760.)
     }
 
@@ -66,8 +66,13 @@ impl Pane {
         let pending = self.pending.is_some();
         let end = session.ended.as_ref();
         let secret = !pending && end.is_some_and(|end| end.view == RetryView::Secret);
+        let paste = session.terminal.read(cx).image_paste_status();
         let status = if pending {
             "正在连接…"
+        } else if let Some(PasteProgress::Failed(message)) = paste {
+            message
+        } else if matches!(paste, Some(PasteProgress::Uploading { .. })) {
+            "正在粘贴图片…"
         } else {
             self.error
                 .as_deref()
@@ -85,12 +90,26 @@ impl Pane {
             .border_t_1()
             .border_color(cx.theme().border)
             .child(Label::new(status.to_owned()).flex_1().min_w_0().text_color(
-                if self.error.is_some() {
+                if self.error.is_some() || matches!(paste, Some(PasteProgress::Failed(_))) {
                     cx.theme().danger
                 } else {
                     cx.theme().muted_foreground
                 },
             ));
+        if matches!(paste, Some(PasteProgress::Uploading { .. })) {
+            let terminal = session.terminal.clone();
+            bar = bar.child(
+                Button::new("cancel-image-paste")
+                    .ghost()
+                    .label("取消粘贴")
+                    .on_click(move |_, window, cx| {
+                        terminal.update(cx, |term, cx| {
+                            term.cancel_image_paste(cx);
+                            window.focus(&term.focus_handle(cx), cx);
+                        });
+                    }),
+            );
+        }
         if secret {
             let label = if session.login.key_path().is_some() {
                 "私钥口令"

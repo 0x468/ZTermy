@@ -193,6 +193,7 @@ impl EntityInputHandler for Terminal {
             self.unmark_text(window, cx);
             return;
         }
+        self.cancel_image_paste(cx);
         self.reveal_input(cx);
         self.ime.text = text.into();
         self.ime.selection = selected.unwrap_or_else(|| {
@@ -225,9 +226,7 @@ impl EntityInputHandler for Terminal {
     }
 
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = item.text() {
-            self.send(self.screen.paste(&text).into_bytes(), cx);
-        }
+        self.paste_clipboard(item, cx);
     }
 }
 

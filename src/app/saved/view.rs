@@ -267,47 +267,27 @@ impl Pane {
             .collect()
     }
 
-    pub(in crate::app) fn with_saved_connections(
-        &self,
-        form: Div,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(in crate::app) fn saved_list(&self, wide: bool, cx: &mut Context<Self>) -> Option<Div> {
         let count = self.saved.read(cx).entries.len();
-        let error = self.saved_error(cx);
-        let form = form.when_some(error, |form, error| {
-            form.child(self.catalog_error(error, cx))
-        });
-        if count == 0 || !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection()
-        {
-            return form;
+        if count == 0 {
+            return None;
         }
-        let wide = window.viewport_size().width >= px(760.);
-        let list = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(Label::new("已保存的连接").font_weight(FontWeight::SEMIBOLD))
-            .child(
-                uniform_list(
-                    "saved-connections",
-                    count,
-                    cx.processor(|pane, range, _, cx| pane.saved_rows(range, cx)),
-                )
-                .track_scroll(&self.saved_scroll)
-                .w_full()
-                .h(px(36. * count.min(if wide { 9 } else { 3 }) as f32)),
-            );
-        div()
-            .w_full()
-            .flex()
-            .when(wide, |body| body.max_w(px(750.)).gap_8().items_start())
-            .when(!wide, |body| body.max_w(px(448.)).flex_col().gap_5())
-            .child(
-                div()
-                    .when(wide, |list| list.w(px(270.)).flex_shrink_0())
-                    .child(list),
-            )
-            .child(div().flex_1().min_w_0().child(form))
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(Label::new("已保存的连接").font_weight(FontWeight::SEMIBOLD))
+                .child(
+                    uniform_list(
+                        "saved-connections",
+                        count,
+                        cx.processor(|pane, range, _, cx| pane.saved_rows(range, cx)),
+                    )
+                    .track_scroll(&self.saved_scroll)
+                    .w_full()
+                    .h(px(36. * count.min(if wide { 9 } else { 3 }) as f32)),
+                ),
+        )
     }
 }
