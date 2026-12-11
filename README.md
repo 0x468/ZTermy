@@ -30,7 +30,7 @@ pwsh -NoProfile -File ./scripts/check.ps1
 pwsh -NoProfile -File ./scripts/check.ps1 -Native
 ```
 
-第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、退出码、重启和进程回收。
+第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、历史查找、退出码、重启和进程回收。
 
 安装微软拼音并启用中文模式的桌面可追加 `-Ime`。测试在前台专用窗口输入拼音，核对系统候选、取消、行末选词与缩放后的定位。
 
@@ -40,11 +40,15 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 用 Windows PowerShell 5.1 的 `-MTA` 运行 `scripts/native-smoke.ps1 -Executable <发行版路径> -CompareSaved`，交替测量空列表及一千条常用连接下的启动时间和空闲资源。
 
+同一环境运行 `scripts/find-window.ps1 -Executable <发行版路径> -Measure`，可测量查找 8,000 行的响应时间，以及打开、关闭查找前后的进程资源。
+
+`cargo bench --locked --bench history_find --target x86_64-pc-windows-msvc` 单独测量一百万字符软折行记录的建索引、定位及可见匹配计算。
+
 制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。打包脚本从 NuGet 取固定的微软 ConPTY，离线时用 `-ConPtyPackage` 指向同一份 nupkg。升级验收需启用 Windows Sandbox。
 
 ```powershell
-./scripts/package.ps1 -PackageVersion 0.0.9
-./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.6-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.9-windows-x64.msi
+./scripts/package.ps1 -PackageVersion 0.0.11
+./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.9-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.11-windows-x64.msi
 ```
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
@@ -59,6 +63,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 打开本机 Shell | 点击标签栏加号旁的下拉按钮，或按 Ctrl+Shift+Space，再选择 PowerShell 或命令提示符。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
+| 查找终端内容 | Ctrl+Shift+F 或标签栏的放大镜。输入文字后，Enter 向后查找，Shift+Enter 向前查找。Escape 返回终端，Ctrl+Shift+C 可复制当前匹配。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | SSH 断线后继续 | 在原标签点击“重新连接”。无口令私钥直接连接，使用密码或私钥口令时重新输入。取消或失败后仍可查看断线前的输出。 |
 | 下次使用同一 SSH 账号 | 连接成功后点击底部星标。在新 SSH 标签选择该账号。列表支持上下键、Home、End 和 Enter。条目旁的设置按钮可修改或移除连接。 |

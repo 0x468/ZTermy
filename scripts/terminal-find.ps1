@@ -1,0 +1,45 @@
+﻿#Requires -Version 5.1
+function Wait-FindField {
+    Wait-For {
+        $field = Find-Control '查找终端内容' ([System.Windows.Automation.ControlType]::Edit)
+        if ($field -and $field.Current.HasKeyboardFocus) { $field }
+    } 'focused terminal search input'
+}
+
+function Wait-FindCount([string]$Text) {
+    try {
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named $Text)) } "search result $Text"
+    } catch {
+        $counts = @($window.FindAll($tree::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^(\d+ / \d+|无匹配|查找内容过长)$' })
+        throw "Expected search result $Text at $($MyInvocation.ScriptName):$($MyInvocation.ScriptLineNumber), observed [$($counts -join ', ')]"
+    }
+}
+
+function Test-TerminalFindNavigation {
+    $terminalBounds = $window.FindFirst($tree::Descendants, (Named '终端')).Current.BoundingRectangle
+    [TerminalWindowInput]::Chord($handle, @(17,16,70))
+    $null = Wait-FindField
+    [TerminalWindowInput]::Text($handle, 'signal[42]')
+    Wait-FindCount '2 / 2'
+    if (!$terminalBounds.Equals($window.FindFirst($tree::Descendants, (Named '终端')).Current.BoundingRectangle)) {
+        throw 'Opening find changed the terminal viewport.'
+    }
+    $null = Wait-Text '(?m)^FIND-LATE SIGNAL\[42\]\s*$'
+    [TerminalWindowInput]::Chord($handle, @(16,13))
+    Wait-FindCount '1 / 2'
+    $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Wait-FindCount '2 / 2'
+    $null = Wait-Text '(?m)^FIND-LATE SIGNAL\[42\]\s*$'
+    Invoke-Button '下一个匹配'
+    Wait-FindCount '1 / 2'
+    $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
+    # Deliver F3 to the test window even on desktops with a system-wide F3 shortcut.
+    [TerminalWindowInput]::Key($handle, 114, 0x3D)
+    Wait-FindCount '2 / 2'
+    [TerminalWindowInput]::Chord($handle, @(16,13))
+    Wait-FindCount '1 / 2'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+}

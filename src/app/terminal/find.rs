@@ -1,0 +1,314 @@
+use std::time::Duration;
+
+use alacritty_terminal::{
+    grid::{Dimensions, Grid, Scroll},
+    index::{Point as CellPoint, Side},
+    selection::{Selection, SelectionType},
+    term::cell::Cell,
+};
+use gpui_kit::{
+    component::{
+        ActiveTheme, Disableable, IconName, Sizable,
+        button::{Button, ButtonVariants},
+        input::{Input, InputEvent, InputState},
+    },
+    prelude::FluentBuilder,
+    *,
+};
+use ztermy::terminal::search::{Hit, Search, selected_query};
+
+use super::{FindChanged, Terminal};
+
+pub(super) struct FindBar {
+    pub(super) field: Entity<InputState>,
+    search: Option<Search>,
+    too_long: bool,
+    active: Option<usize>,
+    visible: Vec<Hit>,
+    offset: Option<usize>,
+    dirty: bool,
+    reflow: bool,
+    refresh: Option<Task<()>>,
+    _input: Subscription,
+}
+
+impl FindBar {
+    pub(super) fn highlights(&mut self, grid: &Grid<Cell>) -> &[Hit] {
+        if !self.dirty && self.offset != Some(grid.display_offset()) {
+            self.visible = self
+                .search
+                .as_ref()
+                .map_or_else(Vec::new, |search| search.visible(grid));
+            self.offset = Some(grid.display_offset());
+        }
+        &self.visible
+    }
+
+    fn toolbar(&self, cx: &mut Context<Terminal>) -> impl IntoElement {
+        let total = self.search.as_ref().map_or(0, Search::count);
+        let status = if self.too_long {
+            "查找内容过长".to_string()
+        } else if let Some(current) = self.active {
+            format!("{} / {total}", current + 1)
+        } else if self.search.is_some() {
+            "无匹配".to_string()
+        } else {
+            String::new()
+        };
+        div()
+            .id("terminal-find")
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap_1()
+            .w_full()
+            .pr_1()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .capture_key_down(cx.listener(Terminal::find_key))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .max_w(px(350.))
+                    .child(Input::new(&self.field).small().aria_label("查找终端内容")),
+            )
+            .when(!status.is_empty(), |bar| {
+                bar.child(
+                    div()
+                        .id("find-count")
+                        .role(Role::Status)
+                        .aria_label(status.clone())
+                        .text_xs()
+                        .px_1()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(status),
+                )
+            })
+            .child(
+                Button::new("find-prev")
+                    .ghost()
+                    .small()
+                    .icon(IconName::ChevronUp)
+                    .accessibility_label("上一个匹配")
+                    .tooltip("上一个匹配 · Shift+Enter")
+                    .disabled(total == 0)
+                    .on_click(cx.listener(|view, _, window, cx| view.step_find(true, window, cx))),
+            )
+            .child(
+                Button::new("find-next")
+                    .ghost()
+                    .small()
+                    .icon(IconName::ChevronDown)
+                    .accessibility_label("下一个匹配")
+                    .tooltip("下一个匹配 · Enter")
+                    .disabled(total == 0)
+                    .on_click(cx.listener(|view, _, window, cx| view.step_find(false, window, cx))),
+            )
+            .child(
+                Button::new("find-close")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Close)
+                    .accessibility_label("关闭查找")
+                    .tooltip("关闭查找 · Esc")
+                    .on_click(cx.listener(|view, _, window, cx| view.close_find(window, cx))),
+            )
+    }
+}
+
+impl Terminal {
+    pub(in crate::app) fn find_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.find
+            .as_ref()
+            .map(|find| find.toolbar(cx).into_any_element())
+    }
+
+    pub(in crate::app) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = &self.find {
+            find.field.update(cx, |field, cx| {
+                field.focus(window, cx);
+                field.select_all(window, cx);
+            });
+            return;
+        }
+        let term = &self.screen.term;
+        let query = term
+            .selection
+            .as_ref()
+            .and_then(|s| s.to_range(term))
+            .and_then(|s| selected_query(term.grid(), s))
+            .unwrap_or_default();
+        let field = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("查找终端内容")
+                .default_value(query.clone())
+        });
+        let subscription =
+            cx.subscribe_in(
+                &field,
+                window,
+                |view, field, event, window, cx| match event {
+                    InputEvent::Change => view.set_find_query(field.read(cx).value().as_ref(), cx),
+                    InputEvent::PressEnter { shift, .. } => view.step_find(*shift, window, cx),
+                    _ => {}
+                },
+            );
+        field.update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        self.find = Some(FindBar {
+            field,
+            search: None,
+            too_long: false,
+            active: None,
+            visible: Vec::new(),
+            offset: None,
+            dirty: false,
+            reflow: false,
+            refresh: None,
+            _input: subscription,
+        });
+        self.set_find_query(&query, cx);
+    }
+
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find = None;
+        window.focus(&self.focus, cx);
+        cx.emit(FindChanged);
+        cx.notify();
+    }
+
+    fn find_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(find) = &self.find else { return };
+        if find.field.read(cx).is_composing() {
+            return;
+        }
+        let key = &event.keystroke;
+        match key.key.as_str() {
+            "escape" => self.close_find(window, cx),
+            "f3" => self.step_find(key.modifiers.shift, window, cx),
+            "f" if key.modifiers.control && key.modifiers.shift => self.open_find(window, cx),
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
+    fn set_find_query(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(find) = &mut self.find {
+            let compiled = Search::literal(text);
+            find.too_long = compiled.is_err();
+            find.search = compiled.ok().flatten();
+            find.reflow = false;
+            self.refresh_find(true);
+            cx.emit(FindChanged);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn find_output_changed(&mut self) {
+        let Some(find) = &mut self.find else { return };
+        if find.search.is_some() {
+            find.dirty = true;
+            find.visible.clear();
+            find.offset = None;
+        }
+    }
+
+    pub(super) fn find_grid_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(find) = &mut self.find {
+            find.reflow = true;
+            self.find_output_changed();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn schedule_find_refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(find) = &mut self.find else { return };
+        if !find.dirty || find.refresh.is_some() {
+            return;
+        }
+        let timer = cx.background_executor().timer(Duration::from_millis(100));
+        find.refresh = Some(cx.spawn(async move |view, cx| {
+            timer.await;
+            let _ = view.update(cx, |view, cx| {
+                view.refresh_find(false);
+                cx.emit(FindChanged);
+                cx.notify();
+            });
+        }));
+    }
+
+    fn refresh_find(&mut self, reveal: bool) {
+        let Some(find) = &mut self.find else { return };
+        find.refresh = None;
+        find.dirty = false;
+        let reflow = std::mem::take(&mut find.reflow);
+        find.offset = None;
+        let term = &mut self.screen.term;
+        let origin = term
+            .selection
+            .as_ref()
+            .and_then(|s| s.to_range(term))
+            .map(|s| s.start)
+            .unwrap_or_else(|| {
+                CellPoint::new(
+                    term.bottommost_line() - term.grid().display_offset() as i32,
+                    term.last_column(),
+                )
+            });
+        find.active = find.search.as_mut().and_then(|search| {
+            let previous_count = search.count();
+            search.rebuild(term.grid());
+            if reflow && previous_count == search.count() {
+                find.active
+            } else {
+                search.near(term.grid(), origin)
+            }
+        });
+        self.select_find_result(reveal || reflow);
+    }
+
+    fn select_find_result(&mut self, reveal: bool) {
+        let Some(find) = &self.find else { return };
+        let term = &mut self.screen.term;
+        let hit = find
+            .search
+            .as_ref()
+            .zip(find.active)
+            .and_then(|(search, index)| search.hit(term.grid(), index));
+        term.selection = hit.map(|hit| {
+            let start = *hit.start();
+            let row = start.line.0 + term.grid().display_offset() as i32;
+            let height = term.screen_lines() as i32;
+            if reveal && !(0..height).contains(&row) {
+                term.scroll_display(Scroll::Delta(height / 2 - row));
+                self.pointer.reset_scroll();
+            }
+            let mut selection = Selection::new(SelectionType::Simple, start, Side::Left);
+            selection.update(*hit.end(), Side::Right);
+            selection
+        });
+    }
+
+    fn step_find(&mut self, previous: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find.as_ref().is_some_and(|find| find.dirty) {
+            self.refresh_find(false);
+        }
+        let Some(find) = &mut self.find else { return };
+        if let (Some(search), Some(index)) = (&find.search, find.active) {
+            let count = search.count();
+            find.active = Some(if previous {
+                (index + count - 1) % count
+            } else {
+                (index + 1) % count
+            });
+            window.focus(&find.field.focus_handle(cx), cx);
+            self.select_find_result(true);
+            cx.emit(FindChanged);
+            cx.notify();
+        }
+    }
+}

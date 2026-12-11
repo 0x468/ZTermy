@@ -8,27 +8,6 @@ function Get-LabFingerprints($Fixture, [string]$KnownHosts) {
     $fingerprints
 }
 
-function Find-Control([string]$Name, [System.Windows.Automation.ControlType]$Type) {
-    $role = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, $Type)
-    $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new((Named $Name), $role))
-}
-
-function Set-Field([string]$Name, [string]$Value) {
-    $field = Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::Edit) } "input $Name"
-    $pattern = $null
-    if (-not $field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-        throw "Input '$Name' does not expose UI Automation ValuePattern"
-    }
-    $pattern.SetValue($Value)
-}
-
-function Focus-Terminal {
-    $null = Wait-For {
-        $terminal = $window.FindFirst($tree::Descendants,(Named '终端'))
-        $terminal -and $terminal.Current.HasKeyboardFocus
-    } 'terminal ready for keyboard input'
-}
-
 function Enter-Secret([string]$Text, [string]$Name = '密码') {
     $field = Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::Edit) } 'masked input'
     $field.SetFocus()

@@ -26,6 +26,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Native window checks failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'local-window.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native local shell checks failed ($LASTEXITCODE)" }
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'find-window.ps1') -Executable $exe
+        if ($LASTEXITCODE -ne 0) { throw "Native terminal search failed ($LASTEXITCODE)" }
         if ($Ime) {
             & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ime-window.ps1') -Executable $exe
             if ($LASTEXITCODE -ne 0) { throw "Native IME checks failed ($LASTEXITCODE)" }

@@ -9,6 +9,7 @@ mod terminal;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::NAME;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable,
@@ -18,10 +19,10 @@ use gpui_kit::{
     },
     *,
 };
-use pane::{Pane, Renamed};
+use pane::{Pane, TabChanged};
 use saved::SavedConnections;
 use tab::{LocalTab, SessionTab};
-use terminal::Shell;
+use terminal::{FindChanged, Shell};
 use tokio::runtime::{Builder, Handle};
 
 actions!(
@@ -44,6 +45,9 @@ struct Workspace {
     saved: Entity<SavedConnections>,
     focus: FocusHandle,
     profile_trigger: FocusHandle,
+    find_subscription: Option<(EntityId, Subscription)>,
+    tab_scroll: ScrollHandle,
+    last_tab_layout: Option<(usize, Pixels)>,
 }
 
 impl Workspace {
@@ -61,6 +65,9 @@ impl Workspace {
             saved,
             focus: cx.focus_handle(),
             profile_trigger: cx.focus_handle(),
+            find_subscription: None,
+            tab_scroll: ScrollHandle::new(),
+            last_tab_layout: None,
         };
         workspace.add(window, cx);
         workspace
@@ -68,7 +75,7 @@ impl Workspace {
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.new(|cx| Pane::new(self.runtime.clone(), self.saved.clone(), window, cx));
-        cx.subscribe(&pane, |_, _, _: &Renamed, cx| cx.notify())
+        cx.subscribe(&pane, |_, _, _: &TabChanged, cx| cx.notify())
             .detach();
         self.tabs.push(SessionTab::Ssh(pane));
         self.select(self.tabs.len() - 1, window, cx);
@@ -102,10 +109,11 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut tabs = TabBar::new("sessions")
             .underline()
             .small()
+            .track_scroll(&self.tab_scroll)
             .selected_index(self.active)
             .on_click(cx.listener(|this, i: &usize, window, cx| this.select(*i, window, cx)));
         for tab in &self.tabs {
@@ -113,6 +121,32 @@ impl Render for Workspace {
         }
         let menu_action = self.focus.clone();
         let trigger = self.profile_trigger.clone();
+        let terminal = self.tabs[self.active].visible_terminal(window, cx);
+        if self.find_subscription.as_ref().map(|(id, _)| *id)
+            != terminal.as_ref().map(Entity::entity_id)
+        {
+            self.find_subscription = terminal.as_ref().map(|terminal| {
+                let subscription = cx.subscribe(terminal, |_, _, _: &FindChanged, cx| cx.notify());
+                (terminal.entity_id(), subscription)
+            });
+        }
+        let find = terminal
+            .as_ref()
+            .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
+        let width = window.viewport_size().width;
+        let find_width = (width * 0.48).min(px(410.));
+        let layout = (
+            self.active,
+            if find.is_some() {
+                width - find_width
+            } else {
+                width
+            },
+        );
+        if self.last_tab_layout != Some(layout) {
+            self.tab_scroll.scroll_to_item(self.active);
+            self.last_tab_layout = Some(layout);
+        }
         div()
             .size_full()
             .flex()
@@ -152,6 +186,22 @@ impl Render for Workspace {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .child(div().flex_1().min_w_0().child(tabs))
+                    .when_some(terminal, |bar, terminal| {
+                        if let Some(find) = find {
+                            return bar.child(div().w(find_width).flex_shrink_0().child(find));
+                        }
+                        bar.child(
+                            Button::new("find-terminal")
+                                .ghost()
+                                .small()
+                                .icon(IconName::Search)
+                                .accessibility_label("查找终端内容")
+                                .tooltip("查找终端内容 · Ctrl+Shift+F")
+                                .on_click(move |_, window, cx| {
+                                    terminal.update(cx, |view, cx| view.open_find(window, cx))
+                                }),
+                        )
+                    })
                     .child(
                         Button::new("new-tab")
                             .ghost()

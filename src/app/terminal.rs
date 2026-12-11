@@ -1,3 +1,4 @@
+mod find;
 mod ime;
 mod input;
 mod local;
@@ -25,12 +26,16 @@ pub(super) struct Terminal {
     geometry: paint::Geometry,
     ime: ime::Composition,
     pointer: pointer::Pointer,
+    find: Option<find::FindBar>,
     sync_timer: Option<(Instant, Task<()>)>,
     _events: Task<()>,
 }
 
 pub(super) struct Exited(pub String);
 impl EventEmitter<Exited> for Terminal {}
+
+pub(super) struct FindChanged;
+impl EventEmitter<FindChanged> for Terminal {}
 
 impl Terminal {
     pub(super) fn local(
@@ -85,6 +90,7 @@ impl Terminal {
                         next = output.try_recv().ok();
                     }
                     terminal.schedule_sync_timeout(cx);
+                    terminal.find_output_changed();
                     cx.notify();
                     !output.is_empty()
                 }) else {
@@ -102,6 +108,7 @@ impl Terminal {
             geometry: paint::Geometry::default(),
             ime: ime::Composition::default(),
             pointer: pointer::Pointer::default(),
+            find: None,
             sync_timer: None,
             _events: events,
         }
@@ -121,6 +128,7 @@ impl Terminal {
                 let _ = view.update(cx, |terminal, cx| {
                     terminal.sync_timer = None;
                     terminal.finish_sync();
+                    terminal.find_output_changed();
                     cx.notify();
                 });
             });
@@ -143,19 +151,25 @@ impl Terminal {
     }
 
     fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        if self.screen.term.selection.take().is_some() {
+            cx.notify();
+        }
         self.reveal_input(cx);
         let _ = self.input.send(Command::Input(bytes));
     }
 }
 
 impl Focusable for Terminal {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.find
+            .as_ref()
+            .map_or_else(|| self.focus.clone(), |find| find.field.focus_handle(cx))
     }
 }
 
 impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.schedule_find_refresh(cx);
         let entity = cx.entity();
         let layout = entity.clone();
         let tracking_mouse = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);

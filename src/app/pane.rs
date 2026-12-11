@@ -71,8 +71,8 @@ pub(super) struct Pane {
     pub error: Option<String>,
 }
 
-pub(super) struct Renamed;
-impl EventEmitter<Renamed> for Pane {}
+pub(super) struct TabChanged;
+impl EventEmitter<TabChanged> for Pane {}
 
 impl Pane {
     pub fn new(
@@ -148,7 +148,7 @@ impl Pane {
                 && let Some(question) = pending.question.take()
             {
                 pending.identity = Some(identity::confirm(question, window, cx));
-                cx.emit(Renamed);
+                cx.emit(TabChanged);
             }
         }
     }
@@ -184,7 +184,7 @@ impl Pane {
             self.error = None;
         }
         self.focus_content(window, cx);
-        cx.emit(Renamed);
+        cx.emit(TabChanged);
         cx.notify();
     }
 
@@ -233,7 +233,7 @@ impl Pane {
                                     pending.identity = Some(identity::confirm(question, window, cx));
                                 } else {
                                     pending.question = Some(question);
-                                    cx.emit(Renamed);
+                                    cx.emit(TabChanged);
                                 }
                             }
                         }).is_err() { return; }
@@ -260,7 +260,7 @@ impl Pane {
                         }
                     }
                 }
-                cx.emit(Renamed);
+                cx.emit(TabChanged);
                 cx.notify();
             });
         });
@@ -274,7 +274,7 @@ impl Pane {
         if self.active && matches!(self.saved_view, SavedView::Open(_)) {
             self.focus_content(window, cx);
         }
-        cx.emit(Renamed);
+        cx.emit(TabChanged);
         cx.notify();
     }
 
@@ -326,6 +326,7 @@ impl Pane {
             return;
         };
         session.show_files = !session.show_files;
+        cx.emit(TabChanged);
         if session.show_files {
             let files = session.files.get_or_insert_with(|| {
                 cx.new(|_| Files::new(session.connection.clone(), self.runtime.clone()))

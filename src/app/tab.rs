@@ -37,6 +37,13 @@ impl SessionTab {
             Self::Local(tab) => tab.clone().into(),
         }
     }
+
+    pub fn visible_terminal(&self, window: &Window, cx: &App) -> Option<Entity<Terminal>> {
+        match self {
+            Self::Local(tab) => Some(tab.read(cx).terminal.clone()),
+            Self::Ssh(pane) => pane.read(cx).visible_terminal(window),
+        }
+    }
 }
 
 pub(super) struct LocalTab {

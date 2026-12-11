@@ -9,10 +9,22 @@ use gpui_kit::{
     *,
 };
 
-use super::{Pane, RetryView, Session};
+use super::{Pane, RetryView, Session, TabChanged};
 use crate::app::saved::SavedView;
+use crate::app::terminal::Terminal;
 
 impl Pane {
+    pub(super) fn narrow(window: &Window) -> bool {
+        window.viewport_size().width < px(760.)
+    }
+
+    pub(in crate::app) fn visible_terminal(&self, window: &Window) -> Option<Entity<Terminal>> {
+        self.session
+            .as_ref()
+            .filter(|s| !(self.editing_connection() || Self::narrow(window) && s.show_files))
+            .map(|s| s.terminal.clone())
+    }
+
     fn reconnect(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Session {
             login,
@@ -46,6 +58,7 @@ impl Pane {
         self.reset_secret(window, cx);
         self.error = None;
         self.focus_content(window, cx);
+        cx.emit(TabChanged);
         cx.notify();
     }
 
@@ -143,7 +156,7 @@ impl Render for Pane {
             }
             return self.render_form(window, cx).into_any_element();
         };
-        let narrow = window.viewport_size().width < px(760.);
+        let narrow = Self::narrow(window);
         div()
             .size_full()
             .flex()
@@ -153,8 +166,8 @@ impl Render for Pane {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .when(!narrow || !session.show_files, |body| {
-                        body.child(div().flex_1().min_w_0().child(session.terminal.clone()))
+                    .when_some(self.visible_terminal(window), |body, terminal| {
+                        body.child(div().flex_1().min_w_0().child(terminal))
                     })
                     .when(session.show_files, |body| {
                         body.when_some(session.files.clone(), |body, files| {

@@ -161,7 +161,11 @@ impl Terminal {
         let Some(button) = Button::from_mouse(ev.button) else {
             return;
         };
-        window.focus(&self.focus, cx);
+        if self.find.is_some() {
+            self.close_find(window, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
         let (cell, side) = self.cell_at(ev.position);
         self.pointer.buttons[button as usize] = if cell.line.0 >= 0
             && !ev.modifiers.shift

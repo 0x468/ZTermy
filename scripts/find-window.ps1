@@ -1,0 +1,144 @@
+﻿#Requires -Version 5.1
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Executable, [switch]$Measure)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ui-automation.ps1')
+. (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'terminal-find.ps1')
+
+function Measure-HistoryFind {
+    $closed = Measure-IdleProcess $process
+    Invoke-Button '查找终端内容'
+    $field = Wait-FindField
+    $edit = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $queries = @(
+        @{ name = 'one_match'; query = 'TRACE-4000'; status = '1 / 1' },
+        @{ name = 'every_row'; query = 'TRACE-'; status = '4000 / 8000' },
+        @{ name = 'no_match'; query = 'only-in-another-log'; status = '无匹配' })
+    foreach ($query in $queries) { $query.times = [Collections.Generic.List[double]]::new() }
+    foreach ($iteration in 0..20) {
+        foreach ($query in $queries) {
+            $ready = Named $query.status
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $edit.SetValue($query.query)
+            while (!$window.FindFirst($tree::Descendants, $ready)) {
+                if ($clock.Elapsed.TotalSeconds -ge 5) { throw "Search did not reach $($query.status)" }
+                [Threading.Thread]::Sleep(1)
+            }
+            if ($iteration) { $query.times.Add([math]::Round($clock.Elapsed.TotalMilliseconds, 2)) }
+        }
+    }
+    foreach ($query in $queries) {
+        Get-SampleStats '8000_rows' $query.name $query.times.ToArray() | ConvertTo-Json -Compress
+    }
+    $edit.SetValue('TRACE-')
+    $null = Wait-For { $next = Find-Button '下一个匹配'; $next -and $next.Current.IsEnabled } 'populated search index'
+    $opened = Measure-IdleProcess $process
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    $after = Measure-IdleProcess $process
+    [pscustomobject]@{ before = $closed; open = $opened; after = $after } | ConvertTo-Json -Depth 3 -Compress
+    Send-Line 'echo SEARCH-MEASURE-%PROCESSOR_ARCHITECTURE%'
+    $null = Wait-Text '(?m)^SEARCH-MEASURE-AMD64\s*$'
+}
+
+function Test-LiveFind {
+    $producer = Join-Path $stage 'live.ps1'
+    $signal = 'Local\ztermy-find-' + [guid]::NewGuid().ToString('N')
+    $gate = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, $signal)
+    try {
+        [IO.File]::WriteAllLines($producer, @(
+            'param($signal)', '$gate = [Threading.EventWaitHandle]::OpenExisting($signal)',
+            "'LIVE-ORIGINAL watch[7]'", '1..180 | ForEach-Object { "BEFORE-$_" }', "'LIVE-WAIT'",
+            'if (!$gate.WaitOne(30000)) { return }', "'LIVE-NEXT-A watch[7]'", "'LIVE-NEXT-B watch[7]'",
+            '1..150 | ForEach-Object { "AFTER-$_" }', "'LIVE-DONE'", '$gate.Dispose()'))
+        Send-Line ("& '" + $producer.Replace("'", "''") + "' '$signal'")
+        $null = Wait-Text '(?m)^LIVE-WAIT\s*$'
+        Invoke-Button '查找终端内容'
+        $null = Wait-FindField
+        Set-Field '查找终端内容' 'watch[7]'
+        Wait-FindCount '1 / 1'
+        $null = Wait-Text '(?m)^LIVE-ORIGINAL watch\[7\]\s*$'
+        $null = $gate.Set()
+        Wait-FindCount '1 / 3'
+        $null = Wait-Text '(?m)^LIVE-ORIGINAL watch\[7\]\s*$'
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        Wait-FindCount '2 / 3'
+        $null = Wait-Text '(?m)^LIVE-NEXT-A watch\[7\]\s*$'
+        [TerminalWindowInput]::Resize($handle, 580, 510)
+        $null = Wait-For { $window.Current.BoundingRectangle.Width -lt 640 } 'narrow search window'
+        # Navigate once after reflow so a pre-resize status cannot satisfy the check.
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        Wait-FindCount '3 / 3'
+        $null = Wait-Text '(?m)^LIVE-NEXT-B watch\[7\]\s*$'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        'PASS selected result during live output and text reflow'
+    } finally { $gate.Dispose() }
+}
+
+$stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('ztermy-find-' + [guid]::NewGuid().ToString('N')))).FullName
+try {
+    $batch = Join-Path $stage 'output.cmd'
+    [IO.File]::WriteAllLines($batch, @(
+        '@echo off', 'echo FIND-EARLY Signal[42]', 'for /L %%i in (1,1,8000) do echo TRACE-%%i',
+        'echo FIND-LATE SIGNAL[42]', 'for /L %%i in (1,1,120) do echo TAIL-%%i', 'echo FIND-READY'))
+    $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
+    $start.UseShellExecute = $false
+    $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
+    $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $window = Wait-ForSshWindow
+        $handle = [IntPtr]$window.Current.NativeWindowHandle
+        Select-Shell '命令提示符'
+        $null = Wait-Text '>\s*$'
+        Send-Line ('call "' + $batch + '"')
+        $null = Wait-Text '(?m)^FIND-READY\s*$'
+        if ($Measure) { Measure-HistoryFind }
+        Test-TerminalFindNavigation
+        Send-Line 'echo BACK-%PROCESSOR_ARCHITECTURE%'
+        $null = Wait-Text '(?m)^BACK-AMD64\s*$'
+
+        Invoke-Button '查找终端内容'
+        $null = Wait-FindField
+        Set-Field '查找终端内容' 'signal[42]'
+        Wait-FindCount '2 / 2'
+        Select-Shell 'PowerShell'
+        $null = Wait-Text '>\s*$'
+        if (Find-Control '查找终端内容' ([System.Windows.Automation.ControlType]::Edit)) { throw 'Search leaked into a new tab' }
+        Invoke-Button '查找终端内容'
+        $null = Wait-FindField
+        Set-Field '查找终端内容' 'signal[42]'
+        Wait-FindCount '无匹配'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        Test-LiveFind
+        [TerminalWindowInput]::Chord($handle, @(17,16,9))
+        $null = Wait-FindField
+        Wait-FindCount '2 / 2'
+        $null = Wait-Text '(?m)^FIND-LATE SIGNAL\[42\]\s*$'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        Send-Line 'exit /b 17'
+        $null = Wait-For { Find-Button '重新打开' } 'exited shell retained'
+        Invoke-Button '查找终端内容'
+        $null = Wait-FindField
+        Set-Field '查找终端内容' 'signal[42]'
+        Wait-FindCount '2 / 2'
+        Invoke-Button '上一个匹配'
+        $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
+        'PASS 8,000 lines, literal search, keyboard and button navigation, focus, tab isolation, and exited shell'
+    } finally {
+        if (!$process.HasExited -and (!$process.CloseMainWindow() -or !$process.WaitForExit(5000))) {
+            $process.Kill()
+            $process.WaitForExit()
+        }
+        $process.Dispose()
+    }
+} finally {
+    $owned = Get-Item -LiteralPath $stage
+    if ($owned.Parent.FullName -eq [IO.Path]::GetTempPath().TrimEnd('\') -and $owned.Name.StartsWith('ztermy-find-')) {
+        Remove-Item -LiteralPath $owned.FullName -Recurse -Force
+    }
+}

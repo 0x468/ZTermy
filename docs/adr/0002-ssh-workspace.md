@@ -9,6 +9,7 @@
 | 首次使用 | 输入地址、端口、用户名和密码或私钥，核对服务端算法及 SHA-256 指纹，确认后启动交互式 Shell。取消应终止请求。 |
 | 身份变化 | 相同主机与端口的后续连接比对已保存的指纹。变化时在认证前中止，并提供当前指纹供独立核实。各窗口同时确认时只允许相同身份落盘。首版接受普通主机公钥。 |
 | 日常交互 | 输入交给 Shell。调整窗口更新远端 PTY。全屏程序、中文宽字符和组合符进入同一终端网格。Ctrl+C、复制、粘贴各有明确的输入归属。 |
+| 查找输出 | 在当前标签的画面和保留的历史中查找单行文字，忽略大小写。软折行可跨行匹配，硬换行、备用屏幕与标签页分别构成边界。查找框在标签栏内展开，Shell 的行列数保持稳定。Escape 返回终端并保留选区，下一次输入回到实时提示符。 |
 | 鼠标 | 按下时确定这次操作由前台程序或终端选区接收，拖动到释放沿用该归属。Shift 拖动用于复制。全屏分页器启用备用屏幕滚动时，滚轮发送对应方向键。普通 Shell 的滚轮浏览历史。[XTerm 鼠标协议](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking) |
 | 传输 | 在文件所在目录暂存数据，成功后占用目标名。目标已存在则保留原文件。取消或出错时清理本次创建的暂存文件。上传遇到断线且无法确认清理结果时，在面板保留暂存路径供用户核对。文件名在 SFTP 层保留原始字节。 |
 | 会话结束 | 保留最后一屏和退出状态。原标签沿用最近成功的连接参数。无口令私钥一键重连，密码和私钥口令每次重输。重试期间可以查看旧输出，失败和取消后仍可返回。仅当新 Shell 准备就绪时替换终端，丢弃断线后的键入。 |
@@ -24,6 +25,7 @@
 | russh 0.66.1 | 在 Tokio 运行时进行握手、主机校验、认证和通道复用。保留上游默认密码套件。Windows x64 缺少 NASM 时，AWS-LC 使用随 crate 分发的预编译汇编对象。[russh 上游](https://github.com/warp-tech/russh) · [AWS-LC Rust](https://github.com/aws/aws-lc-rs) |
 | russh-sftp 4.0.0 | 使用 SFTP v3，启用 `raw-string` 以支持非 UTF-8 远端文件名。上传与下载都以固定大小的缓冲区复制。[上游](https://github.com/AspectUnk/russh-sftp) |
 | alacritty_terminal 0.26.0 | VT 解析、滚动历史、选区和应用模式来自同一网格。GPUI 在单个绘制面按样式连续绘制文字。远端 OSC 52 剪贴板访问关闭。[终端接口](https://docs.rs/alacritty_terminal/0.26.0/alacritty_terminal/) |
+| regex 1.13.2（MIT OR Apache-2.0） | 使用锁文件已有版本，开启标准库、性能优化和 Unicode 大小写折叠。查找词按字面处理。按逻辑行读取可见字符和组合符，忽略宽字符占位格，匹配位置映射回同一终端网格。[发行记录](https://github.com/rust-lang/regex/releases/tag/1.13.2) · [crate features](https://docs.rs/regex/1.13.2/regex/#crate-features) |
 | Tokio 1.54.1 | 整个应用共享异步 I/O 运行时。网络收发与窗口输入、绘制分离。两端之间限制待处理输出量以形成背压。[上游](https://github.com/tokio-rs/tokio) |
 
 前三项使用 Apache-2.0，Tokio 使用 MIT。具体解析版本以 `Cargo.lock` 为准。第三方分发告知在可发行性阶段随产物验收。

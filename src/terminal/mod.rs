@@ -1,4 +1,5 @@
 pub mod palette;
+pub mod search;
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 

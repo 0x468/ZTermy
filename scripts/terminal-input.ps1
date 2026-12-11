@@ -42,21 +42,30 @@ public static class TerminalWindowInput {
         return GetKeyboardLayout(GetWindowThreadProcessId(hwnd, out owner));
     }
     public static void PressKeys(IntPtr hwnd, int[] keys) {
+        SendKeys(hwnd, keys, false);
+    }
+    public static void Chord(IntPtr hwnd, int[] keys) {
+        SendKeys(hwnd, keys, true);
+    }
+    static void SendKeys(IntPtr hwnd, int[] keys, bool chord) {
         if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Test window lost foreground focus.");
         var inputs = new Input[keys.Length * 2];
         var layout = Layout(hwnd);
         const uint mapVkToScanExtended = 4, scanCode = 8, extendedKey = 1, keyUp = 2;
-        for (int i = 0; i < inputs.Length; i++) {
-            uint key = (uint)keys[i / 2];
+        for (int i = 0; i < keys.Length; i++) {
+            uint key = (uint)keys[i];
             uint scan = MapVirtualKeyExW(key, mapVkToScanExtended, layout);
             uint flags = scanCode;
             // Some layouts return the shared keypad scan code even for a navigation-cluster key.
             bool navigation = key >= (uint)ConsoleKey.PageUp && key <= (uint)ConsoleKey.DownArrow;
             if (navigation || (scan >> 8) == 0xE0) flags |= extendedKey;
-            if (i % 2 == 1) flags |= keyUp;
-            inputs[i].type = 1;
-            inputs[i].payload.keyboard.scan = (ushort)(scan & 0xff);
-            inputs[i].payload.keyboard.flags = flags;
+            var press = new Input();
+            press.type = 1;
+            press.payload.keyboard.scan = (ushort)(scan & 0xff);
+            press.payload.keyboard.flags = flags;
+            inputs[chord ? i : 2 * i] = press;
+            press.payload.keyboard.flags |= keyUp;
+            inputs[chord ? inputs.Length - 1 - i : 2 * i + 1] = press;
         }
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
             throw new Win32Exception();
@@ -89,6 +98,13 @@ public static class TerminalWindowInput {
     }
 }
 '@
+
+function Focus-Terminal {
+    $null = Wait-For {
+        $terminal = $window.FindFirst($tree::Descendants,(Named '终端'))
+        $terminal -and $terminal.Current.HasKeyboardFocus
+    } 'terminal ready for keyboard input'
+}
 
 function Read-Terminal {
     $document = $window.FindFirst($tree::Descendants, (Named '终端'))

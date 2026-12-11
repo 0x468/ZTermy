@@ -36,6 +36,20 @@ function Wait-ForSshWindow {
     } 'an application window with its SSH form'
 }
 
+function Find-Control([string]$Name, [System.Windows.Automation.ControlType]$Type) {
+    $role = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, $Type)
+    $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new((Named $Name), $role))
+}
+
+function Set-Field([string]$Name, [string]$Value) {
+    $field = Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::Edit) } "input $Name"
+    $pattern = $null
+    if (-not $field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        throw "Input '$Name' does not expose UI Automation ValuePattern"
+    }
+    $pattern.SetValue($Value)
+}
+
 function Find-Button([string]$Name) {
     $window.FindFirst($tree::Descendants, (Button-Condition $Name))
 }

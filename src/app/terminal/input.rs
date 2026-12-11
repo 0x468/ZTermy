@@ -104,7 +104,9 @@ impl Terminal {
             return;
         }
         let key = &ev.keystroke;
-        if key.modifiers.control && key.modifiers.shift && key.key == "c" {
+        if key.modifiers.control && key.modifiers.shift && key.key == "f" {
+            self.open_find(window, cx);
+        } else if key.modifiers.control && key.modifiers.shift && key.key == "c" {
             if let Some(text) = self.screen.term.selection_to_string() {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
             }

@@ -2,6 +2,7 @@ use alacritty_terminal::{
     term::cell::Flags,
     vte::ansi::{Color, CursorShape, NamedColor, Rgb},
 };
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 use ztermy::terminal::{GridSize, palette};
 
@@ -34,6 +35,24 @@ impl Geometry {
 
 pub(super) fn ink(color: Rgb) -> Hsla {
     rgb(u32::from_be_bytes([0, color.r, color.g, color.b])).into()
+}
+
+fn match_ink(background: Hsla) -> Hsla {
+    let linear = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let color = background.to_rgb();
+    let luminance = 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b);
+    // At this luminance black and white have equal WCAG contrast.
+    if luminance > 0.17913 {
+        black()
+    } else {
+        white()
+    }
 }
 
 pub(super) fn text_run(len: usize, color: Hsla, flags: Flags) -> TextRun {
@@ -115,7 +134,12 @@ impl Span {
 }
 
 impl Terminal {
-    pub(super) fn layout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
+    pub(super) fn layout(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let font_size = window.rem_size() * 0.9375;
         let cell_height = (font_size * 1.45).round();
         let sample = text_run(1, white(), Flags::empty());
@@ -140,6 +164,7 @@ impl Terminal {
             f32::from(cell_height) as u16,
         ) {
             let _ = self.input.send(Command::Resize(grid));
+            self.find_grid_changed(cx);
         }
     }
 
@@ -153,8 +178,19 @@ impl Terminal {
     }
 
     pub(super) fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let background = ink(palette::background(self.screen.term.colors()));
+        let find_colors = self.find.as_ref().map(|_| {
+            let current = cx.theme().warning;
+            let other = background.blend(current.opacity(0.32));
+            (match_ink(current), current, match_ink(other), other)
+        });
+        let mut matches = self
+            .find
+            .as_mut()
+            .map_or(&[][..], |find| find.highlights(self.screen.term.grid()))
+            .iter()
+            .peekable();
         let content = self.screen.term.renderable_content();
-        let background = ink(palette::background(content.colors));
         let cursor = ink(palette::resolve(
             Color::Named(NamedColor::Cursor),
             content.colors,
@@ -195,7 +231,19 @@ impl Terminal {
             if item.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg);
             }
-            if content.selection.is_some_and(|s| s.contains(point)) {
+            let selected = content.selection.is_some_and(|s| s.contains(point));
+            if let Some((active_fg, active_bg, other_fg, other_bg)) = find_colors {
+                while matches.peek().is_some_and(|hit| *hit.end() < point) {
+                    matches.next();
+                }
+                if selected {
+                    fg = active_fg;
+                    bg = active_bg;
+                } else if matches.peek().is_some_and(|hit| hit.contains(&point)) {
+                    fg = other_fg;
+                    bg = other_bg;
+                }
+            } else if selected {
                 bg = rgb(0x364d70).into();
             }
             if point == content.cursor.point && shape != CursorShape::Hidden {

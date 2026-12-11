@@ -64,6 +64,13 @@ try {
         Invoke-Button '收起文件'
         $null = Wait-For { -not (Find-Button '上传') } 'file panel closed'
         Focus-Terminal
+        . (Join-Path $PSScriptRoot 'terminal-find.ps1')
+        Send-Line "printf 'FIND-EARLY Signal%s42%s\n' '[' ']'; seq 1 240; printf 'FIND-LATE SIGNAL%s42%s\n' '[' ']'; seq 1 100; echo FIND-READY"
+        $null = Wait-Text '(?m)^FIND-READY\s*$'
+        Test-TerminalFindNavigation
+        Send-Line "printf 'FIND-%s\n' RETURNED"
+        $null = Wait-Text '(?m)^FIND-RETURNED\s*$'
+        Write-Output 'PASS search in SSH scrollback and interactive shell after Escape'
         if ($Vim) {
             . (Join-Path $PSScriptRoot 'ssh-vim.ps1')
             Test-VimPointer $directory
