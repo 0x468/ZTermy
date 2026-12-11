@@ -192,6 +192,7 @@ try {
         Invoke-Button '远端文件'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '路径不存在')) } 'directory removed while offline'
         Invoke-Button '上一级'
+        $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'parent directory loaded after the child was removed'
         Confirm-RemoteDirectory $keyHome
         $link.Dispose()
         $link = $null

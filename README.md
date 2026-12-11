@@ -51,6 +51,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 新建、关闭标签页 | Ctrl+Shift+T、Ctrl+Shift+W |
 | 打开本机 Shell | 在新建页点击 PowerShell 或命令提示符。会话中也可从标签栏的下拉按钮或 Ctrl+Shift+Space 打开菜单，用上下键选取，Enter 打开，Escape 返回。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
+| 区分同一主机上的任务 | 双击标签、从标签右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑当前标签。Enter 保存，Escape 撤销，清空名称恢复默认。Windows 标题同时显示当前任务和连接。 |
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
 | 粘贴截图到远端 | 在 Windows 复制截图，在 SSH 标签按 Ctrl+Shift+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。 |
 | 查找终端内容 | Ctrl+Shift+F 或标签栏的放大镜。输入文字后，Enter 向后查找，Shift+Enter 向前查找。Escape 返回终端，Ctrl+Shift+C 可复制当前匹配。 |

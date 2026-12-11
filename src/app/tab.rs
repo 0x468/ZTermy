@@ -11,37 +11,63 @@ use super::{
     terminal::{Exited, Shell, Terminal},
 };
 
-pub(super) enum SessionTab {
+pub(super) struct SessionTab {
+    pub content: TabContent,
+    pub custom_name: Option<SharedString>,
+}
+
+pub(super) enum TabContent {
     Ssh(Entity<Pane>),
     Local(Entity<LocalTab>),
 }
 
 impl SessionTab {
-    pub fn title(&self, cx: &App) -> String {
-        match self {
-            Self::Ssh(pane) => pane.read(cx).title(),
-            Self::Local(tab) => tab.read(cx).shell.name().into(),
+    pub fn source_title(&self, cx: &App) -> Option<SharedString> {
+        match &self.content {
+            TabContent::Ssh(pane) => pane.read(cx).title().map(Into::into),
+            TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
+        }
+    }
+
+    pub fn default_name(&self, cx: &App) -> SharedString {
+        self.source_title(cx).unwrap_or_else(|| "新建连接".into())
+    }
+
+    pub fn name(&self, cx: &App) -> SharedString {
+        self.custom_name
+            .clone()
+            .unwrap_or_else(|| self.default_name(cx))
+    }
+
+    pub fn caption(&self, cx: &App) -> SharedString {
+        let name = self.name(cx);
+        if let TabContent::Ssh(pane) = &self.content
+            && pane.read(cx).awaiting_identity()
+        {
+            format!("待确认 · {name}").into()
+        } else {
+            name
         }
     }
 
     pub fn activate(&self, window: &mut Window, cx: &mut App) {
-        match self {
-            Self::Ssh(pane) => pane.update(cx, |pane, cx| pane.select(true, window, cx)),
-            Self::Local(tab) => window.focus(&tab.focus_handle(cx), cx),
+        match &self.content {
+            TabContent::Ssh(pane) => pane.update(cx, |pane, cx| pane.select(true, window, cx)),
+            TabContent::Local(tab) => window.focus(&tab.focus_handle(cx), cx),
         }
     }
 
     pub fn view(&self) -> AnyView {
-        match self {
-            Self::Ssh(pane) => pane.clone().into(),
-            Self::Local(tab) => tab.clone().into(),
+        match &self.content {
+            TabContent::Ssh(pane) => pane.clone().into(),
+            TabContent::Local(tab) => tab.clone().into(),
         }
     }
 
     pub fn visible_terminal(&self, window: &Window, cx: &App) -> Option<Entity<Terminal>> {
-        match self {
-            Self::Local(tab) => Some(tab.read(cx).terminal.clone()),
-            Self::Ssh(pane) => pane.read(cx).visible_terminal(window),
+        match &self.content {
+            TabContent::Local(tab) => Some(tab.read(cx).terminal.clone()),
+            TabContent::Ssh(pane) => pane.read(cx).visible_terminal(window),
         }
     }
 }

@@ -6,6 +6,7 @@ mod pane;
 mod profile_menu;
 mod saved;
 mod tab;
+mod tab_names;
 mod terminal;
 
 use std::{cell::Cell, process::ExitCode, rc::Rc};
@@ -16,14 +17,14 @@ use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, Theme,
         button::{Button, ButtonVariants},
-        tab::{Tab, TabBar},
     },
     *,
 };
 use pane::{Pane, TabChanged};
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
-use tab::{LocalTab, SessionTab};
+use tab::{LocalTab, SessionTab, TabContent};
+use tab_names::EditingName;
 use terminal::{FindChanged, Shell};
 use tokio::runtime::{Builder, Handle};
 
@@ -36,6 +37,7 @@ actions!(
         NewPowerShell,
         NewCmd,
         CloseTab,
+        RenameTab,
         NextTab,
         PreviousTab
     ]
@@ -51,6 +53,7 @@ struct Workspace {
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
     last_tab_layout: Option<(usize, Pixels)>,
+    editing_name: Option<EditingName>,
 }
 
 impl Workspace {
@@ -71,6 +74,7 @@ impl Workspace {
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
             last_tab_layout: None,
+            editing_name: None,
         };
         workspace.add(window, cx);
         workspace
@@ -78,26 +82,37 @@ impl Workspace {
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.new(|cx| Pane::new(self.runtime.clone(), self.saved.clone(), window, cx));
-        cx.subscribe(&pane, |_, _, _: &TabChanged, cx| cx.notify())
-            .detach();
-        self.tabs.push(SessionTab::Ssh(pane));
-        self.select(self.tabs.len() - 1, window, cx);
+        cx.subscribe_in(&pane, window, |this, _, _: &TabChanged, window, cx| {
+            this.set_session_title(window, cx);
+            cx.notify();
+        })
+        .detach();
+        self.push(TabContent::Ssh(pane), window, cx);
     }
 
     fn add_local(&mut self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) {
         let tab = cx.new(|cx| LocalTab::new(shell, self.runtime.clone(), cx));
-        self.tabs.push(SessionTab::Local(tab));
+        self.push(TabContent::Local(tab), window, cx);
+    }
+
+    fn push(&mut self, content: TabContent, window: &mut Window, cx: &mut Context<Self>) {
+        self.tabs.push(SessionTab {
+            content,
+            custom_name: None,
+        });
         self.select(self.tabs.len() - 1, window, cx);
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_tab_name(window, cx);
         if self.active != index
-            && let Some(SessionTab::Ssh(previous)) = self.tabs.get(self.active)
+            && let TabContent::Ssh(previous) = &self.tabs[self.active].content
         {
             previous.update(cx, |pane, cx| pane.select(false, window, cx));
         }
         self.active = index;
         self.tabs[index].activate(window, cx);
+        self.set_session_title(window, cx);
         cx.notify();
     }
 
@@ -106,22 +121,16 @@ impl Workspace {
             window.remove_window();
             return;
         }
+        self.commit_tab_name(window, cx);
         self.tabs.remove(self.active);
-        self.select(self.active.min(self.tabs.len() - 1), window, cx);
+        self.active = self.active.min(self.tabs.len() - 1);
+        self.select(self.active, window, cx);
     }
 }
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = TabBar::new("sessions")
-            .underline()
-            .small()
-            .track_scroll(&self.tab_scroll)
-            .selected_index(self.active)
-            .on_click(cx.listener(|this, i: &usize, window, cx| this.select(*i, window, cx)));
-        for tab in &self.tabs {
-            tabs = tabs.child(Tab::new().label(tab.title(cx)));
-        }
+        let tabs = self.tab_strip(cx);
         let terminal = self.tabs[self.active].visible_terminal(window, cx);
         if self.find_subscription.as_ref().map(|(id, _)| *id)
             != terminal.as_ref().map(Entity::entity_id)
@@ -167,6 +176,9 @@ impl Render for Workspace {
                 cx.listener(|this, _: &NewCmd, window, cx| this.add_local(Shell::Cmd, window, cx)),
             )
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &RenameTab, window, cx| {
+                this.edit_tab_name(this.active, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.select((this.active + 1) % this.tabs.len(), window, cx)
             }))
@@ -239,6 +251,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-space", ChooseProfile, Some("Workspace")),
         KeyBinding::new("ctrl-f", FilterConnections, Some("ConnectionLanding")),
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-r", RenameTab, Some("Workspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
     ]);
@@ -283,7 +296,6 @@ pub fn run() -> ExitCode {
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 sync_appearance(window, cx);
                 window.observe_window_appearance(sync_appearance).detach();
-                window.set_window_title(NAME);
                 window.activate_window();
                 cx.new(|cx| Workspace::new(handle, saved::data_directory(), window, cx))
             });

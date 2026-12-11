@@ -115,6 +115,21 @@ try {
     $null = Wait-Text ('(?m)^' + [regex]::Escape($edge) + '$')
     Commit-Candidate $panel 0 ZTERMY_IME_EDGE
     Write-Output "PASS Space commits the exact candidate two cells from the right edge ($width columns)"
+
+    [TerminalWindowInput]::Chord($handle, [int[]](17,16,82))
+    $nameField = Wait-For { Find-Control '标签页名称' ([System.Windows.Automation.ControlType]::Edit) } 'inline tab name'
+    $null = Start-Pinyin
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { -not (Get-CandidatePanel) -and $nameField.Current.HasKeyboardFocus } 'Escape cancels composition while keeping the tab editor'
+    [TerminalWindowInput]::Chord($handle,[int[]](17,65))
+    $panel = Start-Pinyin
+    $candidate = $panel.FindAll($tree::Descendants,[System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))[0].Current.Name
+    [TerminalWindowInput]::PressKeys($handle,32)
+    $null = Wait-For { $nameField.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $candidate } 'candidate committed inside the tab'
+    [TerminalWindowInput]::PressKeys($handle,13)
+    Wait-Tab $candidate
+    Focus-Terminal
+    Write-Output 'PASS real Pinyin candidate cancellation and commit inside the tab name, then keyboard focus back in cmd.exe'
 } finally {
     try {
         if (-not $process.HasExited -and $previous -and [TerminalWindowInput]::Layout($handle) -ne $previous) {

@@ -132,15 +132,15 @@ impl Pane {
         Self::listen_enter(&self.form.secret, window, cx);
     }
 
-    pub(super) fn title(&self) -> String {
+    pub(super) fn title(&self) -> Option<String> {
         match &self.pending {
-            Some(pending) if pending.question.is_some() => format!("待确认 · {}", pending.name),
-            Some(pending) => pending.name.clone(),
-            None => self
-                .session
-                .as_ref()
-                .map_or_else(|| "新建连接".into(), |s| s.login.title()),
+            Some(pending) => Some(pending.name.clone()),
+            None => self.session.as_ref().map(|s| s.login.title()),
         }
+    }
+
+    pub(super) fn awaiting_identity(&self) -> bool {
+        self.pending.as_ref().is_some_and(|p| p.question.is_some())
     }
 
     fn retry_view(&self) -> Option<RetryView> {

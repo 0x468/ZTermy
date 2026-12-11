@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'session-tab-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $fingerprints = @(Get-LabFingerprints $fixture (Join-Path $Lab 'known_hosts'))
@@ -18,6 +19,7 @@ $keyTitle = "$($fixture.key_user)@$authority"
 $passwordTitle = "$($fixture.password_user)@$authority"
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
+$start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 if ($ProtectedKey -or $PassphraseFile) {
     $ProtectedKey = (Resolve-Path -LiteralPath $ProtectedKey).ProviderPath
     $protected = Import-Clixml -LiteralPath $PassphraseFile
@@ -128,6 +130,7 @@ try {
     $null = Wait-For { (Find-Button $keyTitle) -and !(Find-Button $passwordTitle) } 'only the requested key identity'
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.key_user
+    Test-SessionNames $keyTitle
     Invoke-Button '新建标签页'
     [TerminalWindowInput]::Resize($handle, 600, 510)
     $null = Wait-For { $window.Current.BoundingRectangle.Width -lt 710 } 'narrow saved list'
