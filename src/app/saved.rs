@@ -1,11 +1,16 @@
+mod list;
 mod open;
 mod view;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use gpui_kit::*;
 use ztermy::ssh::profiles::{self, Change, Login};
+
+use crate::app::form::Form;
+pub(super) use list::SavedList;
 
 pub(super) fn data_directory() -> Result<PathBuf> {
     if let Some(directory) = std::env::var_os("ZTERMY_DATA_DIR") {
@@ -21,7 +26,7 @@ pub(super) fn data_directory() -> Result<PathBuf> {
 
 pub(super) struct SavedConnections {
     directory: Result<PathBuf, String>,
-    entries: Vec<Login>,
+    entries: Rc<[Login]>,
     busy: bool,
     error: Option<String>,
 }
@@ -30,7 +35,7 @@ impl SavedConnections {
     pub fn new(directory: Result<PathBuf>) -> Self {
         Self {
             directory: directory.map_err(|error| error.to_string()),
-            entries: Vec::new(),
+            entries: Rc::default(),
             busy: false,
             error: None,
         }
@@ -66,7 +71,10 @@ impl SavedConnections {
             let _ = model.update(cx, |model, cx| {
                 model.busy = false;
                 match result {
-                    Ok(entries) => model.entries = entries,
+                    Ok(entries) if model.entries.as_ref() != entries => {
+                        model.entries = entries.into()
+                    }
+                    Ok(_) => {}
                     Err(error) => model.error = Some(error.to_string()),
                 }
                 cx.notify();
@@ -78,6 +86,7 @@ impl SavedConnections {
 
 pub(super) struct SavedEdit {
     original: Login,
+    draft: Form,
     pub ask_passphrase: bool,
 }
 

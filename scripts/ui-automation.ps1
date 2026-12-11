@@ -41,6 +41,16 @@ function Find-Control([string]$Name, [System.Windows.Automation.ControlType]$Typ
     $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new((Named $Name), $role))
 }
 
+function Select-TabItem([string]$Name) {
+    $select = Wait-For {
+        $tab = Find-Control $Name ([System.Windows.Automation.ControlType]::TabItem)
+        $pattern = $null
+        if ($tab -and $tab.Current.IsEnabled -and
+            $tab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern }
+    } "selectable tab $Name"
+    $select.Select()
+}
+
 function Set-Field([string]$Name, [string]$Value) {
     $field = Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::Edit) } "input $Name"
     $pattern = $null

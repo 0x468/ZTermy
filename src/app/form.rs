@@ -8,6 +8,7 @@ use gpui_kit::{
         label::Label,
         tab::{Tab, TabBar},
     },
+    prelude::FluentBuilder,
     *,
 };
 use ztermy::ssh::{
@@ -27,6 +28,12 @@ pub(super) struct Form {
 }
 
 impl Form {
+    pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
+        [&self.host, &self.port, &self.user, &self.key, &self.secret]
+            .iter()
+            .any(|field| field.focus_handle(cx).is_focused(window))
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Pane>) -> Self {
         let key = std::env::home_dir()
             .map(|path| path.join(".ssh").join("id_ed25519"))
@@ -95,7 +102,7 @@ fn field(label: &'static str, control: impl IntoElement) -> Div {
 }
 
 impl Pane {
-    pub(super) fn render_form(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn form_fields(&self, show_heading: bool, cx: &mut Context<Self>) -> Div {
         let form = &self.form;
         let editing = matches!(self.saved_view, SavedView::Edit(_));
         let busy = self.pending.is_some() || editing && self.saved_busy(cx);
@@ -114,16 +121,18 @@ impl Pane {
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                Label::new(if editing {
-                    "编辑已保存的连接"
-                } else {
-                    "SSH 连接"
-                })
-                .text_size(heading.size)
-                .line_height(heading.line_height)
-                .font_weight(FontWeight::SEMIBOLD),
-            )
+            .when(show_heading, |body| {
+                body.child(
+                    Label::new(if editing {
+                        "编辑已保存的连接"
+                    } else {
+                        "SSH 连接"
+                    })
+                    .text_size(heading.size)
+                    .line_height(heading.line_height)
+                    .font_weight(FontWeight::SEMIBOLD),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -239,7 +248,19 @@ impl Pane {
                     body.child(connect)
                 }
             };
-        let content = self.landing_content(body, window, cx);
+        body
+    }
+
+    pub(super) fn render_form(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let content = self
+            .landing_content(window, cx)
+            .when_some(self.saved_error(cx), |body, error| {
+                body.child(self.catalog_error(error, cx))
+            });
         div()
             .id("connect-scroll")
             .size_full()
@@ -260,7 +281,10 @@ impl Pane {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .justify_center()
+                    .when(
+                        !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection(),
+                        |page| page.justify_center(),
+                    )
                     .p_6()
                     .child(content),
             )

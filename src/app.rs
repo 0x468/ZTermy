@@ -32,6 +32,7 @@ actions!(
     [
         NewTab,
         ChooseProfile,
+        FilterConnections,
         NewPowerShell,
         NewCmd,
         CloseTab,
@@ -236,6 +237,7 @@ fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-space", ChooseProfile, Some("Workspace")),
+        KeyBinding::new("ctrl-f", FilterConnections, Some("ConnectionLanding")),
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),

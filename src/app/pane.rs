@@ -20,7 +20,8 @@ use super::{
     files::Files,
     form::Form,
     identity,
-    saved::{SavedConnections, SavedView},
+    landing::LandingSection,
+    saved::{SavedConnections, SavedList, SavedView},
     terminal::{Exited, ImagePasteChanged, Terminal},
 };
 
@@ -64,6 +65,8 @@ pub(super) struct Pane {
     session: Option<Session>,
     pub form: Form,
     pub(super) saved: Entity<SavedConnections>,
+    pub(super) saved_list: SavedList,
+    pub(super) landing_section: LandingSection,
     pub(super) saved_view: SavedView,
     pub(super) saved_row_focus: FocusHandle,
     pub(super) saved_scroll: UniformListScrollHandle,
@@ -81,11 +84,8 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let form = Form::new(window, cx);
-        cx.observe(&saved, |_, _, cx| cx.notify()).detach();
-        for field in [&form.host, &form.port, &form.user, &form.secret, &form.key] {
-            Self::listen_enter(field, window, cx);
-        }
+        let form = Self::new_form(window, cx);
+        let saved_list = SavedList::new(&saved, window, cx);
         Self {
             active: false,
             runtime,
@@ -94,21 +94,35 @@ impl Pane {
             error: None,
             form,
             saved,
+            saved_list,
+            landing_section: LandingSection::Saved,
             saved_view: SavedView::List(None),
             saved_row_focus: cx.focus_handle(),
             saved_scroll: UniformListScrollHandle::new(),
         }
     }
 
+    pub(super) fn new_form(window: &mut Window, cx: &mut Context<Self>) -> Form {
+        let form = Form::new(window, cx);
+        for field in [&form.host, &form.port, &form.user, &form.secret, &form.key] {
+            Self::listen_enter(field, window, cx);
+        }
+        form
+    }
+
     fn listen_enter(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
-        cx.subscribe_in(field, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                if matches!(this.saved_view, SavedView::Edit(_)) {
-                    this.save_edited(window, cx);
-                } else {
-                    this.connect(window, cx);
-                }
+        cx.subscribe_in(field, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter { .. } if matches!(this.saved_view, SavedView::Edit(_)) => {
+                this.save_edited(window, cx);
             }
+            InputEvent::PressEnter { .. } => this.connect(window, cx),
+            InputEvent::Change
+                if this.session.is_none() && matches!(this.saved_view, SavedView::List(_)) =>
+            {
+                this.landing_section = LandingSection::Manual;
+                this.saved_view = SavedView::List(None);
+            }
+            _ => {}
         })
         .detach();
     }
@@ -158,7 +172,7 @@ impl Pane {
     }
 
     pub(super) fn focus_content(&self, window: &mut Window, cx: &mut App) {
-        if self.focus_saved(window, cx) {
+        if self.session.is_none() && self.focus_saved(window, cx) {
             return;
         }
         if self.retry_view() == Some(RetryView::Secret) && self.pending.is_none() {

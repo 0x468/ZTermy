@@ -116,12 +116,19 @@ try {
     $pins = @(Get-ChildItem -LiteralPath (Join-Path $stage 'hosts') -File)
     $pinHash = (Get-FileHash -LiteralPath $pins[0].FullName).Hash
     Open-TestWindow
-    Invoke-Button $keyTitle
+    $null = Wait-For { Find-Button $keyTitle } 'saved key account after restart'
+    [TerminalWindowInput]::Chord($handle, [int[]](17,70))
+    $null = Wait-For { $element::FocusedElement.Current.Name -eq '筛选已保存的连接' } 'saved search focused'
+    [TerminalWindowInput]::Text($handle, $keyTitle)
+    $null = Wait-For { (Find-Button $keyTitle) -and !(Find-Button $passwordTitle) } 'only the requested key identity'
+    [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.key_user
     Invoke-Button '新建标签页'
     [TerminalWindowInput]::Resize($handle, 600, 510)
     $null = Wait-For { $window.Current.BoundingRectangle.Width -lt 710 } 'narrow saved list'
+    Select-TabItem '新建 SSH'
     Enter-Secret ($credential.GetNetworkCredential().Password)
+    Select-TabItem '已保存的连接'
     Invoke-Button $passwordTitle
     Wait-SecretFocus '密码'
     $frame = $window.Current.BoundingRectangle
@@ -143,7 +150,7 @@ try {
     Enter-Secret ($credential.GetNetworkCredential().Password)
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
-    Write-Output 'PASS two saved accounts after restart, single activation for key, fresh password in narrow window'
+    Write-Output 'PASS two saved accounts after restart, filtered Enter authenticates with the key, fresh password in narrow window'
 
     Invoke-Button '新建标签页'
     Open-Editor $keyTitle

@@ -25,14 +25,17 @@ pub enum Authentication {
 
 impl Login {
     pub fn title(&self) -> String {
-        let host = if self.endpoint.port != 22 {
+        format!("{}@{}", self.endpoint.user, self.host_label())
+    }
+
+    pub fn host_label(&self) -> String {
+        if self.endpoint.port != 22 {
             self.endpoint.authority()
         } else if self.endpoint.host.contains(':') {
             format!("[{}]", self.endpoint.host)
         } else {
             self.endpoint.host.clone()
-        };
-        format!("{}@{host}", self.endpoint.user)
+        }
     }
 
     pub fn same_account(&self, other: &Self) -> bool {

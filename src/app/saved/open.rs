@@ -11,33 +11,37 @@ use gpui_kit::{
 use ztermy::ssh::profiles::Login;
 
 use super::SavedView;
-use crate::app::pane::Pane;
+use crate::app::{landing::LandingSection, pane::Pane};
 
 impl Pane {
     pub(in crate::app) fn focus_saved(&self, window: &mut Window, cx: &mut App) -> bool {
         match &self.saved_view {
+            SavedView::List(_)
+                if self.sectioned_landing(window)
+                    && self.landing_section == LandingSection::Manual =>
+            {
+                return false;
+            }
             SavedView::List(Some(selected)) => {
-                let Some(index) = self
-                    .saved
-                    .read(cx)
-                    .entries
-                    .iter()
-                    .position(|row| row == selected)
-                else {
-                    return false;
-                };
-                self.focus_saved_row(index, window, cx);
+                if let Some(index) = self.saved_list.position(selected) {
+                    self.focus_saved_row(index, window, cx);
+                } else {
+                    return self.saved_list.focus_filter(window, cx);
+                }
             }
             SavedView::Open(login) if self.pending.is_none() && login.requires_secret() => {
                 window.focus(&self.form.secret.focus_handle(cx), cx);
             }
             SavedView::Open(_) => window.focus(&self.saved_row_focus, cx),
+            SavedView::List(None) if self.sectioned_landing(window) => {
+                return self.saved_list.focus_filter(window, cx);
+            }
             _ => return false,
         }
         true
     }
 
-    fn focus_saved_row(&self, index: usize, window: &mut Window, cx: &mut App) {
+    pub(super) fn focus_saved_row(&self, index: usize, window: &mut Window, cx: &mut App) {
         self.saved_scroll
             .scroll_to_item(index, ScrollStrategy::Center);
         window.focus(&self.saved_row_focus, cx);
@@ -54,21 +58,20 @@ impl Pane {
         if key.modifiers != Modifiers::default() {
             return;
         }
-        let rows = &self.saved.read(cx).entries;
-        let last = rows.len().saturating_sub(1);
+        let Some(last) = self.saved_list.len().checked_sub(1) else {
+            return;
+        };
         let next = match key.key.as_str() {
             "home" => 0,
             "end" => last,
-            "up" => index.saturating_sub(1),
+            "up" => index.saturating_sub(1).min(last),
             "down" => (index + 1).min(last),
             _ => return,
         };
-        if let Some(row) = rows.get(next) {
-            self.saved_view = SavedView::List(Some(row.clone()));
-            self.focus_saved_row(next, window, cx);
-            cx.stop_propagation();
-            cx.notify();
-        }
+        self.saved_view = SavedView::List(Some(self.saved_list.row(next).clone()));
+        self.focus_saved_row(next, window, cx);
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(in crate::app) fn saved_prompt(&self, login: &Login, cx: &mut Context<Self>) -> Div {

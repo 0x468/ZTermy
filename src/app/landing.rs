@@ -1,74 +1,139 @@
 use gpui_kit::{
-    component::{ActiveTheme, IconName, button::Button, label::Label},
+    component::{
+        ActiveTheme, IconName, Sizable,
+        button::Button,
+        label::Label,
+        tab::{Tab, TabBar},
+    },
     prelude::FluentBuilder,
     *,
 };
 
-use super::{NewCmd, NewPowerShell, Shell, pane::Pane, saved::SavedView};
+use super::{FilterConnections, NewCmd, NewPowerShell, Shell, pane::Pane, saved::SavedView};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LandingSection {
+    Saved,
+    Manual,
+}
 
 impl Pane {
-    pub(super) fn landing_content(
-        &self,
-        form: Div,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let form = form.when_some(self.saved_error(cx), |form, error| {
-            form.child(self.catalog_error(error, cx))
-        });
-        if !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection() {
-            return form;
-        }
+    pub(super) fn sectioned_landing(&self, window: &Window) -> bool {
+        Self::narrow(window) && self.saved_list.has_entries()
+    }
 
-        let wide = !Self::narrow(window);
-        let heading = cx.theme().typography_tokens().xl;
-        let line = cx.theme().border;
+    fn show_section(
+        &mut self,
+        section: LandingSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.landing_section = section;
+        match section {
+            LandingSection::Saved => {
+                self.saved_list.focus_filter(window, cx);
+            }
+            LandingSection::Manual => {
+                self.saved_view = SavedView::List(None);
+                window.focus(&self.form.host.focus_handle(cx), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn local_launchers(&self, cx: &App) -> Div {
         let choices: [(Shell, &str, &dyn Action); 2] = [
             (Shell::PowerShell, "start-powershell", &NewPowerShell),
             (Shell::Cmd, "start-cmd", &NewCmd),
         ];
-        let launchers = div()
+        div()
             .flex()
+            .items_center()
+            .flex_wrap()
             .gap_2()
-            .when(wide, |row| row.flex_col())
+            .pb_4()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                Label::new("本机终端")
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .mr_1(),
+            )
             .children(choices.map(|(shell, id, action)| {
                 Button::new(id)
+                    .small()
                     .icon(IconName::SquareTerminal)
                     .label(shell.name())
-                    .when(wide, |button| button.w_full())
                     .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-            }));
+            }))
+    }
 
-        let shortcuts = div()
-            .flex()
-            .flex_col()
-            .gap_6()
-            .when(wide, |col| {
-                col.w(px(240.)).flex_shrink_0().pr_6().border_r_1()
-            })
-            .when(!wide, |col| col.pb_4().border_b_1())
-            .border_color(line)
-            .child(
+    pub(super) fn landing_content(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection() {
+            return self.form_fields(true, cx);
+        }
+        let has_saved = self.saved_list.has_entries();
+        let sectioned = self.sectioned_landing(window);
+        let columns = has_saved && !sectioned;
+        let manual = self.landing_section == LandingSection::Manual;
+        if sectioned && !manual && self.form.contains_focus(window, cx) {
+            self.saved_list.focus_filter(window, cx);
+        }
+
+        let mut body = div().flex().when(columns, |body| body.gap_8());
+        if has_saved && (!sectioned || !manual) {
+            body = body.child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        Label::new("本机终端")
-                            .text_size(heading.size)
-                            .line_height(heading.line_height)
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(launchers),
-            )
-            .children(self.saved_list(wide, cx));
+                    .when(columns, |col| {
+                        col.w(px(304.)).flex_shrink_0().pr_6().border_r_1()
+                    })
+                    .when(sectioned, |col| col.flex_1().min_w_0())
+                    .border_color(cx.theme().border)
+                    .child(self.catalog(window, columns, cx)),
+            );
+        }
+        if !sectioned || manual {
+            body = body.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.form_fields(!sectioned, cx)),
+            );
+        }
 
         div()
             .w_full()
+            .max_w(px(if columns { 784. } else { 448. }))
+            .when(has_saved && self.pending.is_none(), |page| {
+                page.key_context("ConnectionLanding").on_action(cx.listener(
+                    |pane, _: &FilterConnections, window, cx| {
+                        pane.show_section(LandingSection::Saved, window, cx)
+                    },
+                ))
+            })
             .flex()
-            .when(wide, |body| body.max_w(px(720.)).gap_8())
-            .when(!wide, |body| body.max_w(px(448.)).flex_col().gap_5())
-            .child(shortcuts)
-            .child(div().flex_1().min_w_0().child(form))
+            .flex_col()
+            .gap_5()
+            .child(self.local_launchers(cx))
+            .when(sectioned, |page| {
+                let busy = self.pending.is_some();
+                page.child(
+                    TabBar::new("landing-sections")
+                        .segmented()
+                        .selected_index(usize::from(manual))
+                        .child(Tab::new().label("已保存的连接").flex_1().disabled(busy))
+                        .child(Tab::new().label("新建 SSH").flex_1().disabled(busy))
+                        .on_click(cx.listener(|pane, index: &usize, window, cx| {
+                            let section = if *index == 0 {
+                                LandingSection::Saved
+                            } else {
+                                LandingSection::Manual
+                            };
+                            pane.show_section(section, window, cx);
+                        })),
+                )
+            })
+            .child(body)
     }
 }

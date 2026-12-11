@@ -1,0 +1,278 @@
+use std::{ops::Range, rc::Rc};
+
+use gpui_kit::{
+    component::{
+        ActiveTheme, Disableable, Icon, IconName, Sizable,
+        button::{Button, ButtonVariants},
+        input::{Input, InputEvent, InputState},
+        label::Label,
+        live_region::LiveRegion,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+use ztermy::ssh::profiles::Login;
+
+use super::{SavedConnections, SavedView};
+use crate::app::{landing::LandingSection, pane::Pane};
+
+pub(in crate::app) struct SavedList {
+    field: Entity<InputState>,
+    entries: Rc<[Login]>,
+    matches: Option<Vec<usize>>,
+}
+
+impl SavedList {
+    pub(in crate::app) fn new(
+        saved: &Entity<SavedConnections>,
+        window: &mut Window,
+        cx: &mut Context<Pane>,
+    ) -> Self {
+        let field = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("账号、主机或端口")
+                .clean_on_escape()
+        });
+        cx.observe(saved, |pane, saved, cx| {
+            let entries = &saved.read(cx).entries;
+            if !Rc::ptr_eq(entries, &pane.saved_list.entries) {
+                pane.saved_list.entries = entries.clone();
+                pane.saved_list.filter(cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe_in(&field, window, |pane, _, event, window, cx| match event {
+            InputEvent::Focus => pane.landing_section = LandingSection::Saved,
+            InputEvent::Change => {
+                pane.saved_list.filter(cx);
+                pane.saved_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                cx.notify();
+            }
+            InputEvent::PressEnter { .. } if pane.pending.is_none() && !pane.saved_busy(cx) => {
+                if let Some(login) = pane.saved_list.first().cloned() {
+                    pane.choose_saved(&login, false, window, cx);
+                }
+            }
+            _ => {}
+        })
+        .detach();
+        Self {
+            field,
+            entries: saved.read(cx).entries.clone(),
+            matches: None,
+        }
+    }
+
+    fn filter(&mut self, cx: &App) {
+        let text = self.field.read(cx).value().to_lowercase();
+        let words: Vec<_> = text.split_whitespace().collect();
+        self.matches = (!words.is_empty()).then(|| {
+            self.entries
+                .iter()
+                .enumerate()
+                .filter_map(|(index, login)| {
+                    let endpoint = &login.endpoint;
+                    let address =
+                        format!("{}@{}", endpoint.user, endpoint.authority()).to_lowercase();
+                    words
+                        .iter()
+                        .all(|word| address.contains(word))
+                        .then_some(index)
+                })
+                .collect()
+        });
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.matches.as_ref().map_or(self.entries.len(), Vec::len)
+    }
+
+    pub(in crate::app) fn has_entries(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
+    pub(super) fn row(&self, index: usize) -> &Login {
+        &self.entries[self.matches.as_ref().map_or(index, |rows| rows[index])]
+    }
+
+    pub(super) fn first(&self) -> Option<&Login> {
+        (self.len() > 0).then(|| self.row(0))
+    }
+
+    pub(super) fn position(&self, login: &Login) -> Option<usize> {
+        (0..self.len()).find(|&i| self.row(i).same_account(login))
+    }
+
+    pub(in crate::app) fn focus_filter(&self, window: &mut Window, cx: &mut App) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        window.focus(&self.field.focus_handle(cx), cx);
+        true
+    }
+}
+
+impl Pane {
+    fn filter_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if key.key != "down"
+            || key.modifiers != Modifiers::default()
+            || self.saved_list.field.read(cx).is_composing()
+        {
+            return;
+        }
+        let Some(login) = self.saved_list.first().cloned() else {
+            return;
+        };
+        self.saved_view = SavedView::List(Some(login));
+        self.focus_saved_row(0, window, cx);
+        cx.notify();
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
+    fn saved_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
+        let disabled = self.pending.is_some() || self.saved_busy(cx);
+        let muted = cx.theme().muted_foreground;
+        range
+            .map(|index| {
+                let entry = self.saved_list.row(index);
+                let login = entry.clone();
+                let edit = entry.clone();
+                let title = entry.title();
+                let edit_label = format!("编辑 {title}");
+                let selected = matches!(
+                    &self.saved_view,
+                    SavedView::List(Some(current)) if current.same_account(entry)
+                );
+                let identity = div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(entry.host_label()),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(entry.endpoint.user.clone()),
+                    );
+                let open = Button::new(("open-saved", index))
+                    .ghost()
+                    .w_full()
+                    .h(px(46.))
+                    .when(selected, |button| button.track_focus(&self.saved_row_focus))
+                    .accessibility_label(title.clone())
+                    .tooltip(title)
+                    .child(identity)
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |pane, _, window, cx| {
+                        pane.choose_saved(&login, false, window, cx)
+                    }));
+                let settings = Button::new(("edit-saved", index))
+                    .ghost()
+                    .small()
+                    .flex_shrink_0()
+                    .icon(IconName::Settings2)
+                    .accessibility_label(edit_label.clone())
+                    .tooltip(edit_label)
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |pane, _, window, cx| {
+                        pane.choose_saved(&edit, true, window, cx)
+                    }));
+                div()
+                    .h(px(48.))
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .on_key_down(cx.listener(move |pane, event, window, cx| {
+                        pane.navigate_saved(index, event, window, cx)
+                    }))
+                    .child(div().flex_1().min_w_0().child(open))
+                    .child(settings)
+            })
+            .collect()
+    }
+
+    pub(in crate::app) fn catalog(
+        &self,
+        window: &Window,
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let total = self.saved_list.entries.len();
+        let count = self.saved_list.len();
+        let heading = cx.theme().typography_tokens().xl;
+        let muted = cx.theme().muted_foreground;
+        let search = div()
+            .flex_1()
+            .min_w_0()
+            .capture_key_down(cx.listener(Self::filter_key))
+            .child(
+                Input::new(&self.saved_list.field)
+                    .aria_label("筛选已保存的连接")
+                    .prefix(Icon::new(IconName::Search).small())
+                    .cleanable(true)
+                    .disabled(self.pending.is_some()),
+            );
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .when(wide, |list| {
+                list.child(
+                    Label::new("已保存的连接")
+                        .text_size(heading.size)
+                        .line_height(heading.line_height)
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+            })
+            .child(div().flex().items_center().gap_2().child(search).when(
+                self.saved_list.matches.is_some() && count > 0,
+                |bar| {
+                    bar.child(
+                        LiveRegion::new("saved-count", format!("{count} / {total}"))
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(muted),
+                    )
+                },
+            ));
+        if count == 0 {
+            list = list.child(
+                LiveRegion::new("saved-empty", "没有匹配的连接")
+                    .text_sm()
+                    .text_color(muted),
+            );
+        } else {
+            let height = px(48. * count.min(6) as f32);
+            list = list.child(
+                uniform_list(
+                    "saved-connections",
+                    count,
+                    cx.processor(|pane, range, _, cx| pane.saved_rows(range, cx)),
+                )
+                .track_scroll(&self.saved_scroll)
+                .w_full()
+                .h(if wide {
+                    height
+                } else {
+                    height.min(window.viewport_size().height * 0.5)
+                }),
+            );
+        }
+        list
+    }
+}
