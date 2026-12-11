@@ -17,6 +17,7 @@ trap {
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'ssh-test-link.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
+. (Join-Path $PSScriptRoot 'ssh-file-navigation.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $knownHosts = (Resolve-Path (Join-Path $Lab 'known_hosts')).Path
@@ -61,8 +62,7 @@ try {
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; if ($upload -and $upload.Current.IsEnabled) { $upload } } 'SFTP directory'
-        Invoke-Button '收起文件'
-        $null = Wait-For { -not (Find-Button '上传') } 'file panel closed'
+        Test-FileNavigation $keyHome $directory $stage $link
         Focus-Terminal
         . (Join-Path $PSScriptRoot 'terminal-find.ps1')
         Send-Line "printf 'FIND-EARLY Signal%s42%s\n' '[' ']'; seq 1 240; printf 'FIND-LATE SIGNAL%s42%s\n' '[' ']'; seq 1 100; echo FIND-READY"
@@ -190,13 +190,9 @@ try {
         $link = Accept-TestLink
         $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'reconnected key shell'
         Invoke-Button '远端文件'
-        $null = Wait-For {
-            $labels = $window.FindAll($tree::Descendants, [System.Windows.Automation.PropertyCondition]::new(
-                $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))
-            $labels | Where-Object { $_.Current.Name.StartsWith('读取目录失败') } | Select-Object -First 1
-        } 'directory removed while offline'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '路径不存在')) } 'directory removed while offline'
         Invoke-Button '上一级'
-        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named $keyHome)) } 'reachable parent of removed remote directory'
+        Confirm-RemoteDirectory $keyHome
         $link.Dispose()
         $link = $null
         Invoke-Button '编辑连接'
@@ -207,9 +203,13 @@ try {
         [TerminalWindowInput]::Enter($handle)
         $link = Accept-TestLink
         $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'different account in the same tab'
+        Focus-Terminal
+        Send-Line 'printf "FILE-HOME-%s\n" "$HOME"'
+        $accountHome = (Wait-Text '(?m)^FILE-HOME-(/[^\r\n]+)\r?$').Groups[1].Value
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'new account files'
-        if ((Find-StagingNotice $directory) -or $window.FindFirst($tree::Descendants,(Named $keyHome))) {
+        Confirm-RemoteDirectory $accountHome
+        if (Find-StagingNotice $directory) {
             throw 'File state from the previous account appeared after changing login'
         }
         Invoke-Button '关闭标签页'

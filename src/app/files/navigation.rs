@@ -1,0 +1,210 @@
+use gpui_kit::{
+    component::input::{InputEvent, InputState},
+    *,
+};
+
+use super::{
+    DismissFiles, Files,
+    directory::{Directory, Entry, Target, file_index, input_path, split_parent},
+};
+
+pub(super) struct Navigation {
+    pub panel: FocusHandle,
+    pub location: FocusHandle,
+    pub row: FocusHandle,
+    pub scroll: UniformListScrollHandle,
+    pub field: Entity<InputState>,
+    pub editing: bool,
+    pub selected: Option<usize>,
+}
+
+impl Navigation {
+    pub fn new(window: &mut Window, cx: &mut Context<Files>) -> Self {
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder("远端路径"));
+        cx.subscribe_in(&field, window, |files, field, event, window, cx| {
+            if !files.navigation.editing {
+                return;
+            }
+            match event {
+                InputEvent::PressEnter { .. } if !files.busy() => {
+                    let value = field.read(cx).value();
+                    if !value.is_empty() {
+                        files.submit_address(&value, window, cx);
+                    }
+                }
+                InputEvent::Change if files.listing.is_some() || files.listing_error.is_some() => {
+                    files.listing = None;
+                    files.listing_error = None;
+                    cx.notify();
+                }
+                _ => {}
+            }
+        })
+        .detach();
+        Self {
+            panel: cx.focus_handle(),
+            location: cx.focus_handle(),
+            row: cx.focus_handle(),
+            scroll: UniformListScrollHandle::new(),
+            field,
+            editing: false,
+            selected: None,
+        }
+    }
+}
+
+impl Files {
+    pub(in crate::app) fn editing_address(&self) -> bool {
+        self.navigation.editing
+    }
+
+    pub(in crate::app) fn focus_content(&self, window: &mut Window, cx: &mut App) {
+        let nav = &self.navigation;
+        if nav.editing {
+            window.focus(&nav.field.focus_handle(cx), cx);
+        } else if nav.selected.is_some() && self.sftp.is_some() && !self.busy() {
+            window.focus(&nav.row, cx);
+        } else if self.busy() {
+            window.focus(&nav.panel, cx);
+        } else {
+            window.focus(&nav.location, cx);
+        }
+    }
+
+    pub(super) fn edit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let nav = &mut self.navigation;
+        nav.field.update(cx, |field, cx| {
+            if !nav.editing {
+                // A relative edit also works inside a directory whose name isn't UTF-8.
+                field.set_value(self.path.to_str().unwrap_or(".").to_owned(), window, cx);
+            }
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        nav.editing = true;
+        cx.notify();
+    }
+
+    fn submit_address(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let path = input_path(&self.path, value);
+        if self.sftp.is_some()
+            && let Some(name) = path.as_bytes().strip_prefix(self.path.join("").as_bytes())
+            && let Some(index) = file_index(&self.entries, name)
+        {
+            self.navigation.editing = false;
+            self.listing_error = None;
+            self.focus_row(index, window, cx);
+        } else {
+            self.list(Target::Address(path), window, cx);
+        }
+    }
+
+    fn focus_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigation.selected = Some(index);
+        self.navigation
+            .scroll
+            .scroll_to_item(index, ScrollStrategy::Center);
+        window.focus(&self.navigation.row, cx);
+        cx.notify();
+    }
+
+    pub(super) fn show_directory(
+        &mut self,
+        dir: Directory,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let nav = &mut self.navigation;
+        let restore_focus = nav.panel.contains_focused(window, cx);
+        let wanted = if self.path == dir.path {
+            nav.selected.map(|i| self.entries[i].name.as_bytes())
+        } else {
+            let (parent, name) = split_parent(&self.path);
+            (parent == dir.path).then_some(name)
+        };
+        nav.selected = dir
+            .file
+            .or_else(|| {
+                wanted.and_then(|name| {
+                    dir.entries
+                        .iter()
+                        .position(|e| e.name.as_bytes() == name && e.can_open())
+                })
+            })
+            .or_else(|| dir.entries.iter().position(Entry::can_open));
+        self.path = dir.path;
+        self.entries = dir.entries;
+        nav.editing = false;
+        if let Some(i) = nav.selected {
+            nav.scroll.scroll_to_item(i, ScrollStrategy::Center);
+        }
+        if restore_focus {
+            self.focus_content(window, cx);
+        }
+    }
+
+    pub(super) fn panel_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = &event.keystroke;
+        if self.navigation.editing && self.navigation.field.read(cx).is_composing() {
+            return;
+        }
+        match (key.key.as_str(), key.modifiers) {
+            ("l", m) if m == Modifiers::control() && (self.navigation.editing || !self.busy()) => {
+                self.edit_address(window, cx)
+            }
+            ("escape", m) if m == Modifiers::default() => {
+                if self.navigation.editing {
+                    self.listing = None;
+                    self.listing_error = None;
+                    self.navigation.editing = false;
+                    self.focus_content(window, cx);
+                    cx.notify();
+                } else {
+                    cx.emit(DismissFiles);
+                }
+            }
+            ("up", m) if m == Modifiers::alt() && !self.busy() && self.path != "/" => {
+                self.parent(window, cx)
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
+    pub(super) fn row_key(
+        &mut self,
+        index: usize,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.modifiers != Modifiers::default() || self.busy() {
+            return;
+        }
+        let len = self.entries.len();
+        let (mut rows, reverse) = match event.keystroke.key.as_str() {
+            "up" => (0..index, true),
+            "down" => (index + 1..len, false),
+            "home" => (0..len, false),
+            "end" => (0..len, true),
+            _ => return,
+        };
+        let available = |i: &usize| self.entries[*i].can_open();
+        let next = if reverse {
+            rows.rfind(available)
+        } else {
+            rows.find(available)
+        };
+        if let Some(i) = next {
+            self.focus_row(i, window, cx);
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}

@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use super::{Pane, RetryView, Session, TabChanged};
+use crate::app::files::{DismissFiles, Files};
 use crate::app::saved::SavedView;
 use crate::app::terminal::{PasteProgress, Terminal};
 
@@ -59,6 +60,33 @@ impl Pane {
         self.error = None;
         self.focus_content(window, cx);
         cx.emit(TabChanged);
+        cx.notify();
+    }
+
+    fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.show_files = !session.show_files;
+        cx.emit(TabChanged);
+        if session.show_files {
+            let files = session.files.get_or_insert_with(|| {
+                let files = cx.new(|cx| {
+                    Files::new(session.connection.clone(), self.runtime.clone(), window, cx)
+                });
+                cx.subscribe_in(&files, window, |pane, _, _: &DismissFiles, window, cx| {
+                    pane.toggle_files(window, cx)
+                })
+                .detach();
+                files
+            });
+            files.update(cx, |files, cx| {
+                files.reveal(window, cx);
+                files.focus_content(window, cx);
+            });
+        } else {
+            self.focus_content(window, cx);
+        }
         cx.notify();
     }
 
@@ -157,7 +185,7 @@ impl Pane {
                     } else {
                         "远端文件"
                     })
-                    .on_click(cx.listener(Self::toggle_files)),
+                    .on_click(cx.listener(|pane, _, window, cx| pane.toggle_files(window, cx))),
             );
         }
         if let Some(error) = self.saved_error(cx) {

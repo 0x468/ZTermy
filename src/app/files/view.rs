@@ -1,15 +1,17 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, IconName, Sizable,
+        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
         clipboard::Clipboard,
+        input::Input,
         label::Label,
+        live_region::LiveRegion,
     },
     *,
 };
 
-use super::{Files, TransferNotice, byte_size};
+use super::{Files, TransferNotice, byte_size, directory::Target};
 
 impl Files {
     fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
@@ -23,104 +25,187 @@ impl Files {
                 } else {
                     IconName::File
                 };
+                let muted = cx.theme().muted_foreground;
+                let selected = self.navigation.selected == Some(index);
+                let content = div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Icon::new(icon).small().text_color(muted))
+                    .child(div().min_w_0().flex_1().truncate().child(name.clone()))
+                    .when(!folder, |row| {
+                        row.when_some(entry.size, |row, n| {
+                            row.child(
+                                Label::new(byte_size(n))
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(muted),
+                            )
+                        })
+                    });
                 div()
                     .h(px(34.))
                     .w_full()
                     .px_2()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap_1()
+                    .on_key_down(cx.listener(move |files, event, window, cx| {
+                        files.row_key(index, event, window, cx)
+                    }))
                     .child(
-                        div().flex_1().min_w_0().overflow_hidden().child(
-                            Button::new(("file", index))
-                                .ghost()
-                                .small()
-                                .icon(icon)
-                                .label(name)
-                                .disabled(
-                                    self.busy()
-                                        || self.sftp.is_none()
-                                        || !(folder || entry.kind.is_file()),
-                                )
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open(index, window, cx)
-                                })),
-                        ),
+                        Button::new(("file", index))
+                            .ghost()
+                            .small()
+                            .w_full()
+                            .h(px(30.))
+                            .px_2()
+                            .selected(selected)
+                            .when(selected, |button| button.track_focus(&self.navigation.row))
+                            .accessibility_label(name.clone())
+                            .tooltip(name)
+                            .child(content)
+                            .disabled(self.busy() || self.sftp.is_none() || !entry.can_open())
+                            .on_click(cx.listener(move |files, _, window, cx| {
+                                files.open(index, window, cx)
+                            })),
                     )
-                    .when(!folder, |row| {
-                        row.when_some(entry.size, |row, n| {
-                            row.child(
-                                Label::new(byte_size(n))
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
-                            )
-                        })
-                    })
             })
             .collect()
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> Div {
+        let busy = self.busy();
+        let nav = &self.navigation;
+        let address = if nav.editing {
+            Input::new(&nav.field)
+                .small()
+                .aria_label("远端路径")
+                .into_any_element()
+        } else {
+            let path = self.path.to_string_lossy().into_owned();
+            Button::new("remote-location")
+                .small()
+                .w_full()
+                .track_focus(&nav.location)
+                .accessibility_label("编辑远端路径")
+                .tooltip(format!("{path} · Ctrl+L"))
+                .disabled(busy)
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(IconName::FolderOpen)
+                                .small()
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_ellipsis_start()
+                                .child(path),
+                        ),
+                )
+                .on_click(cx.listener(|files, _, window, cx| files.edit_address(window, cx)))
+                .into_any_element()
+        };
+        div()
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Label::new("远端文件")
+                            .flex_1()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        Button::new("refresh-files")
+                            .small()
+                            .ghost()
+                            .icon(IconName::RefreshCw)
+                            .accessibility_label("刷新")
+                            .tooltip("刷新")
+                            .disabled(busy)
+                            .on_click(cx.listener(|files, _, window, cx| {
+                                files.navigation.editing = false;
+                                files.list(Target::Directory(files.path.clone()), window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("upload")
+                            .small()
+                            .label("上传")
+                            .disabled(busy || nav.editing || self.sftp.is_none())
+                            .on_click(cx.listener(Self::upload)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("parent")
+                            .small()
+                            .ghost()
+                            .icon(IconName::ArrowUp)
+                            .accessibility_label("上一级")
+                            .tooltip("上一级 · Alt+↑")
+                            .disabled(busy || self.path == "/")
+                            .on_click(cx.listener(|files, _, window, cx| files.parent(window, cx))),
+                    )
+                    .child(div().flex_1().min_w_0().child(address)),
+            )
     }
 }
 
 impl Render for Files {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let busy = self.busy();
         div()
             .size_full()
             .flex()
             .flex_col()
+            .track_focus(&self.navigation.panel)
+            .capture_key_down(cx.listener(Self::panel_key))
             .bg(cx.theme().background)
-            .child(
-                div()
-                    .p_2()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .items_center()
-                            .child(Label::new("远端文件").font_weight(FontWeight::SEMIBOLD))
-                            .child(
-                                Button::new("upload")
-                                    .small()
-                                    .label("上传")
-                                    .disabled(busy || self.sftp.is_none())
-                                    .on_click(cx.listener(Self::upload)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                Button::new("parent")
-                                    .small()
-                                    .ghost()
-                                    .label("上一级")
-                                    .disabled(busy || self.path == "/")
-                                    .on_click(cx.listener(Self::parent)),
-                            )
-                            .child(
-                                Button::new("refresh-files")
-                                    .small()
-                                    .ghost()
-                                    .label("刷新")
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.list(this.path.clone(), window, cx)
-                                    })),
-                            ),
-                    )
-                    .child(
-                        Label::new(self.path.to_string_lossy().into_owned())
-                            .text_xs()
+            .child(self.header(cx))
+            .when_some(self.listing_error.clone(), |panel, text| {
+                panel.child(
+                    LiveRegion::new("file-path-error", text)
+                        .px_3()
+                        .py_1()
+                        .text_sm()
+                        .text_color(cx.theme().danger),
+                )
+            })
+            .when(
+                self.sftp.is_some()
+                    && self.entries.is_empty()
+                    && self.listing.is_none()
+                    && self.listing_error.is_none(),
+                |panel| {
+                    panel.child(
+                        Label::new("空目录")
+                            .m_3()
+                            .text_sm()
                             .text_color(cx.theme().muted_foreground),
-                    ),
+                    )
+                },
             )
             .child(
                 uniform_list(
@@ -128,17 +213,11 @@ impl Render for Files {
                     self.entries.len(),
                     cx.processor(|this, range, _, cx| this.rows(range, cx)),
                 )
+                .track_scroll(&self.navigation.scroll)
                 .flex_1(),
             )
             .when(self.listing.is_some(), |panel| {
                 panel.child(Label::new("读取中…").m_2())
-            })
-            .when_some(self.listing_error.clone(), |panel, text| {
-                panel.child(
-                    div()
-                        .p_2()
-                        .child(Label::new(text).text_color(cx.theme().danger)),
-                )
             })
             .when_some(self.transfer_message.as_ref(), |panel, notice| {
                 let footer = div().p_2().border_t_1().border_color(cx.theme().border);

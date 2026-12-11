@@ -8,6 +8,10 @@
 
 function Select-Upload([string]$LocalPath) {
     Invoke-Button '上传'
+    Complete-FilePicker $LocalPath
+}
+
+function Complete-FilePicker([string]$LocalPath, [switch]$Save) {
     $owner = [System.Windows.Automation.PropertyCondition]::new($element::ProcessIdProperty, [int]$process.Id)
     $class = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, '#32770')
     $dialog = Wait-For {
@@ -17,7 +21,8 @@ function Select-Upload([string]$LocalPath) {
         }
     } 'native file picker owned by the test process'
     $edit = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, 'Edit')
-    $nameId = [System.Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, '1148')
+    $id = if ($Save) { '1001' } else { '1148' }
+    $nameId = [System.Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, $id)
     $field = Wait-For {
         $dialog.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($edit, $nameId))
     } 'file name control in the native picker'

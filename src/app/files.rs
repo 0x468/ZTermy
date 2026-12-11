@@ -1,23 +1,33 @@
+mod directory;
+mod navigation;
 mod view;
 
 use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::*;
-use russh_sftp::{
-    client::SftpSession,
-    protocol::{FileType, SftpString},
-};
+use russh_sftp::{client::SftpSession, protocol::SftpString};
 use tokio::{
     runtime::Handle,
     sync::{oneshot, watch},
 };
 use ztermy::ssh::{Connection, transfer};
 
-struct Entry {
-    name: SftpString,
-    kind: FileType,
-    size: Option<u64>,
+use directory::{Directory, Entry, Target, split_parent};
+use navigation::Navigation;
+
+pub(super) struct DismissFiles;
+impl EventEmitter<DismissFiles> for Files {}
+
+struct Listing {
+    worker: tokio::task::AbortHandle,
+    _wait: Task<()>,
 }
+impl Drop for Listing {
+    fn drop(&mut self) {
+        self.worker.abort();
+    }
+}
+
 struct ActiveTransfer {
     stop: Option<oneshot::Sender<()>>,
 }
@@ -33,20 +43,27 @@ pub(super) struct Files {
     runtime: Handle,
     path: SftpString,
     entries: Vec<Entry>,
-    listing: Option<Task<()>>,
+    navigation: Navigation,
+    listing: Option<Listing>,
     transfer: Option<ActiveTransfer>,
     listing_error: Option<String>,
     transfer_message: Option<TransferNotice>,
 }
 
 impl Files {
-    pub fn new(connection: Arc<Connection>, runtime: Handle) -> Self {
+    pub fn new(
+        connection: Arc<Connection>,
+        runtime: Handle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             connection,
             sftp: None,
             runtime,
             path: ".".into(),
             entries: Vec::new(),
+            navigation: Navigation::new(window, cx),
             listing: None,
             transfer: None,
             listing_error: None,
@@ -56,13 +73,14 @@ impl Files {
 
     pub fn reconnect(&mut self, connection: Arc<Connection>) {
         self.listing = None;
+        self.navigation.editing = false;
         self.sftp = None;
         self.connection = connection;
     }
 
     pub fn reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sftp.is_none() && self.listing.is_none() && !self.connection.is_closed() {
-            self.list(self.path.clone(), window, cx);
+            self.list(Target::Directory(self.path.clone()), window, cx);
         }
     }
 
@@ -70,20 +88,20 @@ impl Files {
         self.listing.is_some() || self.transfer.is_some() || self.connection.is_closed()
     }
 
-    fn parent(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The last directory may have been removed while disconnected. Resolve
         // its parent from the canonical name without traversing the missing child.
-        let bytes = self.path.as_bytes();
-        let bytes = bytes.strip_suffix(b"/").unwrap_or(bytes);
-        self.path = match bytes.iter().rposition(|&byte| byte == b'/') {
-            Some(separator) => SftpString::from(&bytes[..separator.max(1)]),
-            None => "..".into(),
-        };
-        self.entries.clear();
-        self.list(self.path.clone(), window, cx);
+        let (parent, _) = split_parent(&self.path);
+        if self.sftp.is_none() {
+            self.path = parent.clone();
+            self.entries.clear();
+            self.navigation.selected = None;
+        }
+        self.navigation.editing = false;
+        self.list(Target::Directory(parent), window, cx);
     }
 
-    fn list(&mut self, path: SftpString, window: &mut Window, cx: &mut Context<Self>) {
+    fn list(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.sftp.clone();
         let connection = self.connection.clone();
         self.listing_error = None;
@@ -92,39 +110,28 @@ impl Files {
                 Some(sftp) => sftp,
                 None => Arc::new(connection.files().await?),
             };
-            let path = sftp.canonicalize(path).await?;
-            let mut entries = sftp
-                .read_dir(&path)
-                .await?
-                .map(|e| Entry {
-                    name: e.file_name(),
-                    kind: e.file_type(),
-                    size: e.metadata().size,
-                })
-                .collect::<Vec<_>>();
-            entries.sort_by(|a, b| {
-                b.kind
-                    .is_dir()
-                    .cmp(&a.kind.is_dir())
-                    .then_with(|| a.name.cmp(&b.name))
-            });
-            Ok::<_, anyhow::Error>((sftp, path, entries))
+            let directory = Directory::read(&sftp, target).await?;
+            Ok::<_, anyhow::Error>((sftp, directory))
         });
-        self.listing = Some(cx.spawn_in(window, async move |view, cx| {
+        let worker = job.abort_handle();
+        let wait = cx.spawn_in(window, async move |view, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
-            let _ = view.update_in(cx, |files, _, cx| {
+            let _ = view.update_in(cx, |files, window, cx| {
                 files.listing = None;
                 match result {
-                    Ok((sftp, path, entries)) => {
+                    Ok((sftp, directory)) => {
                         files.sftp = Some(sftp);
-                        files.path = path;
-                        files.entries = entries;
+                        files.show_directory(directory, window, cx);
                     }
-                    Err(error) => files.listing_error = Some(format!("读取目录失败 · {error:#}")),
+                    Err(error) => files.listing_error = Some(directory::read_error(&error)),
                 }
                 cx.notify();
             });
-        }));
+        });
+        self.listing = Some(Listing {
+            worker,
+            _wait: wait,
+        });
         cx.notify();
     }
 
@@ -151,12 +158,16 @@ impl Files {
     }
 
     fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigation.editing = false;
+        self.navigation.selected = Some(index);
         let entry = &self.entries[index];
         let remote = self.path.join(&entry.name);
         if entry.kind.is_dir() {
-            self.list(remote, window, cx);
+            self.list(Target::Directory(remote), window, cx);
             return;
         }
+        window.focus(&self.navigation.row, cx);
+        cx.notify();
         let name = entry.name.to_string_lossy();
         let suggested = (!name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*']))
             .then_some(name.as_ref());
@@ -217,7 +228,7 @@ impl Files {
             let _ = view.update_in(cx, |files, window, cx| {
                 files.transfer = None;
                 if upload && result.is_ok() && files.sftp.is_some() {
-                    files.list(files.path.clone(), window, cx);
+                    files.list(Target::Directory(files.path.clone()), window, cx);
                 }
                 files.transfer_message = Some(match result {
                     Ok(n) => TransferNotice::Text(format!("{name} · {} 已完成", byte_size(n))),

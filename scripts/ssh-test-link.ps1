@@ -10,6 +10,8 @@ public sealed class SshTestLink : IDisposable {
     int disposed, uploadBytesLeft;
     long discardedBytes;
     volatile bool silent;
+    TaskCompletionSource<bool> replyGate;
+    volatile bool holdingReply;
 
     public SshTestLink(TcpClient client, TcpClient server) {
         this.client = client;
@@ -22,6 +24,15 @@ public sealed class SshTestLink : IDisposable {
     public long DiscardedBytes { get { return Interlocked.Read(ref discardedBytes); } }
     public void CutUploadAfter(int bytes) { Interlocked.Exchange(ref uploadBytesLeft, bytes); }
     public void StopForwarding() { silent = true; }
+    public bool HoldingReply { get { return holdingReply; } }
+    public void HoldReplies() {
+        holdingReply = false;
+        Volatile.Write(ref replyGate, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+    }
+    public void ResumeReplies() {
+        var gate = Interlocked.Exchange(ref replyGate, null);
+        if (gate != null) gate.TrySetResult(true);
+    }
 
     async Task Forward(Stream input, Stream output, bool upload) {
         byte[] buffer = new byte[16384];
@@ -31,6 +42,11 @@ public sealed class SshTestLink : IDisposable {
                 if (silent) {
                     Interlocked.Add(ref discardedBytes, count);
                     continue;
+                }
+                var gate = upload ? null : Volatile.Read(ref replyGate);
+                if (gate != null) {
+                    holdingReply = true;
+                    await gate.Task.ConfigureAwait(false);
                 }
                 await output.WriteAsync(buffer, 0, count).ConfigureAwait(false);
                 if (upload && Volatile.Read(ref uploadBytesLeft) > 0 &&
@@ -45,6 +61,7 @@ public sealed class SshTestLink : IDisposable {
 
     public void Dispose() {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        ResumeReplies();
         client.Client.LingerState = new LingerOption(true, 0);
         client.Close();
         server.Close();

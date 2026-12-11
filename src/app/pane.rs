@@ -180,7 +180,14 @@ impl Pane {
         } else if let Some(session) = &self.session
             && !self.editing_connection()
         {
-            window.focus(&session.terminal.focus_handle(cx), cx);
+            if session.show_files
+                && let Some(files) = &session.files
+                && (Self::narrow(window) || files.read(cx).editing_address())
+            {
+                files.update(cx, |files, cx| files.focus_content(window, cx));
+            } else {
+                window.focus(&session.terminal.focus_handle(cx), cx);
+            }
         } else {
             window.focus(&self.form.host.focus_handle(cx), cx);
         }
@@ -340,22 +347,5 @@ impl Pane {
         if self.active {
             self.focus_content(window, cx);
         }
-    }
-
-    fn toggle_files(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        session.show_files = !session.show_files;
-        cx.emit(TabChanged);
-        if session.show_files {
-            let files = session.files.get_or_insert_with(|| {
-                cx.new(|_| Files::new(session.connection.clone(), self.runtime.clone()))
-            });
-            files.update(cx, |files, cx| files.reveal(window, cx));
-        } else {
-            self.focus_content(window, cx);
-        }
-        cx.notify();
     }
 }

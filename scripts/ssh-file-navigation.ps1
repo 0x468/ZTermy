@@ -1,0 +1,110 @@
+﻿function Wait-RemoteAddress {
+    Wait-For {
+        $field = Find-Control '远端路径' ([System.Windows.Automation.ControlType]::Edit)
+        if ($field -and $field.Current.HasKeyboardFocus) { $field }
+    } 'focused remote address'
+}
+
+function Edit-RemoteAddress {
+    [TerminalWindowInput]::Chord($handle, [int[]](17,76))
+    $null = Wait-RemoteAddress
+}
+
+function Submit-RemoteAddress([string]$Path) {
+    Set-Field '远端路径' $Path
+    [TerminalWindowInput]::PressKeys($handle, 13)
+}
+
+function Wait-FileRow([string]$Name) {
+    $null = Wait-For {
+        $row = Find-Button $Name
+        $row -and !$row.Current.IsOffscreen -and $row.Current.HasKeyboardFocus
+    } "focused and visible file row '$Name'"
+}
+
+function Confirm-RemoteDirectory([string]$Path) {
+    Invoke-Button '编辑远端路径'
+    $address = Wait-RemoteAddress
+    $value = $address.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+    if ($value -cne $Path) { throw "Expected remote directory '$Path', got '$value'" }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+}
+
+function Test-FileNavigation([string]$RemoteHome, [string]$Directory, [string]$StagePath, [SshTestLink]$Link) {
+    $root = "$Directory/build outputs"
+    $logs = "$root/nightly"
+    $report = 'report 汇总.log'
+    $last = 'z-last.log'
+    $local = Join-Path $StagePath 'navigation-download.log'
+    $sample = 'ztermy-remote-file-49'
+    $prepare = @'
+umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.log; done && printf '%s' '{3}' > '{0}/{1}' && touch '{0}/{2}'
+'@
+    try {
+        Invoke-FixtureCommand ($prepare -f $logs,$report,$last,$sample)
+        (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
+        Focus-Terminal
+        [TerminalWindowInput]::Chord($handle, [int[]](17,76))
+        Send-Line 'printf "NAV-FOCUS-%s\n" SHELL'
+        $null = Wait-Text '(?m)^NAV-FOCUS-SHELL\s*$'
+        Invoke-Button '编辑远端路径'
+        $null = Wait-RemoteAddress
+        Submit-RemoteAddress "$RemoteHome/$logs/$report"
+        Wait-FileRow $report
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        Complete-FilePicker $local -Save
+        $null = Wait-For { [IO.File]::Exists($local) -and [IO.File]::ReadAllText($local) -ceq $sample } 'download from the located file'
+        Wait-FileRow $report
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow $last
+        Edit-RemoteAddress
+        $Link.HoldReplies()
+        try {
+            Submit-RemoteAddress $report
+            Wait-FileRow $report
+        } finally { $Link.ResumeReplies() }
+        Edit-RemoteAddress
+        $Link.HoldReplies()
+        try {
+            Submit-RemoteAddress '..'
+            $null = Wait-For { $Link.HoldingReply -and $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'server reply held during SFTP navigation'
+            [TerminalWindowInput]::PressKeys($handle, 27)
+            Wait-FileRow $report
+        } finally { $Link.ResumeReplies() }
+        Edit-RemoteAddress
+        Submit-RemoteAddress '../missing folder'
+        $null = Wait-For {
+            $edit = Find-Control '远端路径' ([System.Windows.Automation.ControlType]::Edit)
+            $edit -and $edit.Current.HasKeyboardFocus -and $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq '../missing folder' -and
+                $window.FindFirst($tree::Descendants, (Named '路径不存在'))
+        } 'failed address retained next to the original listing'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Wait-FileRow $report
+        [TerminalWindowInput]::Chord($handle, [int[]](18,38))
+        Wait-FileRow 'nightly'
+
+        $wide = $window.Current.BoundingRectangle
+        [TerminalWindowInput]::Resize($handle, 540, 510)
+        $null = Wait-For { !(Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)) } 'file-only narrow window'
+        Edit-RemoteAddress
+        Set-Field '远端路径' "nightly/$report"
+        Invoke-Button '新建标签页'
+        $null = Wait-For { Find-Button '连接' } 'second session tab'
+        Invoke-Button '关闭标签页'
+        $edit = Wait-RemoteAddress
+        if ($edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne "nightly/$report") { throw 'The address draft changed across tabs' }
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        Wait-FileRow $report
+        Edit-RemoteAddress
+        Submit-RemoteAddress '~'
+        $null = Wait-For { Find-Button $Directory } 'current account home'
+        Confirm-RemoteDirectory $RemoteHome
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For { $doc = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document); $doc -and $doc.Current.HasKeyboardFocus } 'Escape returns to the SSH terminal'
+        [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
+        Write-Output 'PASS Shell Ctrl+L, Unicode file download, delayed navigation cancellation, missing path, relative paths, narrow tabs and return to SSH'
+    } finally {
+        [IO.File]::Delete($local)
+        Invoke-FixtureCommand ("find '{0}' -maxdepth 1 -type f \( -name 'part-*.log' -o -name '{1}' -o -name '{2}' \) -delete && rmdir -- '{0}' '{3}'" -f $logs,$report,$last,$root)
+    }
+}
