@@ -202,6 +202,7 @@ impl Files {
             .into_owned();
         self.transfer_message = Some(TransferNotice::Text(format!("{name} · 0 B")));
         self.transfer = Some(ActiveTransfer { stop: Some(stop) });
+        let upload_directory = upload.then(|| split_parent(&remote).0);
         let mut job = self.runtime.spawn(async move {
             let update = |n| {
                 report.send_replace(n);
@@ -227,7 +228,9 @@ impl Files {
             };
             let _ = view.update_in(cx, |files, window, cx| {
                 files.transfer = None;
-                if upload && result.is_ok() && files.sftp.is_some() {
+                if result.is_ok() && upload_directory.as_ref() == Some(&files.path)
+                    && files.sftp.is_some() && files.listing.is_none() && !files.navigation.editing
+                {
                     files.list(Target::Directory(files.path.clone()), window, cx);
                 }
                 files.transfer_message = Some(match result {

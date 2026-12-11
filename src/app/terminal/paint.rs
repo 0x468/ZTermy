@@ -1,4 +1,5 @@
 use alacritty_terminal::{
+    selection::SelectionRange,
     term::cell::Flags,
     vte::ansi::{Color, CursorShape, NamedColor, Rgb},
 };
@@ -184,7 +185,13 @@ impl Terminal {
         )
     }
 
-    pub(super) fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    pub(super) fn paint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        link: Option<SelectionRange>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let background = ink(palette::background(self.screen.term.colors()));
         let find_colors = self.find.as_ref().map(|_| {
             let current = cx.theme().warning;
@@ -263,11 +270,12 @@ impl Terminal {
                     bg = cursor;
                 }
             }
-            let style = Style {
-                fg,
-                bg,
-                flags: item.flags & (Flags::BOLD_ITALIC | Flags::ALL_UNDERLINES | Flags::STRIKEOUT),
-            };
+            let mut flags =
+                item.flags & (Flags::BOLD_ITALIC | Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
+            if link.is_some_and(|range| range.contains(point)) {
+                flags.insert(Flags::UNDERLINE);
+            }
+            let style = Style { fg, bg, flags };
             let ch = if item.flags.contains(Flags::HIDDEN) {
                 ' '
             } else {

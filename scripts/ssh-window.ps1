@@ -60,8 +60,6 @@ try {
         if (-not $verified) { throw 'Host fingerprint mismatch' }
         Invoke-Button '信任并连接'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
-        Invoke-Button '远端文件'
-        $null = Wait-For { $upload = Find-Button '上传'; if ($upload -and $upload.Current.IsEnabled) { $upload } } 'SFTP directory'
         Test-FileNavigation $keyHome $directory $stage $link
         Focus-Terminal
         . (Join-Path $PSScriptRoot 'ssh-selection.ps1')

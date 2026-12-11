@@ -63,30 +63,44 @@ impl Pane {
         cx.notify();
     }
 
-    fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_files(
+        &mut self,
+        path: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(session) = &mut self.session else {
             return;
         };
-        session.show_files = !session.show_files;
-        cx.emit(TabChanged);
-        if session.show_files {
-            let files = session.files.get_or_insert_with(|| {
-                let files = cx.new(|cx| {
-                    Files::new(session.connection.clone(), self.runtime.clone(), window, cx)
-                });
-                cx.subscribe_in(&files, window, |pane, _, _: &DismissFiles, window, cx| {
-                    pane.toggle_files(window, cx)
-                })
-                .detach();
-                files
-            });
-            files.update(cx, |files, cx| {
+        session.show_files = true;
+        let files = session.files.get_or_insert_with(|| {
+            let files = cx
+                .new(|cx| Files::new(session.connection.clone(), self.runtime.clone(), window, cx));
+            cx.subscribe_in(&files, window, |pane, _, _: &DismissFiles, window, cx| {
+                pane.close_files(window, cx)
+            })
+            .detach();
+            files
+        });
+        files.update(cx, |files, cx| {
+            if let Some(path) = path {
+                files.locate_path(path, window, cx);
+            } else {
                 files.reveal(window, cx);
-                files.focus_content(window, cx);
-            });
-        } else {
-            self.focus_content(window, cx);
-        }
+            }
+            files.focus_content(window, cx);
+        });
+        cx.emit(TabChanged);
+        cx.notify();
+    }
+
+    fn close_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.show_files = false;
+        self.focus_content(window, cx);
+        cx.emit(TabChanged);
         cx.notify();
     }
 
@@ -176,6 +190,7 @@ impl Pane {
             );
         }
         if !pending && !secret && (session.files.is_some() || !session.connection.is_closed()) {
+            let open = session.show_files;
             bar = bar.child(self.bookmark_button(&session.login, cx));
             bar = bar.child(
                 Button::new("show-files")
@@ -185,7 +200,16 @@ impl Pane {
                     } else {
                         "远端文件"
                     })
-                    .on_click(cx.listener(|pane, _, window, cx| pane.toggle_files(window, cx))),
+                    .when(!open, |button| {
+                        button.tooltip("Ctrl+单击终端路径，或选中后按 Ctrl+Shift+E")
+                    })
+                    .on_click(cx.listener(move |pane, _, window, cx| {
+                        if open {
+                            pane.close_files(window, cx);
+                        } else {
+                            pane.open_files(None, window, cx);
+                        }
+                    })),
             );
         }
         if let Some(error) = self.saved_error(cx) {

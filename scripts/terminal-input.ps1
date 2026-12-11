@@ -107,14 +107,20 @@ public static class TerminalWindowInput {
         if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1) throw new Win32Exception();
     }
     public static void ControlWheel(IntPtr hwnd, int x, int y, int delta) {
+        ControlMouse(hwnd, x, y, new MouseData { flags = 0x0800, data = unchecked((uint)delta) });
+    }
+    public static void ControlClick(IntPtr hwnd, int x, int y) {
+        ControlMouse(hwnd, x, y, new MouseData { flags = 2 }, new MouseData { flags = 4 });
+    }
+    static void ControlMouse(IntPtr hwnd, int x, int y, params MouseData[] events) {
         MovePointer(hwnd, x, y);
-        var inputs = new Input[3];
-        inputs[0].type = inputs[2].type = 1;
-        inputs[0].payload.keyboard.key = inputs[2].payload.keyboard.key = 0x11;
-        inputs[1].payload.mouse.flags = 0x0800; // MOUSEEVENTF_WHEEL
-        inputs[1].payload.mouse.data = unchecked((uint)delta);
-        inputs[2].payload.keyboard.flags = 2; // KEYEVENTF_KEYUP
-        if (SendInput(3, inputs, Marshal.SizeOf(typeof(Input))) != 3) throw new Win32Exception();
+        var inputs = new Input[events.Length + 2];
+        int last = inputs.Length - 1;
+        inputs[0].type = inputs[last].type = 1;
+        inputs[0].payload.keyboard.key = inputs[last].payload.keyboard.key = 0x11;
+        inputs[last].payload.keyboard.flags = 2;
+        for (int i = 0; i < events.Length; i++) inputs[i + 1].payload.mouse = events[i];
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length) throw new Win32Exception();
     }
     public static void Resize(IntPtr hwnd, int width, int height) {
         if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0016))

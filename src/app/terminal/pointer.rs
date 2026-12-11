@@ -8,7 +8,7 @@ use alacritty_terminal::{
 };
 use gpui_kit::*;
 
-use super::{Command, Terminal, input::cursor_key};
+use super::{Command, RevealPath, Terminal, input::cursor_key};
 
 #[derive(Clone, Copy)]
 enum Button {
@@ -110,12 +110,13 @@ pub(super) struct Pointer {
     edge_scroll: Option<Task<()>>,
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Default, PartialEq)]
 enum PressOwner {
     #[default]
     None,
     Selection,
     Application,
+    Path(String),
 }
 
 impl Pointer {
@@ -135,6 +136,17 @@ impl Pointer {
 }
 
 impl Terminal {
+    pub(super) fn path_cell(&self, position: Point<Pixels>) -> Option<CellPoint> {
+        let grid = self.screen.term.grid();
+        let cells = size(
+            self.geometry.width * grid.columns() as f32,
+            self.geometry.height * grid.screen_lines() as f32,
+        );
+        Bounds::new(self.geometry.area.origin, cells)
+            .contains(&position)
+            .then(|| self.cell_at(position).0)
+    }
+
     fn cell_at(&self, point: Point<Pixels>) -> (CellPoint, Side) {
         let grid = &self.screen.term;
         let local = point - self.geometry.area.origin;
@@ -176,6 +188,17 @@ impl Terminal {
         }
         let (cell, side) = self.cell_at(ev.position);
         let tracking = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
+        if matches!(button, Button::Left)
+            && ev.modifiers == Modifiers::control()
+            && !tracking
+            && self.has_remote_files()
+            && let Some(hit) = self
+                .path_cell(ev.position)
+                .and_then(|p| self.screen.path_at(p))
+        {
+            self.pointer.buttons[button as usize] = PressOwner::Path(hit.path);
+            return;
+        }
         self.pointer.buttons[button as usize] =
             if cell.line.0 >= 0 && !ev.modifiers.shift && tracking {
                 if self.screen.term.selection.take().is_some() {
@@ -214,6 +237,15 @@ impl Terminal {
             return;
         };
         match std::mem::take(&mut self.pointer.buttons[button as usize]) {
+            PressOwner::Path(path) => {
+                if self
+                    .path_cell(ev.position)
+                    .and_then(|p| self.screen.path_at(p))
+                    .is_some_and(|hit| hit.path == path)
+                {
+                    cx.emit(RevealPath(path));
+                }
+            }
             PressOwner::Selection => {
                 self.pointer.edge_scroll = None;
                 self.extend_selection(ev.position, cx);

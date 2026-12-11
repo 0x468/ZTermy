@@ -24,6 +24,11 @@ use transport::{Command, Output};
 
 const DEFAULT_FONT_SIZE: i32 = 15;
 
+struct Remote {
+    connection: Arc<ztermy::ssh::Connection>,
+    runtime: tokio::runtime::Handle,
+}
+
 pub(super) struct Terminal {
     screen: Screen,
     graphics: graphics::Graphics,
@@ -34,7 +39,7 @@ pub(super) struct Terminal {
     ime: ime::Composition,
     pointer: pointer::Pointer,
     find: Option<find::FindBar>,
-    remote_paste: Option<image_paste::RemotePaste>,
+    remote: Option<Remote>,
     paste_progress: Option<PasteProgress>,
     sync_timer: Option<(Instant, Task<()>)>,
     _events: Task<()>,
@@ -45,6 +50,9 @@ impl EventEmitter<Exited> for Terminal {}
 
 pub(super) struct FindChanged;
 impl EventEmitter<FindChanged> for Terminal {}
+
+pub(super) struct RevealPath(pub String);
+impl EventEmitter<RevealPath> for Terminal {}
 
 impl Terminal {
     pub(super) fn local(
@@ -66,7 +74,10 @@ impl Terminal {
     ) -> Self {
         let (input, output) = transport::start(channel, runtime);
         let mut term = Self::new(input, output, initial, cx);
-        term.remote_paste = Some(image_paste::RemotePaste::new(connection, runtime.clone()));
+        term.remote = Some(Remote {
+            connection,
+            runtime: runtime.clone(),
+        });
         term
     }
 
@@ -127,7 +138,7 @@ impl Terminal {
             ime: ime::Composition::default(),
             pointer: pointer::Pointer::default(),
             find: None,
-            remote_paste: None,
+            remote: None,
             paste_progress: None,
             sync_timer: None,
             _events: events,
@@ -136,6 +147,12 @@ impl Terminal {
 
     fn update_graphics(&mut self, cx: &mut App) {
         self.graphics.update(&mut self.screen, cx);
+    }
+
+    fn has_remote_files(&self) -> bool {
+        self.remote
+            .as_ref()
+            .is_some_and(|remote| !remote.connection.is_closed())
     }
 
     fn set_font_size(&mut self, size: i32, cx: &mut Context<Self>) {
@@ -209,7 +226,17 @@ impl Render for Terminal {
         let entity = cx.entity();
         let layout = entity.clone();
         let tracking_mouse = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
-        let shift = window.modifiers().shift;
+        let modifiers = window.modifiers();
+        let remote_links = !tracking_mouse && self.has_remote_files();
+        let linking = remote_links && modifiers == Modifiers::control();
+        let hover_cell = if linking {
+            self.path_cell(window.mouse_position())
+        } else {
+            None
+        };
+        let link = hover_cell
+            .and_then(|p| self.screen.path_at(p))
+            .map(|hit| hit.range);
         div()
             .id("terminal")
             .size_full()
@@ -221,11 +248,29 @@ impl Render for Terminal {
             .when(window.is_a11y_active(), |view| {
                 view.aria_value(self.screen.visible_text())
             })
-            .when(!tracking_mouse || shift, |view| view.cursor_text())
-            .when(tracking_mouse, |view| {
+            .when(!tracking_mouse || modifiers.shift, |view| {
+                view.cursor_text()
+            })
+            .when(link.is_some(), |view| view.cursor_pointer())
+            .when(linking, |view| {
+                view.on_mouse_move(cx.listener(move |terminal, event: &MouseMoveEvent, _, cx| {
+                    if terminal.path_cell(event.position) != hover_cell {
+                        cx.notify();
+                    }
+                }))
+                .on_hover(cx.listener(|_, inside: &bool, _, cx| {
+                    if !inside {
+                        cx.notify();
+                    }
+                }))
+            })
+            .when(tracking_mouse || remote_links, |view| {
                 view.on_modifiers_changed(cx.listener(
                     move |_, event: &ModifiersChangedEvent, _, cx| {
-                        if event.modifiers.shift != shift {
+                        if (tracking_mouse && event.modifiers.shift != modifiers.shift)
+                            || (remote_links
+                                && (event.modifiers == Modifiers::control()) != linking)
+                        {
                             cx.notify();
                         }
                     },
@@ -257,7 +302,7 @@ impl Render for Terminal {
                             ElementInputHandler::new(bounds, entity.clone()),
                             cx,
                         );
-                        entity.update(cx, |view, cx| view.paint(bounds, window, cx));
+                        entity.update(cx, |view, cx| view.paint(bounds, link, window, cx));
                     },
                 )
                 .size_full(),

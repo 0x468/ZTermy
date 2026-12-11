@@ -1,6 +1,6 @@
 ﻿function Test-VimPointer([string]$Directory) {
     $file = "$Directory/pointer.txt"
-    Invoke-FixtureCommand "seq -f 'ROW-%03g abcdefghijklmnopqrstuvwxyz' 1 200 > $file"
+    Invoke-FixtureCommand "seq -f 'ROW-%03g abcdefghijklmnopqrstuvwxyz' 1 200 | sed '2s!abcdefghijklmnopqrstuvwxyz!/tmp/ztermy-mouse!' > $file"
     try {
         Send-Line 'printf "GRID-%s\n" "$(stty size)"'
         $grid = Wait-Text '(?m)^GRID-(\d+) (\d+)\s*$'
@@ -12,8 +12,11 @@
             @([int]($bounds.Left + $pad + ($Col - 0.5) * ($bounds.Width - 2 * $pad) / $cols),
               [int]($bounds.Top + $pad + ($Row - 0.5) * ($bounds.Height - 2 * $pad) / $rows))
         }
-        Send-Line "vi -N -u NONE -i NONE -n -c 'set mouse=a ttymouse=sgr mousetime=1 nowrap' $file; printf 'VIM-%s\n' DONE"
+        Send-Line "vi -N -u NONE -i NONE -n -c 'set mouse=a ttymouse=sgr mousetime=1 nowrap' -c 'nnoremap <C-LeftMouse> 2G0r!' $file; printf 'VIM-%s\n' DONE"
         $null = Wait-Text '(?m)^ROW-001 abcdefghijklmnopqrstuvwxyz$'
+        $pathCell = Point-At 2 12
+        [TerminalWindowInput]::ControlClick($handle, $pathCell[0], $pathCell[1])
+        $null = Wait-Text '(?m)^!OW-002 /tmp/ztermy-mouse$'
         $original = "${cols}x${rows}"
         $bottom = 'ROW-{0:D3} ' -f ($rows - 1)
         $null = Wait-Text "(?m)^$bottom"

@@ -42,19 +42,38 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
 '@
     try {
         Invoke-FixtureCommand ($prepare -f $logs,$report,$last,$sample)
+        $wide = $window.Current.BoundingRectangle
+        $pad = 10 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+        $document = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)
+        $bounds = $document.Current.BoundingRectangle
+        Send-Line ('printf "\033[2J\033[H%s\n" "~/{0}"' -f $Directory)
+        $null = Wait-Text ("\A~/" + [regex]::Escape($Directory))
+        [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + $pad + 2), [int]($bounds.Top + $pad + 4))
+        Wait-FileRow 'build outputs'
         (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
         Focus-Terminal
         [TerminalWindowInput]::Chord($handle, [int[]](17,76))
+        $null = Wait-For { (Read-Terminal) -notmatch [regex]::Escape("~/$Directory") } 'Ctrl+L cleared the path from the Shell'
         Send-Line 'printf "NAV-FOCUS-%s\n" SHELL'
         $null = Wait-Text '(?m)^NAV-FOCUS-SHELL\s*$'
-        Invoke-Button '编辑远端路径'
-        $null = Wait-RemoteAddress
-        Submit-RemoteAddress "$RemoteHome/$logs/$report"
+        Invoke-Button '收起文件'
+        Focus-Terminal
+        [TerminalWindowInput]::Resize($handle, 540, 510)
+        Send-Line ('printf "\033[2J\033[H%s\n" "$HOME/{0}"/report*' -f $logs)
+        $null = Wait-For { (Read-Terminal).Replace("`n", '').StartsWith("$RemoteHome/$logs/$report") } 'wrapped report path in the narrow SSH terminal'
+        $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
+        [TerminalWindowInput]::MovePointer($handle, [int]($bounds.Left + $pad + 2), [int]($bounds.Top + $pad + 4))
+        foreach ($click in 1..3) {
+            [TerminalWindowInput]::LeftButton($true)
+            [TerminalWindowInput]::LeftButton($false)
+        }
+        [TerminalWindowInput]::Chord($handle, [int[]](17,16,69))
         Wait-FileRow $report
         [TerminalWindowInput]::PressKeys($handle, 13)
         Complete-FilePicker $local -Save
         $null = Wait-For { [IO.File]::Exists($local) -and [IO.File]::ReadAllText($local) -ceq $sample } 'download from the located file'
         Wait-FileRow $report
+        [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
         [TerminalWindowInput]::PressKeys($handle, 40)
         Wait-FileRow $last
         Edit-RemoteAddress
@@ -83,7 +102,6 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         [TerminalWindowInput]::Chord($handle, [int[]](18,38))
         Wait-FileRow 'nightly'
 
-        $wide = $window.Current.BoundingRectangle
         [TerminalWindowInput]::Resize($handle, 540, 510)
         $null = Wait-For { !(Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)) } 'file-only narrow window'
         Edit-RemoteAddress
@@ -102,7 +120,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         [TerminalWindowInput]::PressKeys($handle, 27)
         $null = Wait-For { $doc = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document); $doc -and $doc.Current.HasKeyboardFocus } 'Escape returns to the SSH terminal'
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
-        Write-Output 'PASS Shell Ctrl+L, Unicode file download, delayed navigation cancellation, missing path, relative paths, narrow tabs and return to SSH'
+        Write-Output 'PASS Ctrl+click opens remote directory, Ctrl+Shift+E locates wrapped Unicode report in narrow SSH, exact download, address cancellation, relative paths and return to Shell'
     } finally {
         [IO.File]::Delete($local)
         Invoke-FixtureCommand ("find '{0}' -maxdepth 1 -type f \( -name 'part-*.log' -o -name '{1}' -o -name '{2}' \) -delete && rmdir -- '{0}' '{3}'" -f $logs,$report,$last,$root)

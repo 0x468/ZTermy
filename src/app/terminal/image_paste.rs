@@ -1,10 +1,10 @@
-use std::{io::Cursor, sync::Arc};
+use std::io::Cursor;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use gpui_kit::*;
 use image::{DynamicImage, ImageDecoder, ImageReader};
-use tokio::{runtime::Handle, sync::oneshot};
-use ztermy::ssh::{Connection, clipboard};
+use tokio::sync::oneshot;
+use ztermy::ssh::clipboard;
 
 use super::Terminal;
 
@@ -17,20 +17,6 @@ pub(in crate::app) enum PasteProgress {
         _wait: Task<()>,
     },
     Failed(String),
-}
-
-pub(super) struct RemotePaste {
-    connection: Arc<Connection>,
-    runtime: Handle,
-}
-
-impl RemotePaste {
-    pub(super) fn new(connection: Arc<Connection>, runtime: Handle) -> Self {
-        Self {
-            connection,
-            runtime,
-        }
-    }
 }
 
 impl Terminal {
@@ -49,7 +35,7 @@ impl Terminal {
             self.send(self.screen.paste(&text).into_bytes(), cx);
             return;
         }
-        let Some(remote) = &self.remote_paste else {
+        let Some(remote) = &self.remote else {
             return;
         };
         if self.input.is_closed()

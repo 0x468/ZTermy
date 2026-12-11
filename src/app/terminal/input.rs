@@ -107,6 +107,12 @@ impl Terminal {
         let control = key.modifiers == Modifiers::control();
         let control_shift = key.modifiers.control && key.modifiers.shift;
         match key.key.as_str() {
+            "e" if key.modifiers == Modifiers::control_shift()
+                && self.has_remote_files()
+                && let Some(hit) = self.screen.selected_path() =>
+            {
+                cx.emit(super::RevealPath(hit.path))
+            }
             "=" | "+" if control => self.set_font_size(self.font_size + 1, cx),
             "-" if control => self.set_font_size(self.font_size - 1, cx),
             "0" if control => self.set_font_size(super::DEFAULT_FONT_SIZE, cx),

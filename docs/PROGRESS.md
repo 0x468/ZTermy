@@ -1,5 +1,13 @@
 # 阶段记录
 
+## 2026-12-11 · M2 从 SSH 输出直接定位远端路径
+
+在 Debian 12 的 SSH 会话中，选中 `/etc/debian_version` 后，依次复制、打开文件面板、编辑地址、粘贴和按 Enter 才能定位文件。目标是 Ctrl+单击输出里的绝对路径或 `~/` 路径即可定位。含空格的路径可选中后按 Ctrl+Shift+E。仅在激活时交给当前会话的 SFTP 面板，目录直接打开，文件选中后由用户决定是否下载。验收覆盖窄窗、缺失路径、前台程序的鼠标和返回 Shell。
+
+在同一会话 Ctrl+单击 `/etc/debian_version`，文件面板直接聚焦该文件，Escape 回到原 Shell。该路径滚出视口后，回看历史仍能从原处定位。540×510 窗口中，选中跨行且含空格的 `report 汇总.log` 路径后按 Ctrl+Shift+E，再按 Enter 完成下载，内容与远端生成的样本一致。缺失路径保留在可编辑的地址栏，改成有效路径便能继续。Vim 启用鼠标后，Ctrl+单击路径触发了 Vim 自己的按键映射。`scripts/check.ps1 -Native -Ime` 与 `scripts/ssh-lab.ps1 -Native -Vim` 通过。
+
+Release 网格为 111×26 时，在一百万个连续字符末尾做 30 次悬停识别，初版 P95 为 5.88 毫秒。自动识别将候选路径限制为指针附近的 4,096 个单元格后，同一位置 P95 为 21 微秒，结尾另附短路径时为 1.7 微秒。手动选区使用原有的软折行文字提取。`cargo bench --locked --bench terminal_paths --features bundled-conpty --target x86_64-pc-windows-msvc` 可复测。[VS Code 终端文件链接的操作惯例](https://code.visualstudio.com/docs/terminal/basics#_links)
+
 ## 2026-12-11 · M2 从多屏终端输出中复制片段
 
 在本机输出 220 行含路径的日志，从第 196 行开始的画面按住鼠标拖过上边缘，650 毫秒后首行仍为 196。目标是拖过上下边缘时继续扩展选区，松开即停。滚动后用 Shift 单击调整终点，Alt 拖动可单独取出表中的路径列。用真实 SSH 日志、本机窗口、剪贴板内容和 Vim 的鼠标归属验收。

@@ -11,6 +11,10 @@ publish = false
 name = "history_find"
 harness = false
 
+[[bench]]
+name = "terminal_paths"
+harness = false
+
 [features]
 bundled-conpty = []
 

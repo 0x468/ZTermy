@@ -86,6 +86,7 @@ impl Files {
     }
 
     fn submit_address(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.listing = None;
         let path = input_path(&self.path, value);
         if self.sftp.is_some()
             && let Some(name) = path.as_bytes().strip_prefix(self.path.join("").as_bytes())
@@ -97,6 +98,19 @@ impl Files {
         } else {
             self.list(Target::Address(path), window, cx);
         }
+    }
+
+    pub(in crate::app) fn locate_path(
+        &mut self,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.navigation.editing = true;
+        self.navigation.field.update(cx, |field, cx| {
+            field.set_value(value.to_owned(), window, cx);
+        });
+        self.submit_address(value, window, cx);
     }
 
     fn focus_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {

@@ -22,7 +22,7 @@ use super::{
     identity,
     landing::LandingSection,
     saved::{SavedConnections, SavedList, SavedView},
-    terminal::{Exited, ImagePasteChanged, Terminal},
+    terminal::{Exited, ImagePasteChanged, RevealPath, Terminal},
 };
 
 pub(super) struct Pending {
@@ -326,6 +326,14 @@ impl Pane {
         }
         cx.subscribe(&terminal, |_, _, _: &ImagePasteChanged, cx| cx.notify())
             .detach();
+        cx.subscribe_in(
+            &terminal,
+            window,
+            |pane, _, path: &RevealPath, window, cx| {
+                pane.open_files(Some(&path.0), window, cx);
+            },
+        )
+        .detach();
         cx.subscribe_in(&terminal, window, |pane, _, event: &Exited, _, cx| {
             if let Some(session) = &mut pane.session {
                 session.ended = Some(Ended {
