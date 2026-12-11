@@ -1,5 +1,7 @@
 # ADR 0004 · Windows 按用户安装
 
+原方案归档。安装包工作已搁置，旧版本升级兼容已移出范围。
+
 2026-12-11。采用 Windows Installer。单个 x64 MSI 内含程序、应用本地的微软 VC 运行库和第三方告知。安装到 `%LOCALAPPDATA%\Programs\ztermy`，在当前用户的开始菜单和已安装应用中登记。常用连接与已信任主机保存在独立的数据目录，安装程序只管理自己的文件。
 
 Windows Installer 按三个数值字段比较版本。每个对外交付的包使用递增且唯一的安装版本，原始 Cargo 版本写入可执行文件和 `--version`。归档实际交付的 MSI 及其 SHA-256。升级在 `InstallInitialize` 后移除旧产品，后续失败时由同一事务恢复。主动回退时，卸载当前版本再安装归档包。[版本比较](https://learn.microsoft.com/windows/win32/msi/productversion) · [事务中的升级](https://learn.microsoft.com/windows/win32/msi/removeexistingproducts-action)
