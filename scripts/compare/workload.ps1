@@ -14,10 +14,12 @@ foreach ($index in 1..2048) {
     $null = $lines.Append($index.ToString('D4')).Append(' ').Append('0123456789abcdef' * 4).AppendLine()
 }
 $burst = "$esc[$($rows);1H" + $lines.ToString()
+$streamBursts = 32
 $frame = 0
 try {
     [Console]::Write("$esc[2J$esc[?25l" + $frames[$frame])
-    $info = @{ columns = $cols; rows = $rows; burst_bytes = [Text.Encoding]::UTF8.GetByteCount($burst) }
+    $burstBytes = [Text.Encoding]::UTF8.GetByteCount($burst)
+    $info = @{ columns = $cols; rows = $rows; burst_bytes = $burstBytes; stream_bytes = $burstBytes * $streamBursts }
     [IO.File]::WriteAllText("$ReadyFile.new", ($info | ConvertTo-Json -Compress))
     [IO.File]::Move("$ReadyFile.new", $ReadyFile)
     while ($true) {
@@ -25,6 +27,8 @@ try {
         if ($key -eq [ConsoleKey]::Escape) { break }
         if ($key -eq [ConsoleKey]::F8) {
             [Console]::Write($burst)
+        } elseif ($key -eq [ConsoleKey]::F9) {
+            for ($i = 0; $i -lt $streamBursts; $i++) { [Console]::Write($burst) }
         } elseif ($key -ne [ConsoleKey]::F7) {
             continue
         }

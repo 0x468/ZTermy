@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
     [ValidateRange(1, 8)][int]$Pairs = 2,
-    [string]$BaselineExecutable
+    [string]$BaselineExecutable,
+    [switch]$Stream,
+    [ValidateRange(1, 200)][int]$StreamSamples = 12
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,13 +34,13 @@ function Wait-NamedWindow([string]$Tag) {
     throw 'The dedicated Windows Terminal window did not appear.'
 }
 
-function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated) {
+function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated, [int]$Warmup = 10, [int]$Count = 40) {
     $samples = [Collections.Generic.List[double]]::new()
     $lower = [Collections.Generic.List[double]]::new()
     $colors = @(0xC99326, 0x246FD1) # COLORREF for the two workload frames
     $cpu = $null
-    foreach ($i in 1..50) {
-        if ($i -eq 11) {
+    foreach ($i in 1..($Warmup + $Count)) {
+        if ($i -eq ($Warmup + 1)) {
             $consoleProcess.Refresh()
             $consoleCpu = $consoleProcess.TotalProcessorTime
             if ($Dedicated) { $process.Refresh(); $cpu = $process.TotalProcessorTime }
@@ -46,7 +48,7 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
         $startTime = [Diagnostics.Stopwatch]::GetTimestamp()
         [TerminalWindowInput]::PressKeys($handle, $Key)
         $bounds = $pixel.WaitFor($colors[$i % 2], $startTime)
-        if ($i -gt 10) {
+        if ($i -gt $Warmup) {
             $lower.Add([math]::Round($bounds[0], 2))
             $samples.Add([math]::Round($bounds[1], 2))
         }
@@ -119,12 +121,18 @@ function Compare-Window([string]$Name) {
         }
         $echo = Measure-Frames $Name 'key_to_tile' 0x76 $dedicated
         $burst = Measure-Frames $Name '2048_lines_to_tile' 0x77 $dedicated
-        [pscustomobject]@{
+        $result = [ordered]@{
             terminal = $Name; version = $process.MainModule.FileVersionInfo.ProductVersion; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash
             client_px = [TerminalPixel]::ClientSize($handle)
             grid = $grid; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
             idle = $idle; console_host = $console; echo = $echo; burst = $burst
-        } | ConvertTo-Json -Compress -Depth 5
+        }
+        if ($Stream) {
+            $result.stream_bytes = $info.stream_bytes
+            $result.stream = Measure-Frames $Name '65536_lines_to_tile' 0x78 $dedicated 2 $StreamSamples
+            if ($dedicated) { $result.after_stream_idle = Measure-IdleProcess $process }
+        }
+        [pscustomobject]$result | ConvertTo-Json -Compress -Depth 5
         [TerminalWindowInput]::PressKeys($handle, 27)
     } finally {
         if ($pixel) { $pixel.Dispose() }

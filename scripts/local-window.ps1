@@ -17,6 +17,30 @@ function Switch-Tab([string]$Name) {
     Wait-Tab $Name
 }
 
+function Assert-OutputHistory([int]$LastLine) {
+    $area = $window.FindFirst($tree::Descendants, (Named '终端')).Current.BoundingRectangle
+    $x = [int]($area.Left + $area.Width / 2)
+    $y = [int]($area.Top + $area.Height / 2)
+    $next = $LastLine
+    while ($next -gt 0) {
+        $screen = Wait-For {
+            $page = Read-Terminal
+            if ($page -match "(?m)^TAIL-$next\r?$") { $page }
+        } "history contains line $next"
+        $lines = [regex]::Matches($screen, '(?m)^TAIL-(\d+)\r?$')
+        $first = [int]$lines[0].Groups[1].Value
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $number = [int]$lines[$i].Groups[1].Value
+            if ($number -ne ($first + $i)) { throw "Nonconsecutive history at line $number" }
+        }
+        $next = $first - 1
+        if ($next -gt 0) {
+            [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (3000 -shl 16))
+        }
+    }
+    Write-Output "PASS $LastLine consecutive lines in scrollback after cmd.exe exited"
+}
+
 function Wait-MeasuredText([Diagnostics.Stopwatch]$Clock, [string]$Pattern) {
     do {
         if ((Read-Terminal) -match $Pattern) { return [math]::Round($Clock.Elapsed.TotalMilliseconds, 2) }
@@ -150,9 +174,11 @@ try {
 
     Select-Shell '命令提示符'
     $null = Wait-Text '>\s*$'
-    Send-Line 'echo CMD-%PROCESSOR_ARCHITECTURE%&exit /b 29'
+    Send-Line '(for /L %n in (1,1,2048) do @echo TAIL-%n)&echo CMD-%PROCESSOR_ARCHITECTURE%&exit /b 29'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'Shell 已退出 · 29')) } 'true cmd.exe exit code'
-    $null = Wait-Text '(?m)^CMD-AMD64\s*$'
+    $tail = (2041..2048 | ForEach-Object { "TAIL-$_" }) -join '\r?\n'
+    $null = Wait-Text "(?m)^$tail\r?\nCMD-AMD64\s*$"
+    if ($Measure) { Assert-OutputHistory 2048 }
     Invoke-Button '重新打开'
     $null = Wait-For {
         $screen = Read-Terminal

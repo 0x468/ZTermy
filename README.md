@@ -48,6 +48,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
 
+`-Stream` 追加连续输出 65,536 行的耗时、CPU 和输出结束后的空闲内存。用 `-StreamSamples` 指定每轮的测量次数。
+
 ## 常用操作
 
 | 操作 | 入口 |
