@@ -6,8 +6,6 @@ use russh_sftp::{
 use tokio::{io::AsyncWriteExt, sync::oneshot};
 use uuid::Uuid;
 
-use super::transfer;
-
 pub struct Attachment {
     pub path: String,
     keep: oneshot::Sender<()>,
@@ -27,14 +25,16 @@ fn mode(permissions: u32) -> FileAttributes {
 }
 
 async fn cache_directory(sftp: &SftpSession) -> Result<String> {
-    let home = sftp.canonicalize(".").await?;
+    const CACHE: &str = ".ztermy-paste";
+    let (home, attrs) = tokio::join!(sftp.canonicalize("."), sftp.symlink_metadata(CACHE));
+    let home = home?;
     let home = home.to_str().context("远端主目录名称不是 UTF-8")?;
     ensure!(
         home.starts_with('/') && !home.chars().any(char::is_control),
         "远端主目录无法作为终端路径粘贴"
     );
-    let path = format!("{}/.ztermy-paste", home.trim_end_matches('/'));
-    let attrs = match sftp.symlink_metadata(&path).await {
+    let path = format!("{}/{CACHE}", home.trim_end_matches('/'));
+    let attrs = match attrs {
         Err(Error::Status(status)) if status.status_code == StatusCode::NoSuchFile => {
             // Another tab can create the directory between LSTAT and MKDIR.
             let create = sftp.create_dir(&path).await;
@@ -75,11 +75,18 @@ pub async fn upload(
         )
         .await
         .context("无法创建远端图片")?;
-    let written = transfer::copy(png, &mut file, cancel, |_| {}).await;
-    let closed = file.shutdown().await;
-    if let Err(error) = written.map(|_| ()).and(closed.map_err(anyhow::Error::from)) {
+    let written = tokio::select! {
+        biased;
+        _ = &mut cancel => Err(anyhow::anyhow!("图片粘贴已取消")),
+        closed = async {
+            file.write_all(png).await?;
+            file.shutdown().await
+        } => closed.context("未能写完远端图片"),
+    };
+    if let Err(error) = written {
+        let _ = file.shutdown().await;
         let _ = sftp.remove_file(&path).await;
-        return Err(error.context("未能写完远端图片"));
+        return Err(error);
     }
 
     let (keep, accepted) = oneshot::channel();

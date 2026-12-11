@@ -1,14 +1,14 @@
-use std::{env, net::Ipv4Addr, path::Path, time::Duration};
+use std::{net::Ipv4Addr, path::Path, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
 use russh_sftp::{client::SftpSession, protocol::SftpString};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::{mpsc, oneshot},
+    sync::oneshot,
 };
 use uuid::Uuid;
-use ztermy::ssh::{Connection, Credentials, Endpoint, HostQuestion, transfer};
+use ztermy::ssh::{Connection, Endpoint, transfer};
 
 // Forward the authenticated session to the fixture. Cut its socket after enough
 // file data crossed in the tested direction for a partial file to exist.
@@ -70,28 +70,7 @@ async fn interrupt(
     let (arm, armed) = oneshot::channel();
     let operation = async {
         let pins = tempfile::tempdir()?;
-        let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
-        let key = Credentials::Key {
-            path: env::var_os("ZTERMY_LAB_KEY")
-                .context("missing lab key")?
-                .into(),
-            passphrase: None,
-        };
-        let verify = async {
-            let question = questions.recv().await.context("missing host identity")?;
-            ensure!(
-                fingerprints.contains(&question.fingerprint),
-                "unexpected fixture identity"
-            );
-            question
-                .decision
-                .send(true)
-                .map_err(|_| anyhow::anyhow!("connection closed during verification"))
-        };
-        let (connection, ()) = tokio::try_join!(
-            Connection::connect(&endpoint, key, pins.path().to_owned(), ask),
-            verify
-        )?;
+        let connection = super::connect_key(&endpoint, fingerprints, pins.path()).await?;
         let sftp = connection.files().await?;
         let (_keep, cancel) = oneshot::channel();
         arm.send(())

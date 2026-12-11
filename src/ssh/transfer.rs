@@ -17,6 +17,10 @@ use tokio::{
 };
 use uuid::Uuid;
 
+// Four 32 KiB SFTP write packets also carry their headers and file handle.
+// A full 128 KiB of payload needs a fifth, nearly empty request.
+const UPLOAD_BUFFER: usize = 4 * 31 * 1024;
+
 #[derive(Clone, Debug)]
 pub struct UnconfirmedUpload {
     pub path: SftpString,
@@ -65,7 +69,7 @@ pub async fn upload(
             }),
         })?;
     let result = async {
-        let bytes = copy(source, &mut dest, cancel, progress).await?;
+        let bytes = copy(source, &mut dest, UPLOAD_BUFFER, cancel, progress).await?;
         dest.shutdown().await?;
         // SFTP v3 RENAME rejects an existing destination.
         sftp.rename(&staging, remote)
@@ -102,7 +106,7 @@ pub async fn download(
         .prefix(".ztermy-")
         .tempfile_in(directory)?;
     let mut dest = File::from_std(stage.reopen()?);
-    let bytes = copy(source, &mut dest, cancel, progress).await?;
+    let bytes = copy(source, &mut dest, 128 * 1024, cancel, progress).await?;
     dest.sync_all().await?;
     drop(dest);
     stage
@@ -111,13 +115,14 @@ pub async fn download(
     Ok(bytes)
 }
 
-pub(super) async fn copy(
+async fn copy(
     mut read: impl AsyncRead + Unpin,
     mut write: impl AsyncWrite + Unpin,
+    buffer_size: usize,
     mut cancel: oneshot::Receiver<()>,
     mut progress: impl FnMut(u64),
 ) -> Result<u64> {
-    let mut buffer = vec![0; 128 * 1024];
+    let mut buffer = vec![0; buffer_size];
     let mut copied = 0;
     let mut reported = Instant::now();
     let stream = async {

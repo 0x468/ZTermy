@@ -1,17 +1,22 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([switch]$Native, [switch]$SilentLink, [switch]$Vim, [switch]$Saved, [string]$ConPtyPackage)
+param([switch]$Native, [switch]$SilentLink, [switch]$Vim, [switch]$Saved, [switch]$MeasureTransfer, [string]$ConPtyPackage)
 $ErrorActionPreference = 'Stop'
 $lab = Join-Path $PSScriptRoot '../.local/ssh-lab'
 $fixture = Get-Content -LiteralPath (Join-Path $lab 'settings.json') -Raw | ConvertFrom-Json
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).ProviderPath
-$build = & cargo test --manifest-path (Join-Path $root 'Cargo.toml') --locked --target x86_64-pc-windows-msvc --test ssh_live --no-run --message-format=json
+$buildProfile = if ($MeasureTransfer) { 'release' } else { 'test' }
+$build = & cargo test --profile $buildProfile --manifest-path (Join-Path $root 'Cargo.toml') --locked --target x86_64-pc-windows-msvc --test ssh_live --no-run --message-format=json
 if ($LASTEXITCODE -ne 0) { throw 'Building SSH lab test failed' }
 $exe = $build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'ssh_live' -and $_.executable } | Select-Object -Last 1 -ExpandProperty executable
 $start = [Diagnostics.ProcessStartInfo]::new($exe)
 $start.WorkingDirectory = $root
 $start.UseShellExecute = $false
 $start.ArgumentList.Add('--ignored')
+if ($MeasureTransfer) {
+    $start.ArgumentList.Add('--nocapture')
+    $start.Environment['ZTERMY_LAB_MEASURE_TRANSFER'] = '1'
+}
 $credential = Import-Clixml -LiteralPath (Join-Path $lab 'password.clixml')
 $start.Environment['ZTERMY_LAB_HOST'] = $fixture.host
 $start.Environment['ZTERMY_LAB_PORT'] = [string]$fixture.port

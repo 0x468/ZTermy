@@ -32,6 +32,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
+`scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
+
 `-Saved` 验证保存两个账号、重开程序、离线编辑与移除。已有加密测试私钥时，可运行 `scripts/ssh-saved-window.ps1`，另外传入 `-ProtectedKey` 与 `-PassphraseFile`。后者是当前用户用 `Export-Clixml` 保存的测试用 PSCredential。
 
 用 Windows PowerShell 5.1 的 `-MTA` 运行 `scripts/native-smoke.ps1 -Executable <发行版路径> -CompareSaved`，交替测量空列表及一千条常用连接下的启动时间和空闲资源。

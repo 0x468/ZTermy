@@ -20,8 +20,40 @@ use ztermy::ssh::{Connection, Credentials, Endpoint, HostQuestion, transfer};
 mod clipboard;
 #[path = "ssh_live/interruption.rs"]
 mod interruption;
+#[path = "ssh_live/throughput.rs"]
+mod throughput;
 
-#[tokio::test]
+async fn connect_key(
+    endpoint: &Endpoint,
+    fingerprints: &[String],
+    pins: &Path,
+) -> Result<Connection> {
+    let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
+    let key = Credentials::Key {
+        path: env::var_os("ZTERMY_LAB_KEY")
+            .context("missing lab key")?
+            .into(),
+        passphrase: None,
+    };
+    let verify = async {
+        let question = questions.recv().await.context("missing host identity")?;
+        ensure!(
+            fingerprints.contains(&question.fingerprint),
+            "unexpected fixture identity"
+        );
+        question
+            .decision
+            .send(true)
+            .map_err(|_| anyhow::anyhow!("connection closed during verification"))
+    };
+    let (connection, ()) = tokio::try_join!(
+        Connection::connect(endpoint, key, pins.to_owned(), ask),
+        verify
+    )?;
+    Ok(connection)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires the owner-provisioned SSH test machine"]
 async fn password_and_key_complete_the_same_terminal_and_file_workflow() -> Result<()> {
     let local = tempfile::tempdir()?;
@@ -79,6 +111,9 @@ async fn password_and_key_complete_the_same_terminal_and_file_workflow() -> Resu
         timeout(Duration::from_secs(20), clipboard::attachments(&session)).await??;
         if index == 1 {
             interruption::files(&session, &endpoint, &expected).await?;
+            if env::var_os("ZTERMY_LAB_MEASURE_TRANSFER").is_some() {
+                throughput::measure(&session, &endpoint, &expected).await?;
+            }
         }
         session.disconnect().await?;
         drop(session);
