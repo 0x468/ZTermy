@@ -174,6 +174,13 @@ try {
     if ([int]$resized.Groups[1].Value -ge [int]$initial.Groups[1].Value -or
         [int]$resized.Groups[2].Value -ge [int]$initial.Groups[2].Value) { throw 'Native PTY dimensions did not follow the window' }
 
+    [TerminalWindowInput]::Chord($handle, [int[]](17,187))
+    Send-Line "'FONT-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
+    $zoomed = Wait-Text '(?m)^FONT-(\d+)x(\d+)\s*$'
+    if ([int]$zoomed.Groups[1].Value -ge [int]$resized.Groups[1].Value -or
+        [int]$zoomed.Groups[2].Value -ge [int]$resized.Groups[2].Value) { throw 'Ctrl+= did not enlarge the active ConPTY text grid' }
+    [TerminalWindowInput]::Chord($handle, [int[]](17,48))
+
     if ($Measure) { Measure-Window }
     Send-Line '$p = Start-Process (Get-Process -Id $PID).Path -ArgumentList "-NoProfile -NonInteractive -Command Start-Sleep 90" -NoNewWindow -PassThru; "TREE-{0}-{1}" -f $PID,$p.Id'
     $ids = Wait-Text '(?m)^TREE-(\d+)-(\d+)\s*$'

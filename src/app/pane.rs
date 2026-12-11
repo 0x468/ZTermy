@@ -312,6 +312,10 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(previous) = &self.session {
+            let font_size = previous.terminal.read(cx).font_size;
+            terminal.update(cx, |term, _| term.font_size = font_size);
+        }
         let files = self
             .session
             .take()

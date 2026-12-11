@@ -6,7 +6,7 @@ use alacritty_terminal::{
 };
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
-use ztermy::terminal::{GridSize, Screen};
+use ztermy::terminal::Screen;
 
 use super::paint::Geometry;
 
@@ -21,7 +21,7 @@ struct Raster {
 }
 
 impl Raster {
-    fn from_graphic(data: GraphicData, grid: GridSize) -> Self {
+    fn from_graphic(data: GraphicData, (cell_width, cell_height): (u16, u16)) -> Self {
         let width = data.width as u32;
         let height = data.height as u32;
         let mut bgra = data.pixels;
@@ -30,7 +30,6 @@ impl Raster {
         }
         let pixels =
             RgbaImage::from_raw(width, height, bgra).expect("Sixel decoder produces RGBA pixels");
-        let (cell_width, cell_height) = grid.cell_pixels();
         Self {
             image: Arc::new(RenderImage::new([Frame::new(pixels)])),
             width,
@@ -80,7 +79,7 @@ impl Graphics {
             if changes.remove_queue.binary_search(&id).is_ok() {
                 continue;
             }
-            let raster = Raster::from_graphic(data, screen.size());
+            let raster = Raster::from_graphic(data, screen.graphic_cell_pixels());
             self.bytes += raster.bytes();
             self.frames.insert(id, raster);
             while self.bytes > PIXEL_BUDGET {
@@ -177,9 +176,10 @@ struct Strip {
 
 #[cfg(test)]
 mod tests {
-    use super::{Graphics, GridSize, Screen};
+    use super::{Graphics, Screen};
     use alacritty_terminal::index::{Column, Line};
     use gpui_kit::TestAppContext;
+    use ztermy::terminal::GridSize;
 
     #[gpui_kit::test]
     fn sixel_survives_fragmented_output_and_releases_pixels_when_history_is_cleared(
@@ -191,6 +191,11 @@ mod tests {
             let mut replies = String::new();
             screen.feed(b"\x1b[c\x1b[?2;1;0S", |s| replies.push_str(&s));
             assert_eq!(replies, "\x1b[?62;4;6;22c\x1b[?2;0;40;30S");
+            // Changing DPI can leave the number of rows and columns unchanged.
+            screen.resize(GridSize::new(10, 5).with_cell_pixels(6, 9));
+            replies.clear();
+            screen.feed(b"\x1b[?2;1;0S", |s| replies.push_str(&s));
+            assert_eq!(replies, "\x1b[?2;0;60;45S");
             let frame = b"\x1b[2;2H\x1bP9;1q\"1;1;12;12#1;2;100;40;0!12~-!12~\x1b\\";
             for part in frame.chunks(3) {
                 screen.feed(part, |_| {});
@@ -199,6 +204,7 @@ mod tests {
             let id = screen.term.grid()[Line(1)][Column(1)].graphics().unwrap()[0].graphic_id();
             let raster = &graphics.frames[&id];
             assert_eq!((raster.width, raster.height), (12, 12));
+            assert_eq!((raster.cell_width, raster.cell_height), (4, 6));
             assert_eq!(&raster.image.as_bytes(0).unwrap()[..4], &[0, 102, 255, 255]);
             screen.feed(b"\x1b[?1049h\x1b[2J", |_| {});
             graphics.update(&mut screen, cx);

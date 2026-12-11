@@ -104,22 +104,31 @@ impl Terminal {
             return;
         }
         let key = &ev.keystroke;
-        if key.modifiers.control && key.modifiers.shift && key.key == "f" {
-            self.open_find(window, cx);
-        } else if key.modifiers.control && key.modifiers.shift && key.key == "c" {
-            if let Some(text) = self.screen.term.selection_to_string() {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let control = key.modifiers == Modifiers::control();
+        let control_shift = key.modifiers.control && key.modifiers.shift;
+        match key.key.as_str() {
+            "=" | "+" if control => self.set_font_size(self.font_size + 1, cx),
+            "-" if control => self.set_font_size(self.font_size - 1, cx),
+            "0" if control => self.set_font_size(super::DEFAULT_FONT_SIZE, cx),
+            "f" if control_shift => self.open_find(window, cx),
+            "c" if control_shift => {
+                if let Some(text) = self.screen.term.selection_to_string() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
             }
-        } else if key.modifiers.control && key.modifiers.shift && key.key == "v" {
-            if let Some(item) = cx.read_from_clipboard() {
-                self.paste_clipboard(item, cx);
+            "v" if control_shift => {
+                if let Some(item) = cx.read_from_clipboard() {
+                    self.paste_clipboard(item, cx);
+                }
             }
-        } else if let Some(bytes) =
-            sequence(key, self.screen.term.mode().contains(TermMode::APP_CURSOR))
-        {
-            self.send(bytes, cx);
-        } else {
-            return;
+            _ => {
+                let Some(bytes) =
+                    sequence(key, self.screen.term.mode().contains(TermMode::APP_CURSOR))
+                else {
+                    return;
+                };
+                self.send(bytes, cx);
+            }
         }
         window.prevent_default();
         cx.stop_propagation();

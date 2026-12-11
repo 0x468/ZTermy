@@ -56,6 +56,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 粘贴截图到远端 | 在 Windows 复制截图，在 SSH 标签按 Ctrl+Shift+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。 |
 | 查找终端内容 | Ctrl+Shift+F 或标签栏的放大镜。输入文字后，Enter 向后查找，Shift+Enter 向前查找。Escape 返回终端，Ctrl+Shift+C 可复制当前匹配。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
+| 调整当前终端字号 | Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 恢复默认。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
 | SSH 断线后继续 | 在原标签点击“重新连接”。无口令私钥直接连接，使用密码或私钥口令时重新输入。取消或失败后仍可查看断线前的输出。 |
 | 下次使用同一 SSH 账号 | 连接成功后点击底部星标。在新建页按 Ctrl+F，按账号、主机或端口筛选。Enter 打开首个匹配，向下键进入结果。条目旁的设置按钮可修改或移除连接。 |
 | 定位远端文件 | 打开“远端文件”，点击地址栏或在面板内按 Ctrl+L。输入目录后按 Enter 打开，输入文件路径后按 Enter 定位，再按 Enter 选择下载位置。支持绝对路径、相对路径和 `~/`。 |
@@ -64,6 +65,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 同一主机、端口和账号重连后，再次打开“远端文件”会回到上次的目录。若上传中断且远端清理未得到确认，面板保留暂存路径，便于核对服务器上的文件。
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
+
+如果在远端 Shell 编辑命令时中文被截断，运行 `locale charmap` 查看字符集。Debian 上若显示 `ANSI_X3.4-1968`，在该 Shell 执行 `export LC_CTYPE=C.UTF-8` 可启用 UTF-8。
 
 ### 在远端 Codex 中显示宠物
 

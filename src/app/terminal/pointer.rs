@@ -80,13 +80,18 @@ enum WheelTarget {
     History,
     Mouse,
     Cursor,
+    Zoom,
 }
 
 impl WheelTarget {
-    fn for_mode(mode: TermMode, shift: bool) -> Self {
-        if !shift && mode.intersects(TermMode::MOUSE_MODE) {
+    fn for_mode(mode: TermMode, modifiers: Modifiers) -> Self {
+        if modifiers == Modifiers::control() {
+            Self::Zoom
+        } else if !modifiers.shift && mode.intersects(TermMode::MOUSE_MODE) {
             Self::Mouse
-        } else if !shift && mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+        } else if !modifiers.shift
+            && mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL)
+        {
             Self::Cursor
         } else {
             Self::History
@@ -241,11 +246,13 @@ impl Terminal {
     }
 
     pub(super) fn scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.ime.active() {
+        let mode = *self.screen.term.mode();
+        let target = WheelTarget::for_mode(mode, ev.modifiers);
+        if target == WheelTarget::Zoom {
+            cx.stop_propagation();
+        } else if self.ime.active() {
             return;
         }
-        let mode = *self.screen.term.mode();
-        let target = WheelTarget::for_mode(mode, ev.modifiers.shift);
         let pixels = ev.delta.pixel_delta(self.geometry.height);
         // GPUI's Windows backend delivers Shift+wheel on the horizontal axis.
         let delta = if ev.modifiers.shift && pixels.y == px(0.) {
@@ -264,6 +271,11 @@ impl Terminal {
         }
         let count = lines.unsigned_abs() as usize;
         let bytes = match target {
+            WheelTarget::Zoom => {
+                // Windows can send several scroll lines per wheel notch.
+                self.set_font_size(self.font_size + lines.signum(), cx);
+                return;
+            }
             WheelTarget::History => {
                 self.screen.term.scroll_display(Scroll::Delta(lines));
                 cx.notify();

@@ -86,6 +86,7 @@ pub struct Screen {
     parser: Processor,
     replies: Replies,
     size: GridSize,
+    graphic_cell_pixels: (u16, u16),
 }
 
 impl Screen {
@@ -100,20 +101,28 @@ impl Screen {
             parser: Processor::new(),
             replies,
             size: grid,
+            graphic_cell_pixels: grid.cell_pixels(),
         }
     }
 
+    /// Returns whether the text grid changed shape.
     pub fn resize(&mut self, grid: GridSize) -> bool {
-        if (self.size.cols, self.size.rows) == (grid.cols, grid.rows) {
-            return false;
+        let reflow = grid.cols != self.size.cols || grid.rows != self.size.rows;
+        if reflow {
+            // The Sixel decoder adopts cell metrics only when its grid reflows.
+            self.term.resize(grid);
+            self.graphic_cell_pixels = grid.cell_pixels();
         }
-        self.term.resize(grid);
         self.size = grid;
-        true
+        reflow
     }
 
     pub fn size(&self) -> GridSize {
         self.size
+    }
+
+    pub fn graphic_cell_pixels(&self) -> (u16, u16) {
+        self.graphic_cell_pixels
     }
 
     pub fn feed(&mut self, bytes: &[u8], reply: impl FnMut(String)) {

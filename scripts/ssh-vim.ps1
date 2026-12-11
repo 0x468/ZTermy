@@ -12,10 +12,22 @@
             @([int]($bounds.Left + $pad + ($Col - 0.5) * ($bounds.Width - 2 * $pad) / $cols),
               [int]($bounds.Top + $pad + ($Row - 0.5) * ($bounds.Height - 2 * $pad) / $rows))
         }
-        $a = Point-At 7 14
-        $b = Point-At 9 17
         Send-Line "vi -N -u NONE -i NONE -n -c 'set mouse=a ttymouse=sgr mousetime=1 nowrap' $file; printf 'VIM-%s\n' DONE"
         $null = Wait-Text '(?m)^ROW-001 abcdefghijklmnopqrstuvwxyz$'
+        $original = "${cols}x${rows}"
+        $bottom = 'ROW-{0:D3} ' -f ($rows - 1)
+        $null = Wait-Text "(?m)^$bottom"
+        [TerminalWindowInput]::ControlWheel($handle, [int]($bounds.Left + 24), [int]($bounds.Top + 24), 120)
+        $null = Wait-For { $page = Read-Terminal; $page -match '\AROW-001 ' -and !$page.Contains($bottom) } 'Vim redrawing fewer rows without scrolling'
+        Send-Line ':set columns? lines?'
+        $zoomed = Wait-Text 'columns=(\d+)\s+lines=(\d+)'
+        $cols = [int]$zoomed.Groups[1].Value
+        $rows = [int]$zoomed.Groups[2].Value
+        if ($cols -ge [int]$grid.Groups[2].Value -or $rows -ge [int]$grid.Groups[1].Value) { throw "Vim reported ${cols}x${rows} after enlarging $original" }
+        [TerminalWindowInput]::Enter($handle)
+        $null = Wait-Text '\AROW-001 '
+        $a = Point-At 7 14
+        $b = Point-At 9 17
         [TerminalWindowInput]::Pointer($handle, 0x0200, $a[0], $a[1], 0)
         [TerminalWindowInput]::Pointer($handle, 0x0201, $a[0], $a[1], 1)
         [TerminalWindowInput]::Pointer($handle, 0x0202, $a[0], $a[1], 0)
@@ -47,7 +59,11 @@
             $screen = Read-Terminal
             $screen -match '(?m)^SCROLL-\d+' -and $screen -notmatch '(?m)^SCROLL-100'
         } 'normal shell history after both programs exited'
-        Write-Output "PASS Vim click at 7:14, drag to 9:17, scroll to row $($vimTop.Groups[1]); less scroll to row $($lessTop.Groups[1]); shell history ($cols x $rows)"
+        [TerminalWindowInput]::Chord($handle, [int[]](17,48))
+        Send-Line 'printf "RESET-%s\n" "$(stty size)"'
+        $reset = Wait-Text '(?m)^RESET-(\d+) (\d+)\s*$'
+        if ("$($reset.Groups[2])x$($reset.Groups[1])" -ne $original) { throw 'Ctrl+0 did not restore the original SSH grid' }
+        Write-Output "PASS Vim Ctrl+wheel $original to ${cols}x${rows}, click 7:14, drag 9:17, scroll to $($vimTop.Groups[1]); less scroll to $($lessTop.Groups[1]); Ctrl+0 restored $original"
     } finally {
         Invoke-FixtureCommand "rm -- $file"
     }

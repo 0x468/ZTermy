@@ -21,6 +21,9 @@ public static class TerminalWindowInput {
     struct Position { public int x, y; }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll", SetLastError=true)] static extern bool ScreenToClient(IntPtr hwnd, ref Position point);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Position point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int process);
     [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyExW(uint key, uint mode, IntPtr layout);
@@ -91,6 +94,19 @@ public static class TerminalWindowInput {
         var p = new Position { x = screenX, y = screenY };
         if (message != 0x020A && !ScreenToClient(hwnd, ref p)) throw new Win32Exception();
         Post(hwnd, message, buttons, (p.x & 0xffff) | (p.y << 16));
+    }
+    public static void ControlWheel(IntPtr hwnd, int x, int y, int delta) {
+        if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Test window lost foreground focus.");
+        if (GetAncestor(WindowFromPoint(new Position { x = x, y = y }), 2) != hwnd)
+            throw new InvalidOperationException("Another window covers the wheel target.");
+        if (!SetCursorPos(x, y)) throw new Win32Exception();
+        var inputs = new Input[3];
+        inputs[0].type = inputs[2].type = 1;
+        inputs[0].payload.keyboard.key = inputs[2].payload.keyboard.key = 0x11;
+        inputs[1].payload.mouse.flags = 0x0800; // MOUSEEVENTF_WHEEL
+        inputs[1].payload.mouse.data = unchecked((uint)delta);
+        inputs[2].payload.keyboard.flags = 2; // KEYEVENTF_KEYUP
+        if (SendInput(3, inputs, Marshal.SizeOf(typeof(Input))) != 3) throw new Win32Exception();
     }
     public static void Resize(IntPtr hwnd, int width, int height) {
         if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0016))

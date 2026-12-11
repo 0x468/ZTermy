@@ -22,11 +22,14 @@ pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
 pub(super) use local::Shell;
 use transport::{Command, Output};
 
+const DEFAULT_FONT_SIZE: i32 = 15;
+
 pub(super) struct Terminal {
     screen: Screen,
     graphics: graphics::Graphics,
     input: mpsc::UnboundedSender<Command>,
     focus: FocusHandle,
+    pub(super) font_size: i32,
     geometry: paint::Geometry,
     ime: ime::Composition,
     pointer: pointer::Pointer,
@@ -119,6 +122,7 @@ impl Terminal {
             graphics: Default::default(),
             input,
             focus: cx.focus_handle(),
+            font_size: DEFAULT_FONT_SIZE,
             geometry: paint::Geometry::default(),
             ime: ime::Composition::default(),
             pointer: pointer::Pointer::default(),
@@ -132,6 +136,16 @@ impl Terminal {
 
     fn update_graphics(&mut self, cx: &mut App) {
         self.graphics.update(&mut self.screen, cx);
+    }
+
+    fn set_font_size(&mut self, size: i32, cx: &mut Context<Self>) {
+        let size = size.clamp(8, 48);
+        if self.font_size != size {
+            self.font_size = size;
+            if !self.ime.active() {
+                cx.notify();
+            }
+        }
     }
 
     fn schedule_sync_timeout(&mut self, cx: &mut Context<Self>) {

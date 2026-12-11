@@ -6,6 +6,6 @@ crates.io 的 `alacritty_terminal 0.26.0` 未将 Sixel 交给网格。采用 Apa
 
 解码器限制单帧为 4096 × 4096 像素。每标签保留最多 64 MiB 的已解码图像，超出时先淘汰最早的一幅。历史被清空或标签关闭时释放对应的 GPUI 纹理。普通文字会话沿用原来的绘制路径。
 
-行列数改变时，按当前 DPI 重算字符格的像素尺寸，并向 SSH PTY 通知新尺寸。仅 DPI 改变时，解析器沿用上一次的网格尺寸，已有图像随窗口缩放。跨屏时新图像的尺寸与清晰度仍需实机验证。
+字号或 DPI 改变时，SSH PTY 和终端尺寸查询都采用当前的物理像素。Sixel 解码器在行数或列数改变时更新字格，行列数相同时沿用上一次的解码字格。贴图记录解码时的字格，随当前文字一起缩放。跨屏时新图像的尺寸与清晰度仍需实机验证。
 
 初次 SSH 连接请求 `xterm-256color`。实现主动探测的程序可通过主设备属性和 XTSMGRAPHICS 查询图形能力与尺寸。按环境名称选择协议的程序可以使用专属 `ztermy-sixel` 描述，用户在目标账号安装一次，再对所需的保存连接启用。[XTerm 控制序列](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Functions-using-CSI-_-ordered-by-the-final-character_s_) · [Codex CLI 0.177.0](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/terminal_capabilities/images.rs#L183)

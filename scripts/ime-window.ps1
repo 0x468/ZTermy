@@ -60,15 +60,24 @@ try {
         $null = Wait-For { [TerminalWindowInput]::Layout($handle) -eq $chinese } 'Chinese layout on the test window'
     }
 
-    Start-Reading ZTERMY_IME_A 'IME-A>'
+    $promptA = 'IME-A========================>'
+    Start-Reading ZTERMY_IME_A $promptA
     $panel = Start-Pinyin
-    $null = Wait-Text '(?m)^IME-A>$'
+    $left = $panel.Current.BoundingRectangle.Left
+    $area = $document.Current.BoundingRectangle
+    foreach ($i in 1..3) {
+        [TerminalWindowInput]::ControlWheel($handle, [int]($area.Left + 24), [int]($area.Bottom - 24), 120)
+    }
+    $null = Wait-Text ('(?m)^' + $promptA + '$')
     [TerminalWindowInput]::PressKeys($handle, 27)
     $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled candidate closes'
-    $null = Wait-Text '(?m)^IME-A>$'
+    $null = Wait-Text ('(?m)^' + $promptA + '$')
     $panel = Start-Pinyin -EditSpelling
+    $zoomed = $panel.Current.BoundingRectangle.Left
+    if ($zoomed -le $left + 15) { throw "After composition ended the next candidate stayed at x=$zoomed (original x=$left)" }
     Commit-Candidate $panel 1 ZTERMY_IME_A
-    Write-Output 'PASS real Pinyin preedit, Escape, corrected spelling, numeric candidate and exact shell value'
+    [TerminalWindowInput]::Chord($handle, [int[]](17,48))
+    Write-Output "PASS Ctrl+wheel during real Pinyin: next composition at x=$zoomed (original $left), Escape, corrected spelling and exact committed value"
 
     Send-Line 'for /L %i in (1,1,80) do @echo IME-HISTORY-%i'
     $null = Wait-Text '(?m)^IME-HISTORY-80\s*$'
