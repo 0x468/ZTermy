@@ -47,8 +47,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。打包脚本从 NuGet 取固定的微软 ConPTY，离线时用 `-ConPtyPackage` 指向同一份 nupkg。升级验收需启用 Windows Sandbox。
 
 ```powershell
-./scripts/package.ps1 -PackageVersion 0.0.11
-./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.9-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.11-windows-x64.msi
+./scripts/package.ps1 -PackageVersion 0.0.12
+./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.11-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.12-windows-x64.msi -Appearance
 ```
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。

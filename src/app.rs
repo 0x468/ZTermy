@@ -12,7 +12,7 @@ use crate::NAME;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
-        ActiveTheme, IconName, Sizable,
+        ActiveTheme, IconName, Sizable, Theme,
         button::{Button, ButtonVariants},
         menu::DropdownMenu,
         tab::{Tab, TabBar},
@@ -262,6 +262,10 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
+fn sync_appearance(window: &mut Window, cx: &mut App) {
+    Theme::sync_system_appearance(Some(window), cx);
+}
+
 pub fn run() -> ExitCode {
     let runtime = match Builder::new_multi_thread()
         .worker_threads(2)
@@ -295,6 +299,8 @@ pub fn run() -> ExitCode {
                 ..Default::default()
             };
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
+                sync_appearance(window, cx);
+                window.observe_window_appearance(sync_appearance).detach();
                 window.set_window_title(NAME);
                 window.activate_window();
                 cx.new(|cx| Workspace::new(handle, saved::data_directory(), window, cx))

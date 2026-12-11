@@ -54,7 +54,7 @@ function Read-MsiConsoleVersion([string]$Path) {
     $null = $view.Close()
 }
 
-function Start-InstalledTerminal([switch]$RunShell, [string]$ConsoleVersion) {
+function Start-InstalledTerminal([switch]$RunShell, [string]$ConsoleVersion, [switch]$Appearance) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $start = [Diagnostics.ProcessStartInfo]::new($shortcut)
     $start.UseShellExecute = $true
@@ -79,6 +79,7 @@ function Start-InstalledTerminal([switch]$RunShell, [string]$ConsoleVersion) {
             $null = Wait-Text '>\s*$'
             Send-Line 'echo LOCAL-%PROCESSOR_ARCHITECTURE%'
             $null = Wait-Text '(?m)^LOCAL-AMD64\s*$'
+            if ($Appearance) { $report.appearance = Test-InstalledAppearance }
             if ($ConsoleVersion) {
                 $process.Refresh()
                 $dll = $process.Modules | Where-Object ModuleName -eq 'conpty.dll'
@@ -147,7 +148,13 @@ try {
     $report.candidate_exe = (Get-FileHash -LiteralPath $exe).Hash
     if ($installed.ProductState($old) -eq 5) { throw 'Upgrade left the old product registered' }
     Confirm-Installation $new $report.candidate_exe
-    $report.upgraded_window_ms = Start-InstalledTerminal -RunShell -ConsoleVersion (Read-MsiConsoleVersion $candidate)
+    $appearance = Test-Path -LiteralPath (Join-Path $inputs 'appearance.ps1')
+    if ($appearance) {
+        . (Join-Path $inputs 'terminal-find.ps1')
+        . (Join-Path $inputs 'appearance.ps1')
+        Set-GuestAppearance $false
+    }
+    $report.upgraded_window_ms = Start-InstalledTerminal -RunShell -Appearance:$appearance -ConsoleVersion (Read-MsiConsoleVersion $candidate)
     $report.product_version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
     $report.runtime_version = (Get-Item -LiteralPath (Join-Path $program 'vcruntime140.dll')).VersionInfo.FileVersion
     $report.notices_bytes = (Get-Item -LiteralPath (Join-Path $program 'THIRD-PARTY-NOTICES.txt')).Length
