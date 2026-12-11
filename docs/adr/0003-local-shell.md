@@ -8,4 +8,4 @@
 
 采用已发布的 `conpty-oxide 0.1.2`（MIT OR Apache-2.0），仅启用 Tokio 接口。它封装系统 ConPTY、异步管道、进程等待和 Job 生命周期，应用沿用共享运行时。上游在此版修正了注册进程观察失败时的清理，并纳入重复创建和输出积压时的回收测试。[版本记录](https://github.com/P4suta/conpty-oxide/blob/v0.1.2/CHANGELOG.md) · [异步会话接口](https://docs.rs/conpty-oxide/0.1.2/conpty_oxide/tokio/index.html) · [Windows 伪控制台](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
 
-本机输出延迟的同机对照促使安装版采用微软发行的独立 ConPTY。MSI 构建启用 `bundled-conpty`，由上游校验可执行文件旁的 DLL 与宿主配对并缓存结果。缺少可用配对时使用系统实现。普通 Cargo 构建直接选择系统 ConPTY。这样开发机离线构建无需额外下载，安装版的控制台版本能随 MSI 一起升级和回退。[后端选择](https://docs.rs/conpty-oxide/0.1.2/conpty_oxide/struct.ConPtyBackend.html#method.auto) · [同机实测](../PROGRESS.md)
+安装版、源码运行说明与桌面验收均启用 `bundled-conpty`。它们共用经 SHA-256 校验的微软发行包，由上游校验可执行文件旁的 DLL 与宿主配对并缓存结果。独立宿主在本机的长输出和窗口缩放实测中表现更稳定。离线开发与验收可提供固定的 nupkg。普通 Cargo 构建未启用该 feature 时使用系统实现，安装版缺少可用配对时也可回退到系统宿主。[后端选择](https://docs.rs/conpty-oxide/0.1.2/conpty_oxide/struct.ConPtyBackend.html#method.auto) · [同机实测](../PROGRESS.md)

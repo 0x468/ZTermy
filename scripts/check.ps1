@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([switch]$Native, [switch]$Ime)
+param([switch]$Native, [switch]$Ime, [string]$ConPtyPackage)
 
 $ErrorActionPreference = 'Stop'
 $target = 'x86_64-pc-windows-msvc'
@@ -16,10 +16,12 @@ try {
     Invoke-Cargo @('fmt', '--all', '--', '--check')
     Invoke-Cargo @('clippy', '--locked', '--all-targets', '--all-features', '--target', $target, '--', '-D', 'warnings')
     Invoke-Cargo @('test', '--locked', '--target', $target)
-    Invoke-Cargo @('build', '--locked', '--release', '--target', $target)
+    Invoke-Cargo @('build', '--locked', '--release', '--features', 'bundled-conpty', '--target', $target)
     if ($Native -or $Ime) {
         $metadata = Invoke-Cargo @('metadata', '--locked', '--format-version', '1', '--no-deps') | ConvertFrom-Json
         $exe = Join-Path $metadata.target_directory "$target/release/ztermy.exe"
+        $null = & (Join-Path $PSScriptRoot 'prepare-conpty.ps1') -Destination (Split-Path -LiteralPath $exe) -ConPtyPackage $ConPtyPackage
+        if ($ConPtyPackage) { & (Join-Path $PSScriptRoot 'installer/check-conpty-update.ps1') -ConPtyPackage $ConPtyPackage }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'native-smoke.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native window checks failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'local-window.ps1') -Executable $exe

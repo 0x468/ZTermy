@@ -153,15 +153,16 @@ try {
         $null = Wait-Text '(?m)^PAGER-CLOSED\s*$'
         Write-Output 'PASS mouse wheel in local less via PowerShell and ConPTY'
     }
-    Send-Line '$env:TERM'
-    $null = Wait-Text '(?m)^xterm-256color\s*$'
-    Send-Line "'SIZE-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
-    $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+)\s*$'
+    Send-Line '''SIZE-{0}x{1} TERM={2}'' -f [Console]::WindowWidth,[Console]::WindowHeight,$env:TERM'
+    $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+) TERM=xterm-256color\s*$'
     $rect = $window.Current.BoundingRectangle
     [TerminalWindowInput]::Resize($handle, [int]($rect.Width - 180), [int]($rect.Height - 110))
     $null = Wait-For { $window.Current.BoundingRectangle.Width -lt ($rect.Width - 100) } 'resized application window'
     Send-Line "'RESIZED-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     $resized = Wait-Text '(?m)^RESIZED-(\d+)x(\d+)\s*$'
+    if ((Read-Terminal) -notmatch ('(?m)^' + [regex]::Escape($initial.Value.Trim()) + '\r?$')) {
+        throw 'Resizing and typing overwrote the previous command output'
+    }
     if ([int]$resized.Groups[1].Value -ge [int]$initial.Groups[1].Value -or
         [int]$resized.Groups[2].Value -ge [int]$initial.Groups[2].Value) { throw 'Native PTY dimensions did not follow the window' }
 

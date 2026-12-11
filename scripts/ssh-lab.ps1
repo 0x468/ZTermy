@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([switch]$Native, [switch]$SilentLink, [switch]$Vim, [switch]$Saved)
+param([switch]$Native, [switch]$SilentLink, [switch]$Vim, [switch]$Saved, [string]$ConPtyPackage)
 $ErrorActionPreference = 'Stop'
 $lab = Join-Path $PSScriptRoot '../.local/ssh-lab'
 $fixture = Get-Content -LiteralPath (Join-Path $lab 'settings.json') -Raw | ConvertFrom-Json
@@ -30,10 +30,11 @@ try {
 }
 
 if ($Native -or $SilentLink -or $Vim -or $Saved) {
-    & cargo build --manifest-path (Join-Path $root 'Cargo.toml') --locked --target x86_64-pc-windows-msvc --release
+    & cargo build --manifest-path (Join-Path $root 'Cargo.toml') --locked --features bundled-conpty --target x86_64-pc-windows-msvc --release
     if ($LASTEXITCODE -ne 0) { throw 'Building native SSH client failed' }
     $metadata = & cargo metadata --manifest-path (Join-Path $root 'Cargo.toml') --no-deps --locked --format-version 1 | ConvertFrom-Json
     $release = Join-Path $metadata.target_directory 'x86_64-pc-windows-msvc/release/ztermy.exe'
+    $null = & (Join-Path $PSScriptRoot 'prepare-conpty.ps1') -Destination (Split-Path -LiteralPath $release) -ConPtyPackage $ConPtyPackage
     $shellArgs = @('-NoLogo', '-NoProfile', '-NonInteractive', '-MTA', '-ExecutionPolicy', 'Bypass')
     if ($Native -or $SilentLink -or $Vim) {
         $windowArgs = @('-File', (Join-Path $PSScriptRoot 'ssh-window.ps1'), '-Executable', $release, '-Lab', $lab)

@@ -1,6 +1,7 @@
 fn main() {
     const RESOURCE: &str = "packaging/windows/ztermy.rc";
     println!("cargo::rerun-if-changed={RESOURCE}");
+    println!("cargo::rustc-link-arg-bin=ztermy=/Brepro");
     let version = [
         concat!(
             "ZTERMY_VERSION_NUM=",

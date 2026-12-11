@@ -45,22 +45,7 @@ try {
     Copy-Item -LiteralPath $runtime.FullName -Destination $stage
     Copy-Item -LiteralPath $executable -Destination (Join-Path $stage 'ztermy.exe')
     Copy-Item -LiteralPath (Join-Path $resources 'ztermy.wxs') -Destination $stage
-    $conptyVersion = '1.25.261109001'
-    $packageId = 'microsoft.windows.console.conpty'
-    if (!$ConPtyPackage) {
-        $ConPtyPackage = Join-Path $stage 'conpty.nupkg'
-        Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/$packageId/$conptyVersion/$packageId.$conptyVersion.nupkg" -OutFile $ConPtyPackage
-    }
-    if ((Get-FileHash -LiteralPath $ConPtyPackage).Hash -ne '3D77F535DF848E44225C2A8912AC844FECB23F3057732B639F3034B587496F09') {
-        throw "Unexpected SHA-256 for Microsoft.Windows.Console.ConPTY $conptyVersion."
-    }
-    $zip = [IO.Compression.ZipFile]::OpenRead($ConPtyPackage)
-    try {
-        foreach ($entry in 'runtimes/win-x64/native/conpty.dll', 'build/native/runtimes/x64/OpenConsole.exe') {
-            $destination = Join-Path $stage ([IO.Path]::GetFileName($entry))
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry($entry), $destination)
-        }
-    } finally { $zip.Dispose() }
+    $conptyVersion = & (Join-Path $PSScriptRoot 'prepare-conpty.ps1') -Destination $stage -ConPtyPackage $ConPtyPackage
     $sysroot = & rustc --print sysroot
     Copy-Item -LiteralPath (Join-Path $sysroot 'share/doc/rust/COPYRIGHT-library.html') -Destination (Join-Path $stage 'RUST-STDLIB-NOTICES.html')
 

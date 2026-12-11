@@ -13,3 +13,5 @@ Windows Installer 按三个数值字段比较版本。每个对外交付的包�
 | Microsoft.Windows.Console.ConPTY 1.25.261109001 | 锁定 NuGet 包的 SHA-256，取其中匹配的 x64 `conpty.dll` 和 `OpenConsole.exe` 作为一个安装组件。两份文件均已核对微软 Authenticode 签名。第三方告知收录对应上游版本的 MIT 许可证和 NOTICE。[微软包](https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261109001) · [源版本及告知](https://github.com/microsoft/terminal/tree/f88b209f1e57e1d8ca35977260c3cddacccaeb31) |
 
 每次发布候选用前一份归档 MSI 在干净 Windows 桌面演练，检查开始菜单启动、升级前后的程序哈希、损坏载荷触发的回退与卸载。常用连接和主机指纹分别比对文件哈希。测试包的编号仅用作版本排序。
+
+应用 EXE 使用 MSVC 的确定性链接。复现验证固定输入与工具，重新链接、打包并比较解出文件的 SHA-256。安装事务仍以实际归档的 MSI 为准。[PE 调试目录](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-debug-section) · [Cargo 二进制目标链接参数](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rustc-link-arg-bin)

@@ -13,10 +13,11 @@ Windows 11 x64 原生终端。可在独立标签页中使用本机 PowerShell、
 从包含 `Cargo.toml` 的项目根目录运行。
 
 ```powershell
-cargo run --locked --release --target x86_64-pc-windows-msvc
+./scripts/prepare-conpty.ps1
+cargo run --locked --release --features bundled-conpty --target x86_64-pc-windows-msvc
 ```
 
-默认生成的程序位于 `target/x86_64-pc-windows-msvc/release/ztermy.exe`。双击可打开原生窗口。读取版本时可在 PowerShell 中使用输出管道。
+第一条命令准备与 MSI 相同的微软控制台宿主。离线时可传入 `-ConPtyPackage <nupkg 路径>`。默认生成的程序位于 `target/x86_64-pc-windows-msvc/release/ztermy.exe`，双击可打开原生窗口。读取版本时可在 PowerShell 中使用输出管道。
 
 ```powershell
 ./target/x86_64-pc-windows-msvc/release/ztermy.exe --version | Out-String
@@ -42,8 +43,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。打包脚本从 NuGet 取固定的微软 ConPTY，离线时用 `-ConPtyPackage` 指向同一份 nupkg。升级验收需启用 Windows Sandbox。
 
 ```powershell
-./scripts/package.ps1 -PackageVersion 0.0.6
-./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.4-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.6-windows-x64.msi
+./scripts/package.ps1 -PackageVersion 0.0.9
+./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.6-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.9-windows-x64.msi
 ```
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。

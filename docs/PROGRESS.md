@@ -6,9 +6,21 @@
 
 0.0.6 和 0.0.8 的窗口都能执行远端命令，GPUI 的辅助功能树也选中了终端，但 Windows 最初只报告窗口获得焦点。在同一进程最小化并还原一次，Windows 随即报告终端文档获得焦点。仅给已显示的窗口调用激活无效。让窗口先完成初始化，再由 GPUI 显示并激活，首次启动即可读到主机编辑框，SSH 登录、收起文件面板和鼠标点击后都能读到终端文档。
 
-0.0.9 的源码验收程序与 MSI 中程序的 SHA-256 相同。Windows 上运行 `scripts/check.ps1 -Native -Ime`，通过首次焦点、标签页恢复和微软拼音选词。调整窗口后，候选框从屏幕 y=1017 移到 y=885。距右边缘两个字符时，空格提交的值与候选一致。运行 `scripts/ssh-lab.ps1 -Native -Saved -Vim -SilentLink`，两个账号均完成登录和文件往返。远端 Vim 将点击定位到第 7 行第 14 列，拖选到第 9 行第 17 列。健康连接空闲 65 秒后仍可用，模拟静默丢包后 59.9 秒显示断线。重连恢复终端与远端目录，中断上传显示实际留下的部分文件。
+0.0.9 的源码验收程序与 MSI 中程序的 SHA-256 相同。Windows 上运行 `scripts/check.ps1 -Native -Ime`，通过首次焦点、标签页恢复和微软拼音选词。调整窗口后，候选框从屏幕 y=1017 移到 y=885。距右边缘两个字符时，空格提交的值与候选一致。
+
+`scripts/ssh-lab.ps1 -Native -Saved -Vim -SilentLink` 验证了常用私钥账号一次激活即可进入 Shell，两个账号均可沿用当前 SSH 登录完成文件往返。SecureCRT 的官方操作文档将同一 SSH 会话打开 SFTP 并免去二次认证列为日常传输路径。ztermy 的远端 Vim 实测将点击定位到第 7 行第 14 列，拖选到第 9 行第 17 列。健康连接空闲 65 秒后仍可用，模拟静默丢包后 59.9 秒显示断线。重连恢复终端与远端目录，中断上传显示实际留下的部分文件。[SecureCRT 的会话内 SFTP](https://www.vandyke.com/products/securecrt/ssh_file_transfer.html)
 
 用 `scripts/native-smoke.ps1 -CompareSaved` 交替启动五对窗口。从启动到表单可操作，空列表的中位数为 487 ms（444–645 ms），一千个账号为 504 ms（476–687 ms）。第一个已存账号可操作的中位数为 505 ms。大列表每次只向 Windows 暴露九个可见账号按钮。
+
+## 2026-12-11 · M3 相同输入重新链接 Windows 程序
+
+独立重建同一版本，比较六个交付文件。0.0.8 两次打包的五个依赖及告知文件完全相同，同一份应用代码重新链接的 EXE 有 24 字节差异，分布在 PE 时间戳、调试目录时间戳与 CodeView 标识。代码、数据、资源及重定位节一致。验收以同机、相同工具和输入重新链接后全部文件的 SHA-256 为准。
+
+应用的 MSVC 链接使用 `/Brepro`。两次制作 0.0.9，第二次改变源码文件的修改时间并核对其内容哈希，Cargo 实际重新编译、链接。逐个解出两份 MSI，六个文件的 SHA-256 全部一致。程序为 `CA23E4CE6CB6EB809C57A965FF74F3F3B790A6A94217A8D499FE68BCC6A489D3`。本地验收归档为 14,419,456 字节，SHA-256 为 `C7E5A271D05AE27E6255BFC813CB5E76F8826AF08596EB482F9E7753D5A00925`，未签名。[Windows PE 确定性调试标识](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-debug-section) · [安装决策](adr/0004-windows-installer.md)
+
+`scripts/check.ps1` 通过源码大小、格式、Clippy、17 项自动回归和 Release 构建。另以配置的虚拟机运行真实 SSH 集成测试。锁文件含 953 个包，本轮 cargo-audit 检查 1,640 条 RustSec 公告，匹配已知漏洞 0 项，停止维护提示 5 项。[本轮公告库](https://github.com/RustSec/advisory-db/tree/b6bd079d7ce4e1ea314929f0f34728f9a4bef488)
+
+从 0.0.6 升至 0.0.9，在断网 Windows Sandbox 26100.9974 运行 `scripts/test-package.ps1`。旧版安装、损坏包回退、正常升级、拒绝覆盖降级、卸载、从归档重装及再次卸载均符合预期。升级后从开始菜单打开 CMD，加载了随包宿主。逐次核对的常用连接和主机指纹哈希一致。正常升级的 MSI 日志跨度为 121.93 秒，其中 120.31 秒位于 Windows 的软件限制策略校验。签名版与联网工作机的安装耗时仍待实测。[Windows Installer 软件限制策略](https://learn.microsoft.com/en-us/windows/win32/msi/windows-installer-and-software-restriction-policy)
 
 ## 2026-12-11 · M4 连续输出的窗口 CPU 开销
 
@@ -39,6 +51,14 @@ Windows 11 x64 26300.9974、Rust 1.100.1。在 0.0.6 源码的临时计时构建
 在仅保留程序和 VC 运行库的目录中，0.0.6、0.0.8 均回退到系统 `conhost 10.0.26100.8875`。两轮对照、每版 24 次长输出，单次窗口 CPU 从 409.50 降至 227.21 ms，画面 P95 上界从 582.76 降至 571.94 ms。短输出每版 80 次，上界从 38.98 升至 49.21 ms。
 
 从 0.0.9 MSI 解出的程序运行 `scripts/local-window.ps1 -Measure -ResourceCycles 10`，使用 Git for Windows 的 `less`。CMD 以 29 退出后，逐屏回读的 2,048 行全部连续。连续开关十个本机标签后，窗口私有内存从 77.53 变为 77.77 MiB，句柄从 631 变为 630。另一标签从第 589 行写到第 52,288 行时，前台 PowerShell 的字符回显与命令提交 P95 为 18.34 和 19.09 ms，单标签分别为 18.02 和 18.00 ms。每种动作各取 40 个 UI Automation 样本。
+
+## 2026-12-11 · M2 调整窗口后的命令输出
+
+从 111×26 缩到 89×21，让此前的一条 PowerShell 命令重新换行，在窗口改变尺寸后立即输入下一条命令。尺寸值、原命令输出和提示符都应显示在各自的行上。分别验证安装包和系统 ConPTY。
+
+系统宿主在重绘中已把提示符放在第 4 行，紧接着的输入回显却要求跳到第 3 行，覆盖了上一条命令的结果。0.0.6 的四个窗口均复现，0.0.8 的六个窗口复现五次。仅在测试 Shell 移除 PSReadLine 后，五次均正常。相同操作在 0.0.8 的随包宿主连续五次正常。源码运行和桌面验收采用同一份已固定的微软宿主，保留离线系统后端用于对照。[本机 Shell 约定](adr/0003-local-shell.md)
+
+源码准备、桌面验收和 MSI 打包复用 `scripts/prepare-conpty.ps1`。用不可替换的打开文件模拟仍在运行的旧宿主，更新失败后核对旧 DLL 和宿主的原始内容。释放文件后重试可装入匹配的发行文件，再次准备复用这对文件。传入 `-ConPtyPackage` 的桌面质量检查包含这项回归。
 
 ## 2026-12-11 · M2 本机分页器识别终端
 
