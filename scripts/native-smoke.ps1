@@ -85,6 +85,11 @@ try {
                 $metrics | ConvertTo-Json -Compress
             }
             if ($mode -eq 'workspace') {
+                $null = Wait-For {
+                    $focus = $element::FocusedElement
+                    $focus -and $focus.Current.ProcessId -eq $process.Id -and $focus.Current.Name -eq '主机' -and
+                        $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+                } 'host input focused on first launch'
                 Invoke-Button '连接'
                 $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '请输入主机地址')) } 'validation message'
                 Invoke-Button '新建标签页'

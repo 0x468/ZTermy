@@ -239,12 +239,14 @@ pub fn run() -> ExitCode {
             })
             .detach();
             let options = WindowOptions {
+                show: false,
                 window_bounds: Some(WindowBounds::centered(None, size(px(940.), px(640.)), cx)),
                 window_min_size: Some(size(px(455.), px(420.))),
                 ..Default::default()
             };
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title(NAME);
+                window.activate_window();
                 cx.new(|cx| Workspace::new(handle, saved::data_directory(), window, cx))
             });
             cx.spawn(async move |cx| {
