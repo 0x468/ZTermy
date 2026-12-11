@@ -10,6 +10,8 @@ use alacritty_terminal::{
     vte::ansi::Processor,
 };
 
+pub const TERM_TYPE: &str = "xterm-256color";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GridSize {
     pub cols: u16,

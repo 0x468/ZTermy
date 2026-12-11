@@ -44,6 +44,7 @@ impl Shell {
             Self::Cmd => system.join("cmd.exe"),
         };
         let mut command = PtyCommand::new(executable);
+        command.env("TERM", ztermy::terminal::TERM_TYPE);
         command.current_dir(env::home_dir().context("找不到 Windows 用户目录")?);
         if env::var_os("ZTERMY_TEST_ISOLATED_SHELLS").as_deref() == Some("1".as_ref()) {
             match self {

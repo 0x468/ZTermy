@@ -105,6 +105,7 @@ $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $start.EnvironmentVariables['PROMPT'] = '$P$G'
+$start.EnvironmentVariables['TERM'] = 'dumb'
 $process = [Diagnostics.Process]::Start($start)
 $children = @()
 try {
@@ -128,6 +129,8 @@ try {
         $null = Wait-Text '(?m)^PAGER-CLOSED\s*$'
         Write-Output 'PASS mouse wheel in local less via PowerShell and ConPTY'
     }
+    Send-Line '$env:TERM'
+    $null = Wait-Text '(?m)^xterm-256color\s*$'
     Send-Line "'SIZE-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+)\s*$'
     $rect = $window.Current.BoundingRectangle

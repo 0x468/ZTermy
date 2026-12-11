@@ -126,7 +126,7 @@ impl Connection {
         channel
             .request_pty(
                 true,
-                "xterm-256color",
+                crate::terminal::TERM_TYPE,
                 columns.into(),
                 rows.into(),
                 0,

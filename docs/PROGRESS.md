@@ -1,5 +1,11 @@
 # 阶段记录
 
+## 2026-12-11 · M2 本机分页器识别终端
+
+从已设置 `TERM=dumb` 的父进程打开新的本机终端，Git for Windows 的 `less` 应能直接分页、接受鼠标滚轮并返回 Shell。子进程应能读出当前终端的类型。
+
+0.0.6 与 0.0.7 均继承了父进程的 `dumb`，Git 分页器要求再次按回车。只改变启动环境，移除该变量或设为 `xterm-256color`，同一分页器直接显示前 25 行。0.0.8 从 `dumb` 启动，PowerShell 实际读到 `xterm-256color`，Git 分页器可滚动并按 Q 返回。复现使用 Windows PowerShell 5.1 `-MTA` 启动 `scripts/local-window.ps1 -Executable <MSI 解出的程序> -Pager "C:\Program Files\Git\usr\bin\less.exe"`。[本机 Shell 约定](adr/0003-local-shell.md)
+
 ## 2026-12-11 · M2 再次打开常用 SSH 连接
 
 从成功的 SSH 会话保存账号，下次启动或新建标签时直接选择。同一台机器上的账号分别保存，离线可编辑或移除。验收覆盖跨进程登录、键盘焦点、主机身份、凭据保密与并发写入。
