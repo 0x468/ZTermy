@@ -24,7 +24,7 @@
 | --- | --- |
 | russh 0.66.1 | 在 Tokio 运行时进行握手、主机校验、认证和通道复用。保留上游默认密码套件。Windows x64 缺少 NASM 时，AWS-LC 使用随 crate 分发的预编译汇编对象。[russh 上游](https://github.com/warp-tech/russh) · [AWS-LC Rust](https://github.com/aws/aws-lc-rs) |
 | russh-sftp 4.0.0 | 使用 SFTP v3，启用 `raw-string` 以支持非 UTF-8 远端文件名。上传与下载都以固定大小的缓冲区复制。[上游](https://github.com/AspectUnk/russh-sftp) |
-| alacritty_terminal 0.26.0 | VT 解析、滚动历史、选区和应用模式来自同一网格。GPUI 在单个绘制面按样式连续绘制文字。远端 OSC 52 剪贴板访问关闭。[终端接口](https://docs.rs/alacritty_terminal/0.26.0/alacritty_terminal/) |
+| alacritty_terminal | VT 解析、滚动历史、选区和图像共用一个网格。GPUI 在单个绘制面按样式连续绘制文字。远端 OSC 52 剪贴板访问关闭。[网格与 Sixel 版本选择](0007-terminal-sixel.md) |
 | regex 1.13.2（MIT OR Apache-2.0） | 使用锁文件已有版本，开启标准库、性能优化和 Unicode 大小写折叠。查找词按字面处理。按逻辑行读取可见字符和组合符，忽略宽字符占位格，匹配位置映射回同一终端网格。[发行记录](https://github.com/rust-lang/regex/releases/tag/1.13.2) · [crate features](https://docs.rs/regex/1.13.2/regex/#crate-features) |
 | Tokio 1.54.1 | 整个应用共享异步 I/O 运行时。网络收发与窗口输入、绘制分离。两端之间限制待处理输出量以形成背压。[上游](https://github.com/tokio-rs/tokio) |
 

@@ -17,6 +17,8 @@ pub const TERM_TYPE: &str = "xterm-256color";
 pub struct GridSize {
     pub cols: u16,
     pub rows: u16,
+    cell_width: u16,
+    cell_height: u16,
 }
 
 impl GridSize {
@@ -24,7 +26,26 @@ impl GridSize {
         Self {
             cols: cols.max(2),
             rows: rows.max(1),
+            cell_width: 9,
+            cell_height: 21,
         }
+    }
+
+    pub fn with_cell_pixels(mut self, width: u16, height: u16) -> Self {
+        self.cell_width = width.max(1);
+        self.cell_height = height.max(1);
+        self
+    }
+
+    pub fn raster_size(self) -> (u32, u32) {
+        (
+            u32::from(self.cols) * u32::from(self.cell_width),
+            u32::from(self.rows) * u32::from(self.cell_height),
+        )
+    }
+
+    pub fn cell_pixels(self) -> (u16, u16) {
+        (self.cell_width, self.cell_height)
     }
 }
 
@@ -37,6 +58,12 @@ impl Dimensions for GridSize {
     }
     fn total_lines(&self) -> usize {
         self.screen_lines()
+    }
+    fn cell_width(&self) -> f32 {
+        self.cell_width.into()
+    }
+    fn cell_height(&self) -> f32 {
+        self.cell_height.into()
     }
 }
 
@@ -58,7 +85,7 @@ pub struct Screen {
     pub term: Term<Replies>,
     parser: Processor,
     replies: Replies,
-    size: WindowSize,
+    size: GridSize,
 }
 
 impl Screen {
@@ -72,27 +99,21 @@ impl Screen {
             term: Term::new(config, &grid, replies.clone()),
             parser: Processor::new(),
             replies,
-            size: WindowSize {
-                num_cols: grid.cols,
-                num_lines: grid.rows,
-                cell_width: 0,
-                cell_height: 0,
-            },
+            size: grid,
         }
     }
 
-    pub fn resize(&mut self, grid: GridSize, cell_width: u16, cell_height: u16) -> bool {
-        let changed = (self.size.num_cols, self.size.num_lines) != (grid.cols, grid.rows);
-        self.size = WindowSize {
-            num_cols: grid.cols,
-            num_lines: grid.rows,
-            cell_width,
-            cell_height,
-        };
-        if changed {
-            self.term.resize(grid);
+    pub fn resize(&mut self, grid: GridSize) -> bool {
+        if (self.size.cols, self.size.rows) == (grid.cols, grid.rows) {
+            return false;
         }
-        changed
+        self.term.resize(grid);
+        self.size = grid;
+        true
+    }
+
+    pub fn size(&self) -> GridSize {
+        self.size
     }
 
     pub fn feed(&mut self, bytes: &[u8], reply: impl FnMut(String)) {
@@ -113,7 +134,12 @@ impl Screen {
         for event in self.replies.0.borrow_mut().drain(..) {
             match event {
                 Event::PtyWrite(text) => reply(text),
-                Event::TextAreaSizeRequest(format) => reply(format(self.size)),
+                Event::TextAreaSizeRequest(format) => reply(format(WindowSize {
+                    num_cols: self.size.cols,
+                    num_lines: self.size.rows,
+                    cell_width: self.size.cell_width,
+                    cell_height: self.size.cell_height,
+                })),
                 Event::ColorRequest(index, format) => {
                     let rgb =
                         self.term.colors()[index].unwrap_or_else(|| palette::default_rgb(index));

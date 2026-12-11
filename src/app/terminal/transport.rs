@@ -44,8 +44,9 @@ pub(super) fn start(channel: Channel<client::Msg>, runtime: &Handle) -> Channels
                 let result = match command {
                     Command::Input(bytes) => write.data_bytes(bytes).await,
                     Command::Resize(size) => {
+                        let (width, height) = size.raster_size();
                         write
-                            .window_change(size.cols.into(), size.rows.into(), 0, 0)
+                            .window_change(size.cols.into(), size.rows.into(), width, height)
                             .await
                     }
                 };

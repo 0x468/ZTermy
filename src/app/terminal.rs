@@ -1,4 +1,5 @@
 mod find;
+mod graphics;
 mod image_paste;
 mod ime;
 mod input;
@@ -23,6 +24,7 @@ use transport::{Command, Output};
 
 pub(super) struct Terminal {
     screen: Screen,
+    graphics: graphics::Graphics,
     input: mpsc::UnboundedSender<Command>,
     focus: FocusHandle,
     geometry: paint::Geometry,
@@ -97,6 +99,7 @@ impl Terminal {
                         }
                         next = output.try_recv().ok();
                     }
+                    terminal.update_graphics(cx);
                     terminal.schedule_sync_timeout(cx);
                     terminal.find_output_changed();
                     cx.notify();
@@ -109,8 +112,11 @@ impl Terminal {
                 }
             }
         });
+        cx.on_release(|terminal, cx| terminal.graphics.release(cx))
+            .detach();
         Self {
             screen: Screen::new(initial),
+            graphics: Default::default(),
             input,
             focus: cx.focus_handle(),
             geometry: paint::Geometry::default(),
@@ -122,6 +128,10 @@ impl Terminal {
             sync_timer: None,
             _events: events,
         }
+    }
+
+    fn update_graphics(&mut self, cx: &mut App) {
+        self.graphics.update(&mut self.screen, cx);
     }
 
     fn schedule_sync_timeout(&mut self, cx: &mut Context<Self>) {
@@ -138,6 +148,7 @@ impl Terminal {
                 let _ = view.update(cx, |terminal, cx| {
                     terminal.sync_timer = None;
                     terminal.finish_sync();
+                    terminal.update_graphics(cx);
                     terminal.find_output_changed();
                     cx.notify();
                 });

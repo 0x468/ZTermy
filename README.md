@@ -63,6 +63,16 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
 
+### 在远端 Codex 中显示宠物
+
+SSH 会话能直接绘制 Sixel 图片。Codex CLI 0.177.0 根据 `TERM` 选择图片协议。首次配置 Linux 账号时，在 Windows 的项目根目录运行以下命令，将终端描述装入该账号的 `~/.terminfo`。[Codex 协议选择](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/terminal_capabilities/images.rs#L183)
+
+```powershell
+Get-Content -Raw .\resources\ztermy-sixel.terminfo | ssh user@host 'tic -x -o ~/.terminfo -'
+```
+
+在已保存连接的编辑页勾选“使用 ztermy-sixel 终端描述”，保存并重新连接。启动 `codex`，输入 `/pets` 即可选择和预览宠物。
+
 ## 项目记录
 
 - [工程与产品约束](AGENTS.md)

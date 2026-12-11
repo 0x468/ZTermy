@@ -1,0 +1,3 @@
+ztermy-sixel|ztermy with Sixel graphics,
+	sixel,
+	use=xterm-256color,

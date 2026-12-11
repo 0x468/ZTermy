@@ -71,6 +71,8 @@ try {
         Send-Line "printf 'FIND-%s\n' RETURNED"
         $null = Wait-Text '(?m)^FIND-RETURNED\s*$'
         Write-Output 'PASS search in SSH scrollback and interactive shell after Escape'
+        . (Join-Path $PSScriptRoot 'ssh-graphics.ps1')
+        Test-SixelWindow
         if ($Vim) {
             . (Join-Path $PSScriptRoot 'ssh-vim.ps1')
             Test-VimPointer $directory

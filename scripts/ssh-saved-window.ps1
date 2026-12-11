@@ -117,6 +117,11 @@ try {
     $pinHash = (Get-FileHash -LiteralPath $pins[0].FullName).Hash
     Open-TestWindow
     $null = Wait-For { Find-Button $keyTitle } 'saved key account after restart'
+    Open-Editor $passwordTitle
+    $terminalProfileBox = Find-Control '使用 ztermy-sixel 终端描述' ([System.Windows.Automation.ControlType]::CheckBox)
+    $terminalProfileBox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Invoke-Button '保存更改'
+    $null = Wait-For { Find-Button $passwordTitle } 'graphics profile saved'
     [TerminalWindowInput]::Chord($handle, [int[]](17,70))
     $null = Wait-For { $element::FocusedElement.Current.Name -eq '筛选已保存的连接' } 'saved search focused'
     [TerminalWindowInput]::Text($handle, $keyTitle)
@@ -150,6 +155,8 @@ try {
     Enter-Secret ($credential.GetNetworkCredential().Password)
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
+    Send-Line 'printf "SAVED-TERM-%s\n" "$TERM"'
+    $null = Wait-Text '(?m)^SAVED-TERM-ztermy-sixel\s*$'
     Write-Output 'PASS two saved accounts after restart, filtered Enter authenticates with the key, fresh password in narrow window'
 
     Invoke-Button '新建标签页'

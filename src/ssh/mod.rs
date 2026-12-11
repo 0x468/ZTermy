@@ -122,16 +122,21 @@ impl Connection {
         Ok(Self(handle))
     }
 
-    pub async fn shell(&self, columns: u16, rows: u16) -> Result<Channel<client::Msg>> {
+    pub async fn shell(
+        &self,
+        grid: crate::terminal::GridSize,
+        term_type: &str,
+    ) -> Result<Channel<client::Msg>> {
+        let (width, height) = grid.raster_size();
         let mut channel = self.0.channel_open_session().await?;
         channel
             .request_pty(
                 true,
-                crate::terminal::TERM_TYPE,
-                columns.into(),
-                rows.into(),
-                0,
-                0,
+                term_type,
+                grid.cols.into(),
+                grid.rows.into(),
+                width,
+                height,
                 &[],
             )
             .await?;

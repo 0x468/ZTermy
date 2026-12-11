@@ -25,6 +25,7 @@ pub(super) struct Form {
     pub secret: Entity<InputState>,
     pub key: Entity<InputState>,
     pub key_auth: bool,
+    sixel_terminfo: bool,
 }
 
 impl Form {
@@ -47,6 +48,7 @@ impl Form {
                 InputState::new(window, cx).default_value(key.to_string_lossy().into_owned())
             }),
             key_auth: false,
+            sixel_terminfo: false,
         }
     }
 
@@ -71,7 +73,11 @@ impl Form {
         } else {
             Authentication::Password
         };
-        Ok(Login { endpoint, auth })
+        Ok(Login {
+            endpoint,
+            auth,
+            sixel_terminfo: self.sixel_terminfo,
+        })
     }
 
     pub fn load(&mut self, login: &Login, window: &mut Window, cx: &mut App) {
@@ -84,6 +90,7 @@ impl Form {
             field.update(cx, |field, cx| field.set_value(value, window, cx));
         }
         self.key_auth = login.key_path().is_some();
+        self.sixel_terminfo = login.sixel_terminfo;
         if let Some(path) = login.key_path() {
             self.key.update(cx, |field, cx| {
                 field.set_value(path.to_string_lossy().into_owned(), window, cx)
@@ -187,9 +194,18 @@ impl Pane {
                     ),
             ));
         }
-        if let SavedView::Edit(edit) = &self.saved_view {
-            if form.key_auth {
-                body = body.child(
+        if !editing {
+            body = body.child(field(
+                secret_label,
+                input(&form.secret, secret_label).content_type(InputContentType::Password),
+            ));
+        }
+        if editing || self.editing_connection() {
+            let mut options = div().flex().flex_wrap().gap_x_4().gap_y_2();
+            if let SavedView::Edit(edit) = &self.saved_view
+                && form.key_auth
+            {
+                options = options.child(
                     Checkbox::new("prompt-for-passphrase")
                         .label("连接时询问私钥口令")
                         .checked(edit.ask_passphrase)
@@ -202,11 +218,18 @@ impl Pane {
                         })),
                 );
             }
-        } else {
-            body = body.child(field(
-                secret_label,
-                input(&form.secret, secret_label).content_type(InputContentType::Password),
-            ));
+            body = body.child(
+                options.child(
+                    Checkbox::new("sixel-terminfo")
+                        .label("使用 ztermy-sixel 终端描述")
+                        .checked(form.sixel_terminfo)
+                        .disabled(busy)
+                        .on_click(cx.listener(|pane, checked: &bool, _, cx| {
+                            pane.form.sixel_terminfo = *checked;
+                            cx.notify();
+                        })),
+                ),
+            );
         }
         if let Some(error) = &self.error {
             body = body.child(Label::new(error.clone()).text_color(cx.theme().danger));

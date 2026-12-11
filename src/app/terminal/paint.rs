@@ -28,7 +28,7 @@ impl Default for Geometry {
 }
 
 impl Geometry {
-    fn position(&self, column: usize, row: i32) -> Point<Pixels> {
+    pub(super) fn position(&self, column: usize, row: i32) -> Point<Pixels> {
         self.area.origin + point(self.width * column as f32, self.height * row as f32)
     }
 }
@@ -151,6 +151,10 @@ impl Terminal {
         let grid = GridSize::new(
             (area.size.width / cell_width) as u16,
             (area.size.height / cell_height) as u16,
+        )
+        .with_cell_pixels(
+            (f32::from(cell_width) * window.scale_factor()).round() as u16,
+            (f32::from(cell_height) * window.scale_factor()).round() as u16,
         );
         self.geometry = Geometry {
             area,
@@ -158,11 +162,7 @@ impl Terminal {
             height: cell_height,
             font_size,
         };
-        if self.screen.resize(
-            grid,
-            f32::from(cell_width).round() as u16,
-            f32::from(cell_height) as u16,
-        ) {
+        if self.screen.resize(grid) {
             let _ = self.input.send(Command::Resize(grid));
             self.find_grid_changed(cx);
         }
@@ -300,6 +300,7 @@ impl Terminal {
         if let Some(last) = span {
             last.paint(self.geometry, background, window, cx);
         }
+        self.graphics.paint(&self.screen, self.geometry, window);
         if let Some(mut rect) = caret {
             match shape {
                 CursorShape::Beam => {

@@ -167,10 +167,10 @@ dependencies = [
 
 [[package]]
 name = "alacritty_terminal"
-version = "0.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59"
+version = "0.26.1-dev"
+source = "git+https://github.com/ayosec/alacritty.git?rev=2c42291c2bce249083cefe9270069121d4affe7c#2c42291c2bce249083cefe9270069121d4affe7c"
 dependencies = [
+ "arrayvec",
  "base64 0.22.1",
  "bitflags 2.13.2",
  "home",
@@ -184,8 +184,9 @@ dependencies = [
  "rustix",
  "rustix-openpty",
  "signal-hook",
+ "smallvec",
  "unicode-width",
- "vte",
+ "vte-graphics",
  "windows-sys 0.59.0",
 ]
 
@@ -315,6 +316,9 @@ name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "as-slice"
@@ -7925,6 +7929,9 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "smol"
@@ -8919,10 +8926,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "vte"
+name = "vte-graphics"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
+checksum = "6a7d926313d94a0ef0d992fe9ab507451cdb4a7977e653155c8e4fa9b69c178f"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.2",

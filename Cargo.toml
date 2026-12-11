@@ -15,7 +15,7 @@ harness = false
 bundled-conpty = []
 
 [dependencies]
-alacritty_terminal = { version = "0.26.0", default-features = false }
+alacritty_terminal = { git = "https://github.com/ayosec/alacritty.git", rev = "2c42291c2bce249083cefe9270069121d4affe7c", default-features = false }
 anyhow = "1"
 bytes = "1.12.2"
 conpty-oxide = { version = "0.1.2", default-features = false, features = ["tokio"] }

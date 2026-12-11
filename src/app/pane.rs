@@ -234,9 +234,10 @@ impl Pane {
         let initial = GridSize::new(80, 24);
         let name = login.title();
         let endpoint = login.endpoint.clone();
+        let term_type = login.terminal_type();
         let mut worker = self.runtime.spawn(async move {
             let connection = Connection::connect(&endpoint, credentials, pins, ask).await?;
-            let shell = connection.shell(initial.cols, initial.rows).await?;
+            let shell = connection.shell(initial, term_type).await?;
             Ok::<_, anyhow::Error>((Arc::new(connection), shell))
         });
         let abort = worker.abort_handle();
