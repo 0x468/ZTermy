@@ -249,6 +249,7 @@ impl Render for Terminal {
                         layout.update(cx, |view, cx| view.layout(bounds, window, cx))
                     },
                     move |bounds, _, window, cx| {
+                        Self::listen_for_selection_drag(&entity, window);
                         let view = entity.read(cx);
                         let focus = view.focus.clone();
                         window.handle_input(

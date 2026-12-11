@@ -80,6 +80,15 @@ fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestA
     );
     assert!(input_bytes(&mut commands).is_empty());
 
+    ui.simulate_mouse_down(at(3.1), MouseButton::Left, shift);
+    ui.simulate_mouse_up(at(4.9), MouseButton::Left, plain);
+    ui.simulate_keystrokes("ctrl-shift-c");
+    assert_eq!(
+        ui.read_from_clipboard().unwrap().text().as_deref(),
+        Some("de")
+    );
+    assert!(input_bytes(&mut commands).is_empty());
+
     ui.simulate_mouse_move(at(3.2), None, plain);
     ui.simulate_mouse_move(at(3.7), None, plain);
     ui.simulate_mouse_down(at(3.7), MouseButton::Right, plain);
@@ -88,6 +97,37 @@ fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestA
     assert_eq!(
         input_bytes(&mut commands),
         b"\x1b[<35;4;1M\x1b[<2;4;1M\x1b[<38;5;1M\x1b[<6;1;1m"
+    );
+}
+
+#[gpui_kit::test]
+fn a_column_selection_keeps_its_anchor_when_extended_and_pastes_only_the_paths(
+    cx: &mut TestAppContext,
+) {
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (output, packets) = mpsc::channel(4);
+    let (view, ui) =
+        cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(80, 24), cx));
+    output
+        .try_send(Output::Data(Bytes::from_static(
+            "ok  /甲.log  12\r\nok  /乙.log  20\r\nok  /丙.log  99\x1b[?2004h".as_bytes(),
+        )))
+        .unwrap();
+    ui.run_until_parked();
+    let geometry = ui.update(|window, cx| {
+        window.render_frame(cx);
+        view.read(cx).geometry
+    });
+    let at = |col, row| geometry.area.origin + point(geometry.width * col, geometry.height * row);
+    let plain = Modifiers::default();
+    ui.simulate_mouse_down(at(4.1, 0.5), MouseButton::Left, Modifiers::alt());
+    ui.simulate_mouse_move(at(10.9, 1.5), MouseButton::Left, plain);
+    ui.simulate_mouse_up(at(10.9, 1.5), MouseButton::Left, plain);
+    ui.simulate_click(at(10.9, 2.5), Modifiers::shift());
+    ui.simulate_keystrokes("ctrl-shift-c ctrl-shift-v");
+    assert_eq!(
+        input_bytes(&mut commands),
+        "\x1b[200~/甲.log\n/乙.log\n/丙.log\x1b[201~".as_bytes()
     );
 }
 

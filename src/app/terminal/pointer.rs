@@ -1,3 +1,5 @@
+mod selection;
+
 use alacritty_terminal::{
     grid::{Dimensions, Scroll},
     index::{Column, Line, Point as CellPoint, Side},
@@ -105,6 +107,7 @@ pub(super) struct Pointer {
     last_cell: Option<CellPoint>,
     wheel_target: WheelTarget,
     wheel_remainder: f32,
+    edge_scroll: Option<Task<()>>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -139,7 +142,7 @@ impl Terminal {
         let y = (local.y / self.geometry.height).floor() as i32;
         let row = y.clamp(0, grid.screen_lines() as i32 - 1) - grid.grid().display_offset() as i32;
         let column = (x as usize).min(grid.columns() - 1);
-        let side = if x.fract() < 0.5 {
+        let side = if x < grid.columns() as f32 && x.fract() < 0.5 {
             Side::Left
         } else {
             Side::Right
@@ -172,42 +175,55 @@ impl Terminal {
             window.focus(&self.focus, cx);
         }
         let (cell, side) = self.cell_at(ev.position);
-        self.pointer.buttons[button as usize] = if cell.line.0 >= 0
-            && !ev.modifiers.shift
-            && self.screen.term.mode().intersects(TermMode::MOUSE_MODE)
-        {
-            if self.screen.term.selection.take().is_some() {
+        let tracking = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
+        self.pointer.buttons[button as usize] =
+            if cell.line.0 >= 0 && !ev.modifiers.shift && tracking {
+                if self.screen.term.selection.take().is_some() {
+                    cx.notify();
+                }
+                if self.report(Report::Press(button), cell, ev.modifiers) {
+                    PressOwner::Application
+                } else {
+                    PressOwner::None
+                }
+            } else if matches!(button, Button::Left) {
+                if ev.modifiers.shift
+                    && !tracking
+                    && ev.click_count == 1
+                    && let Some(selection) = &mut self.screen.term.selection
+                {
+                    selection.update(cell, side);
+                } else {
+                    let kind = match ev.click_count {
+                        _ if ev.modifiers.alt => SelectionType::Block,
+                        2 => SelectionType::Semantic,
+                        3.. => SelectionType::Lines,
+                        _ => SelectionType::Simple,
+                    };
+                    self.screen.term.selection = Some(Selection::new(kind, cell, side));
+                }
                 cx.notify();
-            }
-            if self.report(Report::Press(button), cell, ev.modifiers) {
-                PressOwner::Application
+                PressOwner::Selection
             } else {
                 PressOwner::None
-            }
-        } else if matches!(button, Button::Left) {
-            let kind = match ev.click_count {
-                2 => SelectionType::Semantic,
-                3.. => SelectionType::Lines,
-                _ => SelectionType::Simple,
             };
-            self.screen.term.selection = Some(Selection::new(kind, cell, side));
-            cx.notify();
-            PressOwner::Selection
-        } else {
-            PressOwner::None
-        };
     }
 
-    pub(super) fn mouse_up(&mut self, ev: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+    pub(super) fn mouse_up(&mut self, ev: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(button) = Button::from_mouse(ev.button) else {
             return;
         };
-        if std::mem::take(&mut self.pointer.buttons[button as usize]) == PressOwner::Application
-            && self.screen.term.mode().intersects(TermMode::MOUSE_MODE)
-        {
-            let (mut cell, _) = self.cell_at(ev.position);
-            cell.line.0 = cell.line.0.max(0);
-            self.report(Report::Release(button), cell, ev.modifiers);
+        match std::mem::take(&mut self.pointer.buttons[button as usize]) {
+            PressOwner::Selection => {
+                self.pointer.edge_scroll = None;
+                self.extend_selection(ev.position, cx);
+            }
+            PressOwner::Application if self.screen.term.mode().intersects(TermMode::MOUSE_MODE) => {
+                let (mut cell, _) = self.cell_at(ev.position);
+                cell.line.0 = cell.line.0.max(0);
+                self.report(Report::Release(button), cell, ev.modifiers);
+            }
+            _ => {}
         }
     }
 
@@ -215,18 +231,8 @@ impl Terminal {
         &mut self,
         ev: &MouseMoveEvent,
         _: &mut Window,
-        cx: &mut Context<Self>,
+        _: &mut Context<Self>,
     ) {
-        if self.pointer.buttons[Button::Left as usize] == PressOwner::Selection
-            && ev.pressed_button == Some(MouseButton::Left)
-        {
-            let (cell, side) = self.cell_at(ev.position);
-            if let Some(selection) = &mut self.screen.term.selection {
-                selection.update(cell, side);
-                cx.notify();
-            }
-            return;
-        }
         let mode = *self.screen.term.mode();
         if !mode.intersects(TermMode::MOUSE_MOTION | TermMode::MOUSE_DRAG) {
             return;

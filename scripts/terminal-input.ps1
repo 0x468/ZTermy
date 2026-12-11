@@ -95,11 +95,19 @@ public static class TerminalWindowInput {
         if (message != 0x020A && !ScreenToClient(hwnd, ref p)) throw new Win32Exception();
         Post(hwnd, message, buttons, (p.x & 0xffff) | (p.y << 16));
     }
-    public static void ControlWheel(IntPtr hwnd, int x, int y, int delta) {
+    public static void MovePointer(IntPtr hwnd, int x, int y) {
         if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Test window lost foreground focus.");
         if (GetAncestor(WindowFromPoint(new Position { x = x, y = y }), 2) != hwnd)
-            throw new InvalidOperationException("Another window covers the wheel target.");
+            throw new InvalidOperationException("Another window covers the pointer target.");
         if (!SetCursorPos(x, y)) throw new Win32Exception();
+    }
+    public static void LeftButton(bool down) {
+        var input = new Input();
+        input.payload.mouse.flags = down ? 2u : 4u;
+        if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1) throw new Win32Exception();
+    }
+    public static void ControlWheel(IntPtr hwnd, int x, int y, int delta) {
+        MovePointer(hwnd, x, y);
         var inputs = new Input[3];
         inputs[0].type = inputs[2].type = 1;
         inputs[0].payload.keyboard.key = inputs[2].payload.keyboard.key = 0x11;

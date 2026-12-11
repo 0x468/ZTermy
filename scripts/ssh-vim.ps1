@@ -60,9 +60,11 @@
             $screen -match '(?m)^SCROLL-\d+' -and $screen -notmatch '(?m)^SCROLL-100'
         } 'normal shell history after both programs exited'
         [TerminalWindowInput]::Chord($handle, [int[]](17,48))
+        $null = Wait-For { ((Read-Terminal) -split "`n").Count -eq [int]$grid.Groups[1].Value } 'redrawn scrollback at the original height'
         Send-Line 'printf "RESET-%s\n" "$(stty size)"'
         $reset = Wait-Text '(?m)^RESET-(\d+) (\d+)\s*$'
-        if ("$($reset.Groups[2])x$($reset.Groups[1])" -ne $original) { throw 'Ctrl+0 did not restore the original SSH grid' }
+        $reported = "$($reset.Groups[2])x$($reset.Groups[1])"
+        if ($reported -ne $original) { throw "Ctrl+0 restored $reported, expected $original" }
         Write-Output "PASS Vim Ctrl+wheel $original to ${cols}x${rows}, click 7:14, drag 9:17, scroll to $($vimTop.Groups[1]); less scroll to $($lessTop.Groups[1]); Ctrl+0 restored $original"
     } finally {
         Invoke-FixtureCommand "rm -- $file"
