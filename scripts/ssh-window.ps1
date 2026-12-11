@@ -65,6 +65,7 @@ try {
         Focus-Terminal
         . (Join-Path $PSScriptRoot 'ssh-selection.ps1')
         Test-SshSelectionScroll
+        Test-SshHistoryKeys
         . (Join-Path $PSScriptRoot 'terminal-find.ps1')
         Send-Line "printf 'FIND-EARLY Signal%s42%s\n' '[' ']'; seq 1 240; printf 'FIND-LATE SIGNAL%s42%s\n' '[' ']'; seq 1 100; echo FIND-READY"
         $null = Wait-Text '(?m)^FIND-READY\s*$'

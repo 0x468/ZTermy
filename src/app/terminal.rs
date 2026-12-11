@@ -1,5 +1,6 @@
 mod find;
 mod graphics;
+mod history;
 mod image_paste;
 mod ime;
 mod input;
@@ -36,6 +37,7 @@ pub(super) struct Terminal {
     focus: FocusHandle,
     pub(super) font_size: i32,
     geometry: paint::Geometry,
+    history: Entity<history::HistoryBar>,
     ime: ime::Composition,
     pointer: pointer::Pointer,
     find: Option<find::FindBar>,
@@ -128,6 +130,7 @@ impl Terminal {
         });
         cx.on_release(|terminal, cx| terminal.graphics.release(cx))
             .detach();
+        let terminal = cx.weak_entity();
         Self {
             screen: Screen::new(initial),
             graphics: Default::default(),
@@ -135,6 +138,7 @@ impl Terminal {
             focus: cx.focus_handle(),
             font_size: DEFAULT_FONT_SIZE,
             geometry: paint::Geometry::default(),
+            history: cx.new(|_| history::HistoryBar::new(terminal)),
             ime: ime::Composition::default(),
             pointer: pointer::Pointer::default(),
             find: None,
@@ -195,6 +199,7 @@ impl Terminal {
     }
 
     fn reveal_input(&mut self, cx: &mut Context<Self>) {
+        self.history.read(cx).discard_request();
         if self.screen.term.grid().display_offset() != 0 {
             self.screen.term.scroll_display(Scroll::Bottom);
             self.pointer.reset_scroll();
@@ -237,7 +242,7 @@ impl Render for Terminal {
         let link = hover_cell
             .and_then(|p| self.screen.path_at(p))
             .map(|hit| hit.range);
-        div()
+        let surface = div()
             .id("terminal")
             .size_full()
             .overflow_hidden()
@@ -306,6 +311,11 @@ impl Render for Terminal {
                     },
                 )
                 .size_full(),
-            )
+            );
+        div()
+            .relative()
+            .size_full()
+            .child(surface)
+            .child(self.history_bar())
     }
 }

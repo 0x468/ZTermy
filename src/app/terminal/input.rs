@@ -107,6 +107,11 @@ impl Terminal {
         let control = key.modifiers == Modifiers::control();
         let control_shift = key.modifiers.control && key.modifiers.shift;
         match key.key.as_str() {
+            _ if let Some(scroll) = self.history_key(key) => {
+                self.history.read(cx).discard_request();
+                self.scroll_history(scroll);
+                cx.notify();
+            }
             "e" if key.modifiers == Modifiers::control_shift()
                 && self.has_remote_files()
                 && let Some(hit) = self.screen.selected_path() =>

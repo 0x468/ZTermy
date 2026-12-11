@@ -30,6 +30,7 @@
 - 终端开始组词即回到当前输入行，组词期间该行保持可见。预编辑与系统候选共用插入位置。靠近右边缘时向左让出组词空间，单行放不下时跟随插入光标。取消清除预编辑，确认才把最终文本交给 Shell。
 - 终端字号按标签调整，默认 15，范围 8 至 48，按系统比例绘制。Ctrl+滚轮只缩放指针下的终端。输入法组词期间保留请求，确认或取消后一次应用。标签栏、查找框与远端文件面板沿用界面字号。[Windows Terminal 字号操作](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#adjust-font-size)
 - 终端查找以实色标记当前匹配，同色弱化其余匹配。以最终绘制的文字和底色核对对比度，普通字号至少 4.5∶1。[W3C 对比度说明](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+- 终端有历史时，Kit 滚动条使用右侧原有留白，滑块取当前终端前景色。输出增加、换屏和控件出现均保持 PTY 宽度。滚动位置可用鼠标、键盘或辅助技术调整。[Motty 的终端滚动条](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/terminal_scrollbar.go#L55) · [Windows 独立滚动控件](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supportscrollbarcontroltype)
 - 远端文件地址始终占一行，优先显示路径末尾。Ctrl+L 在文件面板内选中地址，Escape 取消编辑并返回当前条目，继续按 Escape 收起面板。终端获得焦点时照常接收 Ctrl+L。[Motty 的地址快捷键范围](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/sftp_path.go#L56) · [Arke 的地址编辑焦点](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/explorer/path_edit.rs#L78)
 - 会话标签用 Kit 的圆角选中背景标识当前任务。名称在标签原位编辑，失去焦点时保存，Escape 撤销。右键操作针对指针下的标签。长名称在标签内省略，悬停可看全称和来源。Windows 标题先显示账号和主机或本机 Shell，再显示任务名，窄窗也能看清来源。[Windows Terminal 的标签命名](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks#rename-a-tab) · [Arke 的就地编辑](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/tab_rename.rs#L35)
 

@@ -42,6 +42,39 @@ function Measure-HistoryFind {
     $null = Wait-Text '(?m)^SEARCH-MEASURE-AMD64\s*$'
 }
 
+function Get-HistoryBar {
+    $bar = Wait-For { Find-Control '终端历史位置' ([System.Windows.Automation.ControlType]::Slider) } 'terminal history position'
+    $bar.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+}
+
+function Test-HistoryReview {
+    [TerminalWindowInput]::Text($handle, 'echo DRAFT-')
+    $null = Wait-Text 'echo DRAFT-\s*$'
+    $bar = Find-Control '终端历史位置' ([System.Windows.Automation.ControlType]::Slider)
+    $r = $bar.Current.BoundingRectangle
+    $x = [int]($r.Left + $r.Width / 2)
+    $middle = [int]($r.Top + $r.Height / 2)
+    [TerminalWindowInput]::MovePointer($handle, $x, [int]($r.Bottom - $r.Width))
+    [TerminalWindowInput]::LeftButton($true)
+    try {
+        [TerminalWindowInput]::MovePointer($handle, $x, $middle)
+        $line = Wait-Text '\ATRACE-([345]\d{3})\b'
+    } finally { [TerminalWindowInput]::LeftButton($false) }
+    [TerminalWindowInput]::Chord($handle, @(17,16,36))
+    $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,16,34))
+    $page = Wait-Text '\ATRACE-(\d+)\b'
+    [TerminalWindowInput]::Chord($handle, @(17,16,33))
+    $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,16,35))
+    $null = Wait-Text 'echo DRAFT-\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,16,36))
+    $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
+    Send-Line '%PROCESSOR_ARCHITECTURE%'
+    $null = Wait-Text '(?m)^DRAFT-AMD64\s*$'
+    "PASS scrollbar drag reached TRACE-$($line.Groups[1]), keyboard paged to TRACE-$($page.Groups[1]) and resumed the CMD draft"
+}
+
 function Test-LiveFind {
     $producer = Join-Path $stage 'live.ps1'
     $signal = 'Local\ztermy-find-' + [guid]::NewGuid().ToString('N')
@@ -50,10 +83,22 @@ function Test-LiveFind {
         [IO.File]::WriteAllLines($producer, @(
             'param($signal)', '$gate = [Threading.EventWaitHandle]::OpenExisting($signal)',
             "'LIVE-ORIGINAL watch[7]'", '1..180 | ForEach-Object { "BEFORE-$_" }', "'LIVE-WAIT'",
+            'if (!$gate.WaitOne(30000)) { return }', '1..80 | ForEach-Object { "APPEND-$_" }',
             'if (!$gate.WaitOne(30000)) { return }', "'LIVE-NEXT-A watch[7]'", "'LIVE-NEXT-B watch[7]'",
             '1..150 | ForEach-Object { "AFTER-$_" }', "'LIVE-DONE'", '$gate.Dispose()'))
         Send-Line ("& '" + $producer.Replace("'", "''") + "' '$signal'")
         $null = Wait-Text '(?m)^LIVE-WAIT\s*$'
+        $range = Get-HistoryBar
+        $maximum = $range.Current.Maximum
+        $target = [math]::Floor($maximum / 2)
+        $range.SetValue($target)
+        $null = Wait-For { $range.Current.Value -eq $target } 'requested history position'
+        $held = (Wait-Text '\ABEFORE-\d+').Value
+        $null = $gate.Set()
+        $null = Wait-For { $range.Current.Maximum -ge $maximum + 80 } 'new history while reading older output'
+        if ((Read-Terminal) -notmatch "\A$held\b") { throw "New output moved the view away from $held" }
+        [TerminalWindowInput]::Chord($handle, @(17,16,35))
+        $null = Wait-Text '(?m)^APPEND-80\s*$'
         Invoke-Button '查找终端内容'
         $null = Wait-FindField
         Set-Field '查找终端内容' 'watch[7]'
@@ -96,6 +141,7 @@ try {
         Send-Line ('call "' + $batch + '"')
         $null = Wait-Text '(?m)^FIND-READY\s*$'
         if ($Measure) { Measure-HistoryFind }
+        Test-HistoryReview
         Test-TerminalFindNavigation
         Send-Line 'echo BACK-%PROCESSOR_ARCHITECTURE%'
         $null = Wait-Text '(?m)^BACK-AMD64\s*$'

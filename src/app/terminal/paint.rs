@@ -9,6 +9,8 @@ use ztermy::terminal::{GridSize, palette};
 
 use super::{Terminal, transport::Command};
 
+pub(super) const PADDING: Pixels = px(10.);
+
 #[derive(Clone, Copy)]
 pub(super) struct Geometry {
     pub area: Bounds<Pixels>,
@@ -153,7 +155,7 @@ impl Terminal {
             .text_system()
             .shape_line("M".into(), font_size, &[sample], None)
             .width;
-        let area = bounds.inset(px(10.));
+        let area = bounds.inset(PADDING);
         let grid = GridSize::new(
             (area.size.width / cell_width) as u16,
             (area.size.height / cell_height) as u16,
@@ -174,6 +176,7 @@ impl Terminal {
             }
             let _ = self.input.send(Command::Resize(grid));
         }
+        self.update_history_layout(cx);
     }
 
     pub(super) fn input_cell_bounds(&self) -> Bounds<Pixels> {

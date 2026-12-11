@@ -27,3 +27,14 @@
     if ((First-LogRow) -ne $released) { throw 'The released SSH selection kept scrolling' }
     Write-Output "PASS SSH drag top row $bottom to $upper, reversed to $lower, released at $released"
 }
+
+function Test-SshHistoryKeys {
+    Send-Line 'saved=$(stty -g); stty -echo; printf "\033[?1049h\033[H%s" KEYS-READY; IFS= read -r keys; stty "$saved"; printf "\033[?1049l\nKEYS<"; printf %s "$keys" | od -An -tx1 | tr -d " \n"; printf ">\n"'
+    $null = Wait-Text '\AKEYS-READY\s*$'
+    if (Find-Control '终端历史位置' ([System.Windows.Automation.ControlType]::Slider)) { throw 'Shell history was exposed over the alternate screen' }
+    foreach ($key in @(36,35,33,34)) { [TerminalWindowInput]::Chord($handle, @(17,16,$key)) }
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    $packet = (Wait-Text '(?m)^KEYS<([0-9a-f\s]*)>').Groups[1].Value -replace '\s'
+    if ($packet -ne '1b5b313b36481b5b313b36461b5b353b367e1b5b363b367e') { throw "SSH history key bytes: $packet" }
+    Write-Output 'PASS alternate-screen SSH program received modified Home, End, Page Up and Page Down'
+}
