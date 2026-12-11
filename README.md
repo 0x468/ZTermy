@@ -66,7 +66,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
 
-如果在远端 Shell 编辑命令时中文被截断，运行 `locale charmap` 查看字符集。Debian 上若显示 `ANSI_X3.4-1968`，在该 Shell 执行 `export LC_CTYPE=C.UTF-8` 可启用 UTF-8。
+如果远端 Shell 编辑中文时丢字，运行 `locale charmap` 查看字符集。若显示 `ANSI_X3.4-1968`，在 SSH 连接表单展开“终端选项”，勾选“请求 UTF-8 字符环境”再连接。服务器接受 `LC_CTYPE` 且支持 `C.UTF-8` 时，`locale charmap` 应返回 `UTF-8`。保存连接后下次会沿用此选项。[OpenSSH 环境变量设置](https://man.openbsd.org/sshd_config#AcceptEnv)
 
 ### 在远端 Codex 中显示宠物
 
@@ -76,7 +76,7 @@ SSH 会话能直接绘制 Sixel 图片。Codex CLI 0.177.0 根据 `TERM` 选择�
 Get-Content -Raw .\resources\ztermy-sixel.terminfo | ssh user@host 'tic -x -o ~/.terminfo -'
 ```
 
-在已保存连接的编辑页勾选“使用 ztermy-sixel 终端描述”，保存并重新连接。启动 `codex`，输入 `/pets` 即可选择和预览宠物。
+在连接表单的“终端选项”中勾选“使用 ztermy-sixel 终端描述”，连接后启动 `codex`，输入 `/pets` 即可选择和预览宠物。
 
 ## 项目记录
 

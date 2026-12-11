@@ -121,7 +121,7 @@ async fn terminal(session: &Connection, user: &str) -> Result<()> {
     let mut pty = session
         .shell(
             ztermy::terminal::GridSize::new(80, 24),
-            ztermy::terminal::TERM_TYPE,
+            ztermy::ssh::TerminalOptions::default(),
         )
         .await?;
     pty.window_change(97, 31, 0, 0).await?;

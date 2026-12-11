@@ -6,7 +6,7 @@ fn account(user: &str) -> Login {
     Login {
         endpoint: Endpoint::new("host.example", "2244", user).unwrap(),
         auth: Authentication::Password,
-        sixel_terminfo: false,
+        terminal: TerminalOptions::default(),
     }
 }
 

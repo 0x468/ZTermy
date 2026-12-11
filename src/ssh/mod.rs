@@ -53,6 +53,14 @@ impl Endpoint {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct TerminalOptions {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub utf8_locale: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sixel_terminfo: bool,
+}
+
 pub enum Credentials {
     Password(Zeroizing<String>),
     Key {
@@ -125,10 +133,15 @@ impl Connection {
     pub async fn shell(
         &self,
         grid: crate::terminal::GridSize,
-        term_type: &str,
+        options: TerminalOptions,
     ) -> Result<Channel<client::Msg>> {
         let (width, height) = grid.raster_size();
         let mut channel = self.0.channel_open_session().await?;
+        let term_type = if options.sixel_terminfo {
+            "ztermy-sixel"
+        } else {
+            crate::terminal::TERM_TYPE
+        };
         channel
             .request_pty(
                 true,
@@ -141,6 +154,9 @@ impl Connection {
             )
             .await?;
         wait_for_accept(&mut channel, "服务器拒绝分配终端").await?;
+        if options.utf8_locale {
+            channel.set_env(false, "LC_CTYPE", "C.UTF-8").await?;
+        }
         channel.request_shell(true).await?;
         wait_for_accept(&mut channel, "服务器拒绝启动 Shell").await?;
         Ok(channel)

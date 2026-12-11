@@ -71,7 +71,7 @@ impl Pane {
 
     pub(super) fn landing_content(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection() {
-            return self.form_fields(true, cx);
+            return self.form_fields(true, window, cx);
         }
         let has_saved = self.saved_list.has_entries();
         let sectioned = self.sectioned_landing(window);
@@ -98,7 +98,7 @@ impl Pane {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(self.form_fields(!sectioned, cx)),
+                    .child(self.form_fields(!sectioned, window, cx)),
             );
         }
 

@@ -8,14 +8,14 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use super::{Credentials, Endpoint};
+use super::{Credentials, Endpoint, TerminalOptions};
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Login {
     pub endpoint: Endpoint,
     pub auth: Authentication,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub sixel_terminfo: bool,
+    #[serde(flatten)]
+    pub terminal: TerminalOptions,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -26,14 +26,6 @@ pub enum Authentication {
 }
 
 impl Login {
-    pub fn terminal_type(&self) -> &'static str {
-        if self.sixel_terminfo {
-            "ztermy-sixel"
-        } else {
-            crate::terminal::TERM_TYPE
-        }
-    }
-
     pub fn title(&self) -> String {
         format!("{}@{}", self.endpoint.user, self.host_label())
     }

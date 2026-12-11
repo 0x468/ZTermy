@@ -62,6 +62,41 @@ function Confirm-Account([string]$User) {
     $null = Wait-Text ('(?m)^ZT-ACCOUNT-' + [regex]::Escape($User) + '\s*$')
 }
 
+function Open-TerminalOption([string]$Name) {
+    $trigger = Wait-For { Find-Button '终端选项' } 'terminal options disclosure'
+    $trigger.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $box = Wait-For {
+        $item = Find-Control $Name ([System.Windows.Automation.ControlType]::CheckBox)
+        if ($item -and $item.Current.IsEnabled -and !$item.Current.IsOffscreen) { $item }
+    } "terminal option $Name"
+    $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+}
+
+function Enable-TerminalOption([string]$Name) {
+    $toggle = Open-TerminalOption $Name
+    $toggle.Toggle()
+    $null = Wait-For { $toggle.Current.ToggleState -eq 'On' } "$Name selected"
+    (Find-Button '终端选项').SetFocus()
+    [TerminalWindowInput]::PressKeys($handle, 32)
+    $null = Wait-For { !(Find-Control $Name ([System.Windows.Automation.ControlType]::CheckBox)) } 'collapsed options left the accessibility tree'
+}
+
+function Read-RemoteCharmap {
+    Send-Line 'printf "ZT-CHARMAP-%s\n" "$(locale charmap)"'
+    (Wait-Text '(?m)^ZT-CHARMAP-([^\s]+)\s*$').Groups[1].Value
+}
+
+function Test-RemoteChinese([string]$Session) {
+    $charmap = Read-RemoteCharmap
+    if ($charmap -ne 'UTF-8') { throw "$Session shell character map: $charmap" }
+    [TerminalWindowInput]::Text($handle, "printf '$Session-<%s>\n' '最近三次启错")
+    $null = Wait-Text "(?m)$Session-<%s>.*最近三次启错\s*$"
+    [TerminalWindowInput]::PressKeys($handle, 8)
+    $null = Wait-Text "(?m)$Session-<%s>.*最近三次启\s*$"
+    Send-Line "动'"
+    $null = Wait-Text "(?m)^$Session-<最近三次启动>\s*$"
+}
+
 function Open-Editor([string]$Title) {
     Invoke-Button "编辑 $Title"
     $null = Wait-For { Find-Button '保存更改' } 'saved connection editor'
@@ -77,6 +112,7 @@ function Wait-SecretFocus([string]$Name) {
 try {
     Open-TestWindow
     Fill-Login $fixture.key_user $fixture.private_key
+    Enable-TerminalOption '请求 UTF-8 字符环境'
     Invoke-Button '连接'
     $null = Wait-For { Find-Button '信任并连接' } 'first-use identity prompt'
     if (!($fingerprints | Where-Object { $window.FindFirst($tree::Descendants, (Named $_)) })) {
@@ -84,6 +120,12 @@ try {
     }
     Invoke-Button '信任并连接'
     Confirm-Account $fixture.key_user
+    Test-RemoteChinese 'manual'
+    Send-Line 'exit'
+    Invoke-Button '重新连接'
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已连接')) } 'reconnected key session'
+    Focus-Terminal
+    Test-RemoteChinese 'reconnect'
     if ([IO.File]::Exists($catalog)) { throw 'Connecting silently saved the login' }
     Invoke-Button '保存连接'
     $null = Wait-For { Find-Button '取消保存连接' } 'key login saved'
@@ -92,6 +134,7 @@ try {
     Enter-Secret ($credential.GetNetworkCredential().Password)
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
+    $passwordCharmap = Read-RemoteCharmap
     Invoke-Button '保存连接'
     $null = Wait-For { Find-Button '取消保存连接' } 'password login saved'
     Close-TestWindow
@@ -103,13 +146,14 @@ try {
     $entries = $document.connections
     if ($entries.Count -ne 2) { throw 'Both users must be saved separately' }
     foreach ($entry in $entries) {
-        if (($entry.psobject.Properties.Name | Sort-Object) -join ',' -ne 'auth,endpoint' -or
+        $fields = if ($entry.endpoint.user -eq $fixture.key_user) { 'auth,endpoint,utf8_locale' } else { 'auth,endpoint' }
+        if (($entry.psobject.Properties.Name | Sort-Object) -join ',' -ne $fields -or
             ($entry.endpoint.psobject.Properties.Name | Sort-Object) -join ',' -ne 'host,port,user') {
             throw 'Unexpected persisted connection fields'
         }
         $names = ($entry.auth.psobject.Properties.Name | Sort-Object) -join ','
         if ($entry.endpoint.user -eq $fixture.key_user) {
-            if ($names -ne 'ask_passphrase,method,path' -or $entry.auth.method -ne 'key' -or
+            if ($entry.utf8_locale -ne $true -or $names -ne 'ask_passphrase,method,path' -or $entry.auth.method -ne 'key' -or
                 $entry.auth.path -ne $fixture.private_key -or $entry.auth.ask_passphrase) { throw 'Incorrect saved key settings' }
         } elseif ($entry.endpoint.user -ne $fixture.password_user -or $names -ne 'method' -or $entry.auth.method -ne 'password') {
             throw 'Unexpected persisted authentication data'
@@ -120,8 +164,7 @@ try {
     Open-TestWindow
     $null = Wait-For { Find-Button $keyTitle } 'saved key account after restart'
     Open-Editor $passwordTitle
-    $terminalProfileBox = Find-Control '使用 ztermy-sixel 终端描述' ([System.Windows.Automation.ControlType]::CheckBox)
-    $terminalProfileBox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Enable-TerminalOption '使用 ztermy-sixel 终端描述'
     Invoke-Button '保存更改'
     $null = Wait-For { Find-Button $passwordTitle } 'graphics profile saved'
     [TerminalWindowInput]::Chord($handle, [int[]](17,70))
@@ -130,6 +173,7 @@ try {
     $null = Wait-For { (Find-Button $keyTitle) -and !(Find-Button $passwordTitle) } 'only the requested key identity'
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.key_user
+    Test-RemoteChinese 'saved'
     Test-SessionNames $keyTitle
     Invoke-Button '新建标签页'
     [TerminalWindowInput]::Resize($handle, 600, 510)
@@ -158,12 +202,19 @@ try {
     Enter-Secret ($credential.GetNetworkCredential().Password)
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
+    if ((Read-RemoteCharmap) -ne $passwordCharmap) { throw 'Saved password account changed its character environment' }
     Send-Line 'printf "SAVED-TERM-%s\n" "$TERM"'
     $null = Wait-Text '(?m)^SAVED-TERM-ztermy-sixel\s*$'
+    Write-Output "PASS Bash UTF-8 input and Backspace on first login, reconnect and after restart; password account kept $passwordCharmap"
     Write-Output 'PASS two saved accounts after restart, filtered Enter authenticates with the key, fresh password in narrow window'
 
     Invoke-Button '新建标签页'
     Open-Editor $keyTitle
+    $option = Open-TerminalOption '请求 UTF-8 字符环境'
+    $save = (Find-Button '保存更改').Current.BoundingRectangle
+    if ($option.Current.ToggleState -ne 'On' -or $save.Bottom -gt $window.Current.BoundingRectangle.Bottom) {
+        throw 'Narrow key editor lost the saved UTF-8 choice or clipped the save button'
+    }
     Set-Field '私钥文件' (Join-Path $stage 'absent-key')
     Invoke-Button '保存更改'
     Invoke-Button $keyTitle

@@ -1,18 +1,19 @@
+mod options;
+
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, IconName, Sizable,
+        ActiveTheme, Disableable, IconName,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         input::{Input, InputContentType, InputState},
         label::Label,
-        tab::{Tab, TabBar},
     },
     prelude::FluentBuilder,
     *,
 };
 use ztermy::ssh::{
-    Endpoint,
+    Endpoint, TerminalOptions,
     profiles::{Authentication, Login},
 };
 
@@ -25,7 +26,8 @@ pub(super) struct Form {
     pub secret: Entity<InputState>,
     pub key: Entity<InputState>,
     pub key_auth: bool,
-    sixel_terminfo: bool,
+    terminal: TerminalOptions,
+    options_open: bool,
 }
 
 impl Form {
@@ -48,7 +50,8 @@ impl Form {
                 InputState::new(window, cx).default_value(key.to_string_lossy().into_owned())
             }),
             key_auth: false,
-            sixel_terminfo: false,
+            terminal: TerminalOptions::default(),
+            options_open: false,
         }
     }
 
@@ -76,7 +79,7 @@ impl Form {
         Ok(Login {
             endpoint,
             auth,
-            sixel_terminfo: self.sixel_terminfo,
+            terminal: self.terminal,
         })
     }
 
@@ -90,7 +93,8 @@ impl Form {
             field.update(cx, |field, cx| field.set_value(value, window, cx));
         }
         self.key_auth = login.key_path().is_some();
-        self.sixel_terminfo = login.sixel_terminfo;
+        self.terminal = login.terminal;
+        self.options_open = false;
         if let Some(path) = login.key_path() {
             self.key.update(cx, |field, cx| {
                 field.set_value(path.to_string_lossy().into_owned(), window, cx)
@@ -99,17 +103,22 @@ impl Form {
     }
 }
 
-fn field(label: &'static str, control: impl IntoElement) -> Div {
+fn field(label: impl IntoElement, control: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
         .gap_1p5()
-        .child(Label::new(label))
+        .child(label)
         .child(control)
 }
 
 impl Pane {
-    pub(super) fn form_fields(&self, show_heading: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn form_fields(
+        &self,
+        show_heading: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let form = &self.form;
         let editing = matches!(self.saved_view, SavedView::Edit(_));
         let busy = self.pending.is_some() || editing && self.saved_busy(cx);
@@ -148,39 +157,43 @@ impl Pane {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(field("主机", input(&form.host, "主机"))),
+                            .child(field(Label::new("主机"), input(&form.host, "主机"))),
                     )
                     .child(
                         div()
                             .w(px(84.))
-                            .child(field("端口", input(&form.port, "端口"))),
+                            .child(field(Label::new("端口"), input(&form.port, "端口"))),
                     ),
             )
             .child(field(
-                "用户名",
+                Label::new("用户名"),
                 input(&form.user, "用户名").content_type(InputContentType::Username),
             ))
-            .child(field(
-                "认证方式",
-                TabBar::new("authentication")
-                    .segmented()
-                    .small()
-                    .selected_index(usize::from(form.key_auth))
-                    .child(Tab::new().label("密码登录").disabled(busy))
-                    .child(Tab::new().label("私钥登录").disabled(busy))
-                    .on_click(cx.listener(|pane, index: &usize, window, cx| {
-                        let key = *index == 1;
-                        if pane.form.key_auth != key {
-                            pane.form.key_auth = key;
-                            pane.reset_secret(window, cx);
-                            pane.error = None;
-                            cx.notify();
-                        }
-                    })),
-            ));
+            .child(self.authentication_fields(busy, window, cx));
         if form.key_auth {
+            let mut label = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x_3()
+                .child(Label::new("私钥文件"));
+            if let SavedView::Edit(edit) = &self.saved_view {
+                label = label.child(
+                    Checkbox::new("prompt-for-passphrase")
+                        .label("连接时询问私钥口令")
+                        .checked(edit.ask_passphrase)
+                        .disabled(busy)
+                        .on_click(cx.listener(|pane, checked: &bool, _, cx| {
+                            if let SavedView::Edit(edit) = &mut pane.saved_view {
+                                edit.ask_passphrase = *checked;
+                                cx.notify();
+                            }
+                        })),
+                );
+            }
             body = body.child(field(
-                "私钥文件",
+                label,
                 div()
                     .flex()
                     .items_center()
@@ -196,40 +209,9 @@ impl Pane {
         }
         if !editing {
             body = body.child(field(
-                secret_label,
+                Label::new(secret_label),
                 input(&form.secret, secret_label).content_type(InputContentType::Password),
             ));
-        }
-        if editing || self.editing_connection() {
-            let mut options = div().flex().flex_wrap().gap_x_4().gap_y_2();
-            if let SavedView::Edit(edit) = &self.saved_view
-                && form.key_auth
-            {
-                options = options.child(
-                    Checkbox::new("prompt-for-passphrase")
-                        .label("连接时询问私钥口令")
-                        .checked(edit.ask_passphrase)
-                        .disabled(busy)
-                        .on_click(cx.listener(|pane, checked: &bool, _, cx| {
-                            if let SavedView::Edit(edit) = &mut pane.saved_view {
-                                edit.ask_passphrase = *checked;
-                                cx.notify();
-                            }
-                        })),
-                );
-            }
-            body = body.child(
-                options.child(
-                    Checkbox::new("sixel-terminfo")
-                        .label("使用 ztermy-sixel 终端描述")
-                        .checked(form.sixel_terminfo)
-                        .disabled(busy)
-                        .on_click(cx.listener(|pane, checked: &bool, _, cx| {
-                            pane.form.sixel_terminfo = *checked;
-                            cx.notify();
-                        })),
-                ),
-            );
         }
         if let Some(error) = &self.error {
             body = body.child(Label::new(error.clone()).text_color(cx.theme().danger));
