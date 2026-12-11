@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$PreviousPackage,
     [Parameter(Mandatory)][string]$CandidatePackage,
-    [switch]$Appearance
+    [switch]$Appearance,
+    [string]$NvdaLauncher
 )
 $ErrorActionPreference = 'Stop'
 $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.FullName
@@ -13,8 +14,17 @@ $results = [IO.Directory]::CreateDirectory((Join-Path $run 'results')).FullName
 Copy-Item -LiteralPath $PreviousPackage -Destination (Join-Path $inputs 'previous.msi')
 Copy-Item -LiteralPath $CandidatePackage -Destination (Join-Path $inputs 'candidate.msi')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer/guest.ps1'), (Join-Path $PSScriptRoot 'ui-automation.ps1'), (Join-Path $PSScriptRoot 'terminal-input.ps1') -Destination $inputs
-if ($Appearance) {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer/appearance.ps1'), (Join-Path $PSScriptRoot 'terminal-find.ps1') -Destination $inputs
+if ($Appearance -or $NvdaLauncher) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'terminal-find.ps1') -Destination $inputs
+}
+if ($Appearance) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer/appearance.ps1') -Destination $inputs }
+if ($NvdaLauncher) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $NvdaLauncher
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'NV Access Limited') {
+        throw 'Expected an NVDA launcher signed by NV Access Limited.'
+    }
+    Copy-Item -LiteralPath $NvdaLauncher -Destination (Join-Path $inputs 'nvda-launcher.exe')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer/reader.ps1') -Destination $inputs
 }
 $damaged = Join-Path $inputs 'damaged.msi'
 Copy-Item -LiteralPath $CandidatePackage -Destination $damaged

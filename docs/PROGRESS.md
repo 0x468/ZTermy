@@ -1,5 +1,17 @@
 # 阶段记录
 
+## 2026-12-11 · M2 用键盘选择终端类型
+
+NVDA 2026.3.2 能读出“终端类型”菜单。按向下键后，菜单视觉上能选择并启动 Shell，读屏器仍停在菜单容器。验收覆盖打开时的第一项、方向键移动、读屏器直接激活所选项、Escape 返回原输入位置。菜单表面、圆角和交互反馈来自 Kit。[菜单按钮键盘约定](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/)
+
+## 2026-12-11 · M2 读屏器中的终端查找
+
+用 NVDA 2026.3.2 的中文语音输出，在断网 Windows Sandbox 测试 0.0.12。读屏器依次报告主机编辑框、CMD 新输出、查找编辑框和 Escape 返回后的终端文档。Windows 已显示查找结果 1 / 1，NVDA 的语音记录在该步却没有产生话语。输入查询、上下切换结果和查询落空时，用户需要听到新状态，并能在同一输入框继续操作。[NVDA 用户指南](https://api.nvaccess.org/releases/2026.3.2/documentation/en/userGuide.html) · [W3C 查找结果播报示例](https://www.w3.org/WAI/WCAG21/working-examples/aria-role-status-searchresults/)
+
+计数改用当前锁定 Kit 自带的 `LiveRegion`。同一窗口依次得到 1 / 1、2 / 2、1 / 2、无匹配，NVDA 分别产生一次对应播报。将一个没有匹配的词换成另一个，计数未变，播报为零次。Escape 后读屏器重新报告终端文档及输出。Windows PowerShell 5.1 的托管 UI Automation 客户端对新旧窗口的 LiveSetting 查询都返回 Unsupported Property，回归直接核对沙盒内 NVDA 生成的语句。[Kit 锁定版本的实现](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/component/src/live_region.rs)
+
+0.0.13 本地 MSI 为 14,453,248 字节，SHA-256 为 `44E6F492D822504A608718CF1183DA754FE7E7F02B31C564AAA6238F530F55A5`。安装后的 EXE 和 `scripts/check.ps1 -Native -Ime` 验收程序均为 `B749A09059F29DEE05CFFEB663C47A4641E58AE00D0865CA16FDB2B80E3F7313`。断网 Windows 26100.9974 通过 0.0.12 → 0.0.13 的七次安装、回退与卸载事务。升级后保留查询切换系统明暗，再用查找按钮核对 NVDA 播报。单独场景中 Ctrl+Shift+F 能打开查找，在读屏器运行且刚完成外观切换的组合中曾有一次未打开。
+
 ## 2026-12-11 · M2 跟随 Windows 应用外观
 
 在断网 Windows Sandbox 中打开 0.0.11 的 CMD，查找两处相同的词。Windows 前景色从黑色切换为白色后，当前窗口和重新打开的窗口，其标签栏像素仍为 `#FFFFFF`。应在打开窗口及系统外观改变时同步 Kit 主题，保持查询、匹配和输入焦点，并核对返回浅色及深色下的文字对比度。[Windows 应用明暗外观](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-windows-themes)
@@ -9,6 +21,8 @@
 本机 `scripts/check.ps1 -Native -Ime` 通过 21 项自动回归、离线 ConPTY、真实本机 Shell 与微软拼音验收。再次运行 `scripts/ssh-lab.ps1`，密码和私钥账号均完成 SSH 终端与 SFTP 往返。0.0.12 本地未签名 MSI 为 14,439,424 字节，SHA-256 为 `3B8E54F10971427F771A54C14B8BA603AF0E227041773ED0948A7F0ACADF2BF9`。其中 EXE 与上述桌面验收程序相同，SHA-256 为 `C55003D109D45BC755B5AACEAD9ACD1D58AFAD2ABE868F8AB99CC426D868238A`。
 
 运行 `scripts/test-package.ps1 -Appearance`，断网 Windows 26100.9974 通过 0.0.11 → 0.0.12 的七次安装、回退与卸载事务。升级后从开始菜单深色启动，查找框打开时先切浅色、再切深色，三次窗口取色均与系统相符。Escape 后 CMD 执行新命令并输出预期结果。测试只切换沙盒用户的外观。
+
+关闭沙盒与读屏器后，单独交替运行 0.0.9 和 0.0.12 的 MSI 程序四轮，期间不做本机源码检索或构建。按键、2,048 行、65,536 行的桌面 P95 上界依次为 22.70 → 19.21、27.54 → 29.82、317.16 → 327.72 ms。长输出的中位上界为 272.22 → 260.90 ms，输出后私有内存 104.18 → 104.15 MiB。窗口与控制台宿主每次长输出的 CPU 分别为 119.79 → 137.37、125.65 → 125.65 ms。上轮 560.58 ms 的尾部水平未在本轮复现，窗口 CPU 的差距仍有测量依据。
 
 ## 2026-12-11 · M2 在终端里找回输出
 

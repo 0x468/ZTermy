@@ -11,6 +11,7 @@ use gpui_kit::{
         ActiveTheme, Disableable, IconName, Sizable,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
+        live_region::LiveRegion,
     },
     prelude::FluentBuilder,
     *,
@@ -75,14 +76,10 @@ impl FindBar {
             )
             .when(!status.is_empty(), |bar| {
                 bar.child(
-                    div()
-                        .id("find-count")
-                        .role(Role::Status)
-                        .aria_label(status.clone())
+                    LiveRegion::new("find-count", status)
                         .text_xs()
                         .px_1()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(status),
+                        .text_color(cx.theme().muted_foreground),
                 )
             })
             .child(
