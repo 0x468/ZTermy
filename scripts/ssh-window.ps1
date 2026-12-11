@@ -78,6 +78,7 @@ try {
         Test-SixelWindow
         if ($Vim) {
             . (Join-Path $PSScriptRoot 'ssh-vim.ps1')
+            Test-VimFocus $directory
             Test-VimPointer $directory
         }
         Send-Line "printf 'BEFORE-%s\n' 42"

@@ -71,8 +71,7 @@ impl Terminal {
                         let position = window.mouse_position();
                         let lines = terminal.edge_scroll_lines(position);
                         if lines == 0
-                            || !window.is_window_active()
-                            || !terminal.focus.is_focused(window)
+                            || !terminal.has_input_focus(window)
                             || terminal.screen.term.selection.is_none()
                         {
                             terminal.pointer.edge_scroll = None;

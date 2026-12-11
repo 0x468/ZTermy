@@ -242,8 +242,9 @@ mod tests {
     fn first_candidate_uses_the_live_row_before_the_ime_sends_text(cx: &mut TestAppContext) {
         let (input, _commands) = mpsc::unbounded_channel();
         let (_output, packets) = mpsc::channel(1);
-        let (terminal, ui) =
-            cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(30, 6), cx));
+        let (terminal, ui) = cx.add_window_view(|window, cx| {
+            Terminal::new(input, packets, GridSize::new(30, 6), window, cx)
+        });
         ui.simulate_resize(size(px(220.), px(160.)));
         ui.update(|window, cx| {
             window.render_frame(cx);
@@ -265,8 +266,9 @@ mod tests {
     fn composition_at_the_margin_keeps_its_text_and_active_caret_in_view(cx: &mut TestAppContext) {
         let (input, _commands) = mpsc::unbounded_channel();
         let (_output, packets) = mpsc::channel(1);
-        let (terminal, ui) =
-            cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(30, 6), cx));
+        let (terminal, ui) = cx.add_window_view(|window, cx| {
+            Terminal::new(input, packets, GridSize::new(30, 6), window, cx)
+        });
         ui.simulate_resize(size(px(220.), px(160.)));
         ui.update(|window, cx| {
             window.render_frame(cx);

@@ -73,3 +73,32 @@
         Invoke-FixtureCommand "rm -- $file"
     }
 }
+
+function Test-VimFocus([string]$Directory) {
+    $file = "$Directory/focus.txt"
+    $away = "$Directory/last-focus-loss.txt"
+    Invoke-FixtureCommand "printf 'FIRST\n' > $file && touch -t 202501010000 -- $file"
+    try {
+        Send-Line "vi -N -u NONE -i NONE -n -c 'set autoread' -c 'autocmd FocusGained * .checktime' -c 'autocmd FocusLost * silent write! $away' $file; printf 'FOCUS-%s\n' DONE"
+        $null = Wait-Text '(?m)^FIRST\s*$'
+        Invoke-Button '新建标签页'
+        $null = Wait-For { Find-Button '连接' } 'another tab owns keyboard input'
+        Invoke-FixtureCommand "printf 'CHANGED-WHILE-IN-ANOTHER-TAB\n' > $file && touch -t 202501010001 -- $file"
+        Invoke-Button '关闭标签页'
+        $null = Wait-Text '(?m)^CHANGED-WHILE-IN-ANOTHER-TAB\s*$'
+
+        $native = $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
+        $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -ne $handle } 'terminal window deactivated'
+        $null = Wait-For { (Invoke-FixtureCommand "test ! -f $away || cat -- $away") -eq 'CHANGED-WHILE-IN-ANOTHER-TAB' } 'Vim observing focus loss while still minimized'
+        Invoke-FixtureCommand "printf 'CHANGED-WHILE-MINIMIZED\n' > $file"
+        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal)
+        $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'terminal window active again'
+        $null = Wait-Text '(?m)^CHANGED-WHILE-MINIMIZED\s*$'
+        Send-Line ':q'
+        $null = Wait-Text '(?m)^FOCUS-DONE\s*$'
+        Write-Output 'PASS Vim reread externally changed files after switching tabs and restoring the window, without typing in the editor'
+    } finally {
+        Invoke-FixtureCommand "rm -f -- $file $away"
+    }
+}

@@ -44,6 +44,7 @@ pub(super) struct Terminal {
     remote: Option<Remote>,
     paste_progress: Option<PasteProgress>,
     sync_timer: Option<(Instant, Task<()>)>,
+    _focus_events: [Subscription; 3],
     _events: Task<()>,
 }
 
@@ -61,10 +62,11 @@ impl Terminal {
         shell: Shell,
         runtime: &tokio::runtime::Handle,
         initial: GridSize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let (input, output) = local::start(shell, runtime, initial);
-        Self::new(input, output, initial, cx)
+        Self::new(input, output, initial, window, cx)
     }
 
     pub(super) fn ssh(
@@ -72,10 +74,11 @@ impl Terminal {
         connection: Arc<ztermy::ssh::Connection>,
         runtime: &tokio::runtime::Handle,
         initial: GridSize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let (input, output) = transport::start(channel, runtime);
-        let mut term = Self::new(input, output, initial, cx);
+        let mut term = Self::new(input, output, initial, window, cx);
         term.remote = Some(Remote {
             connection,
             runtime: runtime.clone(),
@@ -87,6 +90,7 @@ impl Terminal {
         input: mpsc::UnboundedSender<Command>,
         mut output: mpsc::Receiver<Output>,
         initial: GridSize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let events = cx.spawn(async move |view, cx| {
@@ -130,12 +134,23 @@ impl Terminal {
         });
         cx.on_release(|terminal, cx| terminal.graphics.release(cx))
             .detach();
+        let focus = cx.focus_handle();
+        let focus_events = [
+            cx.on_focus(&focus, window, |terminal, _, _| terminal.report_focus(true)),
+            cx.on_blur(&focus, window, |terminal, _, _| {
+                terminal.report_focus(false)
+            }),
+            // A minimized window may not draw the frame that dispatches blur until it is restored.
+            cx.observe_window_activation(window, |terminal, window, _| {
+                terminal.report_focus(terminal.has_input_focus(window));
+            }),
+        ];
         let terminal = cx.weak_entity();
         Self {
             screen: Screen::new(initial),
             graphics: Default::default(),
             input,
-            focus: cx.focus_handle(),
+            focus,
             font_size: DEFAULT_FONT_SIZE,
             geometry: paint::Geometry::default(),
             history: cx.new(|_| history::HistoryBar::new(terminal)),
@@ -145,7 +160,23 @@ impl Terminal {
             remote: None,
             paste_progress: None,
             sync_timer: None,
+            _focus_events: focus_events,
             _events: events,
+        }
+    }
+
+    fn has_input_focus(&self, window: &Window) -> bool {
+        window.is_window_active() && self.focus.is_focused(window)
+    }
+
+    fn report_focus(&mut self, focused: bool) {
+        if self.screen.term.is_focused == focused {
+            return;
+        }
+        self.screen.term.is_focused = focused;
+        if self.screen.term.mode().contains(TermMode::FOCUS_IN_OUT) {
+            let report = if focused { b"\x1b[I" } else { b"\x1b[O" };
+            let _ = self.input.send(Command::Input(report.to_vec()));
         }
     }
 

@@ -196,6 +196,7 @@ impl Terminal {
         cx: &mut App,
     ) {
         let background = ink(palette::background(self.screen.term.colors()));
+        let focused = self.has_input_focus(window);
         let find_colors = self.find.as_ref().map(|_| {
             let current = cx.theme().warning;
             let other = background.blend(current.opacity(0.32));
@@ -215,7 +216,7 @@ impl Terminal {
         window.paint_quad(fill(bounds, background));
         let shape = if self.ime.active() {
             CursorShape::Hidden
-        } else if !self.focus.is_focused(window) && content.cursor.shape != CursorShape::Hidden {
+        } else if content.cursor.shape != CursorShape::Hidden && !focused {
             CursorShape::HollowBlock
         } else {
             content.cursor.shape

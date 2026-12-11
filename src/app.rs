@@ -93,7 +93,7 @@ impl Workspace {
     }
 
     fn add_local(&mut self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) {
-        let tab = cx.new(|cx| LocalTab::new(shell, self.runtime.clone(), cx));
+        let tab = cx.new(|cx| LocalTab::new(shell, self.runtime.clone(), window, cx));
         cx.observe(&tab, |_, _, cx| cx.notify()).detach();
         self.push(TabContent::Local(tab), window, cx);
     }

@@ -87,8 +87,9 @@ pub(super) struct LocalTab {
 }
 
 impl LocalTab {
-    pub fn new(shell: Shell, runtime: Handle, cx: &mut Context<Self>) -> Self {
-        let terminal = cx.new(|cx| Terminal::local(shell, &runtime, GridSize::new(80, 24), cx));
+    pub fn new(shell: Shell, runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let terminal =
+            cx.new(|cx| Terminal::local(shell, &runtime, GridSize::new(80, 24), window, cx));
         cx.subscribe(&terminal, |tab, _, event: &Exited, cx| {
             tab.ended = Some(event.0.clone());
             cx.notify();
@@ -104,7 +105,7 @@ impl LocalTab {
 
     fn reopen(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let font_size = self.terminal.read(cx).font_size;
-        *self = Self::new(self.shell, self.runtime.clone(), cx);
+        *self = Self::new(self.shell, self.runtime.clone(), window, cx);
         self.terminal
             .update(cx, |term, _| term.font_size = font_size);
         window.focus(&self.focus_handle(cx), cx);

@@ -16,7 +16,9 @@ fn incomplete_synchronized_frame_is_presented_and_replies_even_when_the_pty_goes
 ) {
     let (input, mut replies) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let terminal = cx.new(|cx| Terminal::new(input, packets, GridSize::new(80, 24), cx));
+    let terminal = cx.add_empty_window().update(|window, cx| {
+        cx.new(|cx| Terminal::new(input, packets, GridSize::new(80, 24), window, cx))
+    });
     let screen = || terminal.read_with(cx, |view, _| view.screen.visible_text());
     output
         .try_send(Output::Data(Bytes::from_static(b"X\x1b[?2026hY\x1b[6n")))
@@ -49,11 +51,52 @@ fn input_bytes(commands: &mut mpsc::UnboundedReceiver<Command>) -> Vec<u8> {
 }
 
 #[gpui_kit::test]
+fn focus_reports_follow_the_programs_mode_and_keep_the_scrollback_position(
+    cx: &mut TestAppContext,
+) {
+    use alacritty_terminal::grid::Scroll;
+
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (_output, packets) = mpsc::channel(1);
+    let (view, ui) = cx.add_window_view(|window, cx| {
+        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
+    });
+    let focus = ui.update(|window, cx| {
+        window.activate_window();
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        focus
+    });
+    ui.run_until_parked();
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        view.update(cx, |terminal, _| {
+            terminal.screen.feed(&b"line\r\n".repeat(200), |_| {});
+            terminal.screen.feed(b"\x1b[?1004h", |_| {});
+            terminal.screen.term.scroll_display(Scroll::Delta(6));
+        });
+        window.blur(cx);
+        window.render_frame(cx);
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        view.update(cx, |terminal, _| {
+            terminal.screen.feed(b"\x1b[?1004l", |_| {})
+        });
+        window.blur(cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).screen.term.grid().display_offset(), 6);
+    });
+    assert_eq!(input_bytes(&mut commands), b"\x1b[O\x1b[I");
+}
+
+#[gpui_kit::test]
 fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestAppContext) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let (view, ui) =
-        cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(80, 24), cx));
+    let (view, ui) = cx.add_window_view(|window, cx| {
+        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
+    });
     output
         .try_send(Output::Data(Bytes::from_static(
             b"abcdef\x1b[?1003h\x1b[?1006h",
@@ -106,8 +149,9 @@ fn a_column_selection_keeps_its_anchor_when_extended_and_pastes_only_the_paths(
 ) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let (view, ui) =
-        cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(80, 24), cx));
+    let (view, ui) = cx.add_window_view(|window, cx| {
+        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
+    });
     output
         .try_send(Output::Data(Bytes::from_static(
             "ok  /甲.log  12\r\nok  /乙.log  20\r\nok  /丙.log  99\x1b[?2004h".as_bytes(),
@@ -137,8 +181,9 @@ fn partial_wheel_movement_does_not_leak_across_history_pagers_and_mouse_tracking
 ) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let (view, ui) =
-        cx.add_window_view(|_, cx| Terminal::new(input, packets, GridSize::new(80, 24), cx));
+    let (view, ui) = cx.add_window_view(|window, cx| {
+        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
+    });
     let geometry = ui.update(|window, cx| {
         window.render_frame(cx);
         view.read(cx).geometry
