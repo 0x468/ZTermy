@@ -80,7 +80,10 @@ function Start-InstalledTerminal([switch]$RunShell, [string]$ConsoleVersion, [sw
             Send-Line 'echo LOCAL-%PROCESSOR_ARCHITECTURE%'
             $null = Wait-Text '(?m)^LOCAL-AMD64\s*$'
             if ($Appearance) { $report.appearance = Test-InstalledAppearance }
-            if ($Reader) { $report.announcements = Test-ReaderFind }
+            if ($Reader) {
+                $report.announcements = Test-ReaderFind
+                $report.menu = Test-ReaderProfiles
+            }
             if ($ConsoleVersion) {
                 $process.Refresh()
                 $dll = $process.Modules | Where-Object ModuleName -eq 'conpty.dll'

@@ -4,6 +4,14 @@
 
 NVDA 2026.3.2 能读出“终端类型”菜单。按向下键后，菜单视觉上能选择并启动 Shell，读屏器仍停在菜单容器。验收覆盖打开时的第一项、方向键移动、读屏器直接激活所选项、Escape 返回原输入位置。菜单表面、圆角和交互反馈来自 Kit。[菜单按钮键盘约定](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/)
 
+0.0.14 的实机样本已能逐项读出名称。按 Tab 却会从 PowerShell 移到菜单内的命令提示符。用方向键选择命令时焦点应留在菜单，用 Tab 或 Shift+Tab 则应关闭菜单并继续走窗口的焦点顺序。[菜单导航约定](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/)
+
+菜单复用 Kit 的 `Popover`、按钮、阴影和焦点环，每个选项持有自己的键盘焦点。0.0.15 的 Windows 窗口中，快捷键打开后首项为 PowerShell，向下选中命令提示符。Tab 离开后聚焦“关闭标签页”，Shift+Tab 离开后聚焦“新建标签页”。455 像素宽窗口内，三项名称、焦点环和分隔线完整可见。通过 Windows UI Automation 激活“SSH 连接”会新增并选中一个连接标签。
+
+断网 Windows 中，NVDA 2026.3.2 读出首项 PowerShell，按向下键后读出命令提示符，再次要求报告焦点仍读出该项。由菜单按钮进入时 Escape 返回按钮，从终端快捷键进入时的焦点恢复另有 GPUI 回归。读屏器能够直接激活 SSH 选项，关闭新建标签后回到原 CMD。
+
+0.0.15 本地未签名 MSI 为 14,445,056 字节，SHA-256 为 `6477F29DD12247C346706E260E4383B2269981C23EB7E2B5614CDA59383118AF`。安装后 EXE 与通过 `scripts/check.ps1 -Native -Ime` 的程序一致，SHA-256 为 `75F32DEB0C10F81BC031C78F89C1806A0B1F3E7A143645B1EABED147FA78BC97`。本机通过 21 项自动回归、真实本机 Shell、微软拼音和两个账号的 SSH 与 SFTP 往返。断网 Windows 26100.9974 上，0.0.13 → 0.0.15 的七次安装、回退与卸载事务通过。升级后的程序通过深浅色切换、菜单和查找的 NVDA 验收。
+
 ## 2026-12-11 · M2 读屏器中的终端查找
 
 用 NVDA 2026.3.2 的中文语音输出，在断网 Windows Sandbox 测试 0.0.12。读屏器依次报告主机编辑框、CMD 新输出、查找编辑框和 Escape 返回后的终端文档。Windows 已显示查找结果 1 / 1，NVDA 的语音记录在该步却没有产生话语。输入查询、上下切换结果和查询落空时，用户需要听到新状态，并能在同一输入框继续操作。[NVDA 用户指南](https://api.nvaccess.org/releases/2026.3.2/documentation/en/userGuide.html) · [W3C 查找结果播报示例](https://www.w3.org/WAI/WCAG21/working-examples/aria-role-status-searchresults/)

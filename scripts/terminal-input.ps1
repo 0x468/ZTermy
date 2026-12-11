@@ -142,9 +142,12 @@ function Wait-Tab([string]$Name) {
 
 function Select-Shell([string]$Name) {
     Invoke-Button '选择终端类型'
-    $type = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
-    $null = Wait-For { $window.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($type, (Named $Name))) } "menu item $Name"
-    [TerminalWindowInput]::Key($handle, 0x28, 0x50)
+    $type = [System.Windows.Automation.ControlType]::MenuItem
+    $null = Wait-For { Find-Control $Name $type } "menu item $Name"
+    # Older archived builds open on the menu container before the first arrow.
+    if (!(Find-Control 'PowerShell' $type).Current.HasKeyboardFocus) {
+        [TerminalWindowInput]::Key($handle, 0x28, 0x50)
+    }
     if ($Name -eq '命令提示符') { [TerminalWindowInput]::Key($handle, 0x28, 0x50) }
     [TerminalWindowInput]::Enter($handle)
     Wait-Tab $Name

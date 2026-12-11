@@ -65,14 +65,39 @@ fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContex
         original
     });
     ui.update(|window, cx| {
-        assert_eq!(window.find("popup-menu").focused(), Some(true));
+        assert_eq!(
+            window.find(("profile-choice", 0usize)).focused(),
+            Some(true)
+        );
+        window.press("down", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find(("profile-choice", 1usize)).focused(),
+            Some(true)
+        );
         window.press("escape", cx);
     });
     ui.update(|window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("popup-menu").is_none());
+        assert!(window.try_find(("profile-choice", 0usize)).is_none());
         assert!(original.is_focused(window));
     });
+    for (key, next) in [("tab", "close-tab"), ("shift-tab", "new-tab")] {
+        ui.update(|window, cx| window.press("ctrl-shift-space", cx));
+        ui.update(|window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find(("profile-choice", 0usize)).focused(),
+                Some(true)
+            );
+            window.press(key, cx);
+        });
+        ui.update(|window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find(("profile-choice", 0usize)).is_none());
+            assert_eq!(window.find(next).focused(), Some(true));
+        });
+    }
 }
 
 #[gpui_kit::test]

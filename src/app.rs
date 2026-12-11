@@ -2,6 +2,7 @@ mod files;
 mod form;
 mod identity;
 mod pane;
+mod profile_menu;
 mod saved;
 mod tab;
 mod terminal;
@@ -14,12 +15,12 @@ use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, Theme,
         button::{Button, ButtonVariants},
-        menu::DropdownMenu,
         tab::{Tab, TabBar},
     },
     *,
 };
 use pane::{Pane, TabChanged};
+use profile_menu::ProfileMenu;
 use saved::SavedConnections;
 use tab::{LocalTab, SessionTab};
 use terminal::{FindChanged, Shell};
@@ -44,7 +45,7 @@ struct Workspace {
     runtime: Handle,
     saved: Entity<SavedConnections>,
     focus: FocusHandle,
-    profile_trigger: FocusHandle,
+    profile_menu: ProfileMenu,
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
     last_tab_layout: Option<(usize, Pixels)>,
@@ -64,7 +65,7 @@ impl Workspace {
             runtime,
             saved,
             focus: cx.focus_handle(),
-            profile_trigger: cx.focus_handle(),
+            profile_menu: ProfileMenu::new(cx),
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
             last_tab_layout: None,
@@ -119,8 +120,6 @@ impl Render for Workspace {
         for tab in &self.tabs {
             tabs = tabs.child(Tab::new().label(tab.title(cx)));
         }
-        let menu_action = self.focus.clone();
-        let trigger = self.profile_trigger.clone();
         let terminal = self.tabs[self.active].visible_terminal(window, cx);
         if self.find_subscription.as_ref().map(|(id, _)| *id)
             != terminal.as_ref().map(Entity::entity_id)
@@ -156,9 +155,9 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
-            .on_action(move |_: &ChooseProfile, window, cx| {
-                trigger.dispatch_action(&base::actions::Confirm { secondary: false }, window, cx);
-            })
+            .on_action(cx.listener(|this, _: &ChooseProfile, window, cx| {
+                this.profile_menu.open(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewPowerShell, window, cx| {
                 this.add_local(Shell::PowerShell, window, cx)
             }))
@@ -211,28 +210,7 @@ impl Render for Workspace {
                             .tooltip("新建 SSH 连接 · Ctrl+Shift+T")
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     )
-                    .child(
-                        Button::new("tab-profiles")
-                            .ghost()
-                            .small()
-                            .icon(IconName::ChevronDown)
-                            .accessibility_label("选择终端类型")
-                            .track_focus(&self.profile_trigger)
-                            .on_click(move |event, window, cx| {
-                                // The Kit popover opens on mouse-down. Keyboard activation has no mouse-down.
-                                if !matches!(event, ClickEvent::Mouse(_)) {
-                                    menu_action.dispatch_action(&ChooseProfile, window, cx);
-                                }
-                            })
-                            .tooltip("选择终端类型 · Ctrl+Shift+Space")
-                            .dropdown_menu_with_anchor(Anchor::TopRight, |menu, _, _| {
-                                menu.accessibility_label("终端类型")
-                                    .menu(Shell::PowerShell.name(), Box::new(NewPowerShell))
-                                    .menu(Shell::Cmd.name(), Box::new(NewCmd))
-                                    .separator()
-                                    .menu("SSH 连接", Box::new(NewTab))
-                            }),
-                    )
+                    .child(self.profile_menu.render(&self.focus))
                     .child(
                         Button::new("close-tab")
                             .ghost()
@@ -253,6 +231,7 @@ impl Render for Workspace {
 }
 
 fn bind_keys(cx: &mut App) {
+    ProfileMenu::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-space", ChooseProfile, Some("Workspace")),

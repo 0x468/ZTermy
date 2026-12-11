@@ -60,3 +60,27 @@ function Test-ReaderFind {
     Wait-ReaderSpeech $mark '终端'
     '2 / 2', '1 / 2', '无匹配', '终端'
 }
+
+function Test-ReaderProfiles {
+    $role = [System.Windows.Automation.ControlType]::MenuItem
+    $trigger = Find-Button '选择终端类型'
+    $trigger.SetFocus()
+    $mark = (Get-Item -LiteralPath $readerLog).Length
+    Invoke-Button '选择终端类型'
+    $null = Wait-For { (Find-Control 'PowerShell' $role).Current.HasKeyboardFocus } 'the first menu item to receive focus'
+    Wait-ReaderSpeech $mark 'PowerShell'
+    $mark = (Get-Item -LiteralPath $readerLog).Length
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    $null = Wait-For { (Find-Control '命令提示符' $role).Current.HasKeyboardFocus } 'the command prompt menu item to receive focus'
+    Wait-ReaderSpeech $mark '命令提示符'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { $trigger.Current.HasKeyboardFocus } 'focus to return to the menu button'
+
+    Invoke-Button '选择终端类型'
+    $ssh = Wait-For { Find-Control 'SSH 连接' $role } 'the SSH menu item'
+    $ssh.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-For { Find-Button '连接' } 'the new SSH form'
+    Invoke-Button '关闭标签页'
+    Focus-Terminal
+    'PowerShell', '命令提示符', 'SSH 连接'
+}

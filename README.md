@@ -47,11 +47,11 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 制作本地 MSI 需要 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-msitools`（wixl 0.106）与 `cargo-about 0.9.3`。将两个工具加入 PATH，也可通过 `-Wixl` 和 `-CargoAbout` 指定路径。打包脚本从 NuGet 取固定的微软 ConPTY，离线时用 `-ConPtyPackage` 指向同一份 nupkg。升级验收需启用 Windows Sandbox。
 
 ```powershell
-./scripts/package.ps1 -PackageVersion 0.0.13
-./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.12-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.13-windows-x64.msi -Appearance
+./scripts/package.ps1 -PackageVersion 0.0.15
+./scripts/test-package.ps1 -PreviousPackage .\dist\ztermy-0.0.13-windows-x64.msi -CandidatePackage .\dist\ztermy-0.0.15-windows-x64.msi -Appearance
 ```
 
-需要验证读屏播报时，追加 `-NvdaLauncher <NVDA 官方安装程序路径>`。脚本在断网沙盒内运行便携版 NVDA，核对查找计数、上一个匹配、无匹配与返回终端的实际播报。[NVDA 下载](https://www.nvaccess.org/download/)
+需要验证读屏播报时，追加 `-NvdaLauncher <NVDA 官方安装程序路径>`。脚本在断网沙盒内运行便携版 NVDA，核对终端类型、查找结果与返回终端的实际播报，并通过辅助功能接口打开 SSH 标签页。[NVDA 下载](https://www.nvaccess.org/download/)
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
 
@@ -62,7 +62,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 操作 | 入口 |
 | --- | --- |
 | 新建、关闭标签页 | Ctrl+Shift+T、Ctrl+Shift+W |
-| 打开本机 Shell | 点击标签栏加号旁的下拉按钮，或按 Ctrl+Shift+Space，再选择 PowerShell 或命令提示符。 |
+| 打开本机 Shell | Ctrl+Shift+Space 或标签栏的下拉按钮打开菜单。用上下键选取 PowerShell 或命令提示符，Enter 打开，Escape 回到原输入位置。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 复制、粘贴 | 拖动选区后按 Ctrl+Shift+C，通过 Ctrl+Shift+V 粘贴。Ctrl+C 发送给 Shell。 |
 | 查找终端内容 | Ctrl+Shift+F 或标签栏的放大镜。输入文字后，Enter 向后查找，Shift+Enter 向前查找。Escape 返回终端，Ctrl+Shift+C 可复制当前匹配。 |
