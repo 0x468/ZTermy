@@ -1,20 +1,17 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
+    NavigationDirection::{Back, Forward},
     component::{
         ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
         clipboard::Clipboard,
-        input::Input,
         label::Label,
         live_region::LiveRegion,
     },
     *,
 };
 
-use super::{
-    Files, TransferNotice, byte_size,
-    directory::{Target, display_path},
-};
+use super::{Files, TransferNotice, byte_size, directory::display_path};
 
 impl Files {
     fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -89,150 +86,6 @@ impl Files {
             .collect()
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> Div {
-        let busy = self.busy();
-        let nav = &self.navigation;
-        let address = if nav.editing {
-            Input::new(&nav.field)
-                .small()
-                .aria_label("远端路径")
-                .into_any_element()
-        } else {
-            let path = display_path(&self.path).into_owned();
-            Button::new("remote-location")
-                .small()
-                .w_full()
-                .track_focus(&nav.location)
-                .accessibility_label("编辑远端路径")
-                .tooltip(format!("{path} · Ctrl+L"))
-                .disabled(busy)
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Icon::new(IconName::FolderOpen)
-                                .small()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_ellipsis_start()
-                                .child(path),
-                        ),
-                )
-                .on_click(cx.listener(|files, _, window, cx| files.edit_address(window, cx)))
-                .into_any_element()
-        };
-        div()
-            .p_2()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Label::new("远端文件")
-                            .flex_1()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        Button::new("filter-files")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Search)
-                            .accessibility_label("筛选文件名")
-                            .tooltip("筛选文件名 · Ctrl+F")
-                            .toggled(nav.filter.is_some())
-                            .disabled(!self.can_filter())
-                            .on_click(cx.listener(|files, _, window, cx| {
-                                if files.navigation.filter.is_some() {
-                                    files.close_filter(window, cx);
-                                } else {
-                                    files.open_filter(window, cx);
-                                }
-                            })),
-                    )
-                    .child(
-                        Button::new("refresh-files")
-                            .small()
-                            .ghost()
-                            .icon(IconName::RefreshCw)
-                            .accessibility_label("刷新")
-                            .tooltip("刷新")
-                            .disabled(busy)
-                            .on_click(cx.listener(|files, _, window, cx| {
-                                files.navigation.editing = false;
-                                files.open_target(
-                                    Target::Directory(files.path.clone()),
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    )
-                    .child(
-                        Button::new("upload")
-                            .small()
-                            .label("上传")
-                            .disabled(busy || nav.editing || self.sftp.is_none())
-                            .on_click(cx.listener(Self::upload)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new("parent")
-                            .small()
-                            .ghost()
-                            .icon(IconName::ArrowUp)
-                            .accessibility_label("上一级")
-                            .tooltip("上一级 · Alt+↑")
-                            .disabled(busy || self.path == "/")
-                            .on_click(cx.listener(|files, _, window, cx| files.parent(window, cx))),
-                    )
-                    .child(div().flex_1().min_w_0().child(address)),
-            )
-            .when_some(nav.filter.as_ref(), |bar, filter| {
-                let count = self.row_count();
-                let total = self.entries.len();
-                bar.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                Input::new(&filter.field)
-                                    .small()
-                                    .cleanable(true)
-                                    .aria_label("筛选文件名"),
-                            ),
-                        )
-                        .when(count > 0 && count != total, |row| {
-                            row.child(
-                                LiveRegion::new("file-count", format!("{count} / {total}"))
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
-                            )
-                        }),
-                )
-            })
-    }
-
     fn file_list(&self, cx: &mut Context<Self>) -> Div {
         let selected = self.selected_row();
         self.navigation
@@ -260,13 +113,23 @@ impl Files {
 
 impl Render for Files {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let mut panel = div()
             .size_full()
             .flex()
             .flex_col()
             .track_focus(&self.navigation.panel)
             .capture_key_down(cx.listener(Self::panel_key))
-            .bg(cx.theme().background)
+            .bg(cx.theme().background);
+        for direction in [Back, Forward] {
+            panel = panel.on_mouse_up(
+                MouseButton::Navigate(direction),
+                cx.listener(move |files, _, window, cx| {
+                    files.navigate(direction, window, cx);
+                    cx.stop_propagation();
+                }),
+            );
+        }
+        panel
             .child(self.header(cx))
             .when_some(self.listing_error.clone(), |panel, text| {
                 panel.child(
@@ -305,7 +168,12 @@ impl Render for Files {
             .when_some(self.transfer_message.as_ref(), |panel, notice| {
                 let footer = div().p_2().border_t_1().border_color(cx.theme().border);
                 panel.child(match notice {
-                    TransferNotice::Text(text) => footer.child(Label::new(text.clone())),
+                    TransferNotice::Completed(text) => footer.child(
+                        Label::new(text.clone())
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+                    TransferNotice::Error(text) => footer.child(Label::new(text.clone())),
                     TransferNotice::CheckStaging(staging) => {
                         let actions = div()
                             .flex()

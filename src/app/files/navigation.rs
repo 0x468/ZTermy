@@ -4,9 +4,10 @@ use gpui_kit::{
 };
 
 use super::{
-    DismissFiles, Files,
+    DismissFiles, Files, TransferNotice,
     directory::{Directory, Entry, Target, file_index, input_path, split_parent},
     filter::NameFilter,
+    history::{History, Selection},
 };
 use crate::app::row_list::RowList;
 
@@ -15,6 +16,7 @@ pub(super) struct Navigation {
     pub location: FocusHandle,
     pub row: FocusHandle,
     pub list: RowList,
+    pub history: History,
     pub field: Entity<InputState>,
     pub editing: bool,
     pub filter: Option<NameFilter>,
@@ -49,6 +51,7 @@ impl Navigation {
             location: cx.focus_handle(),
             row: cx.focus_handle(),
             list: RowList::new(px(34.), window, cx),
+            history: History::default(),
             field,
             editing: false,
             filter: None,
@@ -140,32 +143,54 @@ impl Files {
         cx.notify();
     }
 
+    pub(super) fn navigate(
+        &mut self,
+        direction: NavigationDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.busy()
+            && let Some(path) = self.navigation.history.destination(direction)
+        {
+            self.request(Target::Directory(path.clone()), Some(direction), window, cx);
+        }
+    }
+
     pub(super) fn show_directory(
         &mut self,
         dir: Directory,
+        selection: Option<Selection>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let nav = &mut self.navigation;
         let restore_focus = nav.panel.contains_focused(window, cx);
-        let wanted = if self.path == dir.path {
+        let wanted = if let Some(previous) = &selection {
+            Some(previous.name.as_bytes())
+        } else if self.path == dir.path {
             nav.selected.map(|i| self.entries[i].name.as_bytes())
         } else {
             let (parent, name) = split_parent(&self.path);
             (parent == dir.path).then_some(name)
         };
-        nav.selected = dir
-            .file
-            .or_else(|| {
-                wanted.and_then(|name| {
-                    dir.entries
-                        .iter()
-                        .position(|e| e.name.as_bytes() == name && e.can_open())
-                })
+        let matched = dir.file.or_else(|| {
+            wanted.and_then(|name| {
+                dir.entries
+                    .iter()
+                    .position(|e| e.name.as_bytes() == name && e.can_open())
             })
-            .or_else(|| dir.entries.iter().position(Entry::can_open));
+        });
+        if let (Some(index), Some(previous)) = (matched, selection) {
+            nav.list.restore_row_top(index, previous.top);
+        }
+        nav.selected = matched.or_else(|| dir.entries.iter().position(Entry::can_open));
         if self.path != dir.path || dir.file.is_some() {
             nav.filter = None;
+        }
+        if self.path != dir.path
+            && matches!(self.transfer_message, Some(TransferNotice::Completed(_)))
+        {
+            self.transfer_message = None;
         }
         self.path = dir.path;
         self.entries = dir.entries;
@@ -191,6 +216,14 @@ impl Files {
             return;
         }
         match (key.key.as_str(), key.modifiers) {
+            ("left" | "right", m) if m == Modifiers::alt() => {
+                let direction = if key.key == "left" {
+                    NavigationDirection::Back
+                } else {
+                    NavigationDirection::Forward
+                };
+                self.navigate(direction, window, cx);
+            }
             ("f", m) if m == Modifiers::control() && self.can_filter() => {
                 self.open_filter(window, cx)
             }

@@ -1,5 +1,7 @@
 mod directory;
 mod filter;
+mod header;
+mod history;
 mod menu;
 mod navigation;
 mod progress;
@@ -33,7 +35,8 @@ impl Drop for Listing {
 }
 
 enum TransferNotice {
-    Text(String),
+    Completed(String),
+    Error(String),
     CheckStaging(transfer::UnconfirmedUpload),
 }
 
@@ -107,6 +110,16 @@ impl Files {
     }
 
     fn open_target(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        self.request(target, None, window, cx);
+    }
+
+    fn request(
+        &mut self,
+        target: Target,
+        step: Option<NavigationDirection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let session = self.sftp.clone();
         let connection = self.connection.clone();
         let opening_link = matches!(target, Target::OpenLink(_));
@@ -125,21 +138,21 @@ impl Files {
             let _ = view.update_in(cx, |files, window, cx| {
                 files.listing = None;
                 match result {
-                    Ok((sftp, resolved)) => {
+                    Ok((sftp, Resolved::Directory(directory))) => {
+                        let selection = files.leave_directory(&directory.path, step);
                         files.sftp = Some(sftp);
-                        match resolved {
-                            Resolved::Directory(directory) => {
-                                files.show_directory(directory, window, cx)
-                            }
-                            Resolved::Download { path, name, size } => {
-                                if files.navigation.panel.contains_focused(window, cx) {
-                                    Self::choose_download(path, &name, size, window, cx);
-                                }
-                            }
+                        files.show_directory(directory, selection, window, cx);
+                    }
+                    Ok((_, Resolved::Download { path, name, size })) => {
+                        if files.navigation.panel.contains_focused(window, cx) {
+                            Self::choose_download(path, &name, size, window, cx);
                         }
                     }
                     Err(error) => {
-                        files.listing_error = Some(directory::read_error(&error, opening_link))
+                        files.listing_error = Some(directory::read_error(&error, opening_link));
+                        if step.is_some() && files.navigation.panel.contains_focused(window, cx) {
+                            files.focus_content(window, cx);
+                        }
                     }
                 }
                 cx.notify();
@@ -284,10 +297,10 @@ impl Files {
                     files.open_target(Target::Directory(files.path.clone()), window, cx);
                 }
                 files.transfer_message = Some(match result {
-                    Ok(n) => TransferNotice::Text(format!("{name} · {} 已完成", byte_size(n))),
+                    Ok(n) => TransferNotice::Completed(format!("{name} · {} 已完成", byte_size(n))),
                     Err(error) => match error.downcast_ref::<transfer::UnconfirmedUpload>() {
                         Some(staging) => TransferNotice::CheckStaging(staging.clone()),
-                        None => TransferNotice::Text(format!("{error:#}")),
+                        None => TransferNotice::Error(format!("{error:#}")),
                     },
                 });
                 cx.notify();

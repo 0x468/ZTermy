@@ -22,6 +22,24 @@ function Wait-FileRow([string]$Name) {
     } "focused and visible file row '$Name'"
 }
 
+function Test-FileHistoryPosition {
+    [TerminalWindowInput]::PressKeys($handle, @(38,38,38,38,38))
+    $name = 'part-31.log'
+    Wait-FileRow $name
+    $before = (Find-Button $name).Current.BoundingRectangle.Top
+    $bar = (Find-Button '编辑远端路径').Current.BoundingRectangle
+    # WM_XBUTTONDOWN / WM_XBUTTONUP over the remote address bar.
+    foreach ($side in 1,2) {
+        $button = $side -shl 16
+        [TerminalWindowInput]::Pointer($handle, 0x020B, $bar.X+10, $bar.Y+6, ($button -bor ($side -shl 5)))
+        [TerminalWindowInput]::Pointer($handle, 0x020C, $bar.X+10, $bar.Y+6, $button)
+        if ($side -eq 1) { Wait-FileRow 'build outputs' } else { Wait-FileRow $name }
+    }
+    $after = (Find-Button $name).Current.BoundingRectangle.Top
+    if ($after -ne $before) { throw "History moved $name from $before to $after in the same viewport" }
+    Write-Output "PASS mouse Back and Forward kept $name at the same height in the list"
+}
+
 function Test-FileListResize($Wide, [string]$Last, [string]$Previous) {
     [TerminalWindowInput]::PressKeys($handle, 35)
     Wait-FileRow $Last
@@ -137,6 +155,19 @@ umask 077 && mkdir -p '{0}/release' && cd '{0}' && old=$(printf 'old-\377.log') 
         Invoke-Button 'current · 符号链接'
         Wait-FileRow 'new.log'
         Confirm-RemoteDirectory "$RemoteHome/$root/release"
+        Invoke-Button '后退'
+        Wait-FileRow 'current · 符号链接'
+        Invoke-FixtureCommand ("mv -- '{0}/release' '{0}/parked'" -f $root)
+        Invoke-Button '刷新'
+        $null = Wait-For { Find-Button 'parked' } 'renamed directory after refreshing'
+        Wait-FileRow 'current · 符号链接'
+        Invoke-Button '前进'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '路径不存在')) } 'missing forward destination'
+        Wait-FileRow 'current · 符号链接'
+        Invoke-FixtureCommand ("mv -- '{0}/parked' '{0}/release'" -f $root)
+        Invoke-Button '前进'
+        Wait-FileRow 'new.log'
+        Write-Output 'PASS Back restores the link, refresh preserves Forward, and a missing directory can be retried'
         [TerminalWindowInput]::Chord($handle, @(18,38))
         Wait-FileRow 'release'
 
@@ -204,13 +235,18 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         $null = Wait-Text ("\A~/" + [regex]::Escape($Directory))
         [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + $pad + 2), [int]($bounds.Top + $pad + 4))
         Wait-FileRow 'build outputs'
+        Invoke-Button 'build outputs'
+        Wait-FileRow 'nightly'
         (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
         Focus-Terminal
+        [TerminalWindowInput]::Chord($handle, @(18,37))
         [TerminalWindowInput]::Chord($handle, [int[]](17,76))
         $null = Wait-For { (Read-Terminal) -notmatch [regex]::Escape("~/$Directory") } 'Ctrl+L cleared the path from the Shell'
         Send-Line 'printf "NAV-FOCUS-%s\n" SHELL'
         $null = Wait-Text '(?m)^NAV-FOCUS-SHELL\s*$'
         [TerminalWindowInput]::Resize($handle, 540, 510)
+        Wait-FileRow 'nightly'
+        [TerminalWindowInput]::Chord($handle, @(18,37))
         Wait-FileRow 'build outputs'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Focus-Terminal
@@ -224,10 +260,25 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         }
         [TerminalWindowInput]::Chord($handle, [int[]](17,16,69))
         Wait-FileRow $report
+        if ((Find-Button '前进').Current.IsEnabled) { throw 'Opening a different directory kept the old forward destination' }
         Test-FileFilter $local $report $sample
+        $Link.HoldReplies()
+        try {
+            [TerminalWindowInput]::Chord($handle, @(18,37))
+            $null = Wait-For { $Link.HoldingReply -and $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'Back awaiting the directory listing'
+            [TerminalWindowInput]::PressKeys($handle, 27)
+            Invoke-Button '远端文件'
+            Wait-FileRow $report
+        } finally { $Link.ResumeReplies() }
+        [TerminalWindowInput]::Chord($handle, @(18,37))
+        Wait-FileRow 'build outputs'
+        [TerminalWindowInput]::Chord($handle, @(18,39))
+        Wait-FileRow $report
+        Write-Output 'PASS Shell keeps Alt+Left, output navigation replaces Forward, cancelled Back retries and Forward restores the downloaded report'
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
         Test-FileListResize $wide $last $report
-        [TerminalWindowInput]::PressKeys($handle, 40)
+        Test-FileHistoryPosition
+        [TerminalWindowInput]::PressKeys($handle, 35)
         Wait-FileRow $last
         Edit-RemoteAddress
         $Link.HoldReplies()

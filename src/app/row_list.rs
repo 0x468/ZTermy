@@ -68,6 +68,15 @@ impl RowList {
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
     }
 
+    pub fn row_top(&self, row: usize) -> Pixels {
+        self.scroll.offset().y + self.height * row
+    }
+
+    pub fn restore_row_top(&self, row: usize, top: Pixels) {
+        self.scroll
+            .set_offset(point(px(0.), (top - self.height * row).min(px(0.))));
+    }
+
     pub fn reset(&self) {
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }

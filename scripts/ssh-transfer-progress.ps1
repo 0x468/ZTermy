@@ -65,6 +65,9 @@ function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$
         Edit-RemoteAddress
         Submit-RemoteAddress '~'
         $null = Wait-For { Find-Button $Directory } 'account home before removing the transfer fixture'
+        if ($window.FindFirst($tree::Descendants, (Named 'progress-download.bin · 2.0 MiB 已完成'))) {
+            throw 'A completed download is still shown in a different directory'
+        }
         Invoke-Button '收起文件'
         Write-Output ("PASS narrow transfer: upload {0:F1}%, linked download {1:F1}%, cancellation, grown file and Shell during upload" -f $uploadPercent,$downloadPercent)
     } finally {

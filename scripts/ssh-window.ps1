@@ -236,7 +236,7 @@ try {
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'new account files'
         Confirm-RemoteDirectory $accountHome
-        if (Find-StagingNotice $directory) {
+        if ((Find-StagingNotice $directory) -or (Find-Button '后退').Current.IsEnabled -or (Find-Button '前进').Current.IsEnabled) {
             throw 'File state from the previous account appeared after changing login'
         }
         Invoke-Button '收起文件'
