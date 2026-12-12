@@ -10,7 +10,13 @@ use gpui_kit::{
     *,
 };
 
-use super::{CloseTab, DuplicateTab, FindChanged, RenameTab, Workspace};
+use super::{
+    CloseTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Workspace,
+    tab_order::DraggedTab,
+};
+
+pub(super) const MAX_TAB_WIDTH: Pixels = px(210.);
+type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
 impl Workspace {
     pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -51,6 +57,7 @@ impl Workspace {
                     .flex()
                     .items_end()
                     .child(tabs)
+                    .on_drop(cx.listener(Self::drop_tab))
                     .on_prepaint(move |bounds, _, cx| {
                         if measured != bounds.size.width {
                             owner.update(cx, |this, cx| {
@@ -118,7 +125,7 @@ impl Workspace {
     }
 
     fn tab_strip(&self, cx: &mut Context<Self>) -> TabBar {
-        let limit = px(210.);
+        let limit = MAX_TAB_WIDTH;
         let owner = cx.weak_entity();
         let mut bar = TabBar::new("sessions")
             .folder()
@@ -127,39 +134,47 @@ impl Workspace {
             .track_scroll(&self.tab_scroll)
             .selected_index(self.active)
             .context_menu(move |index, menu, _, cx| {
-                let rename = owner.clone();
-                let menu = menu.item(
-                    PopupMenuItem::new("重命名标签页")
-                        .action(Box::new(RenameTab))
-                        .on_click(move |_, window, cx| {
-                            let _ =
-                                rename.update(cx, |this, cx| this.edit_tab_name(index, window, cx));
-                        }),
-                );
-                let menu = if owner
-                    .upgrade()
-                    .is_some_and(|view| view.read(cx).tabs[index].can_duplicate(cx))
-                {
-                    let duplicate = owner.clone();
-                    menu.item(
-                        PopupMenuItem::new("再开一个终端")
-                            .action(Box::new(DuplicateTab))
-                            .on_click(move |_, window, cx| {
-                                let _ = duplicate
-                                    .update(cx, |this, cx| this.duplicate(index, window, cx));
-                            }),
-                    )
-                } else {
-                    menu
+                let Some(view) = owner.upgrade() else {
+                    return menu;
                 };
-                let owner = owner.clone();
-                menu.separator().item(
-                    PopupMenuItem::new("关闭标签页")
-                        .action(Box::new(CloseTab))
+                let tabs = &view.read(cx).tabs;
+                let item = |label: &'static str, action: Box<dyn Action>, run: TabCommand| {
+                    let owner = owner.clone();
+                    PopupMenuItem::new(label)
+                        .action(action)
                         .on_click(move |_, window, cx| {
-                            let _ = owner.update(cx, |this, cx| this.close(index, window, cx));
-                        }),
-                )
+                            let _ = owner.update(cx, |this, cx| run(this, index, window, cx));
+                        })
+                };
+                menu.item(item(
+                    "重命名标签页",
+                    Box::new(RenameTab),
+                    Self::edit_tab_name,
+                ))
+                .when(tabs[index].can_duplicate(cx), |menu| {
+                    menu.item(item(
+                        "再开一个终端",
+                        Box::new(DuplicateTab),
+                        Self::duplicate,
+                    ))
+                })
+                .when(tabs.len() > 1, |menu| {
+                    menu.separator()
+                        .item(
+                            item("向左移动", Box::new(MoveTabLeft), |this, ix, _, cx| {
+                                this.shift_tab(ix, -1, cx)
+                            })
+                            .disabled(index == 0),
+                        )
+                        .item(
+                            item("向右移动", Box::new(MoveTabRight), |this, ix, _, cx| {
+                                this.shift_tab(ix, 1, cx)
+                            })
+                            .disabled(index + 1 == tabs.len()),
+                        )
+                })
+                .separator()
+                .item(item("关闭标签页", Box::new(CloseTab), Self::close))
             });
         for (index, session) in self.tabs.iter().enumerate() {
             let label = session.caption(cx);
@@ -184,6 +199,16 @@ impl Workspace {
                     tab = tab.child(div().flex_shrink_0().ml_1().child(format!("· {number}")));
                 }
                 tab.suffix(self.close_button(index, &title, cx))
+                    .when(self.tabs.len() > 1, |tab| {
+                        DraggedTab::attach(
+                            tab,
+                            session.id(),
+                            title.clone(),
+                            self.tab_scroll.clone(),
+                        )
+                    })
+                    // Defer activation to click so starting a drag keeps the current input focus.
+                    .capture_any_mouse_down(|_, window, _| window.prevent_default())
                     .aria_label(title)
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -207,13 +232,7 @@ impl Workspace {
                         {
                             this.close(index, window, cx);
                         }
-                    }))
-                    .capture_any_mouse_down(|event, window, _| {
-                        // Keep Kit's focusable tab from taking focus before the menu opens.
-                        if matches!(event.button, MouseButton::Middle | MouseButton::Right) {
-                            window.prevent_default();
-                        }
-                    }),
+                    })),
             );
         }
         bar

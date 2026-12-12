@@ -88,7 +88,7 @@ impl Workspace {
     ) {
         self.commit_tab_name(window, cx);
         let index = after.map_or(self.tabs.len(), |i| i + 1);
-        let opener = after.map(|i| self.tabs[i].view().entity_id());
+        let opener = after.map(|i| self.tabs[i].id());
         let source = match &content {
             TabContent::Ssh(pane) => pane.read(cx).title().map(Into::into),
             TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
@@ -140,6 +140,13 @@ impl Workspace {
 }
 
 impl SessionTab {
+    pub fn id(&self) -> EntityId {
+        match &self.content {
+            TabContent::Ssh(pane) => pane.entity_id(),
+            TabContent::Local(tab) => tab.entity_id(),
+        }
+    }
+
     pub fn can_duplicate(&self, cx: &App) -> bool {
         match &self.content {
             TabContent::Local(_) => true,

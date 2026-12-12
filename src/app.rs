@@ -8,6 +8,7 @@ mod row_list;
 mod saved;
 mod tab;
 mod tab_names;
+mod tab_order;
 mod tab_strip;
 mod tab_switcher;
 mod terminal;
@@ -37,6 +38,8 @@ actions!(
         CloseTab,
         RenameTab,
         SwitchTab,
+        MoveTabLeft,
+        MoveTabRight,
         NextTab,
         PreviousTab
     ]
@@ -73,7 +76,7 @@ impl Workspace {
             profile_menu: ProfileMenu::new(cx),
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
-            tab_width: px(210.),
+            tab_width: tab_strip::MAX_TAB_WIDTH,
             hovered_tab: None,
             editing_name: None,
         };
@@ -107,6 +110,12 @@ impl Workspace {
         cx.notify();
     }
 
+    fn target_tab(&self) -> usize {
+        self.editing_name
+            .as_ref()
+            .map_or(self.active, |edit| edit.index)
+    }
+
     fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {
             window.remove_window();
@@ -128,7 +137,7 @@ impl Workspace {
         }
         self.active = closed
             .opener
-            .and_then(|id| self.tabs.iter().position(|t| t.view().entity_id() == id))
+            .and_then(|id| self.tabs.iter().position(|t| t.id() == id))
             .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
         self.select(self.active, window, cx);
     }
@@ -158,16 +167,22 @@ impl Render for Workspace {
                 cx.listener(|this, _: &NewCmd, window, cx| this.add_local(Shell::Cmd, window, cx)),
             )
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                let target = this
-                    .editing_name
-                    .as_ref()
-                    .map_or(this.active, |edit| edit.index);
-                this.close(target, window, cx);
+                this.close(this.target_tab(), window, cx);
             }))
             .on_action(cx.listener(|this, _: &RenameTab, window, cx| {
                 this.edit_tab_name(this.active, window, cx)
             }))
             .on_action(cx.listener(|this, _: &SwitchTab, window, cx| this.switch_tabs(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &MoveTabLeft, _, cx| {
+                    this.shift_tab(this.target_tab(), -1, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &MoveTabRight, _, cx| {
+                    this.shift_tab(this.target_tab(), 1, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.select((this.active + 1) % this.tabs.len(), window, cx)
             }))
@@ -199,6 +214,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-r", RenameTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-p", SwitchTab, Some("Workspace")),
+        KeyBinding::new("ctrl-alt-shift-left", MoveTabLeft, Some("Workspace")),
+        KeyBinding::new("ctrl-alt-shift-right", MoveTabRight, Some("Workspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
     ]);

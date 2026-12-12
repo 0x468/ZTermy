@@ -11,6 +11,33 @@ function Open-TabMenu([string]$Name) {
     $null = Wait-For { Find-Control '重命名标签页' ([System.Windows.Automation.ControlType]::MenuItem) } 'tab context menu'
 }
 
+function Test-TabReorder {
+    $background = (Find-Tab 'PowerShell · 2').Current.BoundingRectangle
+    $active = (Find-Tab 'PowerShell · 3').Current.BoundingRectangle
+    $y = [int]($background.Top + $background.Height / 2)
+    [TerminalWindowInput]::MovePointer($handle, [int]($background.Left + $background.Width / 2), $y)
+    [TerminalWindowInput]::LeftButton($true)
+    try {
+        foreach ($x in ($background.Left + $background.Width * 0.65), $active.Left, ($active.Left + $active.Width * 0.7)) {
+            [TerminalWindowInput]::MovePointer($handle, [int]$x, $y)
+            Start-Sleep -Milliseconds 25
+        }
+    } finally {
+        [TerminalWindowInput]::LeftButton($false)
+    }
+    $null = Wait-For {
+        (Find-Tab 'PowerShell · 3').Current.BoundingRectangle.Left -lt (Find-Tab 'PowerShell · 2').Current.BoundingRectangle.Left
+    } 'background tab dropped after the active tab'
+    Wait-Tab 'PowerShell · 3'
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(17,18,16,39))
+    $null = Wait-For {
+        (Find-Tab 'PowerShell · 2').Current.BoundingRectangle.Left -lt (Find-Tab 'PowerShell · 3').Current.BoundingRectangle.Left
+    } 'Ctrl+Alt+Shift+Right moved the active tab back'
+    Wait-Tab 'PowerShell · 3'
+    Focus-Terminal
+}
+
 function Test-LocalTabTargets([string]$Original) {
     Select-Shell 'PowerShell' 'PowerShell · 2'
     $null = Wait-Text '>\s*$'
@@ -24,6 +51,7 @@ function Test-LocalTabTargets([string]$Original) {
         $null = Wait-Text '>\s*$'
         [TerminalWindowInput]::Text($handle, '"DRAFT-')
         $null = Wait-Text 'DRAFT-\s*$'
+        Test-TabReorder
         $r = (Find-Tab 'PowerShell · 2').Current.BoundingRectangle
         [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
         Click-VisibleButton '关闭 PowerShell · 2'
@@ -60,6 +88,12 @@ function Test-LocalTabTargets([string]$Original) {
     $null = Wait-FindField
     Open-TabMenu 'PowerShell · 3'
     [TerminalWindowInput]::PressKeys($handle, @(40,40,40,13))
+    $null = Wait-For {
+        (Find-Tab 'PowerShell · 3').Current.BoundingRectangle.Left -lt (Find-Tab 'PowerShell').Current.BoundingRectangle.Left
+    } 'menu moved the background tab across the active search'
+    $null = Wait-FindField
+    Open-TabMenu 'PowerShell · 3'
+    [TerminalWindowInput]::PressKeys($handle, @(38,13))
     $null = Wait-For { !(Find-Tab 'PowerShell · 3') } 'context menu closed the inactive shell'
     $null = Wait-FindField
     [TerminalWindowInput]::PressKeys($handle, 27)
@@ -71,14 +105,14 @@ function Test-LocalTabTargets([string]$Original) {
     Wait-Tab '新建连接 · 2'
     Switch-Tab '新建连接'
     Open-TabMenu '新建连接 · 2'
-    [TerminalWindowInput]::PressKeys($handle, @(40,40,13))
+    [TerminalWindowInput]::PressKeys($handle, @(38,13))
     $null = Wait-For { !(Find-Tab '新建连接 · 2') } 'closed second form from tab menu'
     $null = Wait-For {
         (Find-Control '主机' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
     } 'original connection field focus'
     Switch-Tab 'PowerShell'
     Focus-Terminal
-    Write-Output 'PASS numbered tabs, targeted close by button, middle click and menu, active draft, process, search and form focus'
+    Write-Output 'PASS numbered tabs, drag and keyboard reorder, targeted close by button, middle click and menu, active draft, process, search and form focus'
 }
 
 function Read-ShellIdentity {
@@ -106,6 +140,12 @@ function Test-SecondTerminal([string]$Title, [switch]$FromMenu) {
     $null = Wait-For { Find-Button '远端文件' } 'second SSH shell'
     Wait-Tab "$Title · 2"
     Focus-Terminal
+    if ($FromMenu) {
+        [TerminalWindowInput]::Chord($handle, @(17,18,16,39))
+        $null = Wait-For {
+            (Find-Tab "$Title · 2").Current.BoundingRectangle.Left -gt (Find-Tab '命令提示符').Current.BoundingRectangle.Left
+        } 'duplicate moved past CMD before returning to its SSH opener'
+    }
     $second = Read-ShellIdentity
     if ($second.Groups[1].Value -ne $first.Groups[1].Value -or
         $second.Groups[2].Value -eq $first.Groups[2].Value -or
