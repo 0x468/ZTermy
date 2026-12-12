@@ -80,6 +80,7 @@ impl Pane {
                     .child(
                         Checkbox::new("utf8-locale")
                             .label("请求 UTF-8 字符环境")
+                            .tooltip("远端输入中文丢字或退格异常时启用")
                             .checked(self.form.terminal.utf8_locale)
                             .disabled(disabled)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
@@ -90,6 +91,7 @@ impl Pane {
                     .child(
                         Checkbox::new("sixel-terminfo")
                             .label("使用 ztermy-sixel 终端描述")
+                            .tooltip("用于显示终端图片，需先在远端安装对应的终端描述")
                             .checked(self.form.terminal.sixel_terminfo)
                             .disabled(disabled)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {

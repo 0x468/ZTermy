@@ -1,7 +1,7 @@
 use alacritty_terminal::term::TermMode;
 use gpui_kit::*;
 
-use super::Terminal;
+use super::{Terminal, image_paste::clipboard_image};
 
 pub(super) fn cursor_key(final_byte: u8, app_cursor: bool) -> [u8; 3] {
     [0x1b, if app_cursor { b'O' } else { b'[' }, final_byte]
@@ -94,6 +94,17 @@ fn sequence(key: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
 }
 
 impl Terminal {
+    pub(super) fn copy_selection(&self, cx: &mut App) {
+        if let Some(text) = self
+            .screen
+            .term
+            .selection_to_string()
+            .filter(|s| !s.is_empty())
+        {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
     pub(super) fn key_down(
         &mut self,
         ev: &KeyDownEvent,
@@ -122,10 +133,12 @@ impl Terminal {
             "-" if control => self.set_font_size(self.font_size - 1, cx),
             "0" if control => self.set_font_size(super::DEFAULT_FONT_SIZE, cx),
             "f" if control_shift => self.open_find(window, cx),
-            "c" if control_shift => {
-                if let Some(text) = self.screen.term.selection_to_string() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                }
+            "c" if control_shift => self.copy_selection(cx),
+            "v" if key.modifiers == Modifiers::alt()
+                && self.has_remote_files()
+                && let Some(image) = cx.read_from_clipboard().and_then(clipboard_image) =>
+            {
+                self.paste_image(image, cx);
             }
             "v" if control_shift => {
                 if let Some(item) = cx.read_from_clipboard() {
@@ -155,6 +168,7 @@ mod tests {
     fn shell_and_application_cursor_keys_use_their_negotiated_protocol() {
         for (key, app, bytes) in [
             ("ctrl-c", false, &b"\x03"[..]),
+            ("alt-v", false, b"\x1bv"),
             ("up", false, b"\x1b[A"),
             ("up", true, b"\x1bOA"),
             ("ctrl-left", true, b"\x1b[1;5D"),

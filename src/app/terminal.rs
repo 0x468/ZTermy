@@ -119,10 +119,8 @@ impl Terminal {
                         }
                         next = output.try_recv().ok();
                     }
-                    terminal.update_graphics(cx);
                     terminal.schedule_sync_timeout(cx);
-                    terminal.find_output_changed();
-                    cx.notify();
+                    terminal.present_output(cx);
                     !output.is_empty()
                 }) else {
                     break;
@@ -180,8 +178,13 @@ impl Terminal {
         }
     }
 
-    fn update_graphics(&mut self, cx: &mut App) {
+    fn present_output(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.screen.take_clipboard_write() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
         self.graphics.update(&mut self.screen, cx);
+        self.find_output_changed();
+        cx.notify();
     }
 
     fn has_remote_files(&self) -> bool {
@@ -214,9 +217,7 @@ impl Terminal {
                 let _ = view.update(cx, |terminal, cx| {
                     terminal.sync_timer = None;
                     terminal.finish_sync();
-                    terminal.update_graphics(cx);
-                    terminal.find_output_changed();
-                    cx.notify();
+                    terminal.present_output(cx);
                 });
             });
             (time, task)

@@ -33,8 +33,12 @@ impl Terminal {
     pub(super) fn paste_clipboard(&mut self, item: ClipboardItem, cx: &mut Context<Self>) {
         if let Some(text) = item.text() {
             self.send(self.screen.paste(&text).into_bytes(), cx);
-            return;
+        } else if let Some(image) = clipboard_image(item) {
+            self.paste_image(image, cx);
         }
+    }
+
+    pub(super) fn paste_image(&mut self, image: Image, cx: &mut Context<Self>) {
         let Some(remote) = &self.remote else {
             return;
         };
@@ -43,13 +47,6 @@ impl Terminal {
         {
             return;
         }
-        let Some(image) = item.into_entries().find_map(|entry| match entry {
-            ClipboardEntry::Image(image) => Some(image),
-            _ => None,
-        }) else {
-            return;
-        };
-
         let connection = remote.connection.clone();
         let (stop, mut cancel) = oneshot::channel();
         let job = remote.runtime.spawn(async move {
@@ -87,6 +84,13 @@ impl Terminal {
         });
         cx.emit(ImagePasteChanged);
     }
+}
+
+pub(super) fn clipboard_image(item: ClipboardItem) -> Option<Image> {
+    item.into_entries().find_map(|entry| match entry {
+        ClipboardEntry::Image(image) => Some(image),
+        _ => None,
+    })
 }
 
 fn shell_path(path: &str) -> String {

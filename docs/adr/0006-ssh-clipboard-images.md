@@ -1,4 +1,8 @@
-# ADR 0006 · 在 SSH 终端粘贴截图
+# ADR 0006 · SSH 终端与 Windows 剪贴板
+
+2026-12-12。SSH 终端收到 Alt+V 时，Windows 剪贴板有图片就复用下方上传流程。其他情况沿用原按键，保留编辑器的 Meta+V。Ctrl+Shift+V 仍优先粘贴文字。
+
+终端选区通过右键或 Ctrl+Shift+C 复制。程序接管鼠标后自行处理选择和右键，Shift 可以临时切回终端选区。前台程序可以用 OSC 52 的系统剪贴板目标写入 UTF-8 文本。复用终端解析器的 `OnlyCopy` 模式，忽略读取请求、后台会话写入及独立的主选区。每批终端输出只把最后一次写入交给 Windows。[Codex 远端复制](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/clipboard_copy.rs#L264) · [Alacritty 解析器](https://github.com/ayosec/alacritty/blob/2c42291c2bce249083cefe9270069121d4affe7c/alacritty_terminal/src/term/mod.rs#L1731)
 
 2026-12-11。在 Windows 复制截图后，可以在当前 SSH 终端按 Ctrl+Shift+V，把图片交给远端 TUI。前台程序须能读取与 SFTP 相同的文件系统，并能识别粘贴的文件路径。连接内再次进入容器或另一台主机时，两边的路径可能不同。
 

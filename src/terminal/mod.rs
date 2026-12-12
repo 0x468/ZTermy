@@ -8,7 +8,7 @@ use alacritty_terminal::{
     Term,
     event::{Event, EventListener, WindowSize},
     grid::Dimensions,
-    term::{Config, Osc52, TermMode, cell::Flags},
+    term::{ClipboardType, Config, Osc52, TermMode, cell::Flags},
     vte::ansi::Processor,
 };
 
@@ -75,7 +75,10 @@ impl EventListener for Replies {
     fn send_event(&self, event: Event) {
         if matches!(
             event,
-            Event::PtyWrite(_) | Event::TextAreaSizeRequest(_) | Event::ColorRequest(_, _)
+            Event::PtyWrite(_)
+                | Event::TextAreaSizeRequest(_)
+                | Event::ColorRequest(_, _)
+                | Event::ClipboardStore(ClipboardType::Clipboard, _)
         ) {
             self.0.borrow_mut().push(event);
         }
@@ -86,6 +89,7 @@ pub struct Screen {
     pub term: Term<Replies>,
     parser: Processor,
     replies: Replies,
+    pending_copy: Option<String>,
     size: GridSize,
     graphic_cell_pixels: (u16, u16),
 }
@@ -93,7 +97,7 @@ pub struct Screen {
 impl Screen {
     pub fn new(grid: GridSize) -> Self {
         let config = Config {
-            osc52: Osc52::Disabled,
+            osc52: Osc52::OnlyCopy,
             ..Config::default()
         };
         let replies = Replies::default();
@@ -101,6 +105,7 @@ impl Screen {
             term: Term::new(config, &grid, replies.clone()),
             parser: Processor::new(),
             replies,
+            pending_copy: None,
             size: grid,
             graphic_cell_pixels: grid.cell_pixels(),
         }
@@ -140,10 +145,17 @@ impl Screen {
         self.send_replies(reply);
     }
 
-    fn send_replies(&self, mut reply: impl FnMut(String)) {
+    pub fn take_clipboard_write(&mut self) -> Option<String> {
+        self.pending_copy.take()
+    }
+
+    fn send_replies(&mut self, mut reply: impl FnMut(String)) {
         for event in self.replies.0.borrow_mut().drain(..) {
             match event {
                 Event::PtyWrite(text) => reply(text),
+                Event::ClipboardStore(_, text) if self.term.is_focused => {
+                    self.pending_copy = Some(text);
+                }
                 Event::TextAreaSizeRequest(format) => reply(format(WindowSize {
                     num_cols: self.size.cols,
                     num_lines: self.size.rows,

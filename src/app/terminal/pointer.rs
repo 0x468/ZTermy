@@ -227,6 +227,9 @@ impl Terminal {
                 }
                 cx.notify();
                 PressOwner::Selection
+            } else if matches!(button, Button::Right) {
+                self.copy_selection(cx);
+                PressOwner::None
             } else {
                 PressOwner::None
             };

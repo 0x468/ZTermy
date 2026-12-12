@@ -51,6 +51,38 @@ fn input_bytes(commands: &mut mpsc::UnboundedReceiver<Command>) -> Vec<u8> {
 }
 
 #[gpui_kit::test]
+fn osc52_writes_only_from_the_focused_terminal_and_never_answers_reads(cx: &mut TestAppContext) {
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (output, packets) = mpsc::channel(4);
+    let (view, ui) = cx.add_window_view(|window, cx| {
+        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
+    });
+    ui.update(|window, cx| {
+        window.activate_window();
+        window.focus(&view.read(cx).focus.clone(), cx);
+        window.render_frame(cx);
+    });
+    let send = |bytes| {
+        output
+            .try_send(Output::Data(Bytes::from_static(bytes)))
+            .unwrap()
+    };
+    send(b"\x1b]52;c;5L2g");
+    send(b"5aW9\x07\x1b]52;c;?\x1b\\");
+    ui.run_until_parked();
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "你好");
+    assert!(input_bytes(&mut commands).is_empty());
+
+    ui.update(|window, cx| {
+        window.blur(cx);
+        window.render_frame(cx);
+    });
+    send(b"\x1b]52;c;YmFjaw==\x07");
+    ui.run_until_parked();
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "你好");
+}
+
+#[gpui_kit::test]
 fn focus_reports_follow_the_programs_mode_and_keep_the_scrollback_position(
     cx: &mut TestAppContext,
 ) {
@@ -125,7 +157,8 @@ fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestA
 
     ui.simulate_mouse_down(at(3.1), MouseButton::Left, shift);
     ui.simulate_mouse_up(at(4.9), MouseButton::Left, plain);
-    ui.simulate_keystrokes("ctrl-shift-c");
+    ui.simulate_mouse_down(at(4.9), MouseButton::Right, shift);
+    ui.simulate_mouse_up(at(4.9), MouseButton::Right, shift);
     assert_eq!(
         ui.read_from_clipboard().unwrap().text().as_deref(),
         Some("de")
