@@ -9,7 +9,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{NAME, RenameTab, Workspace};
+use super::{DuplicateTab, NAME, RenameTab, Workspace};
 
 pub(super) struct EditingName {
     index: usize,
@@ -44,10 +44,14 @@ impl Workspace {
         let source = tab.source_title(cx);
         let title = match (tab.custom_name.as_deref(), source.as_deref()) {
             (Some(name), Some(source)) => format!("{source} · {name} — {NAME}"),
+            (None, Some(source)) if let Some(number) = tab.number() => {
+                format!("{source} · {number} — {NAME}")
+            }
             (Some(label), None) | (None, Some(label)) => format!("{label} — {NAME}"),
             (None, None) => NAME.to_owned(),
         };
         window.set_window_title(&title);
+        self.tab_scroll.scroll_to_item(self.active);
     }
 
     pub(super) fn edit_tab_name(
@@ -102,14 +106,28 @@ impl Workspace {
             .max_width(px(210.))
             .track_scroll(&self.tab_scroll)
             .selected_index(self.active)
-            .context_menu(move |index, menu, _, _| {
-                let owner = owner.clone();
-                menu.item(
+            .context_menu(move |index, menu, _, cx| {
+                let rename = owner.clone();
+                let menu = menu.item(
                     PopupMenuItem::new("重命名标签页")
                         .action(Box::new(RenameTab))
                         .on_click(move |_, window, cx| {
                             let _ =
-                                owner.update(cx, |this, cx| this.edit_tab_name(index, window, cx));
+                                rename.update(cx, |this, cx| this.edit_tab_name(index, window, cx));
+                        }),
+                );
+                if !owner
+                    .upgrade()
+                    .is_some_and(|view| view.read(cx).tabs[index].can_duplicate(cx))
+                {
+                    return menu;
+                }
+                let owner = owner.clone();
+                menu.item(
+                    PopupMenuItem::new("再开一个终端")
+                        .action(Box::new(DuplicateTab))
+                        .on_click(move |_, window, cx| {
+                            let _ = owner.update(cx, |this, cx| this.duplicate(index, window, cx));
                         }),
                 )
             });
@@ -122,25 +140,31 @@ impl Workspace {
             {
                 edit.tab(label, cx)
             } else {
-                let mut tooltip = session
-                    .custom_name
-                    .as_ref()
-                    .and_then(|name| {
-                        session
-                            .source_title(cx)
-                            .map(|source| format!("{name}\n{source}").into())
-                    })
-                    .unwrap_or_else(|| label.clone());
-                let tab = if let Some(reason) = session.end_reason(cx) {
+                let mut title = match session.number() {
+                    Some(number) => format!("{label} · {number}").into(),
+                    None => label.clone(),
+                };
+                let mut tooltip = if session.custom_name.is_some()
+                    && let Some(source) = session.source_title(cx)
+                {
+                    format!("{title}\n{source}").into()
+                } else {
+                    title.clone()
+                };
+                let mut tab = if let Some(reason) = session.end_reason(cx) {
                     tooltip = format!("{tooltip}\n{reason}").into();
+                    title = format!("{title} · {reason}").into();
                     Tab::new()
-                        .aria_label(format!("{label} · {reason}"))
                         .child(Icon::new(IconName::Ban).small().mr_1p5())
                         .child(div().min_w_0().truncate().child(label))
                 } else {
                     Tab::new().label(label)
                 };
-                tab.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                if let Some(number) = session.number() {
+                    tab = tab.child(div().flex_shrink_0().ml_1().child(format!("· {number}")));
+                }
+                tab.aria_label(title)
+                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.select(index, window, cx);
                         if event.click_count() == 2 {
@@ -148,7 +172,9 @@ impl Workspace {
                         }
                     }))
             };
-            bar = bar.child(tab);
+            bar = bar.child(tab.on_mouse_down(MouseButton::Right, |_, window, _| {
+                window.prevent_default();
+            }));
         }
         bar
     }

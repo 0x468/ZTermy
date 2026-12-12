@@ -1,5 +1,7 @@
 # ADR 0003 · 本机 Shell
 
+2026-12-12。Ctrl+Shift+D 在来源标签右侧启动同类 Shell 的新进程，遵循普通启动的工作目录和初始化规则。两个终端独立运行。与 SSH 共用标签菜单、编号和关闭后返回来源的逻辑。[Windows Terminal 同类快捷键](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#duplicate-tab)
+
 2026-12-11。SSH 管理和本机构建经常交替进行。新建页直接提供 PowerShell、命令提示符和 SSH 表单。启动本机 Shell 会打开独立标签，并保留已填的 SSH 参数。会话中可通过标签栏的类型菜单启动另一种终端，加号打开新建页。Shell 从 Windows 用户目录开始，正常加载用户配置。优先使用 PATH 上的 PowerShell 7，缺少时使用系统 Windows PowerShell。自定义启动命令、WSL 发行版发现和会话复用另行立项。
 
 本机和 SSH 共用输入、终端查询、尺寸更新、渲染与有界输出队列。只有 SSH 会话持有凭据表单和远端文件面板。本机正常退出保留最后输出及 Windows 退出码，可在原位置重新打开。启动或 I/O 失败提供具体原因。关闭标签或窗口结束所属 Windows Job 内的进程。

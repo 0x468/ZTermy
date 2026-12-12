@@ -145,6 +145,23 @@ try {
         throw 'Opening a local shell discarded the SSH draft'
     }
     Switch-Tab 'PowerShell'
+    Send-Line '"ORIGIN-$PID"'
+    $origin = (Wait-Text '(?m)^ORIGIN-(\d+)\s*$').Groups[1].Value
+    [TerminalWindowInput]::Text($handle, '"RESUME-')
+    $null = Wait-Text 'RESUME-\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,16,68))
+    $null = Wait-Text '>\s*$'
+    Focus-Terminal
+    Send-Line '"SECOND-$PID"'
+    $second = (Wait-Text '(?m)^SECOND-(\d+)\s*$').Groups[1].Value
+    if ($second -eq $origin) { throw 'Both PowerShell tabs are using the same process' }
+    Invoke-Button '关闭标签页'
+    $null = Wait-Text 'RESUME-\s*$'
+    Focus-Terminal
+    Send-Line '$PID"'
+    $null = Wait-Text "(?m)^RESUME-$origin\s*$"
+    Write-Output 'PASS Ctrl+Shift+D opened a separate PowerShell and closing it restored the original draft and focus'
+
     if ($Pager) {
         $less = (Resolve-Path -LiteralPath $Pager).Path.Replace("'", "''")
         Send-Line "`$env:LESSHISTFILE='-'; 1..200 | % { 'PAGER-{0:d3}' -f `$_ } | & '$less' --mouse; 'PAGER-' + 'CLOSED'"

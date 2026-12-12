@@ -135,8 +135,20 @@ impl Connection {
         grid: crate::terminal::GridSize,
         options: TerminalOptions,
     ) -> Result<Channel<client::Msg>> {
-        let (width, height) = grid.raster_size();
         let mut channel = self.0.channel_open_session().await?;
+        if let Err(error) = Self::start_shell(&mut channel, grid, options).await {
+            let _ = channel.close().await;
+            return Err(error);
+        }
+        Ok(channel)
+    }
+
+    async fn start_shell(
+        channel: &mut Channel<client::Msg>,
+        grid: crate::terminal::GridSize,
+        options: TerminalOptions,
+    ) -> Result<()> {
+        let (width, height) = grid.raster_size();
         let term_type = if options.sixel_terminfo {
             "ztermy-sixel"
         } else {
@@ -153,13 +165,12 @@ impl Connection {
                 &[],
             )
             .await?;
-        wait_for_accept(&mut channel, "服务器拒绝分配终端").await?;
+        wait_for_accept(channel, "服务器拒绝分配终端").await?;
         if options.utf8_locale {
             channel.set_env(false, "LC_CTYPE", "C.UTF-8").await?;
         }
         channel.request_shell(true).await?;
-        wait_for_accept(&mut channel, "服务器拒绝启动 Shell").await?;
-        Ok(channel)
+        wait_for_accept(channel, "服务器拒绝启动 Shell").await
     }
 
     pub async fn files(&self) -> Result<SftpSession> {

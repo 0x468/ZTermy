@@ -86,6 +86,11 @@ try {
         Send-Line "printf 'BEFORE-%s\n' 42"
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
         $keyTitle = "$($fixture.key_user)@127.0.0.1:$port"
+        [TerminalWindowInput]::Chord($handle, @(17,16,68))
+        Wait-Tab "$keyTitle · 2"
+        Focus-Terminal
+        Send-Line "printf 'PARALLEL-%s\n' 73"
+        $null = Wait-Text '(?m)^PARALLEL-73\s*$'
         Select-Shell '命令提示符'
         Focus-Terminal
         [TerminalWindowInput]::Text($handle,'echo FOCUS-%PROCESSOR_')
@@ -94,9 +99,13 @@ try {
         $link.Dispose()
         $link = $null
         $null = Wait-For { Find-Tab "$keyTitle · 连接已断开" } 'link loss visible on the background SSH tab'
+        $null = Wait-For { Find-Tab "$keyTitle · 2 · 连接已断开" } 'link loss visible on the other channel'
         $dropMs = [math]::Round($dropClock.Elapsed.TotalMilliseconds)
         Send-Line 'ARCHITECTURE%'
         $null = Wait-Text '(?m)^FOCUS-AMD64\s*$'
+        Invoke-Button '关闭标签页'
+        Wait-Tab "$keyTitle · 2 · 连接已断开"
+        $null = Wait-Text '(?m)^PARALLEL-73\s*$'
         Invoke-Button '关闭标签页'
         Wait-Tab "$keyTitle · 连接已断开"
         $null = Wait-Text '(?m)^BEFORE-42\s*$'

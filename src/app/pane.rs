@@ -139,6 +139,28 @@ impl Pane {
         }
     }
 
+    pub(super) fn active_connection(&self) -> Option<(&Login, &Arc<Connection>)> {
+        let session = self.session.as_ref()?;
+        (session.ended.is_none() && !session.connection.is_closed())
+            .then_some((&session.login, &session.connection))
+    }
+
+    pub(super) fn open_terminal(
+        &mut self,
+        login: Login,
+        connection: Arc<Connection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let initial = GridSize::new(80, 24);
+        let options = login.terminal;
+        let shared = connection.clone();
+        let open = async move { shared.shell(initial, options).await };
+        let terminal = cx
+            .new(|cx| Terminal::ssh(open, connection.clone(), &self.runtime, initial, window, cx));
+        self.install_session(login, connection, terminal, window, cx);
+    }
+
     pub(super) fn awaiting_identity(&self) -> bool {
         self.pending.as_ref().is_some_and(|p| p.question.is_some())
     }
@@ -274,7 +296,7 @@ impl Pane {
                 pane.pending = None;
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Ok((connection, shell)) => {
-                        let terminal = cx.new(|cx| Terminal::ssh(shell, connection.clone(), &pane.runtime, initial, window, cx));
+                        let terminal = cx.new(|cx| Terminal::ssh(std::future::ready(Ok(shell)), connection.clone(), &pane.runtime, initial, window, cx));
                         pane.install_session(login, connection, terminal, window, cx);
                     }
                     Err(error) => {

@@ -70,14 +70,14 @@ impl Terminal {
     }
 
     pub(super) fn ssh(
-        channel: Channel<client::Msg>,
+        open: impl Future<Output = anyhow::Result<Channel<client::Msg>>> + Send + 'static,
         connection: Arc<ztermy::ssh::Connection>,
         runtime: &tokio::runtime::Handle,
         initial: GridSize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (input, output) = transport::start(channel, runtime);
+        let (input, output) = transport::start(open, runtime);
         let mut term = Self::new(input, output, initial, window, cx);
         term.remote = Some(Remote {
             connection,

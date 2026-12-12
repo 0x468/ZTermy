@@ -23,7 +23,7 @@ use gpui_kit::{
 use pane::{Pane, TabChanged};
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
-use tab::{LocalTab, SessionTab, TabContent};
+use tab::{SessionTab, TabContent};
 use tab_names::EditingName;
 use terminal::{FindChanged, Shell};
 use tokio::runtime::{Builder, Handle};
@@ -34,6 +34,7 @@ actions!(
         NewTab,
         ChooseProfile,
         FilterConnections,
+        DuplicateTab,
         NewPowerShell,
         NewCmd,
         CloseTab,
@@ -80,7 +81,7 @@ impl Workspace {
         workspace
     }
 
-    fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn new_pane(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Pane> {
         let pane = cx.new(|cx| Pane::new(self.runtime.clone(), self.saved.clone(), window, cx));
         cx.subscribe_in(&pane, window, |this, pane, _: &TabChanged, window, cx| {
             if pane.read(cx).active {
@@ -89,21 +90,7 @@ impl Workspace {
             cx.notify();
         })
         .detach();
-        self.push(TabContent::Ssh(pane), window, cx);
-    }
-
-    fn add_local(&mut self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) {
-        let tab = cx.new(|cx| LocalTab::new(shell, self.runtime.clone(), window, cx));
-        cx.observe(&tab, |_, _, cx| cx.notify()).detach();
-        self.push(TabContent::Local(tab), window, cx);
-    }
-
-    fn push(&mut self, content: TabContent, window: &mut Window, cx: &mut Context<Self>) {
-        self.tabs.push(SessionTab {
-            content,
-            custom_name: None,
-        });
-        self.select(self.tabs.len() - 1, window, cx);
+        pane
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -125,8 +112,11 @@ impl Workspace {
             return;
         }
         self.commit_tab_name(window, cx);
-        self.tabs.remove(self.active);
-        self.active = self.active.min(self.tabs.len() - 1);
+        let closed = self.tabs.remove(self.active);
+        self.active = closed
+            .opener
+            .and_then(|id| self.tabs.iter().position(|t| t.view().entity_id() == id))
+            .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
         self.select(self.active, window, cx);
     }
 }
@@ -169,6 +159,9 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
+            .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
+                this.duplicate(this.active, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ChooseProfile, window, cx| {
                 this.profile_menu.open(window, cx);
             }))
@@ -251,6 +244,7 @@ fn bind_keys(cx: &mut App) {
     ProfileMenu::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-d", DuplicateTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-space", ChooseProfile, Some("Workspace")),
         KeyBinding::new("ctrl-f", FilterConnections, Some("ConnectionLanding")),
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),

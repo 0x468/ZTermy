@@ -15,11 +15,24 @@ pub(super) enum Output {
 pub(super) const OUTPUT_CAPACITY: usize = 16;
 pub(super) type Channels = (mpsc::UnboundedSender<Command>, mpsc::Receiver<Output>);
 
-pub(super) fn start(channel: Channel<client::Msg>, runtime: &Handle) -> Channels {
+pub(super) fn start(
+    open: impl Future<Output = anyhow::Result<Channel<client::Msg>>> + Send + 'static,
+    runtime: &Handle,
+) -> Channels {
     let (send, mut input) = mpsc::unbounded_channel();
     let (output, receive) = mpsc::channel(OUTPUT_CAPACITY);
-    let (mut read, write) = channel.split();
     runtime.spawn(async move {
+        // Finish opening even if the tab closed. The server still owns a channel until CLOSE.
+        let channel = match open.await {
+            Ok(channel) => channel,
+            Err(_) => {
+                let _ = output
+                    .send(Output::Closed("无法在此连接上打开新终端".into()))
+                    .await;
+                return;
+            }
+        };
+        let (mut read, write) = channel.split();
         let reader = async {
             let mut reason = "连接已断开".to_owned();
             while let Some(packet) = read.wait().await {
@@ -54,10 +67,16 @@ pub(super) fn start(channel: Channel<client::Msg>, runtime: &Handle) -> Channels
                     return "无法写入远端终端".to_owned();
                 }
             }
-            let _ = write.close().await;
             "会话已关闭".to_owned()
         };
-        let reason = tokio::select! { end = reader => end, end = writer => end };
+        let reason = tokio::select! {
+            biased;
+            _ = output.closed() => "会话已关闭".to_owned(),
+            end = reader => end,
+            end = writer => end,
+        };
+        drop(read);
+        let _ = write.close().await;
         let _ = output.send(Output::Closed(reason)).await;
     });
     (send, receive)

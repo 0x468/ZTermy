@@ -51,6 +51,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 操作 | 入口 |
 | --- | --- |
 | 新建、关闭标签页 | Ctrl+Shift+T、Ctrl+Shift+W |
+| 再开一个终端 | Ctrl+Shift+D，或右击来源标签选择“再开一个终端”。本机启动同类 Shell，SSH 复用当前连接，免重复登录。新标签有独立的输入和输出，关闭后回到来源标签。 |
 | 打开本机 Shell | 在新建页点击 PowerShell 或命令提示符。会话中也可从标签栏的下拉按钮或 Ctrl+Shift+Space 打开菜单，用上下键选取，Enter 打开，Escape 返回。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 区分同一主机上的任务 | 双击标签、从标签右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑当前标签。Enter 保存，Escape 撤销，清空名称恢复默认。Windows 标题同时显示当前任务和连接。 |
@@ -70,6 +71,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 打开远端符号链接 | 在文件列表点击带箭头的链接或选中后按 Enter。目录链接打开目标目录，文件链接按链接名另存到本机。 |
 
 同一主机、端口和账号重连后，再次打开“远端文件”会回到上次的目录。若上传中断且远端清理未得到确认，面板保留暂存路径，便于核对服务器上的文件。
+
+同一 SSH 连接上的终端会一起断网。需要独立连接时，用 Ctrl+Shift+T 另行登录。服务器拒绝打开更多终端时，可在新标签点击“重新连接”单独登录。
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
 

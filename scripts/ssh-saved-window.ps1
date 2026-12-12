@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'terminal-find.ps1')
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
@@ -121,6 +122,7 @@ try {
     Invoke-Button '信任并连接'
     Confirm-Account $fixture.key_user
     Test-RemoteChinese 'manual'
+    Test-SecondTerminal $keyTitle -FromMenu
     Send-Line 'exit'
     Invoke-Button '重新连接'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已连接')) } 'reconnected key session'
@@ -205,6 +207,7 @@ try {
     if ((Read-RemoteCharmap) -ne $passwordCharmap) { throw 'Saved password account changed its character environment' }
     Send-Line 'printf "SAVED-TERM-%s\n" "$TERM"'
     $null = Wait-Text '(?m)^SAVED-TERM-ztermy-sixel\s*$'
+    Test-SecondTerminal $passwordTitle
     Write-Output "PASS Bash UTF-8 input and Backspace on first login, reconnect and after restart; password account kept $passwordCharmap"
     Write-Output 'PASS two saved accounts after restart, filtered Enter authenticates with the key, fresh password in narrow window'
 
