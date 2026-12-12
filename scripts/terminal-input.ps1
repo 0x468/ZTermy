@@ -63,7 +63,8 @@ public static class TerminalWindowInput {
             uint scan = MapVirtualKeyExW(key, mapVkToScanExtended, layout);
             uint flags = scanCode;
             // Some layouts return the shared keypad scan code even for a navigation-cluster key.
-            bool navigation = key >= (uint)ConsoleKey.PageUp && key <= (uint)ConsoleKey.DownArrow;
+            bool navigation = (key >= (uint)ConsoleKey.PageUp && key <= (uint)ConsoleKey.DownArrow)
+                || key == (uint)ConsoleKey.Insert || key == (uint)ConsoleKey.Delete;
             if (navigation || (scan >> 8) == 0xE0) flags |= extendedKey;
             var press = new Input();
             press.type = 1;

@@ -16,9 +16,18 @@
         $null = Wait-For { !(Find-Button 'other.log') } 'filtered directory'
         Invoke-Button '新建文件夹'
         Set-Field '文件夹名称' 'stable/discard'
-        $null = Wait-For { !(Find-Button '创建并打开').Current.IsEnabled } 'single folder name required'
-        [TerminalWindowInput]::PressKeys($handle, 13)
-        Set-Field '文件夹名称' 'discard'
+        $null = Wait-For {
+            $window.FindFirst($tree::Descendants, (Named '请输入名称，不能使用路径')) -and
+                !(Find-Button '创建并打开').Current.IsEnabled
+        } 'single folder name required'
+        # Keep Enter and the edit on the same input queue. UIA SetValue can overtake SendInput.
+        [TerminalWindowInput]::PressKeys($handle, (@(13,36) + @(46) * 'stable/'.Length))
+        $null = Wait-For {
+            $field = Find-Control '文件夹名称' ([System.Windows.Automation.ControlType]::Edit)
+            $field -and $field.Current.HasKeyboardFocus -and
+                $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -ceq 'discard' -and
+                (Find-Button '创建并打开').Current.IsEnabled
+        } 'rejected path remains editable before Escape'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Wait-FileFilter
         if (Find-Button 'other.log') { throw 'Cancelling folder creation cleared the filter' }
