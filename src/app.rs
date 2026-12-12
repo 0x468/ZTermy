@@ -248,6 +248,7 @@ impl Render for Workspace {
 
 fn bind_keys(cx: &mut App) {
     ProfileMenu::bind_keys(cx);
+    files::Files::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-d", DuplicateTab, Some("Workspace")),

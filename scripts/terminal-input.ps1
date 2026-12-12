@@ -163,6 +163,14 @@ function Click-VisibleButton([string]$Name) {
     [TerminalWindowInput]::LeftButton($false)
 }
 
+function Invoke-ControlRightClick($Control) {
+    $bounds = $Control.Current.BoundingRectangle
+    $x = [int]($bounds.Left + $bounds.Width / 2)
+    $y = [int]($bounds.Top + $bounds.Height / 2)
+    [TerminalWindowInput]::Pointer($handle, 0x0204, $x, $y, 2)
+    [TerminalWindowInput]::Pointer($handle, 0x0205, $x, $y, 0)
+}
+
 function Focus-Terminal {
     $null = Wait-For {
         $terminal = $window.FindFirst($tree::Descendants,(Named '终端'))

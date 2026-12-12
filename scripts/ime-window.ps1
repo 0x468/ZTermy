@@ -28,9 +28,17 @@ function Start-Pinyin([switch]$EditSpelling) {
 }
 
 function Select-Candidate($Panel, [int]$Index = 0) {
-    $items = $Panel.FindAll($tree::Descendants, [System.Windows.Automation.PropertyCondition]::new(
-        $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))
-    $choice = $items[$Index].Current.Name
+    # TextInputHost reuses the panel. A cancelled spelling can briefly show
+    # its old list, then the candidates for "niha", before "nihao" settles.
+    $item = [System.Windows.Automation.PropertyCondition]::new(
+        $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $last = [ref]$null
+    $choice = Wait-For {
+        $names = @($Panel.FindAll($tree::Descendants, $item) | ForEach-Object { $_.Current.Name })
+        $current = if ($names -ccontains '你好') { $names[$Index] }
+        if ($current -ceq $last.Value) { $current }
+        $last.Value = $current
+    } 'stable nihao candidate before selection'
     $key = if ($Index -eq 0) { 0x20 } else { 0x31 + $Index }
     [TerminalWindowInput]::PressKeys($handle, $key)
     $null = Wait-For { -not (Get-CandidatePanel) } 'committed candidate closes'

@@ -1,5 +1,6 @@
 mod directory;
 mod filter;
+mod menu;
 mod navigation;
 mod progress;
 mod view;
@@ -205,7 +206,7 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = name.to_string_lossy();
+        let name = directory::display_path(name);
         let suggested = (!name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*']))
             .then_some(name.as_ref());
         let picker = cx.prompt_for_new_path(&std::env::home_dir().unwrap_or_default(), suggested);

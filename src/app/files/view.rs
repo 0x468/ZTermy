@@ -11,16 +11,20 @@ use gpui_kit::{
     *,
 };
 
-use super::{Files, TransferNotice, byte_size, directory::Target};
+use super::{
+    Files, TransferNotice, byte_size,
+    directory::{Target, display_path},
+};
 
 impl Files {
-    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
+    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let selected_row = self.selected_row();
+        let ready = !self.busy() && self.sftp.is_some();
         range
             .map(|row| {
                 let index = self.entry_index(row);
                 let entry = &self.entries[index];
-                let name: SharedString = entry.name.to_string_lossy().into_owned().into();
+                let name: SharedString = display_path(&entry.name).into_owned().into();
                 let (icon, label) = if entry.kind.is_symlink() {
                     (IconName::ExternalLink, format!("{name} · 符号链接").into())
                 } else if entry.kind.is_dir() {
@@ -30,6 +34,7 @@ impl Files {
                 };
                 let muted = cx.theme().muted_foreground;
                 let selected = selected_row == Some(row);
+                let enabled = ready && entry.can_open();
                 let content = div()
                     .w_full()
                     .min_w_0()
@@ -48,7 +53,7 @@ impl Files {
                             )
                         })
                     });
-                div()
+                let line = div()
                     .h(px(34.))
                     .w_full()
                     .px_2()
@@ -69,11 +74,16 @@ impl Files {
                             .accessibility_label(label.clone())
                             .tooltip(label)
                             .child(content)
-                            .disabled(self.busy() || self.sftp.is_none() || !entry.can_open())
+                            .disabled(!enabled)
                             .on_click(cx.listener(move |files, _, window, cx| {
                                 files.open(index, window, cx)
                             })),
-                    )
+                    );
+                if enabled {
+                    self.row_menu(line, index, cx)
+                } else {
+                    line.into_any_element()
+                }
             })
             .collect()
     }
@@ -87,7 +97,7 @@ impl Files {
                 .aria_label("远端路径")
                 .into_any_element()
         } else {
-            let path = self.path.to_string_lossy().into_owned();
+            let path = display_path(&self.path).into_owned();
             Button::new("remote-location")
                 .small()
                 .w_full()

@@ -25,6 +25,7 @@ function Wait-FileRow([string]$Name) {
 function Test-FileListResize($Wide, [string]$Last, [string]$Previous) {
     [TerminalWindowInput]::PressKeys($handle, 35)
     Wait-FileRow $Last
+    Open-FileMenu
     [TerminalWindowInput]::Resize($handle, $Wide.Width, 420)
     $null = Wait-For {
         $row = Find-Button $Last
@@ -32,7 +33,7 @@ function Test-FileListResize($Wide, [string]$Last, [string]$Previous) {
             $rect = $row.Current.BoundingRectangle
             [TerminalWindowInput]::Contains($handle, $rect.Left, $rect.Top, $rect.Width, $rect.Height)
         }
-    } 'last row stays inside the shorter file list'
+    } 'resizing dismisses the menu and restores the last row inside the shorter file list'
     [TerminalWindowInput]::PressKeys($handle, 38)
     Wait-FileRow $Previous
     [TerminalWindowInput]::Resize($handle, $Wide.Width, $Wide.Height)
@@ -43,6 +44,17 @@ function Wait-FileFilter {
         $field = Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)
         $field -and $field.Current.HasKeyboardFocus
     } 'focused file name filter'
+}
+
+function Open-FileMenu([string]$Name) {
+    if ($Name) {
+        Invoke-ControlRightClick (Find-Button $Name)
+    } else {
+        [TerminalWindowInput]::Chord($handle, @(16,121))
+    }
+    $null = Wait-For {
+        Find-Control '复制路径' ([System.Windows.Automation.ControlType]::MenuItem)
+    } 'file context menu'
 }
 
 function Test-FileFilter([string]$LocalPath, [string]$Report, [string]$Sample) {
@@ -63,6 +75,12 @@ function Test-FileFilter([string]$LocalPath, [string]$Report, [string]$Sample) {
     Wait-FileRow 'part-10.log'
     [TerminalWindowInput]::PressKeys($handle, 40)
     Wait-FileRow 'part-11.log'
+    Open-FileMenu 'part-10.log'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-FileRow 'part-10.log'
+    Open-FileMenu
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-FileRow 'part-10.log'
     [TerminalWindowInput]::Chord($handle, @(17,70))
     Wait-FileFilter
     [TerminalWindowInput]::Text($handle, '汇总.LOG')

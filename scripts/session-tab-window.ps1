@@ -7,11 +7,7 @@
 }
 
 function Open-TabMenu([string]$Name) {
-    $bounds = (Find-Tab $Name).Current.BoundingRectangle
-    $x = [int]($bounds.Left + $bounds.Width / 2)
-    $y = [int]($bounds.Top + $bounds.Height / 2)
-    [TerminalWindowInput]::Pointer($handle,0x0204,$x,$y,2)
-    [TerminalWindowInput]::Pointer($handle,0x0205,$x,$y,0)
+    Invoke-ControlRightClick (Find-Tab $Name)
     $null = Wait-For { Find-Control '重命名标签页' ([System.Windows.Automation.ControlType]::MenuItem) } 'tab context menu'
 }
 

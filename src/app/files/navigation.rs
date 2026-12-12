@@ -90,8 +90,13 @@ impl Files {
         nav.filter = None;
         nav.field.update(cx, |field, cx| {
             if !nav.editing {
-                // A relative edit also works inside a directory whose name isn't UTF-8.
-                field.set_value(self.path.to_str().unwrap_or(".").to_owned(), window, cx);
+                // A relative edit also works when the path cannot fit in one text field.
+                let path = self
+                    .path
+                    .to_str()
+                    .ok()
+                    .filter(|s| !s.contains(char::is_control));
+                field.set_value(path.unwrap_or(".").to_owned(), window, cx);
             }
             field.focus(window, cx);
             field.select_all(window, cx);

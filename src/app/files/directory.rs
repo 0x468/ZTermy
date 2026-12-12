@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use anyhow::{Context, Result, ensure};
 use russh_sftp::{
     client::{SftpSession, error::Error as SftpError},
@@ -14,6 +16,22 @@ impl Entry {
     pub fn can_open(&self) -> bool {
         !self.kind.is_other()
     }
+}
+
+pub(super) fn display_path(path: &SftpString) -> Cow<'_, str> {
+    let value = path.to_string_lossy();
+    if !value.contains(char::is_control) {
+        return value;
+    }
+    let mut line = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if ch.is_control() {
+            line.extend(ch.escape_default());
+        } else {
+            line.push(ch);
+        }
+    }
+    Cow::Owned(line)
 }
 
 pub(super) enum Target {

@@ -3,7 +3,10 @@ use gpui_kit::{
     *,
 };
 
-use super::{Files, directory::Entry};
+use super::{
+    Files,
+    directory::{Entry, display_path},
+};
 
 pub(super) struct NameFilter {
     pub field: Entity<InputState>,
@@ -27,7 +30,7 @@ impl Matches {
         let indices: Vec<_> = entries
             .iter()
             .enumerate()
-            .filter(|(_, entry)| entry.name.to_string_lossy().to_lowercase().contains(&query))
+            .filter(|(_, entry)| display_path(&entry.name).to_lowercase().contains(&query))
             .map(|(index, _)| index)
             .collect();
         let first_openable = indices.iter().position(|&i| entries[i].can_open());
@@ -132,7 +135,9 @@ mod tests {
             entry(b"events.txt", FileType::File),
             entry(b"events-\xfe.log", FileType::File),
             entry(b"events-\xff.log", FileType::File),
+            entry(b"line\nfeed", FileType::File),
         ];
+        assert_eq!(Matches::find(&files, r"\n").unwrap().indices, [4]);
         let hits = Matches::find(&files, ".LOG").unwrap();
         let selected = |index| hits.selected(Some(index)).map(|row| hits.indices[row]);
         assert_eq!(selected(1), Some(2));
