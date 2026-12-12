@@ -125,7 +125,11 @@ function Test-TabSwitcherDuringLogin {
         [TerminalWindowInput]::Text($handle, 'unused')
         Click-VisibleButton '连接'
         $null = Wait-For { $server.Pending() } 'loopback connection'
-        Invoke-Button '切换标签页'
+        Invoke-Button '新建标签页'
+        Wait-Tab '新建连接 · 3'
+        Invoke-Button '关闭标签页'
+        Wait-Tab "tab-test@127.0.0.1:$port"
+        [TerminalWindowInput]::Chord($handle, @(17,16,80))
         $null = Wait-TabSwitcher
         [TerminalWindowInput]::Text($handle, "127.0.0.1:$port")
         $null = Wait-For {
@@ -138,11 +142,14 @@ function Test-TabSwitcherDuringLogin {
         $null = Wait-For {
             (Find-Control '密码' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
         } 'login retry input after dismissal'
+        Wait-Tab '新建连接 · 2'
         Click-VisibleButton '连接'
         $null = Wait-For { $server.Pending() } 'retry after a failed handshake'
-        Click-VisibleButton '取消'
+        $null = Wait-For { (Find-Button '取消').Current.HasKeyboardFocus } 'keyboard cancellation while connecting'
+        [TerminalWindowInput]::Enter($handle)
         $null = Wait-For { Find-Button '连接' } 'return to login after cancellation'
-        'PASS tab search keeps focus on failed login, retry and cancel fit the minimum window'
+        Wait-Tab '新建连接 · 2'
+        'PASS tab number survives failed login and cancellation, search keeps focus, retry fits the minimum window'
     } finally { $server.Stop() }
 }
 

@@ -101,7 +101,7 @@ fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContex
         assert!(window.try_find(("profile-choice", 0usize)).is_none());
         assert!(original.is_focused(window));
     });
-    for (key, next) in [("tab", "close-tab"), ("shift-tab", "new-tab")] {
+    for (key, next) in [("tab", "start-powershell"), ("shift-tab", "new-tab")] {
         ui.update(|window, cx| window.press("ctrl-shift-space", cx));
         ui.update(|window, cx| {
             window.render_frame(cx);

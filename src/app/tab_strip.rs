@@ -1,0 +1,221 @@
+use gpui_kit::{
+    component::{
+        ActiveTheme, ElementExt, Icon, IconName, Sizable,
+        button::{Button, ButtonVariants},
+        menu::PopupMenuItem,
+        tab::{Tab, TabBar},
+        tooltip::Tooltip,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+
+use super::{CloseTab, DuplicateTab, FindChanged, RenameTab, Workspace};
+
+impl Workspace {
+    pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let terminal = self.tabs[self.active].visible_terminal(window, cx);
+        if self.find_subscription.as_ref().map(|(id, _)| *id)
+            != terminal.as_ref().map(Entity::entity_id)
+        {
+            self.find_subscription = terminal.as_ref().map(|terminal| {
+                let subscription = cx.subscribe(terminal, |_, _, _: &FindChanged, cx| cx.notify());
+                (terminal.entity_id(), subscription)
+            });
+        }
+        let find = terminal
+            .as_ref()
+            .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
+        let width = window.viewport_size().width;
+        let find_width = (width * 0.48).min(px(410.));
+        let tabs = self.tab_strip(cx);
+        let measured = self.tab_width;
+        let owner = cx.entity();
+        div()
+            .flex()
+            .items_center()
+            .h(px(42.))
+            .bg(cx.theme().tokens.tab_bar)
+            .gap_1()
+            .px_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .when(self.tabs.len() > 1, |bar| {
+                bar.child(Self::switch_button(cx))
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_end()
+                    .child(tabs)
+                    .on_prepaint(move |bounds, _, cx| {
+                        if measured != bounds.size.width {
+                            owner.update(cx, |this, cx| {
+                                this.tab_width = bounds.size.width;
+                                this.tab_scroll.scroll_to_item(this.active);
+                                cx.notify();
+                            });
+                        }
+                    }),
+            )
+            .when_some(terminal, |bar, terminal| {
+                if let Some(find) = find {
+                    return bar.child(div().w(find_width).flex_shrink_0().child(find));
+                }
+                bar.child(
+                    Button::new("find-terminal")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Search)
+                        .accessibility_label("查找终端内容")
+                        .tooltip("查找终端内容 · Ctrl+Shift+F / Ctrl+Shift+F3")
+                        .on_click(move |_, window, cx| {
+                            terminal.update(cx, |view, cx| view.open_find(window, cx))
+                        }),
+                )
+            })
+            .child(
+                Button::new("new-tab")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Plus)
+                    .accessibility_label("新建标签页")
+                    .tooltip("新建 SSH 连接 · Ctrl+Shift+T")
+                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+            )
+            .child(self.profile_menu.render(&self.focus))
+    }
+
+    fn close_button(&self, index: usize, title: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        let active = index == self.active;
+        // Reserve Kit's xsmall icon slot without exposing an invisible button to UIA.
+        div()
+            .size_5()
+            .when(active || self.hovered_tab == Some(index), |slot| {
+                let tooltip = format!("关闭 {title}");
+                let (id, label) = if active {
+                    ("close-tab", "关闭标签页".to_owned())
+                } else {
+                    ("close-hovered-tab", tooltip.clone())
+                };
+                slot.child(
+                    Button::new(id)
+                        .ghost()
+                        .xsmall()
+                        .tab_stop(false)
+                        .icon(IconName::Close)
+                        .accessibility_label(label)
+                        .tooltip(tooltip)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close(index, window, cx);
+                        })),
+                )
+            })
+    }
+
+    fn tab_strip(&self, cx: &mut Context<Self>) -> TabBar {
+        let limit = px(210.);
+        let owner = cx.weak_entity();
+        let mut bar = TabBar::new("sessions")
+            .folder()
+            .w_full()
+            .max_width(self.tab_width.min(limit))
+            .track_scroll(&self.tab_scroll)
+            .selected_index(self.active)
+            .context_menu(move |index, menu, _, cx| {
+                let rename = owner.clone();
+                let menu = menu.item(
+                    PopupMenuItem::new("重命名标签页")
+                        .action(Box::new(RenameTab))
+                        .on_click(move |_, window, cx| {
+                            let _ =
+                                rename.update(cx, |this, cx| this.edit_tab_name(index, window, cx));
+                        }),
+                );
+                let menu = if owner
+                    .upgrade()
+                    .is_some_and(|view| view.read(cx).tabs[index].can_duplicate(cx))
+                {
+                    let duplicate = owner.clone();
+                    menu.item(
+                        PopupMenuItem::new("再开一个终端")
+                            .action(Box::new(DuplicateTab))
+                            .on_click(move |_, window, cx| {
+                                let _ = duplicate
+                                    .update(cx, |this, cx| this.duplicate(index, window, cx));
+                            }),
+                    )
+                } else {
+                    menu
+                };
+                let owner = owner.clone();
+                menu.separator().item(
+                    PopupMenuItem::new("关闭标签页")
+                        .action(Box::new(CloseTab))
+                        .on_click(move |_, window, cx| {
+                            let _ = owner.update(cx, |this, cx| this.close(index, window, cx));
+                        }),
+                )
+            });
+        for (index, session) in self.tabs.iter().enumerate() {
+            let label = session.caption(cx);
+            let tab = if let Some(edit) = self
+                .editing_name
+                .as_ref()
+                .filter(|edit| edit.index == index)
+            {
+                edit.tab(label, cx)
+            } else {
+                let mut title = session.numbered(&label);
+                let tooltip = session.details(title.clone(), "\n", cx);
+                let mut tab = if let Some(reason) = session.end_reason(cx) {
+                    title = format!("{title} · {reason}").into();
+                    Tab::new()
+                        .child(Icon::new(IconName::Ban).small().mr_1p5())
+                        .child(div().min_w_0().truncate().child(label))
+                } else {
+                    Tab::new().label(label)
+                };
+                if let Some(number) = session.number() {
+                    tab = tab.child(div().flex_shrink_0().ml_1().child(format!("· {number}")));
+                }
+                tab.suffix(self.close_button(index, &title, cx))
+                    .aria_label(title)
+                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        this.select(index, window, cx);
+                        if event.click_count() == 2 {
+                            this.edit_tab_name(index, window, cx);
+                        }
+                    }))
+            };
+            bar = bar.child(
+                tab.when(self.tab_width < limit, |tab| tab.w(self.tab_width))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        if *hovered || this.hovered_tab == Some(index) {
+                            this.hovered_tab = hovered.then_some(index);
+                            cx.notify();
+                        }
+                    }))
+                    .on_aux_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if let ClickEvent::Mouse(event) = event
+                            && event.down.button == MouseButton::Middle
+                        {
+                            this.close(index, window, cx);
+                        }
+                    }))
+                    .capture_any_mouse_down(|event, window, _| {
+                        // Keep Kit's focusable tab from taking focus before the menu opens.
+                        if matches!(event.button, MouseButton::Middle | MouseButton::Right) {
+                            window.prevent_default();
+                        }
+                    }),
+            );
+        }
+        bar
+    }
+}

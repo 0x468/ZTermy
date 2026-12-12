@@ -29,7 +29,7 @@ impl Pane {
                     return self.saved_list.focus_filter(window, cx);
                 }
             }
-            SavedView::Open(login) if self.pending.is_none() && login.requires_secret() => {
+            SavedView::Open(login) if login.requires_secret() => {
                 window.focus(&self.form.secret.focus_handle(cx), cx);
             }
             SavedView::Open(_) => window.focus(&self.saved_row_focus, cx),
@@ -105,15 +105,18 @@ impl Pane {
         if let Some(error) = &self.error {
             body = body.child(login_error(error, cx));
         }
-        let mut actions = div().flex().justify_end().gap_2().child(
-            Button::new("back-to-saved")
-                .ghost()
-                .label(if busy { "取消" } else { "返回" })
-                .when(busy || login.requires_secret(), |button| {
-                    button.track_focus(&self.saved_row_focus)
-                })
-                .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx))),
-        );
+        let mut actions =
+            div()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .child(self.cancel_button(cx).ghost().when(!busy, |button| {
+                    button
+                        .label("返回")
+                        .when(login.requires_secret(), |button| {
+                            button.track_focus(&self.saved_row_focus)
+                        })
+                }));
         if !busy {
             actions = actions.child(
                 Button::new("open-saved-login")

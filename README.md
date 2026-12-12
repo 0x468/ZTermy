@@ -54,12 +54,12 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 | 操作 | 入口 |
 | --- | --- |
-| 新建、关闭标签页 | Ctrl+Shift+T、Ctrl+Shift+W |
+| 新建、关闭标签页 | Ctrl+Shift+T 新建。Ctrl+Shift+W 关闭当前标签，重命名时关闭正在编辑的标签。也可点击标签上的 ×、中键单击或从右键菜单关闭。 |
 | 再开一个终端 | Ctrl+Shift+D，或右击来源标签选择“再开一个终端”。本机启动同类 Shell，SSH 复用当前连接，免重复登录。新标签有独立的输入和输出，关闭后回到来源标签。 |
 | 打开本机 Shell | 在新建页点击 PowerShell 或命令提示符。会话中也可从标签栏的下拉按钮或 Ctrl+Shift+Space 打开菜单，用上下键选取，Enter 打开，Escape 返回。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 查找打开的标签页 | Ctrl+Shift+P 或点击标签栏左侧的四格按钮。可搜任务名、账号、主机，也可输入 cmd、pwsh 或 ssh。↑↓ 选择，Enter 切换。Escape 先清空搜索，再返回原处。 |
-| 区分同一主机上的任务 | 双击标签、从标签右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑当前标签。Enter 保存，Escape 撤销，清空名称恢复默认。Windows 标题同时显示当前任务和连接。 |
+| 区分同一主机上的任务 | 同一账号或 Shell 从第二个标签起显示编号。双击标签、从右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑当前标签。Enter 保存，Escape 撤销，清空名称恢复默认名称和编号。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
 | 复制、粘贴 | 选中文字后右击或按 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴。Ctrl+C 交给前台程序。 |

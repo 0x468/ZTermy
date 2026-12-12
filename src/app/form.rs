@@ -255,11 +255,7 @@ impl Pane {
                     .justify_between()
                     .items_center()
                     .child(Label::new("正在连接…"))
-                    .child(
-                        Button::new("cancel-connect")
-                            .label("取消")
-                            .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx))),
-                    ),
+                    .child(self.cancel_button(cx)),
             );
         }
         let connect = Button::new("connect")

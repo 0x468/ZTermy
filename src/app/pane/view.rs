@@ -107,6 +107,15 @@ impl Pane {
         cx.notify();
     }
 
+    pub(in crate::app) fn cancel_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("cancel-connect")
+            .label("取消")
+            .when_some(self.pending.as_ref(), |button, pending| {
+                button.track_focus(&pending.cancel)
+            })
+            .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx)))
+    }
+
     fn session_bar(&self, session: &Session, cx: &mut Context<Self>) -> Div {
         let pending = self.pending.is_some();
         let end = session.ended.as_ref();
@@ -170,12 +179,7 @@ impl Pane {
             );
         }
         if pending || secret {
-            bar = bar.child(
-                Button::new("cancel-reconnect")
-                    .ghost()
-                    .label("取消")
-                    .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx))),
-            );
+            bar = bar.child(self.cancel_button(cx).ghost());
         }
         if !pending && end.is_some() {
             if !secret {

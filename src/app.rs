@@ -8,6 +8,7 @@ mod row_list;
 mod saved;
 mod tab;
 mod tab_names;
+mod tab_strip;
 mod tab_switcher;
 mod terminal;
 mod theme;
@@ -15,14 +16,7 @@ mod theme;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::NAME;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::{
-    component::{
-        ActiveTheme, ElementExt, IconName, Sizable,
-        button::{Button, ButtonVariants},
-    },
-    *,
-};
+use gpui_kit::{component::ActiveTheme, *};
 use pane::{Pane, TabChanged};
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
@@ -58,6 +52,7 @@ struct Workspace {
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
     tab_width: Pixels,
+    hovered_tab: Option<usize>,
     editing_name: Option<EditingName>,
 }
 
@@ -79,6 +74,7 @@ impl Workspace {
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
             tab_width: px(210.),
+            hovered_tab: None,
             editing_name: None,
         };
         workspace.add(window, cx);
@@ -88,8 +84,9 @@ impl Workspace {
     fn new_pane(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Pane> {
         let pane = cx.new(|cx| Pane::new(self.runtime.clone(), self.saved.clone(), window, cx));
         cx.subscribe_in(&pane, window, |this, pane, _: &TabChanged, window, cx| {
+            this.update_source(pane, cx);
             if pane.read(cx).active {
-                this.set_session_title(window, cx);
+                this.set_session_title(window);
             }
             cx.notify();
         })
@@ -106,17 +103,29 @@ impl Workspace {
         }
         self.active = index;
         self.tabs[index].activate(window, cx);
-        self.set_session_title(window, cx);
+        self.set_session_title(window);
         cx.notify();
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {
             window.remove_window();
             return;
         }
+        let editing = self.editing_name.is_some();
         self.commit_tab_name(window, cx);
-        let closed = self.tabs.remove(self.active);
+        let closed = self.tabs.remove(index);
+        if index != self.active {
+            if index < self.active {
+                self.active -= 1;
+            }
+            if editing {
+                self.tabs[self.active].activate(window, cx);
+            }
+            self.tab_scroll.scroll_to_item(self.active);
+            cx.notify();
+            return;
+        }
         self.active = closed
             .opener
             .and_then(|id| self.tabs.iter().position(|t| t.view().entity_id() == id))
@@ -127,23 +136,6 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let terminal = self.tabs[self.active].visible_terminal(window, cx);
-        if self.find_subscription.as_ref().map(|(id, _)| *id)
-            != terminal.as_ref().map(Entity::entity_id)
-        {
-            self.find_subscription = terminal.as_ref().map(|terminal| {
-                let subscription = cx.subscribe(terminal, |_, _, _: &FindChanged, cx| cx.notify());
-                (terminal.entity_id(), subscription)
-            });
-        }
-        let find = terminal
-            .as_ref()
-            .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
-        let width = window.viewport_size().width;
-        let find_width = (width * 0.48).min(px(410.));
-        let tabs = self.tab_strip(cx);
-        let measured = self.tab_width;
-        let owner = cx.entity();
         div()
             .size_full()
             .flex()
@@ -165,7 +157,13 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &NewCmd, window, cx| this.add_local(Shell::Cmd, window, cx)),
             )
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+                let target = this
+                    .editing_name
+                    .as_ref()
+                    .map_or(this.active, |edit| edit.index);
+                this.close(target, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &RenameTab, window, cx| {
                 this.edit_tab_name(this.active, window, cx)
             }))
@@ -180,65 +178,7 @@ impl Render for Workspace {
                     cx,
                 )
             }))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(42.))
-                    .gap_1()
-                    .px_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .when(self.tabs.len() > 1, |bar| {
-                        bar.child(Self::switch_button(cx))
-                    })
-                    .child(div().flex_1().min_w_0().child(tabs).on_prepaint(
-                        move |bounds, _, cx| {
-                            if measured != bounds.size.width {
-                                owner.update(cx, |this, cx| {
-                                    this.tab_width = bounds.size.width;
-                                    this.tab_scroll.scroll_to_item(this.active);
-                                    cx.notify();
-                                });
-                            }
-                        },
-                    ))
-                    .when_some(terminal, |bar, terminal| {
-                        if let Some(find) = find {
-                            return bar.child(div().w(find_width).flex_shrink_0().child(find));
-                        }
-                        bar.child(
-                            Button::new("find-terminal")
-                                .ghost()
-                                .small()
-                                .icon(IconName::Search)
-                                .accessibility_label("查找终端内容")
-                                .tooltip("查找终端内容 · Ctrl+Shift+F / Ctrl+Shift+F3")
-                                .on_click(move |_, window, cx| {
-                                    terminal.update(cx, |view, cx| view.open_find(window, cx))
-                                }),
-                        )
-                    })
-                    .child(
-                        Button::new("new-tab")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Plus)
-                            .accessibility_label("新建标签页")
-                            .tooltip("新建 SSH 连接 · Ctrl+Shift+T")
-                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                    )
-                    .child(self.profile_menu.render(&self.focus))
-                    .child(
-                        Button::new("close-tab")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Close)
-                            .accessibility_label("关闭标签页")
-                            .tooltip("关闭标签页 · Ctrl+Shift+W")
-                            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-                    ),
-            )
+            .child(self.toolbar(window, cx))
             .child(
                 div()
                     .flex_1()

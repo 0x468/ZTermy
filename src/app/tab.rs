@@ -16,6 +16,12 @@ pub(super) struct SessionTab {
     pub content: TabContent,
     pub custom_name: Option<SharedString>,
     pub opener: Option<EntityId>,
+    identity: TabIdentity,
+    connecting: Option<TabIdentity>,
+}
+
+struct TabIdentity {
+    source: Option<SharedString>,
     number: usize,
 }
 
@@ -27,22 +33,81 @@ pub(super) enum TabContent {
 impl Workspace {
     pub(super) fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.new_pane(window, cx);
-        self.append(TabContent::Ssh(pane), window, cx);
+        self.insert_tab(TabContent::Ssh(pane), None, window, cx);
     }
 
     pub(super) fn add_local(&mut self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) {
         let content = self.local_tab(shell, window, cx);
-        self.append(content, window, cx);
+        self.insert_tab(content, None, window, cx);
     }
 
-    fn append(&mut self, content: TabContent, window: &mut Window, cx: &mut Context<Self>) {
-        self.tabs.push(SessionTab {
-            content,
-            opener: None,
-            number: 1,
-            custom_name: None,
-        });
-        self.select(self.tabs.len() - 1, window, cx);
+    fn next_identity(&self, source: Option<SharedString>) -> TabIdentity {
+        // Keep the old number reserved until the replacement shell is ready.
+        let number = self
+            .tabs
+            .iter()
+            .flat_map(|tab| std::iter::once(&tab.identity).chain(&tab.connecting))
+            .filter(|id| id.source == source)
+            .map(|id| id.number)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        TabIdentity { source, number }
+    }
+
+    pub(super) fn update_source(&mut self, pane: &Entity<Pane>, cx: &App) {
+        let source = pane.read(cx).title().map(Into::into);
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(&tab.content, TabContent::Ssh(view) if view == pane))
+        else {
+            return;
+        };
+        if self.tabs[index].identity.source == source {
+            self.tabs[index].connecting = None;
+            return;
+        }
+        let identity = self.tabs[index]
+            .connecting
+            .take()
+            .unwrap_or_else(|| self.next_identity(source));
+        if pane.read(cx).pending.is_some() {
+            self.tabs[index].connecting = Some(identity);
+        } else {
+            self.tabs[index].identity = identity;
+        }
+    }
+
+    fn insert_tab(
+        &mut self,
+        content: TabContent,
+        after: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_tab_name(window, cx);
+        let index = after.map_or(self.tabs.len(), |i| i + 1);
+        let opener = after.map(|i| self.tabs[i].view().entity_id());
+        let source = match &content {
+            TabContent::Ssh(pane) => pane.read(cx).title().map(Into::into),
+            TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
+        };
+        let identity = self.next_identity(source);
+        self.tabs.insert(
+            index,
+            SessionTab {
+                content,
+                identity,
+                connecting: None,
+                opener,
+                custom_name: None,
+            },
+        );
+        if after.is_some_and(|source| source < self.active) {
+            self.active += 1;
+        }
+        self.select(index, window, cx);
     }
 
     fn local_tab(&self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) -> TabContent {
@@ -70,29 +135,7 @@ impl Workspace {
                 TabContent::Ssh(pane)
             }
         };
-        self.commit_tab_name(window, cx);
-        let source = self.tabs[index].source_title(cx);
-        let number = self
-            .tabs
-            .iter()
-            .filter(|tab| tab.source_title(cx) == source)
-            .map(|tab| tab.number)
-            .fold(1, usize::max)
-            + 1;
-        let opener = Some(self.tabs[index].view().entity_id());
-        self.tabs.insert(
-            index + 1,
-            SessionTab {
-                content,
-                opener,
-                number,
-                custom_name: None,
-            },
-        );
-        if self.active > index {
-            self.active += 1;
-        }
-        self.select(index + 1, window, cx);
+        self.insert_tab(content, Some(index), window, cx);
     }
 }
 
@@ -104,29 +147,31 @@ impl SessionTab {
         }
     }
 
-    pub fn source_title(&self, cx: &App) -> Option<SharedString> {
-        match &self.content {
-            TabContent::Ssh(pane) => pane.read(cx).title().map(Into::into),
-            TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
-        }
+    fn current(&self) -> &TabIdentity {
+        self.connecting.as_ref().unwrap_or(&self.identity)
+    }
+
+    pub fn source(&self) -> Option<&SharedString> {
+        self.current().source.as_ref()
     }
 
     pub fn number(&self) -> Option<usize> {
-        (self.number > 1 && self.custom_name.is_none()).then_some(self.number)
+        let number = self.current().number;
+        (number > 1 && self.custom_name.is_none()).then_some(number)
     }
 
-    pub fn default_name(&self, cx: &App) -> SharedString {
-        self.source_title(cx).unwrap_or_else(|| "新建连接".into())
+    pub fn default_name(&self) -> SharedString {
+        self.source().cloned().unwrap_or_else(|| "新建连接".into())
     }
 
-    pub fn name(&self, cx: &App) -> SharedString {
+    pub fn name(&self) -> SharedString {
         self.custom_name
             .clone()
-            .unwrap_or_else(|| self.default_name(cx))
+            .unwrap_or_else(|| self.default_name())
     }
 
     pub fn caption(&self, cx: &App) -> SharedString {
-        let name = self.name(cx);
+        let name = self.name();
         if let TabContent::Ssh(pane) = &self.content
             && pane.read(cx).awaiting_identity()
         {
@@ -145,7 +190,7 @@ impl SessionTab {
 
     pub fn details(&self, mut text: SharedString, separator: &str, cx: &App) -> SharedString {
         if self.custom_name.is_some()
-            && let Some(source) = self.source_title(cx)
+            && let Some(source) = self.source()
         {
             text = format!("{text}{separator}{source}").into();
         }

@@ -230,7 +230,7 @@ function Wait-TabSwitcher {
     } 'focused tab search'
 }
 
-function Select-Shell([string]$Name) {
+function Select-Shell([string]$Name, [string]$TabName = $Name) {
     Invoke-Button '选择终端类型'
     $type = [System.Windows.Automation.ControlType]::MenuItem
     $null = Wait-For { Find-Control $Name $type } "menu item $Name"
@@ -240,5 +240,5 @@ function Select-Shell([string]$Name) {
     }
     if ($Name -eq '命令提示符') { [TerminalWindowInput]::Key($handle, 0x28, 0x50) }
     [TerminalWindowInput]::Enter($handle)
-    Wait-Tab $Name
+    Wait-Tab $TabName
 }

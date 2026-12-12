@@ -12,6 +12,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'terminal-find.ps1')
+. (Join-Path $PSScriptRoot 'session-tab-window.ps1')
 
 function Switch-Tab([string]$Name) {
     (Find-Tab $Name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -209,6 +211,7 @@ try {
     Send-Line '$PID"'
     $null = Wait-Text "(?m)^RESUME-$origin\s*$"
     Write-Output 'PASS Ctrl+Shift+D opened a separate PowerShell and closing it restored the original draft and focus'
+    Test-LocalTabTargets $origin
 
     if ($Pager) {
         $less = (Resolve-Path -LiteralPath $Pager).Path.Replace("'", "''")

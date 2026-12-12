@@ -11,6 +11,76 @@ function Open-TabMenu([string]$Name) {
     $null = Wait-For { Find-Control '重命名标签页' ([System.Windows.Automation.ControlType]::MenuItem) } 'tab context menu'
 }
 
+function Test-LocalTabTargets([string]$Original) {
+    Select-Shell 'PowerShell' 'PowerShell · 2'
+    $null = Wait-Text '>\s*$'
+    Send-Line '"BACKGROUND-$PID"'
+    $pid2 = (Wait-Text '(?m)^BACKGROUND-(\d+)\s*$').Groups[1].Value
+    $background = [Diagnostics.Process]::GetProcessById([int]$pid2)
+    try {
+        $null = $background.Handle
+        [TerminalWindowInput]::Chord($handle, @(17,16,68))
+        Wait-Tab 'PowerShell · 3'
+        $null = Wait-Text '>\s*$'
+        [TerminalWindowInput]::Text($handle, '"DRAFT-')
+        $null = Wait-Text 'DRAFT-\s*$'
+        $r = (Find-Tab 'PowerShell · 2').Current.BoundingRectangle
+        [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
+        Click-VisibleButton '关闭 PowerShell · 2'
+        $null = Wait-For { !(Find-Tab 'PowerShell · 2') } 'second shell closed by its own button'
+        if (!$background.WaitForExit(5000)) { throw 'Background close left its process running' }
+    } finally { $background.Dispose() }
+    Wait-Tab 'PowerShell · 3'
+    Focus-Terminal
+    Send-Line '$PID"'
+    $pid3 = (Wait-Text '(?m)^DRAFT-(\d+)\s*$').Groups[1].Value
+    if ($pid3 -in $Original, $pid2) { throw 'Closing the middle tab redirected input' }
+    if ($window.Current.Name -ne 'PowerShell · 3 — ztermy') { throw 'Active tab was renumbered' }
+
+    Select-Shell 'PowerShell' 'PowerShell · 4'
+    $null = Wait-Text '>\s*$'
+    Select-TabItem 'PowerShell · 3'
+    Wait-Tab 'PowerShell · 3'
+    $r = (Find-Tab 'PowerShell · 4').Current.BoundingRectangle
+    $x = [int]($r.Left + $r.Width / 2)
+    $y = [int]($r.Top + $r.Height / 2)
+    [TerminalWindowInput]::Pointer($handle, 0x0207, $x, $y, 16)
+    [TerminalWindowInput]::Pointer($handle, 0x0208, $x, $y, 0)
+    $null = Wait-For { !(Find-Tab 'PowerShell · 4') } 'middle click closed the fourth shell'
+    Wait-Tab 'PowerShell · 3'
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    $null = Wait-For { Find-Control 'PowerShell · 3' ([System.Windows.Automation.ControlType]::ListItem) } 'stable switcher number'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    Select-TabItem 'PowerShell'
+    Wait-Tab 'PowerShell'
+    [TerminalWindowInput]::Chord($handle, @(17,16,114))
+    $null = Wait-FindField
+    Open-TabMenu 'PowerShell · 3'
+    [TerminalWindowInput]::PressKeys($handle, @(40,40,40,13))
+    $null = Wait-For { !(Find-Tab 'PowerShell · 3') } 'context menu closed the inactive shell'
+    $null = Wait-FindField
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    Send-Line '"RETURN-$PID"'
+    $null = Wait-Text "(?m)^RETURN-$Original\s*$"
+
+    Invoke-Button '新建标签页'
+    Wait-Tab '新建连接 · 2'
+    Switch-Tab '新建连接'
+    Open-TabMenu '新建连接 · 2'
+    [TerminalWindowInput]::PressKeys($handle, @(40,40,13))
+    $null = Wait-For { !(Find-Tab '新建连接 · 2') } 'closed second form from tab menu'
+    $null = Wait-For {
+        (Find-Control '主机' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
+    } 'original connection field focus'
+    Switch-Tab 'PowerShell'
+    Focus-Terminal
+    Write-Output 'PASS numbered tabs, targeted close by button, middle click and menu, active draft, process, search and form focus'
+}
+
 function Read-ShellIdentity {
     Send-Line 'printf "SHELL-%s %s %s %s %s\n" ID "$SSH_CLIENT" "$(tty)" "$TERM" "$(locale charmap)"'
     Wait-Text '(?m)^SHELL-ID (\S+ \d+ \d+) (\S+) (\S+ \S+)\s*$'
@@ -69,6 +139,8 @@ function Test-SessionNames([string]$SourceTitle) {
     Invoke-Button '新建标签页'
     Invoke-Button $SourceTitle
     $null = Wait-For { Find-Button '远端文件' } 'second SSH connection to the same account'
+    Wait-Tab "$SourceTitle · 2"
+    $null = Wait-For { $window.Current.Name -ceq "$SourceTitle · 2 — ztermy" } 'second independent login number'
     Focus-Terminal
     Send-Line 'ZTERMY_TASK=logs; printf "READY-%s\n" "$ZTERMY_TASK"'
     $null = Wait-Text '(?m)^READY-logs\s*$'
@@ -78,7 +150,7 @@ function Test-SessionNames([string]$SourceTitle) {
     Set-Field '标签页名称' '构建产物'
     [TerminalWindowInput]::PressKeys($handle,13)
     $null = Wait-For { Find-Tab '构建产物' } 'background tab renamed'
-    Wait-Tab $SourceTitle
+    Wait-Tab "$SourceTitle · 2"
     Focus-Terminal
     Send-Line 'printf "ACTIVE-%s\n" "$ZTERMY_TASK"'
     $null = Wait-Text '(?m)^ACTIVE-logs\s*$'

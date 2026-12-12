@@ -27,6 +27,7 @@ use super::{
 
 pub(super) struct Pending {
     name: String,
+    cancel: FocusHandle,
     question: Option<HostQuestion>,
     abort: AbortHandle,
     _wait: Task<()>,
@@ -203,10 +204,14 @@ impl Pane {
     }
 
     pub(super) fn focus_content(&self, window: &mut Window, cx: &mut App) {
+        if let Some(pending) = &self.pending {
+            window.focus(&pending.cancel, cx);
+            return;
+        }
         if self.session.is_none() && self.focus_saved(window, cx) {
             return;
         }
-        if self.retry_view() == Some(RetryView::Secret) && self.pending.is_none() {
+        if self.retry_view() == Some(RetryView::Secret) {
             window.focus(&self.form.secret.focus_handle(cx), cx);
         } else if let Some(session) = &self.session
             && !self.editing_connection()
@@ -327,12 +332,13 @@ impl Pane {
         });
         self.pending = Some(Pending {
             name,
+            cancel: cx.focus_handle(),
             question: None,
             abort,
             _wait: wait,
             identity: None,
         });
-        if self.active && matches!(self.saved_view, SavedView::Open(_)) {
+        if self.active {
             self.focus_content(window, cx);
         }
         cx.emit(TabChanged);

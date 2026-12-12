@@ -17,7 +17,8 @@ use super::{SessionTab, Shell, TabContent, Workspace};
 
 impl SessionTab {
     fn switch_item(&self, current: bool, query: &SharedString, cx: &App) -> CommandItem {
-        let title = self.numbered(&self.caption(cx));
+        let title = self.caption(cx);
+        let number = self.number();
         let (icon, alias) = match &self.content {
             TabContent::Ssh(_) => (IconName::Globe, "ssh"),
             TabContent::Local(tab) => {
@@ -31,16 +32,11 @@ impl SessionTab {
         let (icon, detail) = if let Some(reason) = self.end_reason(cx) {
             (IconName::Ban, Some(SharedString::from(reason.to_owned())))
         } else {
-            (
-                icon,
-                self.custom_name
-                    .as_ref()
-                    .and_then(|_| self.source_title(cx)),
-            )
+            (icon, self.custom_name.as_ref().and(self.source()).cloned())
         };
         let query = query.clone();
         CommandItem::new()
-            .label(self.details(title.clone(), " · ", cx))
+            .label(self.details(self.numbered(&title), " · ", cx))
             .keywords([alias])
             .checked(current)
             .child(move |_, cx| {
@@ -53,11 +49,26 @@ impl SessionTab {
                     .gap_2()
                     .child(Icon::new(icon.clone()).small().text_color(muted))
                     .child(
-                        Label::new(title.clone())
-                            .highlights(query.clone())
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .flex_1()
                             .min_w_0()
-                            .truncate(),
+                            .child(
+                                Label::new(title.clone())
+                                    .highlights(query.clone())
+                                    .min_w_0()
+                                    .truncate(),
+                            )
+                            .when_some(number, |row, n| {
+                                row.child(
+                                    Label::new(format!("· {n}"))
+                                        .id("number")
+                                        .highlights(query.clone())
+                                        .flex_shrink_0(),
+                                )
+                            }),
                     )
                     .when_some(detail.clone(), |row, detail| {
                         row.child(
