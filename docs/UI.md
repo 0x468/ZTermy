@@ -21,9 +21,9 @@
 
 ## 交互验收
 
-- 常用连接行首的锁和钥匙分别表示密码和私钥登录。长地址截断主机部分，非默认端口保持可见。悬停可查看完整账号和认证方式。F2 仅编辑当前有焦点的可见行，Escape 返回原行并保留筛选词与手动草稿。[Arke 启动页](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/home.rs#L921-L954) · [Motty 的编辑快捷键](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/host_management.go#L1212-L1220)
+- 常用连接分两行显示主机和账号。行首的锁和钥匙分别表示密码和私钥登录。长地址截断主机部分，保留非默认端口。悬停可查看完整账号和认证方式。选中行、悬停行或聚焦编辑按钮时显示铅笔。F2 仅编辑当前有焦点的可见行，Escape 返回原行并保留筛选词与手动草稿。[Arke 的列表操作](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/saved.rs#L842-L909) · [Motty 的编辑快捷键](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/host_management.go#L1212-L1220)
 - 已保存连接和远端文件使用 Kit 纵向滚动条，与虚拟列表共用滚动位置，右侧预留拖动区。Page Up / Page Down 从当前行移动一屏的完整行数，方向键仅在需要时滚动。缩窗时保持焦点行可见。[Motty 的页长计算](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/sftp_window_ui.go#L515-L536) · [Arke 的选中行定位](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/explorer/selection.rs#L291-L323)
-- 新建页顶部并排放置本机启动按钮。空目录直接填写主机。有常用主机时，宽窗在 SSH 表单左侧显示目录，窄窗用分段控件切换目录与手填表单。筛选框的位置不随结果数变化，焦点随当前内容移动。目录行分两行展示主机与账号，非默认端口紧随主机。打开本机 Shell 或返回当前标签时保留草稿。
+- 新建页没有常用连接时直接填写主机。宽窗左栏固定本机入口与筛选框，连接列表用满余下高度，与右侧表单独立滚动。窄窗用分段控件切换目录和表单，焦点随内容移动。切换视图或打开本机 Shell 后保留草稿。[Motty 的主机工具栏](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L2059-L2104) · [Motty 的分栏宽度](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/host_side.go#L89-L130)
 - 登录页按客户区高度安排标签和输入框。最小窗口展开终端选项后，私钥口令、错误和连接操作仍须完整可见。错误最多显示两行，悬停可读全文，编辑后清除。缩窄时保留进行中的手动连接与取消按钮，列表变矮时保持键盘选中的账号可见。[Arke 的连接表单](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/net_dialog.rs#L885-L904) · [Motty 的错误与操作区](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L3884-L3903)
 - 键盘可以通过 Tab 导航并激活主要动作。Escape 关闭最上层模态框，焦点返回触发控件。点击、键盘和辅助技术触发同一应用操作。
 - Kit 输入框聚焦、编辑或移动插入点后按默认节奏闪烁，静置 5 秒后插入点保持可见。终端网格的光标由会话单独绘制。

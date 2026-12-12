@@ -210,7 +210,13 @@ impl Pane {
                     .ghost()
                     .small()
                     .flex_shrink_0()
-                    .icon(IconName::Pencil)
+                    .when(!selected, |button| {
+                        button
+                            .opacity(0.)
+                            .group_hover("saved-row", |style| style.opacity(1.))
+                            .focus(|style| style.opacity(1.))
+                    })
+                    .icon(Icon::new(IconName::Pencil).text_color(muted))
                     .tooltip(format!("{edit_label} · F2"))
                     .accessibility_label(edit_label)
                     .disabled(disabled)
@@ -218,6 +224,7 @@ impl Pane {
                         pane.choose_saved(&edit, true, window, cx)
                     }));
                 div()
+                    .group("saved-row")
                     .h(ROW_HEIGHT)
                     .w_full()
                     .pl_1()
@@ -242,16 +249,17 @@ impl Pane {
             .collect()
     }
 
-    pub(in crate::app) fn catalog(
-        &self,
-        window: &Window,
-        wide: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(in crate::app) fn catalog(&self, wide: bool, cx: &mut Context<Self>) -> Div {
         let total = self.saved_list.entries.len();
         let count = self.saved_list.len();
-        let heading = cx.theme().typography_tokens().xl;
         let muted = cx.theme().muted_foreground;
+        let filtered = self.saved_list.matches.is_some() && count > 0;
+        let result_count = || {
+            LiveRegion::new("saved-count", format!("{count} / {total}"))
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(muted)
+        };
         let search = div()
             .flex_1()
             .min_w_0()
@@ -266,26 +274,38 @@ impl Pane {
         let mut list = div()
             .flex()
             .flex_col()
-            .gap_3()
+            .flex_1()
+            .min_h_0()
+            .gap_2()
             .when(wide, |list| {
                 list.child(
-                    Label::new("已保存的连接")
-                        .text_size(heading.size)
-                        .line_height(heading.line_height)
-                        .font_weight(FontWeight::SEMIBOLD),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            Label::new("已保存的连接")
+                                .text_sm()
+                                .text_color(muted)
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .when_else(
+                            filtered,
+                            |row| row.child(result_count()),
+                            |row| {
+                                row.child(Label::new(total.to_string()).text_xs().text_color(muted))
+                            },
+                        ),
                 )
             })
-            .child(div().flex().items_center().gap_2().child(search).when(
-                self.saved_list.matches.is_some() && count > 0,
-                |bar| {
-                    bar.child(
-                        LiveRegion::new("saved-count", format!("{count} / {total}"))
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(muted),
-                    )
-                },
-            ));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(search)
+                    .when(!wide && filtered, |bar| bar.child(result_count())),
+            );
         if count == 0 {
             list = list.child(
                 LiveRegion::new("saved-empty", "没有匹配的连接")
@@ -293,8 +313,6 @@ impl Pane {
                     .text_color(muted),
             );
         } else {
-            let visible = (window.viewport_size().height * 0.5 / ROW_HEIGHT).floor();
-            let height = ROW_HEIGHT * visible.min(count.min(6) as f32);
             let pane = cx.entity();
             list = list.child(
                 self.saved_list
@@ -316,7 +334,8 @@ impl Pane {
                         }
                     }))
                     .w_full()
-                    .h(height),
+                    .flex_1()
+                    .min_h_0(),
             );
         }
         list

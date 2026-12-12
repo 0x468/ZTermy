@@ -1,7 +1,8 @@
 use gpui_kit::{
+    assets::IconName,
     base::{MotionReveal, spring},
     component::{
-        ActiveTheme, Disableable, IconName, Sizable,
+        ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         tab::{Tab, TabBar},
@@ -20,12 +21,20 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let stacked = layout == LoginLayout::Stacked;
+        let choice = |label: &'static str, icon: IconName| {
+            Tab::new()
+                .aria_label(label)
+                .when(stacked, |tab| tab.child(Icon::new(icon).small().mr_1p5()))
+                .child(label)
+                .disabled(busy)
+        };
         let auth = TabBar::new("authentication")
             .segmented()
-            .small()
+            .when(!stacked, |auth| auth.small())
             .selected_index(usize::from(self.form.key_auth))
-            .child(Tab::new().label("密码登录").disabled(busy))
-            .child(Tab::new().label("私钥登录").disabled(busy))
+            .child(choice("密码登录", IconName::LockKeyhole))
+            .child(choice("私钥登录", IconName::KeyRound))
             .on_click(cx.listener(|pane, index: &usize, window, cx| {
                 let key = *index == 1;
                 if pane.form.key_auth != key {

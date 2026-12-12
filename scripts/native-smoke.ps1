@@ -39,8 +39,15 @@ function Test-ScrolledConnection {
         $name = 'ops@node{0:D4}.example.invalid' -f $step[1]
         $null = Wait-For { $row = Find-Button $name; $row -and $row.Current.HasKeyboardFocus } "keyboard navigation to $name"
     }
-    [TerminalWindowInput]::Resize($handle, $window.Current.BoundingRectangle.Width, 420)
-    $null = Wait-For { !(Find-Button 'ops@node0024.example.invalid') } 'list reduced to four rows'
+    $before = $window.Current.BoundingRectangle
+    [TerminalWindowInput]::Resize($handle, $before.Width, 420)
+    $null = Wait-For {
+        $row = Find-Button $name
+        if ($window.Current.BoundingRectangle.Height -lt $before.Height -and $row -and $row.Current.HasKeyboardFocus) {
+            $bounds = $row.Current.BoundingRectangle
+            [TerminalWindowInput]::Contains($handle, $bounds.X, $bounds.Y, $bounds.Width, $bounds.Height)
+        }
+    } 'focused account fully visible after shrinking'
     [TerminalWindowInput]::PressKeys($handle, 13)
     $null = Wait-For { (Find-Button '返回') -and $window.FindFirst($tree::Descendants, (Named $name)) } 'open the same row after shrinking'
     [TerminalWindowInput]::PressKeys($handle, 27)

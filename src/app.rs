@@ -204,7 +204,10 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
-gpui_kit::assets::icon_assets!(ConnectionIcons, [LockKeyhole, KeyRound, Pencil]);
+gpui_kit::assets::icon_assets!(
+    ConnectionIcons,
+    [LockKeyhole, KeyRound, Pencil, Terminal, Server]
+);
 
 struct AppAssets;
 

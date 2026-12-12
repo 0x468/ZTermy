@@ -3,9 +3,10 @@ mod options;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::{
+    assets::IconName,
     base::TestSupportExt as _,
     component::{
-        ActiveTheme, Disableable, IconName, Sizable,
+        ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         input::{Input, InputContentType, InputState},
@@ -149,21 +150,27 @@ impl Pane {
         let port = div().w(px(72.)).child(input(&form.port, "端口"));
         let mut body = div()
             .w_full()
-            .max_w(px(448.))
             .flex()
             .flex_col()
             .gap_3()
             .when(compact, |body| body.gap_2())
             .when(show_heading, |body| {
                 body.child(
-                    Label::new(if editing {
-                        "编辑已保存的连接"
-                    } else {
-                        "SSH 连接"
-                    })
-                    .text_size(heading.size)
-                    .line_height(heading.line_height)
-                    .font_weight(FontWeight::SEMIBOLD),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(Icon::new(IconName::Server).size(heading.size))
+                        .child(
+                            Label::new(if editing {
+                                "编辑已保存的连接"
+                            } else {
+                                "SSH 连接"
+                            })
+                            .text_size(heading.size)
+                            .line_height(heading.line_height)
+                            .font_weight(FontWeight::SEMIBOLD),
+                        ),
                 )
             })
             .child(
@@ -287,15 +294,10 @@ impl Pane {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let layout = LoginLayout::for_window(window);
-        let content = self
-            .landing_content(layout, window, cx)
-            .when_some(self.saved_error(cx), |body, error| {
-                body.child(self.catalog_error(error, cx))
-            });
         div()
-            .id("connect-scroll")
             .size_full()
-            .overflow_y_scroll()
+            .flex()
+            .flex_col()
             .on_key_down(cx.listener(|pane, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape"
                     && matches!(pane.saved_view, SavedView::Edit(_))
@@ -305,24 +307,9 @@ impl Pane {
                     cx.stop_propagation();
                 }
             }))
-            .child(
-                div()
-                    .min_h_full()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .when(
-                        !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection(),
-                        |page| page.justify_center(),
-                    )
-                    .px_6()
-                    .when_else(
-                        layout == LoginLayout::Stacked,
-                        |page| page.py_5(),
-                        |page| page.py_3(),
-                    )
-                    .child(content),
-            )
+            .child(self.landing_content(layout, window, cx))
+            .when_some(self.saved_error(cx), |body, error| {
+                body.child(self.catalog_error(error, cx).px_6().pb_2())
+            })
     }
 }

@@ -1,6 +1,7 @@
 use gpui_kit::{
+    assets::IconName,
     component::{
-        ActiveTheme, IconName, Sizable,
+        ActiveTheme, Sizable,
         button::Button,
         label::Label,
         tab::{Tab, TabBar},
@@ -38,7 +39,7 @@ impl LoginLayout {
     }
 
     pub(super) fn field(self, name: &'static str, control: impl IntoElement) -> Div {
-        let label = Label::new(name).id(name);
+        let label = Label::new(name).id(name).text_sm();
         if self == Self::Stacked {
             div().flex().flex_col().gap_1().child(label).child(control)
         } else {
@@ -46,7 +47,7 @@ impl LoginLayout {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().w(rems(7.)).child(label.text_sm()))
+                .child(div().w(rems(7.)).child(label))
                 .child(div().flex_1().min_w_0().child(control))
         }
     }
@@ -76,35 +77,57 @@ impl Pane {
         cx.notify();
     }
 
-    fn local_launchers(&self, layout: LoginLayout, cx: &App) -> Div {
-        let choices: [(Shell, &str, &dyn Action); 2] = [
-            (Shell::PowerShell, "start-powershell", &NewPowerShell),
-            (Shell::Cmd, "start-cmd", &NewCmd),
+    fn local_launchers(compact: bool, cx: &App) -> Div {
+        let choices: [(Shell, &str, IconName, &dyn Action); 2] = [
+            (
+                Shell::PowerShell,
+                "start-powershell",
+                IconName::Terminal,
+                &NewPowerShell,
+            ),
+            (Shell::Cmd, "start-cmd", IconName::SquareTerminal, &NewCmd),
         ];
+        let buttons = div().flex().items_center().gap_2().children(choices.map(
+            |(shell, id, icon, action)| {
+                Button::new(id)
+                    .when_else(compact, |button| button.small(), |button| button.flex_1())
+                    .icon(icon)
+                    .label(shell.name())
+                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+            },
+        ));
         div()
             .flex()
-            .items_center()
-            .flex_wrap()
             .gap_2()
             .when_else(
-                layout == LoginLayout::Stacked,
-                |bar| bar.pb_4(),
-                |bar| bar.pb_2(),
+                compact,
+                |group| group.items_center(),
+                |group| group.flex_col(),
             )
-            .border_b_1()
-            .border_color(cx.theme().border)
             .child(
                 Label::new("本机终端")
                     .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .mr_1(),
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(cx.theme().muted_foreground),
             )
-            .children(choices.map(|(shell, id, action)| {
-                Button::new(id)
-                    .small()
-                    .icon(IconName::SquareTerminal)
-                    .label(shell.name())
-                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+            .child(buttons)
+    }
+
+    fn sections(&self, layout: LoginLayout, cx: &mut Context<Self>) -> TabBar {
+        let busy = self.pending.is_some();
+        TabBar::new("landing-sections")
+            .segmented()
+            .when(layout == LoginLayout::Compact, |tabs| tabs.small())
+            .selected_index(usize::from(self.landing_section == LandingSection::Manual))
+            .child(Tab::new().label("已保存的连接").flex_1().disabled(busy))
+            .child(Tab::new().label("新建 SSH").flex_1().disabled(busy))
+            .on_click(cx.listener(|pane, index: &usize, window, cx| {
+                let section = if *index == 0 {
+                    LandingSection::Saved
+                } else {
+                    LandingSection::Manual
+                };
+                pane.show_section(section, window, cx);
             }))
     }
 
@@ -114,41 +137,45 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        if !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection() {
-            return self.form_fields(layout, true, window, cx);
-        }
-        let has_saved = self.saved_list.has_entries();
-        let sectioned = self.sectioned_landing(window);
-        let columns = has_saved && !sectioned;
-        let manual = self.landing_section == LandingSection::Manual;
-        if sectioned && !manual && self.form.contains_focus(window, cx) {
+        let home = matches!(self.saved_view, SavedView::List(_)) && !self.editing_connection();
+        let has_saved = home && self.saved_list.has_entries();
+        let sectioned = home && self.sectioned_landing(window);
+        let sidebar = has_saved && !sectioned;
+        let show_list = sectioned && self.landing_section == LandingSection::Saved;
+        if show_list && self.form.contains_focus(window, cx) {
             self.saved_list.focus_filter(window, cx);
         }
-
-        let mut body = div().flex().when(columns, |body| body.gap_8());
-        if has_saved && (!sectioned || !manual) {
-            body = body.child(
-                div()
-                    .when(columns, |col| {
-                        col.w(px(304.)).flex_shrink_0().pr_6().border_r_1()
-                    })
-                    .when(sectioned, |col| col.flex_1().min_w_0())
-                    .border_color(cx.theme().border)
-                    .child(self.catalog(window, columns, cx)),
-            );
-        }
-        if !sectioned || manual {
-            body = body.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(self.form_fields(layout, !sectioned, window, cx)),
-            );
-        }
-
-        div()
+        let compact = layout != LoginLayout::Stacked;
+        let column = div()
             .w_full()
-            .max_w(px(if columns { 784. } else { 448. }))
+            .max_w(px(448.))
+            .flex()
+            .flex_col()
+            .when_else(compact, |page| page.gap_2(), |page| page.gap_4())
+            .when(home && !sidebar, |page| {
+                page.child(Self::local_launchers(compact || sectioned, cx))
+            })
+            .when(sectioned, |page| page.child(self.sections(layout, cx)));
+        let content = if show_list {
+            column.flex_1().min_h_0().child(self.catalog(false, cx))
+        } else {
+            column.child(self.form_fields(layout, !sectioned, window, cx))
+        };
+        let main = div()
+            .when_else(show_list, |page| page.h_full(), |page| page.min_h_full())
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .px_6()
+            .when_else(compact, |page| page.py_3(), |page| page.py_5())
+            .when(sidebar && !compact, |page| page.pt_16())
+            .when(!home, |page| page.justify_center())
+            .child(content);
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
             .when(has_saved && self.pending.is_none(), |page| {
                 page.key_context("ConnectionLanding").on_action(cx.listener(
                     |pane, _: &FilterConnections, window, cx| {
@@ -156,33 +183,33 @@ impl Pane {
                     },
                 ))
             })
-            .flex()
-            .flex_col()
-            .when_else(
-                layout == LoginLayout::Stacked,
-                |page| page.gap_4(),
-                |page| page.gap_2(),
-            )
-            .child(self.local_launchers(layout, cx))
-            .when(sectioned, |page| {
-                let busy = self.pending.is_some();
+            .when(sidebar, |page| {
                 page.child(
-                    TabBar::new("landing-sections")
-                        .segmented()
-                        .when(layout == LoginLayout::Compact, |tabs| tabs.small())
-                        .selected_index(usize::from(manual))
-                        .child(Tab::new().label("已保存的连接").flex_1().disabled(busy))
-                        .child(Tab::new().label("新建 SSH").flex_1().disabled(busy))
-                        .on_click(cx.listener(|pane, index: &usize, window, cx| {
-                            let section = if *index == 0 {
-                                LandingSection::Saved
-                            } else {
-                                LandingSection::Manual
-                            };
-                            pane.show_section(section, window, cx);
-                        })),
+                    div()
+                        .w(relative(0.36))
+                        .min_w(px(304.))
+                        .max_w(px(384.))
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_col()
+                        .bg(cx.theme().tokens.sidebar)
+                        .border_r_1()
+                        .border_color(cx.theme().sidebar_border)
+                        .px_4()
+                        .pt_4()
+                        .pb_1()
+                        .gap_4()
+                        .child(Self::local_launchers(false, cx))
+                        .child(self.catalog(true, cx)),
                 )
             })
-            .child(body)
+            .child(
+                div()
+                    .id("connect-scroll")
+                    .flex_1()
+                    .min_w_0()
+                    .when(!show_list, |page| page.overflow_y_scroll())
+                    .child(main),
+            )
     }
 }

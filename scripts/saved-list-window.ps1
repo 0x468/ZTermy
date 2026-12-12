@@ -42,6 +42,22 @@ function Wait-Draft {
     } 'the original manual draft'
 }
 
+function Test-PageNavigation {
+    $role = [System.Windows.Automation.PropertyCondition]::new(
+        $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $visible = @($window.FindAll($tree::Descendants, $role) | Where-Object {
+        if ($_.Current.Name -like 'reader@node-*') {
+            $r = $_.Current.BoundingRectangle
+            [TerminalWindowInput]::Contains($handle, $r.X, $r.Y, $r.Width, $r.Height)
+        }
+    })
+    [TerminalWindowInput]::PressKeys($handle, 34)
+    Wait-Focused ('reader@node-{0:D2}.example.invalid' -f ($visible.Count + 1))
+    [TerminalWindowInput]::PressKeys($handle, 33)
+    Wait-Focused $top
+    $visible.Count
+}
+
 try {
     $entries = @(foreach ($n in 1..48) {
         $port = if ($n -ge 47) { 2222 } else { 22 }
@@ -76,10 +92,15 @@ try {
     $top = 'reader@node-01.example.invalid'
     [TerminalWindowInput]::PressKeys($handle, 40)
     Wait-Focused $top
-    [TerminalWindowInput]::PressKeys($handle, 34)
-    Wait-Focused 'reader@node-07.example.invalid'
-    [TerminalWindowInput]::PressKeys($handle, 33)
-    Wait-Focused $top
+    $full = Test-PageNavigation
+    $frame = $window.Current.BoundingRectangle
+    $step = (Find-Button 'reader@node-02.example.invalid').Current.BoundingRectangle.Top - (Find-Button $top).Current.BoundingRectangle.Top
+    [TerminalWindowInput]::Resize($handle, $frame.Width, ($frame.Height - 2 * $step))
+    $null = Wait-For { $window.Current.BoundingRectangle.Height -lt $frame.Height } 'shorter catalog'
+    $short = Test-PageNavigation
+    if ($short -ne $full - 2) { throw "Removing two row heights changed the visible count from $full to $short" }
+    [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
+    $null = Wait-For { $window.Current.BoundingRectangle.Height -eq $frame.Height } 'restored catalog height'
     Scroll-PastRow $top -ReturnToStart
     Wait-Focused $top
     Scroll-PastRow $top
@@ -87,7 +108,7 @@ try {
     Wait-Focused 'reader@node-02.example.invalid'
     [TerminalWindowInput]::Chord($handle, [int[]](17,70))
     Wait-Focused $filter
-    Write-Output 'PASS paging by six rows, F2 and Enter ignore an off-screen account and Down resumes from it'
+    Write-Output "PASS paging by $full and $short visible rows, F2 and Enter ignore an off-screen account and Down resumes from it"
     [TerminalWindowInput]::Text($handle, $query)
     $null = Wait-For { (Find-Button $first) -and (Find-Button $last) -and
         !(Find-Button 'reader@node-01.example.invalid') } 'two filtered identities including non-default port'
@@ -179,6 +200,12 @@ try {
     Assert-VisibleControl (Find-Control '私钥口令（可选）' $editRole)
     Assert-VisibleControl (Find-Button '浏览')
     Assert-VisibleControl (Find-Button '连接')
+    $columnWidth = [int](790 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96)
+    [TerminalWindowInput]::Resize($handle, $columnWidth, 420)
+    $null = Wait-For { Find-Control $filter $editRole } 'sidebar beside the expanded key form'
+    Assert-VisibleControl (Find-Control '私钥口令（可选）' $editRole)
+    Assert-VisibleControl (Find-Button '连接')
+    Assert-VisibleControl ($window.FindFirst($tree::Descendants, (Named '请输入主机地址')))
     Set-Field '主机' '127.0.0.1'
     $null = Wait-For { !$window.FindFirst($tree::Descendants, (Named '请输入主机地址')) } 'error clearing on edit'
     Write-Output 'PASS key login, expanded options and error recovery fit the minimum window'
