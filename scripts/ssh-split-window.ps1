@@ -157,7 +157,9 @@ function Test-SshWindowTransfer {
         $null = Wait-For {
             (Get-FileWidthControl).Current.Value -eq $width -and (Find-Button 'read') -and (Find-Button '后退').Current.IsEnabled
         } 'SFTP directory, navigation history and width retained in the new window'
-        Invoke-Button 'read'
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Wait-FileRow 'read'
+        [TerminalWindowInput]::PressKeys($handle, 13)
         Wait-FileRow 'shell.txt'
         [TerminalWindowInput]::PressKeys($handle, 13)
         $local = Join-Path $stage 'shell.txt'
@@ -209,10 +211,15 @@ try {
     [TerminalWindowInput]::Chord($handle, @(17,70))
     Wait-FileFilter
     Set-Field '筛选文件名' 'keep-filter'
+    (Get-SplitPanes)[1].SetFocus()
+    $null = Wait-For { (Get-SplitPanes)[1].Current.HasKeyboardFocus } 'password terminal before the cross-session drop'
+    [TerminalWindowInput]::Text($handle, '#KEEP')
     (Get-SplitPanes)[0].SetFocus()
     Confirm-SplitPane 0 $keyTitle '/'
     if (Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)) { throw 'File filter leaked across sessions' }
     $area = (Get-SplitPanes)[1].Current.BoundingRectangle
+    Move-FileToTerminal ($passwordHome.Split('/')[1]) $area
+    Wait-SessionStatus $keyTitle
     [TerminalWindowInput]::MovePointer($handle, ($area.Left + $area.Width / 2), ($area.Top + $area.Height / 2))
     [TerminalWindowInput]::LeftButton($true)
     [TerminalWindowInput]::LeftButton($false)
@@ -222,6 +229,13 @@ try {
     if ($value -cne 'keep-filter') { throw 'File filter changed while another pane was active' }
     if ($filter.Current.HasKeyboardFocus) { throw 'File filter stole focus from the clicked terminal' }
     $null = Wait-For { (Get-SplitPanes)[1].Current.HasKeyboardFocus } 'clicked terminal owns the keyboard despite the open filter'
+    [TerminalWindowInput]::Text($handle, '7')
+    $null = Wait-For {
+        $screen = (Get-SplitPanes)[1].GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
+        ($screen -replace '\s', '').EndsWith('#KEEP7')
+    } 'cross-session drag left the password shell draft intact'
+    [TerminalWindowInput]::Enter($handle)
+    Write-Output 'PASS dropping a file row on another SSH session preserved its draft'
     [TerminalWindowInput]::Chord($handle, @(17,18,37))
     Wait-SessionStatus $keyTitle
     [TerminalWindowInput]::Chord($handle, @(17,18,39))

@@ -4,6 +4,16 @@ use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 
 use super::Workspace;
 
+pub(super) fn cancel_drag_on_escape(cx: &mut App) -> Subscription {
+    cx.intercept_keystrokes(|event, window, cx| {
+        if event.keystroke.key == "escape" {
+            cx.stop_active_drag(window);
+            window.prevent_default();
+            cx.stop_propagation();
+        }
+    })
+}
+
 #[derive(Clone)]
 pub(super) struct DraggedTab {
     pub id: EntityId,
@@ -117,13 +127,7 @@ impl DraggedTab {
                     offset,
                     scroll: scroll.clone(),
                     edge: None,
-                    _cancel: cx.intercept_keystrokes(|event, window, cx| {
-                        if event.keystroke.key == "escape" {
-                            cx.stop_active_drag(window);
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    }),
+                    _cancel: cancel_drag_on_escape(cx),
                 }
             });
             let _ = drag

@@ -63,25 +63,6 @@ function Confirm-Account([string]$User) {
     $null = Wait-Text ('(?m)^ZT-ACCOUNT-' + [regex]::Escape($User) + '\s*$')
 }
 
-function Open-TerminalOption([string]$Name) {
-    $trigger = Wait-For { Find-Button '终端选项' } 'terminal options disclosure'
-    $trigger.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    $box = Wait-For {
-        $item = Find-Control $Name ([System.Windows.Automation.ControlType]::CheckBox)
-        if ($item -and $item.Current.IsEnabled -and !$item.Current.IsOffscreen) { $item }
-    } "terminal option $Name"
-    $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-}
-
-function Enable-TerminalOption([string]$Name) {
-    $toggle = Open-TerminalOption $Name
-    $toggle.Toggle()
-    $null = Wait-For { $toggle.Current.ToggleState -eq 'On' } "$Name selected"
-    (Find-Button '终端选项').SetFocus()
-    [TerminalWindowInput]::PressKeys($handle, 32)
-    $null = Wait-For { !(Find-Control $Name ([System.Windows.Automation.ControlType]::CheckBox)) } 'collapsed options left the accessibility tree'
-}
-
 function Read-RemoteCharmap {
     Send-Line 'printf "ZT-CHARMAP-%s\n" "$(locale charmap)"'
     (Wait-Text '(?m)^ZT-CHARMAP-([^\s]+)\s*$').Groups[1].Value

@@ -5,6 +5,7 @@ mod directory;
 mod filter;
 mod header;
 mod history;
+mod insert;
 mod local;
 mod menu;
 mod navigation;
@@ -23,6 +24,7 @@ use ztermy::ssh::{Connection, transfer};
 pub(super) use center::TransferCenter;
 use create::NewFolder;
 use directory::{Entry, Resolved, Target, split_parent};
+pub(super) use insert::{DraggedPath, GoToTerminal};
 use navigation::Navigation;
 use progress::ActiveTransfer;
 use workspace::FileWorkspace;
@@ -74,6 +76,7 @@ enum TransferNotice {
 
 pub(super) struct Files {
     owner: FileWindow,
+    pub(super) terminal: Option<WeakEntity<super::terminal::Terminal>>,
     connection: Arc<Connection>,
     workspace: Option<FileWorkspace>,
     sftp: Option<Arc<SftpSession>>,
@@ -97,6 +100,7 @@ impl Files {
     ) -> Self {
         Self {
             owner: FileWindow::new(window),
+            terminal: None,
             connection,
             workspace: None,
             sftp: None,

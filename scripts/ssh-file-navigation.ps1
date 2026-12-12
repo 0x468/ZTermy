@@ -1,5 +1,6 @@
 ﻿. (Join-Path $PSScriptRoot 'ssh-file-resize.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-breadcrumbs.ps1')
+. (Join-Path $PSScriptRoot 'ssh-file-terminal.ps1')
 
 function Wait-RemoteAddress {
     Wait-For {
@@ -58,6 +59,7 @@ function Test-FileListResize($Wide, [string]$Last, [string]$Previous) {
     [TerminalWindowInput]::PressKeys($handle, 38)
     Wait-FileRow $Previous
     [TerminalWindowInput]::Resize($handle, $Wide.Width, $Wide.Height)
+    $null = Wait-For { $window.Current.BoundingRectangle.Height -eq $Wide.Height -and (Find-Button $Previous).Current.HasKeyboardFocus } 'restored height with focused file row'
 }
 
 function Wait-FileFilter {
@@ -78,7 +80,8 @@ function Open-FileMenu([string]$Name) {
     } 'file context menu'
 }
 
-function Test-FileFilter([string]$LocalPath, [string]$Report, [string]$Sample) {
+function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sample) {
+    $Report = [IO.Path]::GetFileName($ReportPath)
     [TerminalWindowInput]::PressKeys($handle, 36)
     Wait-FileRow 'part-00.log'
     Scroll-PastRow 'part-00.log'
@@ -128,6 +131,7 @@ function Test-FileFilter([string]$LocalPath, [string]$Report, [string]$Sample) {
     Complete-FilePicker $LocalPath -Save
     $null = Wait-For { [IO.File]::Exists($LocalPath) -and [IO.File]::ReadAllText($LocalPath) -ceq $Sample } 'content of the filtered report'
     Wait-FileRow $Report
+    Test-FileTerminal $ReportPath 'KEY'
     [TerminalWindowInput]::PressKeys($handle, 27)
     $null = Wait-For { !(Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)) } 'return to unfiltered files'
     Wait-FileRow $Report
@@ -264,7 +268,8 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         [TerminalWindowInput]::Chord($handle, [int[]](17,16,69))
         Wait-FileRow $report
         if ((Find-Button '前进').Current.IsEnabled) { throw 'Opening a different directory kept the old forward destination' }
-        Test-FileFilter $local $report $sample
+        $reportPath = "$RemoteHome/$logs/$report"
+        Test-FileFilter $local $reportPath $sample
         $Link.HoldReplies()
         try {
             [TerminalWindowInput]::Chord($handle, @(18,37))
@@ -280,6 +285,9 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Write-Output 'PASS Shell keeps Alt+Left, output navigation replaces Forward, cancelled Back retries and Forward restores the downloaded report'
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
         Test-FileListResize $wide $last $report
+        Test-FileTerminal $reportPath 'DROP'
+        Test-FileTerminal $reportPath 'MENU'
+        Test-RejectedFilePath $report
         Test-FileHistoryPosition
         [TerminalWindowInput]::PressKeys($handle, 35)
         Wait-FileRow $last

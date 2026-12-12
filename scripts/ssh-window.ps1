@@ -60,6 +60,7 @@ try {
         $tab = Wait-For { Find-Control '私钥登录' ([System.Windows.Automation.ControlType]::TabItem) } 'key authentication tab'
         $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Set-Field '私钥文件' $fixture.private_key
+        Enable-TerminalOption '请求 UTF-8 字符环境'
         Invoke-Button '连接'
         $link = Accept-TestLink
         $null = Wait-For { Find-Button '信任并连接' } 'host identity prompt'

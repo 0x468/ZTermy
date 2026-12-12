@@ -130,7 +130,7 @@ impl Pane {
             .selected(open)
             .label(if open { "收起文件" } else { "远端文件" })
             .when(!open, |button| {
-                button.tooltip("Ctrl+单击终端路径，或选中后按 Ctrl+Shift+E")
+                button.tooltip("Ctrl+Shift+E 切换焦点，Ctrl+单击定位路径")
             })
             .on_click(cx.listener(move |pane, _, window, cx| {
                 if open {

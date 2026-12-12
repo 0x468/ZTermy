@@ -1,5 +1,5 @@
 use alacritty_terminal::term::TermMode;
-use gpui_kit::*;
+use gpui_kit::{component::WindowExt, *};
 
 use super::{Terminal, image_paste::clipboard_image};
 
@@ -94,6 +94,49 @@ fn sequence(key: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
 }
 
 impl Terminal {
+    pub(in crate::app) fn path_drop_area(&self) -> Option<Bounds<Pixels>> {
+        let mode = self.screen.term.mode();
+        (self.has_remote_files()
+            && !self.input.is_closed()
+            && !self.ime.active()
+            && mode.contains(TermMode::BRACKETED_PASTE)
+            && !mode.intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE))
+        .then(|| self.geometry.area.dilate(super::paint::PADDING))
+    }
+
+    pub(super) fn drop_path(
+        &mut self,
+        drag: &crate::app::files::DraggedPath,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if drag.target == cx.weak_entity()
+            && let Some(argument) = drag.argument(window, cx)
+        {
+            self.insert_path(argument, window, cx);
+        }
+    }
+
+    pub(in crate::app) fn insert_path(
+        &mut self,
+        argument: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.path_drop_area().is_none()
+            || !self.send(self.screen.paste(argument).into_bytes(), cx)
+        {
+            window.push_notification("当前终端无法插入路径，可复制为 Shell 参数", cx);
+            return false;
+        }
+        if self.find.is_some() {
+            self.close_find(window, cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
+        true
+    }
+
     pub(super) fn copy_selection(&self, cx: &mut App) {
         if let Some(text) = self
             .screen
@@ -123,12 +166,19 @@ impl Terminal {
                 self.scroll_history(scroll);
                 cx.notify();
             }
-            "e" if control_shift
-                && self.has_remote_files()
-                && let Some(hit) = self.screen.selected_path() =>
-            {
-                cx.emit(super::RevealPath(hit.path))
+            "e" if control_shift && self.has_remote_files() => {
+                if !ev.is_held {
+                    let path = self.screen.selected_path().map(|hit| hit.path);
+                    if path.is_some() {
+                        // A later round trip should restore the filter, not locate this file again.
+                        self.screen.term.selection = None;
+                        cx.notify();
+                    }
+                    cx.emit(super::OpenFiles(path));
+                }
             }
+            // Inserting from a file row moves focus here before Enter is released.
+            "enter" if control && ev.is_held && self.remote.is_some() => {}
             "=" | "+" if control => self.set_font_size(self.font_size + 1, cx),
             "-" if control => self.set_font_size(self.font_size - 1, cx),
             "0" if control => self.set_font_size(super::DEFAULT_FONT_SIZE, cx),

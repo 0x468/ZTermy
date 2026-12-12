@@ -1,0 +1,86 @@
+﻿function Return-ToFileRow([string]$Name, [bool]$Filtered) {
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    if ($Filtered) {
+        Wait-Tab '远端文件面板'
+        Wait-FileFilter
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '1 / 38')) } 'one filtered report after switching tabs'
+        [TerminalWindowInput]::PressKeys($handle, 40)
+    }
+    Wait-FileRow $Name
+}
+
+function Move-FileToTerminal([string]$Name, $Target, [switch]$Cancel) {
+    $row = (Wait-For { Find-Button $Name } 'draggable file row').Current.BoundingRectangle
+    $x = $Target.Left + $Target.Width / 2
+    $y = $Target.Top + $Target.Height / 2
+    Move-SplitItem ($row.Left + $row.Width / 2) ($row.Top + $row.Height / 2) $x $y -Cancel:$Cancel
+}
+
+function Test-FileTerminal([string]$Path, [string]$Method) {
+    $name = [IO.Path]::GetFileName($Path)
+    $narrow = $Method -eq 'KEY'
+    if (!$narrow) {
+        $role = [System.Windows.Automation.ControlType]::Document
+        $bounds = (Wait-For { Find-Control '终端' $role } 'terminal alongside files').Current.BoundingRectangle
+    }
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    if ($narrow) {
+        Wait-Tab '终端面板'
+        if (!(Find-Tab '远端文件面板')) { throw 'Switching to the terminal closed the file panel' }
+        # Returning without typing must not reapply the original terminal selection.
+        Return-ToFileRow $name $true
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Focus-Terminal
+    } elseif (!(Find-Button $name) -or (Find-Control '终端' $role).Current.BoundingRectangle -ne $bounds) {
+        throw 'Switching focus changed the wide file layout'
+    }
+
+    $prefix = "printf '$Method-%s\n' "
+    [TerminalWindowInput]::Text($handle, $prefix)
+    $null = Wait-For { ((Read-Terminal) -replace '\s', '').EndsWith(($prefix -replace '\s', '')) } 'unfinished printf command'
+    Return-ToFileRow $name $narrow
+    switch ($Method) {
+        # Repeat Enter before releasing Ctrl. Focus has already moved to the shell.
+        'KEY' { [TerminalWindowInput]::Chord($handle, @(17,13,13)) }
+        'DROP' { Move-FileToTerminal $name $bounds }
+        'MENU' {
+            # Cancel over a valid target, then insert from the menu. Only one path should appear.
+            Move-FileToTerminal $name $bounds -Cancel
+            Wait-FileRow $name
+            $row = (Find-Button $name).Current.BoundingRectangle
+            [TerminalWindowInput]::MovePointer($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+            [TerminalWindowInput]::RightClick()
+            Click-VisibleControl (Wait-For { Find-Control '插入路径' ([System.Windows.Automation.ControlType]::MenuItem) } 'insert path')
+        }
+    }
+    Focus-Terminal
+    if ($narrow) { Wait-Tab '终端面板' }
+    # A trailing space would make 7 a separate printf argument. UIA breaks wrapped lines.
+    [TerminalWindowInput]::Text($handle, '7')
+    $draft = "$prefix'$Path'7" -replace '\s', ''
+    $null = Wait-For { ((Read-Terminal) -replace '\s', '').EndsWith($draft) } "$Method left a quoted path at the cursor"
+    [TerminalWindowInput]::Enter($handle)
+    $expected = "$Method-$($Path)7" -replace '\s', ''
+    $null = Wait-For { ((Read-Terminal) -replace '\s', '').Contains($expected) } "$Method single path argument"
+    Return-ToFileRow $name $narrow
+    Write-Output "PASS $Method quoted file path, no Enter or trailing space, Ctrl+Shift+E restored focus"
+}
+
+function Test-RejectedFilePath([string]$Name) {
+    foreach ($mode in 'MAIN','ALT') {
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Focus-Terminal
+        $begin, $end = if ($mode -eq 'MAIN') { '\033[?2004l','' } else { '\033[?1049h\033[?2004h','\033[?2004l\033[?1049l' }
+        Send-Line ('printf "{0}\r\nREAD-{1}\n"; IFS= read -r line; printf "{2}\r\nGOT-{1}-%s\n" "$line"' -f $begin,$mode,$end)
+        $null = Wait-Text "(?m)^READ-$mode\r?$"
+        Return-ToFileRow $Name $false
+        [TerminalWindowInput]::Chord($handle, @(17,13))
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Focus-Terminal
+        Send-Line '7'
+        $null = Wait-Text "(?m)^GOT-$mode-7\r?$"
+        Return-ToFileRow $Name $false
+    }
+    Write-Output 'PASS plain input and the alternate screen received only typed text'
+}

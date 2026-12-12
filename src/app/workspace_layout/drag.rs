@@ -1,7 +1,7 @@
 use gpui_kit::{component::Sizable, prelude::FluentBuilder, *};
 
 use super::{Dock, Pane, PanelLayout, Plan, Tool, Workspace};
-use crate::app::tab_order::{Marker, drag_label, drop_slot};
+use crate::app::tab_order::{Marker, cancel_drag_on_escape, drag_label, drop_slot};
 
 #[derive(Clone)]
 pub(super) struct DragTool {
@@ -28,13 +28,7 @@ impl DragTool {
                     drag: drag.clone(),
                     source: window.window_handle(),
                     offset,
-                    _cancel: cx.intercept_keystrokes(|event, window, cx| {
-                        if event.keystroke.key == "escape" {
-                            cx.stop_active_drag(window);
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    }),
+                    _cancel: cancel_drag_on_escape(cx),
                 })
             },
         )

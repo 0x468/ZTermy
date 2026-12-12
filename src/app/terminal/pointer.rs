@@ -8,7 +8,7 @@ use alacritty_terminal::{
 };
 use gpui_kit::*;
 
-use super::{Command, RevealPath, Terminal, input::cursor_key};
+use super::{Command, OpenFiles, Terminal, input::cursor_key};
 
 #[derive(Clone, Copy)]
 enum Button {
@@ -246,7 +246,7 @@ impl Terminal {
                     .and_then(|p| self.screen.path_at(p))
                     .is_some_and(|hit| hit.path == path)
                 {
-                    cx.emit(RevealPath(path));
+                    cx.emit(OpenFiles(Some(path)));
                 }
             }
             PressOwner::Selection => {

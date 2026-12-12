@@ -1,5 +1,5 @@
 use super::{Dock, Pane, PanelLayout, Plan, Tool, Workspace, drag::DragTool, resize::Resize};
-use crate::app::theme;
+use crate::app::{files::GoToTerminal, theme};
 use gpui_kit::{
     component::{
         ActiveTheme, ElementExt, Icon, IconName, Sizable,
@@ -245,6 +245,25 @@ impl Workspace {
             )
     }
 
+    fn return_to_terminal(
+        &mut self,
+        action: &GoToTerminal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let terminal = self.tabs[self.active].current().terminal_view(cx).unwrap();
+        if let Some(argument) = &action.0 {
+            if !terminal.update(cx, |view, cx| view.insert_path(argument, window, cx)) {
+                return;
+            }
+        } else if !self.dock.narrow {
+            window.focus(&terminal.focus_handle(cx), cx);
+        }
+        if self.dock.narrow {
+            self.show_compact(None, window, cx);
+        }
+    }
+
     fn panel(
         &self,
         layout: PanelLayout,
@@ -278,6 +297,9 @@ impl Workspace {
         };
         theme::panel(cx)
             .track_focus(&self.dock.content[active as usize])
+            .when(active == Tool::Files, |panel| {
+                panel.on_action(cx.listener(Self::return_to_terminal))
+            })
             .size_full()
             .flex()
             .flex_col()

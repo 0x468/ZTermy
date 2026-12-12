@@ -225,6 +225,10 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // GPUI can still visit the first capture listener after Escape cancelled a drag.
+        if window.default_prevented() {
+            return;
+        }
         let key = &event.keystroke;
         if let Some(folder) = &self.new_folder {
             if key.key == "escape"
@@ -248,6 +252,11 @@ impl Files {
             return;
         }
         match (key.key.as_str(), key.modifiers) {
+            ("e", m) if m == Modifiers::control_shift() && self.terminal.is_some() => {
+                if !event.is_held {
+                    self.return_to_terminal(None, window, cx);
+                }
+            }
             ("n", m) if m == Modifiers::control_shift() && self.can_write() => {
                 self.begin_folder(window, cx)
             }

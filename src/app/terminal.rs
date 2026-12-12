@@ -61,8 +61,8 @@ impl EventEmitter<Exited> for Terminal {}
 pub(super) struct FindChanged;
 impl EventEmitter<FindChanged> for Terminal {}
 
-pub(super) struct RevealPath(pub String);
-impl EventEmitter<RevealPath> for Terminal {}
+pub(super) struct OpenFiles(pub Option<String>);
+impl EventEmitter<OpenFiles> for Terminal {}
 
 impl Terminal {
     pub(super) fn local(
@@ -291,6 +291,9 @@ impl Render for Terminal {
                 ))
             })
             .on_key_down(cx.listener(Self::key_down))
+            .when(remote_links, |view| {
+                view.on_drop(cx.listener(Self::drop_path))
+            })
             .on_any_mouse_down(cx.listener(Self::mouse_down))
             .on_mouse_move(cx.listener(Self::mouse_move))
             .map(|mut view| {

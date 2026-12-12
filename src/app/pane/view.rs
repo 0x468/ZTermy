@@ -51,7 +51,7 @@ impl Pane {
     ) -> Option<&Entity<Files>> {
         self.files_open = true;
         let session = self.session.as_mut()?;
-        let Content::Terminal { files, .. } = &mut session.content else {
+        let Content::Terminal { files, terminal } = &mut session.content else {
             return None;
         };
         let files = files.get_or_insert_with(|| {
@@ -72,6 +72,7 @@ impl Pane {
             files
         });
         files.update(cx, |files, cx| {
+            files.terminal = Some(terminal.downgrade());
             if let Some(path) = path {
                 files.locate_path(path, window, cx);
             } else {

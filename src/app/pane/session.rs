@@ -8,7 +8,7 @@ use ztermy::{
 };
 
 use super::{Files, Pane, RetryView, SavedView, Session, SessionState, TabChanged, Terminal};
-use crate::app::terminal::{Exited, ImagePasteChanged, RevealPath, ShellOpened};
+use crate::app::terminal::{Exited, ImagePasteChanged, OpenFiles, ShellOpened};
 
 pub(super) enum Content {
     Terminal {
@@ -73,8 +73,8 @@ impl Pane {
         cx.subscribe_in(
             &terminal,
             window,
-            |pane, _, path: &RevealPath, window, cx| {
-                pane.open_files(Some(&path.0), window, cx);
+            |pane, _, path: &OpenFiles, window, cx| {
+                pane.open_files(path.0.as_deref(), window, cx);
             },
         )
         .detach();
