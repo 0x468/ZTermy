@@ -75,6 +75,72 @@ function Test-HistoryReview {
     "PASS scrollbar drag reached TRACE-$($line.Groups[1]), keyboard paged to TRACE-$($page.Groups[1]) and resumed the CMD draft"
 }
 
+function Test-TabSwitcher {
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::Text($handle, 'signal[42]')
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的标签页')) } 'no match for text only in history'
+    [TerminalWindowInput]::PressKeys($handle, @(13,27,27))
+    $null = Wait-FindField
+
+    $rect = (Find-Button '切换标签页').Current.BoundingRectangle
+    $x = [int]($rect.Left + $rect.Width / 2)
+    $y = [int]($rect.Top + $rect.Height / 2)
+    [TerminalWindowInput]::Pointer($handle,0x0201,$x,$y,1)
+    [TerminalWindowInput]::Pointer($handle,0x0202,$x,$y,0)
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-FindField
+    Wait-FindCount '2 / 2'
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::Text($handle, 'PwSh')
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Tab 'PowerShell'
+    Focus-Terminal
+    Send-Line "'SWITCH-' + 'READY'"
+    $null = Wait-Text '(?m)^SWITCH-READY\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, @(38,13))
+    $null = Wait-FindField
+    Wait-FindCount '2 / 2'
+    'PASS tab search excludes terminal output, restores focus on rapid reopen, switches Shell and returns to the prior match'
+}
+
+function Test-TabSwitcherDuringLogin {
+    $server = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $server.Start()
+    try {
+        $port = $server.LocalEndpoint.Port
+        Invoke-Button '新建标签页'
+        Set-Field '主机' '127.0.0.1'
+        Set-Field '端口' "$port"
+        Set-Field '用户名' 'tab-test'
+        $field = Find-Control '密码' ([System.Windows.Automation.ControlType]::Edit)
+        $field.SetFocus()
+        $null = Wait-For { $field.Current.HasKeyboardFocus } 'test login input'
+        [TerminalWindowInput]::Text($handle, 'unused')
+        [TerminalWindowInput]::Enter($handle)
+        $null = Wait-For { $server.Pending() } 'loopback connection'
+        Invoke-Button '切换标签页'
+        $null = Wait-TabSwitcher
+        [TerminalWindowInput]::Text($handle, "127.0.0.1:$port")
+        $null = Wait-For {
+            Find-Control "tab-test@127.0.0.1:$port" ([System.Windows.Automation.ControlType]::ListItem)
+        } 'connecting session in tab search'
+        $server.AcceptTcpClient().Dispose()
+        $null = Wait-For { Find-Button '连接' } 'login failure'
+        $null = Wait-TabSwitcher
+        [TerminalWindowInput]::PressKeys($handle, @(27,27))
+        $null = Wait-For {
+            (Find-Control '密码' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
+        } 'login retry input after dismissal'
+        'PASS a failed SSH handshake does not take keystrokes from the tab search'
+    } finally { $server.Stop() }
+}
+
 function Test-LiveFind {
     $producer = Join-Path $stage 'live.ps1'
     $signal = 'Local\ztermy-find-' + [guid]::NewGuid().ToString('N')
@@ -163,6 +229,7 @@ try {
         [TerminalWindowInput]::Chord($handle, @(17,16,9))
         $null = Wait-FindField
         Wait-FindCount '2 / 2'
+        Test-TabSwitcher
         $null = Wait-Text '(?m)^FIND-LATE SIGNAL\[42\]\s*$'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Focus-Terminal
@@ -175,6 +242,7 @@ try {
         Invoke-Button '上一个匹配'
         $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
         'PASS 8,000 lines, literal search, keyboard and button navigation, focus, tab isolation, and exited shell'
+        Test-TabSwitcherDuringLogin
     } finally {
         if (!$process.HasExited -and (!$process.CloseMainWindow() -or !$process.WaitForExit(5000))) {
             $process.Kill()

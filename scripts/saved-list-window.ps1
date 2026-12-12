@@ -28,9 +28,10 @@ function Read-Field([string]$Name) {
 }
 
 function Wait-Focused([string]$Name) {
+    $focused = [System.Windows.Automation.PropertyCondition]::new($element::HasKeyboardFocusProperty, $true)
+    $match = [System.Windows.Automation.AndCondition]::new((Named $Name), $focused)
     $null = Wait-For {
-        $focus = $element::FocusedElement
-        $focus.Current.ProcessId -eq $process.Id -and $focus.Current.Name -eq $Name
+        $window.FindFirst($tree::Descendants, $match)
     } "keyboard focus on $Name"
 }
 

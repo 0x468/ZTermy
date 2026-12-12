@@ -27,12 +27,12 @@ function Button-Condition([string]$Name) {
 }
 
 function Wait-ForSshWindow {
-    $owner = [System.Windows.Automation.PropertyCondition]::new($element::ProcessIdProperty, [int]$process.Id)
-    $match = [System.Windows.Automation.AndCondition]::new($owner, (Named 'ztermy'))
     $ready = Button-Condition '连接'
     Wait-For {
-        $candidate = $element::RootElement.FindFirst($tree::Children, $match)
-        if ($candidate -and $candidate.FindFirst($tree::Descendants, $ready)) { $candidate }
+        $process.Refresh()
+        if ($process.MainWindowHandle -eq [IntPtr]::Zero) { return }
+        $candidate = $element::FromHandle($process.MainWindowHandle)
+        if ($candidate.Current.Name -eq 'ztermy' -and $candidate.FindFirst($tree::Descendants, $ready)) { $candidate }
     } 'an application window with its SSH form'
 }
 

@@ -6,6 +6,7 @@ use gpui_kit::{
         tab::{Tab, TabBar},
         tooltip::Tooltip,
     },
+    prelude::FluentBuilder,
     *,
 };
 
@@ -100,10 +101,11 @@ impl Workspace {
     }
 
     pub(super) fn tab_strip(&self, cx: &mut Context<Self>) -> TabBar {
+        let limit = px(210.);
         let owner = cx.weak_entity();
         let mut bar = TabBar::new("sessions")
             .pill()
-            .max_width(px(210.))
+            .max_width(self.tab_width.min(limit))
             .track_scroll(&self.tab_scroll)
             .selected_index(self.active)
             .context_menu(move |index, menu, _, cx| {
@@ -140,19 +142,9 @@ impl Workspace {
             {
                 edit.tab(label, cx)
             } else {
-                let mut title = match session.number() {
-                    Some(number) => format!("{label} · {number}").into(),
-                    None => label.clone(),
-                };
-                let mut tooltip = if session.custom_name.is_some()
-                    && let Some(source) = session.source_title(cx)
-                {
-                    format!("{title}\n{source}").into()
-                } else {
-                    title.clone()
-                };
+                let mut title = session.numbered(&label);
+                let tooltip = session.details(title.clone(), "\n", cx);
                 let mut tab = if let Some(reason) = session.end_reason(cx) {
-                    tooltip = format!("{tooltip}\n{reason}").into();
                     title = format!("{title} · {reason}").into();
                     Tab::new()
                         .child(Icon::new(IconName::Ban).small().mr_1p5())
@@ -172,9 +164,12 @@ impl Workspace {
                         }
                     }))
             };
-            bar = bar.child(tab.on_mouse_down(MouseButton::Right, |_, window, _| {
-                window.prevent_default();
-            }));
+            bar = bar.child(
+                tab.when(self.tab_width < limit, |tab| tab.w(self.tab_width))
+                    .on_mouse_down(MouseButton::Right, |_, window, _| {
+                        window.prevent_default();
+                    }),
+            );
         }
         bar
     }

@@ -180,6 +180,13 @@ function Wait-Tab([string]$Name) {
     } "selected $Name tab"
 }
 
+function Wait-TabSwitcher {
+    Wait-For {
+        $field = Find-Control '切换标签页' ([System.Windows.Automation.ControlType]::Edit)
+        if ($field -and $field.Current.HasKeyboardFocus) { $field }
+    } 'focused tab search'
+}
+
 function Select-Shell([string]$Name) {
     Invoke-Button '选择终端类型'
     $type = [System.Windows.Automation.ControlType]::MenuItem

@@ -7,6 +7,7 @@ mod profile_menu;
 mod saved;
 mod tab;
 mod tab_names;
+mod tab_switcher;
 mod terminal;
 
 use std::{cell::Cell, process::ExitCode, rc::Rc};
@@ -15,7 +16,7 @@ use crate::NAME;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
-        ActiveTheme, IconName, Sizable, Theme,
+        ActiveTheme, ElementExt, IconName, Sizable, Theme,
         button::{Button, ButtonVariants},
     },
     *,
@@ -39,6 +40,7 @@ actions!(
         NewCmd,
         CloseTab,
         RenameTab,
+        SwitchTab,
         NextTab,
         PreviousTab
     ]
@@ -53,7 +55,7 @@ struct Workspace {
     profile_menu: ProfileMenu,
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
-    last_tab_layout: Option<(usize, Pixels)>,
+    tab_width: Pixels,
     editing_name: Option<EditingName>,
 }
 
@@ -74,7 +76,7 @@ impl Workspace {
             profile_menu: ProfileMenu::new(cx),
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
-            last_tab_layout: None,
+            tab_width: px(210.),
             editing_name: None,
         };
         workspace.add(window, cx);
@@ -123,7 +125,6 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = self.tab_strip(cx);
         let terminal = self.tabs[self.active].visible_terminal(window, cx);
         if self.find_subscription.as_ref().map(|(id, _)| *id)
             != terminal.as_ref().map(Entity::entity_id)
@@ -138,18 +139,9 @@ impl Render for Workspace {
             .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
         let width = window.viewport_size().width;
         let find_width = (width * 0.48).min(px(410.));
-        let layout = (
-            self.active,
-            if find.is_some() {
-                width - find_width
-            } else {
-                width
-            },
-        );
-        if self.last_tab_layout != Some(layout) {
-            self.tab_scroll.scroll_to_item(self.active);
-            self.last_tab_layout = Some(layout);
-        }
+        let tabs = self.tab_strip(cx);
+        let measured = self.tab_width;
+        let owner = cx.entity();
         div()
             .size_full()
             .flex()
@@ -175,6 +167,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &RenameTab, window, cx| {
                 this.edit_tab_name(this.active, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &SwitchTab, window, cx| this.switch_tabs(window, cx)))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.select((this.active + 1) % this.tabs.len(), window, cx)
             }))
@@ -194,7 +187,20 @@ impl Render for Workspace {
                     .px_2()
                     .border_b_1()
                     .border_color(cx.theme().border)
-                    .child(div().flex_1().min_w_0().child(tabs))
+                    .when(self.tabs.len() > 1, |bar| {
+                        bar.child(Self::switch_button(cx))
+                    })
+                    .child(div().flex_1().min_w_0().child(tabs).on_prepaint(
+                        move |bounds, _, cx| {
+                            if measured != bounds.size.width {
+                                owner.update(cx, |this, cx| {
+                                    this.tab_width = bounds.size.width;
+                                    this.tab_scroll.scroll_to_item(this.active);
+                                    cx.notify();
+                                });
+                            }
+                        },
+                    ))
                     .when_some(terminal, |bar, terminal| {
                         if let Some(find) = find {
                             return bar.child(div().w(find_width).flex_shrink_0().child(find));
@@ -249,6 +255,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-f", FilterConnections, Some("ConnectionLanding")),
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-r", RenameTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-p", SwitchTab, Some("Workspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
     ]);

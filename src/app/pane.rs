@@ -219,6 +219,17 @@ impl Pane {
         }
     }
 
+    pub(super) fn focus_after_login(&self, window: &mut Window, cx: &mut App) {
+        if self.error.is_some()
+            && (self.session.is_none() || self.editing_connection())
+            && !matches!(self.saved_view, SavedView::Open(_))
+        {
+            window.focus(&self.form.secret.focus_handle(cx), cx);
+        } else {
+            self.focus_content(window, cx);
+        }
+    }
+
     pub(super) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pending) = self.pending.take()
             && let Some(id) = pending.identity
@@ -299,18 +310,10 @@ impl Pane {
                         let terminal = cx.new(|cx| Terminal::ssh(std::future::ready(Ok(shell)), connection.clone(), &pane.runtime, initial, window, cx));
                         pane.install_session(login, connection, terminal, window, cx);
                     }
-                    Err(error) => {
-                        pane.error = Some(format!("{error:#}"));
-                        if pane.active {
-                            if (pane.session.is_none() || pane.editing_connection())
-                                && !matches!(pane.saved_view, SavedView::Open(_))
-                            {
-                                window.focus(&pane.form.secret.focus_handle(cx), cx);
-                            } else {
-                                pane.focus_content(window, cx);
-                            }
-                        }
-                    }
+                    Err(error) => pane.error = Some(format!("{error:#}")),
+                }
+                if pane.active && !window.has_active_dialog(cx) {
+                    pane.focus_after_login(window, cx);
                 }
                 cx.emit(TabChanged);
                 cx.notify();
@@ -383,8 +386,5 @@ impl Pane {
             show_files: false,
             ended: None,
         });
-        if self.active {
-            self.focus_content(window, cx);
-        }
     }
 }

@@ -136,6 +136,25 @@ impl SessionTab {
         }
     }
 
+    pub fn numbered(&self, caption: &SharedString) -> SharedString {
+        match self.number() {
+            Some(number) => format!("{caption} · {number}").into(),
+            None => caption.clone(),
+        }
+    }
+
+    pub fn details(&self, mut text: SharedString, separator: &str, cx: &App) -> SharedString {
+        if self.custom_name.is_some()
+            && let Some(source) = self.source_title(cx)
+        {
+            text = format!("{text}{separator}{source}").into();
+        }
+        if let Some(reason) = self.end_reason(cx) {
+            text = format!("{text}{separator}{reason}").into();
+        }
+        text
+    }
+
     pub fn end_reason<'a>(&self, cx: &'a App) -> Option<&'a str> {
         match &self.content {
             TabContent::Ssh(pane) => pane.read(cx).end_reason(),
@@ -166,7 +185,7 @@ impl SessionTab {
 }
 
 pub(super) struct LocalTab {
-    shell: Shell,
+    pub(super) shell: Shell,
     runtime: Handle,
     terminal: Entity<Terminal>,
     ended: Option<String>,

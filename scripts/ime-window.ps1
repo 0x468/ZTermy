@@ -155,6 +155,19 @@ try {
     [TerminalWindowInput]::PressKeys($handle,27)
     Focus-Terminal
     Write-Output 'PASS Escape dismisses Pinyin before search and restores the terminal after commit'
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $switcher = (Wait-TabSwitcher).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $null = Start-Pinyin
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled composition in tab search'
+    $null = Wait-TabSwitcher
+    $candidate = Select-Candidate (Start-Pinyin)
+    $null = Wait-For { $switcher.Current.Value -ceq $candidate } 'candidate committed in tab search'
+    [TerminalWindowInput]::PressKeys($handle,13)
+    Wait-Tab $candidate
+    Focus-Terminal
+    Write-Output 'PASS tab search leaves composing Escape to Pinyin and confirms the committed tab name'
 } finally {
     try {
         if (-not $process.HasExited -and $previous -and [TerminalWindowInput]::Layout($handle) -ne $previous) {
