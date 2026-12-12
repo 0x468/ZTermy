@@ -79,6 +79,13 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         self.landing_section = LandingSection::Saved;
+        if !edit
+            && login.requires_secret()
+            && matches!(&self.saved_view, SavedView::Open(current) if current == login)
+        {
+            self.focus_content(window, cx);
+            return;
+        }
         self.reset_secret(window, cx);
         self.error = None;
         if edit {

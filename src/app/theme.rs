@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
     AnyView, App, SharedString, Styled, Window,
-    component::{Theme, ThemeMode, ThemeRegistry, tooltip::Tooltip},
+    component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry, tooltip::Tooltip},
 };
 
 pub(super) fn text_tooltip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView {
@@ -41,10 +41,51 @@ pub(super) fn sync_appearance(window: &mut Window, cx: &mut App) {
 
 fn apply(mode: ThemeMode, cx: &mut App) {
     // Theme::change would repeat the font probe when the system theme changes.
-    let config = ThemeRegistry::global(cx).default_themes()[&mode].clone();
+    let mut config = ThemeRegistry::global(cx).default_themes()[&mode].clone();
+    workspace_colors(Rc::make_mut(&mut config));
     Theme::global_mut(cx).apply_config(&config);
     Theme::sync_base(cx);
     cx.refresh_windows();
+}
+
+fn workspace_colors(config: &mut ThemeConfig) {
+    let dark = config.mode.is_dark();
+    let tone = |light: &'static str, night: &'static str| {
+        Some(SharedString::from(if dark { night } else { light }))
+    };
+    let c = &mut config.colors;
+    c.background = tone("#fbfcfe", "#12161e");
+    c.foreground = tone("#192333", "#e7edf6");
+    c.sidebar = tone("#f0f4f8", "#171c26");
+    c.tab_bar = tone("#e8edf3", "#0e1118");
+    c.tab_active = c.background.clone();
+    c.tab_active_foreground = c.foreground.clone();
+    c.tab_foreground = tone("#526173", "#a9b5c7");
+    c.border = tone("#d8e0ea", "#2b3442");
+    c.sidebar_border = c.border.clone();
+    c.input = tone("#bcc8d6", "#3a4556");
+    c.muted_foreground = tone("#536579", "#9fadc1");
+    c.muted = tone("#eaf0f5", "#212936");
+    c.tab_bar_segmented = c.muted.clone();
+    c.secondary = c.muted.clone();
+    c.secondary_foreground = c.foreground.clone();
+    c.accent = tone("#dce7ef", "#2a3646");
+    c.accent_foreground = c.foreground.clone();
+    c.popover = tone("#ffffff", "#1c2330");
+    c.popover_foreground = c.foreground.clone();
+    c.button = tone("#ffffff", "#212a38");
+    c.button_foreground = c.foreground.clone();
+    c.button_hover = c.accent.clone();
+    c.button_active = tone("#d4e0eb", "#354457");
+    c.primary = tone("#087461", "#56d9ba");
+    c.primary_foreground = tone("#ffffff", "#09241f");
+    c.primary_hover = tone("#056453", "#74e6cc");
+    c.primary_active = tone("#055647", "#40c3a5");
+    c.ring = tone("#07816b", "#42c9ad");
+    c.caret = c.primary.clone();
+    c.list_active = tone("#d4f1ea", "#193a38");
+    c.list_hover = c.accent.clone();
+    c.selection = tone("#8addcb80", "#36b6a257");
 }
 
 #[cfg(test)]

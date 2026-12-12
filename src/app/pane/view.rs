@@ -2,7 +2,6 @@ use gpui_kit::{component::button::Button, prelude::FluentBuilder, *};
 
 use super::{Pane, TabChanged};
 use crate::app::files::{DismissFiles, Files};
-use crate::app::saved::SavedView;
 use crate::app::terminal::Terminal;
 
 impl Pane {
@@ -74,9 +73,6 @@ impl Pane {
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(session) = self.session.as_ref().filter(|_| !self.editing_connection()) else {
-            if let SavedView::Open(login) = &self.saved_view {
-                return self.saved_prompt(login, cx).into_any_element();
-            }
             return self.render_form(window, cx).into_any_element();
         };
         let files = session.files.as_ref().filter(|_| session.show_files);

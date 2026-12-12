@@ -21,6 +21,14 @@ pub(super) enum LandingSection {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum LandingMode {
+    Manual,
+    Sidebar,
+    Sections,
+    Edit,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum LoginLayout {
     Stacked,
     Inline,
@@ -69,6 +77,7 @@ impl Pane {
         self.landing_section = section;
         match section {
             LandingSection::Saved => {
+                self.dismiss_saved_prompt(window, cx);
                 self.saved_list.focus_filter(window, cx);
             }
             LandingSection::Manual => {
@@ -139,53 +148,40 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let home = matches!(self.saved_view, SavedView::List(_)) && !self.editing_connection();
-        let has_saved = home && self.saved_list.has_entries();
-        let sectioned = home && self.sectioned_landing(window);
-        let sidebar = has_saved && !sectioned;
-        let show_list = sectioned && self.landing_section == LandingSection::Saved;
-        if show_list && self.form.contains_focus(window, cx) {
-            self.saved_list.focus_filter(window, cx);
-        }
-        let compact = layout != LoginLayout::Stacked;
-        let column = div()
-            .w_full()
-            .max_w(px(448.))
-            .flex()
-            .flex_col()
-            .when_else(compact, |page| page.gap_2(), |page| page.gap_4())
-            .when(home && !sidebar, |page| {
-                page.child(Self::local_launchers(compact || sectioned, cx))
-            })
-            .when(sectioned, |page| page.child(self.sections(layout, cx)));
-        let content = if show_list {
-            column.flex_1().min_h_0().child(self.catalog(false, cx))
+        let mode = if self.editing_connection() || matches!(self.saved_view, SavedView::Edit(_)) {
+            LandingMode::Edit
+        } else if !self.saved_list.has_entries() {
+            LandingMode::Manual
+        } else if Self::narrow(window) {
+            LandingMode::Sections
         } else {
-            column.child(self.form_fields(layout, !sectioned, window, cx))
+            LandingMode::Sidebar
         };
-        let main = div()
-            .when_else(show_list, |page| page.h_full(), |page| page.min_h_full())
-            .w_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .px_6()
-            .when_else(compact, |page| page.py_3(), |page| page.py_5())
-            .when(sidebar && !compact, |page| page.pt_16())
-            .when(!home, |page| page.justify_center())
-            .child(content);
+        let main = if let SavedView::Open(login) = &self.saved_view {
+            if mode != LandingMode::Sidebar && self.saved_list.filter_focused(window, cx) {
+                self.focus_content(window, cx);
+            }
+            self.saved_prompt(login, cx).into_any_element()
+        } else {
+            self.landing_form(layout, mode, window, cx)
+                .into_any_element()
+        };
         div()
             .flex()
             .flex_1()
             .min_h_0()
-            .when(has_saved && self.pending.is_none(), |page| {
-                page.key_context("ConnectionLanding").on_action(cx.listener(
-                    |pane, _: &FilterConnections, window, cx| {
-                        pane.show_section(LandingSection::Saved, window, cx)
-                    },
-                ))
-            })
-            .when(sidebar, |page| {
+            .when(
+                matches!(mode, LandingMode::Sidebar | LandingMode::Sections)
+                    && self.pending.is_none(),
+                |page| {
+                    page.key_context("ConnectionLanding").on_action(cx.listener(
+                        |pane, _: &FilterConnections, window, cx| {
+                            pane.show_section(LandingSection::Saved, window, cx)
+                        },
+                    ))
+                },
+            )
+            .when(mode == LandingMode::Sidebar, |page| {
                 page.child(
                     div()
                         .w(relative(0.36))
@@ -202,16 +198,62 @@ impl Pane {
                         .pb_1()
                         .gap_4()
                         .child(Self::local_launchers(false, cx))
-                        .child(self.catalog(true, cx)),
+                        .child(self.catalog(true, window, cx)),
                 )
             })
-            .child(
-                div()
-                    .id("connect-scroll")
-                    .flex_1()
-                    .min_w_0()
-                    .when(!show_list, |page| page.overflow_y_scroll())
-                    .child(main),
+            .child(main)
+    }
+
+    fn landing_form(
+        &self,
+        layout: LoginLayout,
+        mode: LandingMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let sectioned = mode == LandingMode::Sections;
+        let show_list = sectioned && self.landing_section == LandingSection::Saved;
+        if show_list && self.form.contains_focus(window, cx) {
+            self.saved_list.focus_filter(window, cx);
+        }
+        let compact = layout != LoginLayout::Stacked;
+        let column = div()
+            .w_full()
+            .max_w(px(448.))
+            .flex()
+            .flex_col()
+            .when_else(compact, |page| page.gap_2(), |page| page.gap_4())
+            .when(
+                matches!(mode, LandingMode::Manual | LandingMode::Sections),
+                |page| page.child(Self::local_launchers(compact || sectioned, cx)),
             )
+            .when(sectioned, |page| page.child(self.sections(layout, cx)));
+        let content = if show_list {
+            column
+                .flex_1()
+                .min_h_0()
+                .child(self.catalog(false, window, cx))
+        } else {
+            column.child(self.form_fields(layout, !sectioned, window, cx))
+        };
+        let main = div()
+            .when_else(show_list, |page| page.h_full(), |page| page.min_h_full())
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .px_6()
+            .when_else(compact, |page| page.py_3(), |page| page.py_5())
+            .when(mode == LandingMode::Sidebar && !compact, |page| {
+                page.pt_16()
+            })
+            .when(mode == LandingMode::Edit, |page| page.justify_center())
+            .child(content);
+        div()
+            .id("connect-scroll")
+            .flex_1()
+            .min_w_0()
+            .when(!show_list, |page| page.overflow_y_scroll())
+            .child(main)
     }
 }

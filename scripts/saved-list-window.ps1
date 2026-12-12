@@ -35,6 +35,12 @@ function Wait-Focused([string]$Name) {
     } "keyboard focus on $Name"
 }
 
+function Wait-SavedPrompt([string]$Account) {
+    # The sidebar button and the credential heading share the account name.
+    $null = Wait-For { Find-Control $Account ([System.Windows.Automation.ControlType]::Text) } "login heading for $Account"
+    Wait-Focused '密码'
+}
+
 function Wait-Draft {
     $null = Wait-For {
         (Find-Control '主机' $editRole) -and (Read-Field '主机') -eq 'unfinished.example.invalid' -and
@@ -117,13 +123,32 @@ try {
     Wait-Focused $first
     [TerminalWindowInput]::Key($handle,40,1)
     Wait-Focused $last
+    $rowTop = (Find-Button $last).Current.BoundingRectangle.Top
     [TerminalWindowInput]::Enter($handle)
-    Wait-Focused '密码'
-    if (!$window.FindFirst($tree::Descendants, (Named $last))) { throw 'Opened a different account' }
+    Wait-SavedPrompt $last
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-Focused $filter
+    Wait-Draft
+    Click-VisibleButton $first
+    Wait-SavedPrompt $first
+    if ([Math]::Abs((Find-Button $last).Current.BoundingRectangle.Top - $rowTop) -gt 1) {
+        throw 'Opening credentials moved the saved account list'
+    }
+    Click-VisibleButton $last
+    Wait-SavedPrompt $last
+    (Find-Control $filter $editRole).SetFocus()
+    Wait-Focused $filter
+    [TerminalWindowInput]::Resize($handle,470,480)
+    $null = Wait-For { !(Find-Control $filter $editRole) } 'narrow credentials without the sidebar'
+    Wait-SavedPrompt $last
+    [TerminalWindowInput]::Resize($handle,$frame.Width,$frame.Height)
+    $null = Wait-For { Find-Button $last } 'account list beside the password input'
+    Wait-SavedPrompt $last
     [TerminalWindowInput]::PressKeys($handle,27)
     Wait-Focused $last
     Wait-Draft
     if ((Read-Field $filter) -cne $query) { throw 'Returning from credentials reset the filter' }
+    Write-Output 'PASS Ctrl+F from credentials, direct account switch, password focus and Escape to the same row'
 
     [TerminalWindowInput]::PressKeys($handle,113)
     $null = Wait-For {

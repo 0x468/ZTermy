@@ -178,6 +178,15 @@ try {
     Test-RemoteChinese 'saved'
     Test-SessionNames $keyTitle
     Invoke-Button '新建标签页'
+    Invoke-Button $passwordTitle
+    Wait-SecretFocus '密码'
+    Invoke-Button $keyTitle
+    Confirm-Account $fixture.key_user
+    Invoke-Button '关闭标签页'
+    Wait-Tab $keyTitle
+    Write-Output 'PASS switched directly from password prompt to the saved key account and verified the remote user'
+
+    Invoke-Button '新建标签页'
     [TerminalWindowInput]::Resize($handle, 600, 510)
     $null = Wait-For { $window.Current.BoundingRectangle.Width -lt 710 } 'narrow saved list'
     Select-TabItem '新建 SSH'

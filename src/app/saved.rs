@@ -1,5 +1,8 @@
 mod list;
 mod open;
+mod rows;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::path::{Path, PathBuf};

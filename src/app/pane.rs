@@ -266,10 +266,8 @@ impl Pane {
             *view = RetryView::Screen;
             self.error = None;
             self.reset_secret(window, cx);
-        } else if let SavedView::Open(login) = &self.saved_view {
-            self.saved_view = SavedView::List(Some(login.clone()));
-            self.reset_secret(window, cx);
-            self.error = None;
+        } else {
+            self.dismiss_saved_prompt(window, cx);
         }
         self.focus_content(window, cx);
         cx.emit(TabChanged);

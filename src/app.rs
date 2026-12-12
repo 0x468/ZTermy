@@ -226,6 +226,7 @@ gpui_kit::assets::icon_assets!(
     [
         LockKeyhole,
         KeyRound,
+        UserRound,
         Pencil,
         Terminal,
         Server,

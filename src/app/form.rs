@@ -123,6 +123,26 @@ pub(super) fn login_error(message: &str, cx: &App) -> impl IntoElement {
         .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
 }
 
+pub(super) fn login_heading(title: impl Into<SharedString>, cx: &App) -> Div {
+    let heading = cx.theme().typography_tokens().xl;
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            Icon::new(IconName::Server)
+                .size(heading.size)
+                .text_color(cx.theme().primary),
+        )
+        .child(
+            Label::new(title)
+                .min_w_0()
+                .text_size(heading.size)
+                .line_height(heading.line_height)
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+}
+
 impl Pane {
     pub(super) fn form_fields(
         &self,
@@ -142,36 +162,31 @@ impl Pane {
                 .disabled(busy)
                 .when(compact, |i| i.small())
         };
-        let heading = cx.theme().typography_tokens().xl;
+        let muted = cx.theme().muted_foreground;
+        let prefix = |name| Icon::new(name).small().text_color(muted);
         let pane = cx.entity();
-        let host = input(&form.host, "主机").on_paste(move |item, window, cx| {
-            pane.update(cx, |pane, cx| pane.paste_address(item, window, cx))
-        });
+        let host = input(&form.host, "主机")
+            .when(stacked, |field| field.prefix(prefix(IconName::Globe)))
+            .on_paste(move |item, window, cx| {
+                pane.update(cx, |pane, cx| pane.paste_address(item, window, cx))
+            });
         let port = div().w(px(72.)).child(input(&form.port, "端口"));
         let mut body = div()
             .w_full()
             .flex()
             .flex_col()
             .gap_3()
+            .when(stacked, |body| body.gap_4())
             .when(compact, |body| body.gap_2())
             .when(show_heading, |body| {
-                body.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(IconName::Server).size(heading.size))
-                        .child(
-                            Label::new(if editing {
-                                "编辑已保存的连接"
-                            } else {
-                                "SSH 连接"
-                            })
-                            .text_size(heading.size)
-                            .line_height(heading.line_height)
-                            .font_weight(FontWeight::SEMIBOLD),
-                        ),
-                )
+                body.child(login_heading(
+                    if editing {
+                        "编辑已保存的连接"
+                    } else {
+                        "SSH 连接"
+                    },
+                    cx,
+                ))
             })
             .child(
                 div()
@@ -190,10 +205,14 @@ impl Pane {
                             .child(port)
                     }),
             )
-            .child(layout.field(
-                "用户名",
-                input(&form.user, "用户名").content_type(InputContentType::Username),
-            ))
+            .child(
+                layout.field(
+                    "用户名",
+                    input(&form.user, "用户名")
+                        .content_type(InputContentType::Username)
+                        .when(stacked, |field| field.prefix(prefix(IconName::UserRound))),
+                ),
+            )
             .child(self.authentication_fields(layout, busy, window, cx));
         if form.key_auth {
             let key = form.key.clone();
@@ -244,10 +263,14 @@ impl Pane {
             } else {
                 "密码"
             };
-            body = body.child(layout.field(
-                secret,
-                input(&form.secret, secret).content_type(InputContentType::Password),
-            ));
+            body = body.child(
+                layout.field(
+                    secret,
+                    input(&form.secret, secret)
+                        .content_type(InputContentType::Password)
+                        .when(stacked, |field| field.prefix(prefix(IconName::LockKeyhole))),
+                ),
+            );
         }
         if let Some(error) = &self.error {
             body = body.child(login_error(error, cx));

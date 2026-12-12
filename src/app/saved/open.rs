@@ -1,6 +1,6 @@
 use gpui_kit::{
     component::{
-        ActiveTheme,
+        ActiveTheme, Icon, Sizable,
         button::{Button, ButtonVariants},
         input::{Input, InputContentType},
         label::Label,
@@ -11,9 +11,25 @@ use gpui_kit::{
 use ztermy::ssh::profiles::Login;
 
 use super::SavedView;
-use crate::app::{form::login_error, landing::LandingSection, pane::Pane};
+use crate::app::{
+    form::{login_error, login_heading},
+    landing::LandingSection,
+    pane::Pane,
+};
 
 impl Pane {
+    pub(in crate::app) fn dismiss_saved_prompt(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let SavedView::Open(login) = &self.saved_view {
+            self.saved_view = SavedView::List(Some(login.clone()));
+            self.reset_secret(window, cx);
+            self.error = None;
+        }
+    }
+
     pub(in crate::app) fn focus_saved(&self, window: &mut Window, cx: &mut App) -> bool {
         match &self.saved_view {
             SavedView::List(_)
@@ -60,6 +76,7 @@ impl Pane {
         else {
             return;
         };
+        self.dismiss_saved_prompt(window, cx);
         self.saved_view = SavedView::List(Some(self.saved_list.row(next).clone()));
         self.focus_saved_row(next, window, cx);
         cx.stop_propagation();
@@ -68,19 +85,13 @@ impl Pane {
 
     pub(in crate::app) fn saved_prompt(&self, login: &Login, cx: &mut Context<Self>) -> Div {
         let busy = self.pending.is_some();
-        let heading = cx.theme().typography_tokens().xl;
         let mut body = div()
             .w_full()
-            .max_w(px(400.))
+            .max_w(px(448.))
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                Label::new(login.title())
-                    .text_size(heading.size)
-                    .line_height(heading.line_height)
-                    .font_weight(FontWeight::SEMIBOLD),
-            );
+            .child(login_heading(login.title(), cx));
         if busy {
             body = body.child(Label::new("正在连接…").text_color(cx.theme().muted_foreground));
         } else if login.requires_secret() {
@@ -98,6 +109,11 @@ impl Pane {
                     .child(
                         Input::new(&self.form.secret)
                             .aria_label(label)
+                            .prefix(
+                                Icon::new(gpui_kit::assets::IconName::LockKeyhole)
+                                    .small()
+                                    .text_color(cx.theme().muted_foreground),
+                            )
                             .content_type(InputContentType::Password),
                     ),
             );
@@ -121,6 +137,8 @@ impl Pane {
             actions = actions.child(
                 Button::new("open-saved-login")
                     .primary()
+                    .min_w_24()
+                    .icon(gpui_kit::assets::IconName::ArrowRight)
                     .label(if login.requires_secret() {
                         "连接"
                     } else {
@@ -133,7 +151,9 @@ impl Pane {
             );
         }
         div()
-            .size_full()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .items_center()
             .justify_center()
