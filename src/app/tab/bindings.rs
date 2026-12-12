@@ -83,28 +83,3 @@ impl SessionTab {
         }
     }
 }
-
-impl Workspace {
-    pub(in crate::app) fn assign_numbers(&self, incoming: &mut [SessionTab]) {
-        for index in 0..incoming.len() {
-            let (previous, next) = incoming.split_at_mut(index);
-            let id = &mut next[0].identity;
-            let mut highest = 0;
-            let mut collision = false;
-            for used in self
-                .tabs
-                .iter()
-                .flat_map(|task| &task.sessions)
-                .chain(previous.iter())
-                .flat_map(|s| std::iter::once(&s.identity).chain(&s.connecting))
-                .filter(|used| used.source == id.source)
-            {
-                highest = highest.max(used.number);
-                collision |= used.number == id.number;
-            }
-            if collision {
-                id.number = highest + 1;
-            }
-        }
-    }
-}

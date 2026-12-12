@@ -138,6 +138,30 @@ function Test-ZoomDrop([IntPtr]$Detached, $Original) {
     Invoke-Button '关闭窗格 命令提示符 · 2'
 }
 
+function Test-NumberedDrop {
+    $detached = $handle
+    $target = (Find-Tab 'PowerShell').Current.BoundingRectangle
+    Select-WorkspaceContent $homeHandle
+    Select-Shell 'PowerShell'
+    Invoke-LayoutItem '向右拆分'
+    Wait-Tab 'PowerShell · 2'
+    $tab = (Find-Tab 'PowerShell · 2').Current.BoundingRectangle
+    Move-Session ($tab.Left + $tab.Width / 2) ($tab.Top + $tab.Height / 2) ($target.Right - 5) ($target.Top + $target.Height / 2) $detached
+    Wait-Tab '命令提示符'
+    $script:handle = $detached
+    $script:window = $element::FromHandle($detached)
+    $null = Wait-For { Get-SplitPanes } 'PowerShell group in the other window'
+    $left = (Find-Button '关闭窗格 PowerShell · 3').Current.BoundingRectangle
+    $right = (Find-Button '关闭窗格 PowerShell · 2').Current.BoundingRectangle
+    if ($left.Right -ge $right.Left) { throw 'Resolving a collision changed the second PowerShell pane number' }
+    Wait-Tab 'PowerShell · 2'
+    Invoke-Button '关闭窗格 PowerShell · 3'
+    $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 1 } 'second PowerShell alone'
+    Invoke-Button '关闭标签页'
+    Wait-Tab 'PowerShell'
+    Write-Output 'PASS moving two PowerShell panes together only renumbered the conflicting pane'
+}
+
 function Test-OverflowDrop {
     $detached = $handle
     Select-WorkspaceContent $homeHandle
@@ -279,6 +303,7 @@ try {
     $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 1 } 'one terminal left after moving the pane'
     Wait-DetachedShell
     $null = Wait-Text "(?m)^SPLIT-$childId\s*$"
+    Test-NumberedDrop
     Test-OverflowDrop
     Write-Output 'PASS cross-window split, pane tear-off, return to tab strip and automatic closure of both empty windows'
 

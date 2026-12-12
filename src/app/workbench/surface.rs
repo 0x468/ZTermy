@@ -1,8 +1,9 @@
 use gpui_kit::{
     component::{
-        ActiveTheme, ElementExt, IconName, Sizable,
+        ActiveTheme, ElementExt, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
     },
+    prelude::FluentBuilder,
     *,
 };
 
@@ -10,6 +11,52 @@ use super::divider::Resize;
 use crate::app::{
     SessionTab, TogglePaneZoom, Workspace, tab_order::DraggedTab, theme::text_tooltip,
 };
+
+impl SessionTab {
+    fn pane_caption(&self, width: Pixels, cx: &App) -> Div {
+        let theme = cx.theme();
+        let profile = if self.end_reason(cx).is_some() {
+            Icon::new(IconName::Ban).small().text_color(theme.danger)
+        } else {
+            self.profile(cx).icon(cx)
+        };
+        let task = self.custom_name.as_ref().filter(|_| width >= px(280.));
+        div()
+            .min_w_0()
+            .flex_1()
+            .h_full()
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .text_xs()
+            .child(profile)
+            .child(
+                div()
+                    .min_w_0()
+                    .when(task.is_some(), |source| {
+                        source.flex_shrink_0().max_w(relative(0.65))
+                    })
+                    .truncate()
+                    .text_ellipsis_middle()
+                    .child(self.default_name()),
+            )
+            .when_some(self.source_number(), |row, number| {
+                row.child(div().flex_shrink_0().child(format!("· {number}")))
+            })
+            .when_some(task, |row, task| {
+                row.child(
+                    div()
+                        .ml_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .text_color(theme.muted_foreground)
+                        .child(task.clone()),
+                )
+            })
+    }
+}
 
 impl Workspace {
     pub(in crate::app) fn workbench(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -63,7 +110,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .border_color(outline)
-                    .child(self.pane_title(session, active, window, cx))
+                    .child(self.pane_title(session, rect.size.width, active, window, cx))
                     .child(
                         div()
                             .flex_1()
@@ -95,6 +142,7 @@ impl Workspace {
     fn pane_title(
         &self,
         session: &SessionTab,
+        width: Pixels,
         active: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -104,8 +152,8 @@ impl Workspace {
             .use_keyed_state(("close-pane", id), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let label = session.numbered(&session.caption(cx));
-        let title = session.details(label.clone(), " · ", cx);
+        let label = session.details(session.numbered(&session.caption(cx)), " · ", cx);
+        let theme = cx.theme();
         let task = &self.tabs[self.active];
         let zoom = task.zoom_label();
         let icon = if task.zoomed {
@@ -114,28 +162,20 @@ impl Workspace {
             IconName::Maximize
         };
         let drag = DraggedTab::new(id, true, cx);
-        let handle = div()
+        let handle = session
+            .pane_caption(width, cx)
             .id(("move-pane", id))
-            .min_w_0()
-            .flex_1()
-            .h_full()
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1p5()
             .cursor_grab()
-            .text_xs()
-            .tooltip(text_tooltip(title.clone()))
+            // Keep input focus until the click or drop, just like the tab strip.
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
+            .tooltip(text_tooltip(label.clone()))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     this.toggle_pane_zoom(id, window, cx);
                 } else {
                     this.focus_pane(id, window, cx);
                 }
-            }))
-            .child(session.profile(cx).icon(cx))
-            .child(div().min_w_0().truncate().child(title));
-        let theme = cx.theme();
+            }));
         div()
             .h(px(28.))
             .flex_shrink_0()
@@ -152,7 +192,7 @@ impl Workspace {
             } else {
                 theme.muted_foreground
             })
-            .child(drag.attach(handle, label.clone(), self.tab_scroll.clone()))
+            .child(drag.attach(handle, session.source_title(), self.tab_scroll.clone()))
             .child(
                 Button::new(("zoom-pane", id))
                     .ghost()

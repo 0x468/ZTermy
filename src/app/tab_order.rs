@@ -195,8 +195,12 @@ impl Render for Preview {
                 layer.child(marker.view(origin, cx))
             })
             .child(
-                drag_label(origin, mouse, px(210.), window, cx)
-                    .child(div().truncate().child(self.title.clone())),
+                drag_label(origin, mouse, px(210.), window, cx).child(
+                    div()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .child(self.title.clone()),
+                ),
             )
             .into_any_element()
     }

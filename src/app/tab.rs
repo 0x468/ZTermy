@@ -1,4 +1,5 @@
 mod bindings;
+mod label;
 mod local;
 use gpui_kit::*;
 use local::LocalTab;
@@ -91,21 +92,6 @@ impl Workspace {
     pub(super) fn add_local(&mut self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) {
         let content = self.local_tab(shell, window, cx);
         self.insert_tab(content, None, window, cx);
-    }
-
-    fn next_identity(&self, source: Option<SharedString>) -> TabIdentity {
-        // Keep the old number reserved until the replacement shell is ready.
-        let number = self
-            .tabs
-            .iter()
-            .flat_map(|tab| &tab.sessions)
-            .flat_map(|tab| std::iter::once(&tab.identity).chain(&tab.connecting))
-            .filter(|id| id.source == source)
-            .map(|id| id.number)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        TabIdentity { source, number }
     }
 
     pub(super) fn pane_changed(&mut self, pane: &Entity<Pane>, window: &Window, cx: &App) {
@@ -259,59 +245,6 @@ impl SessionTab {
             TabContent::Local(_) => true,
             TabContent::Ssh(pane) => pane.read(cx).connection_for(Purpose::Terminal).is_some(),
         }
-    }
-
-    fn current(&self) -> &TabIdentity {
-        self.connecting.as_ref().unwrap_or(&self.identity)
-    }
-
-    pub fn source(&self) -> Option<&SharedString> {
-        self.current().source.as_ref()
-    }
-
-    pub fn number(&self) -> Option<usize> {
-        let number = self.current().number;
-        (number > 1 && self.custom_name.is_none()).then_some(number)
-    }
-
-    pub fn default_name(&self) -> SharedString {
-        self.source().cloned().unwrap_or_else(|| "新建连接".into())
-    }
-
-    pub fn name(&self) -> SharedString {
-        self.custom_name
-            .clone()
-            .unwrap_or_else(|| self.default_name())
-    }
-
-    pub fn caption(&self, cx: &App) -> SharedString {
-        let name = self.name();
-        if let TabContent::Ssh(pane) = &self.content
-            && pane.read(cx).awaiting_identity()
-        {
-            format!("待确认 · {name}").into()
-        } else {
-            name
-        }
-    }
-
-    pub fn numbered(&self, caption: &SharedString) -> SharedString {
-        match self.number() {
-            Some(number) => format!("{caption} · {number}").into(),
-            None => caption.clone(),
-        }
-    }
-
-    pub fn details(&self, mut text: SharedString, separator: &str, cx: &App) -> SharedString {
-        if self.custom_name.is_some()
-            && let Some(source) = self.source()
-        {
-            text = format!("{text}{separator}{source}").into();
-        }
-        if let Some(reason) = self.end_reason(cx) {
-            text = format!("{text}{separator}{reason}").into();
-        }
-        text
     }
 
     pub fn end_reason<'a>(&self, cx: &'a App) -> Option<&'a str> {

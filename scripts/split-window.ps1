@@ -222,6 +222,13 @@ try {
     $null = Wait-Text 'DRAFT-B-\s*$'
     Move-SplitItem @drop
     Wait-SplitFocus 1 'PowerShell'
+    # Cancelling a pane drag must leave the other shell ready to finish its draft.
+    $a, $b = Get-SplitPanes
+    $from = $a.Current.BoundingRectangle
+    $to = $b.Current.BoundingRectangle
+    $button = (Find-Button '放大窗格 PowerShell · 2').Current.BoundingRectangle
+    Move-SplitItem ($from.Left + $from.Width / 2) ($button.Top + $button.Height / 2) ($to.Left + $to.Width / 2) ($to.Top + $to.Height * 0.8) -Cancel
+    Wait-SplitFocus 1 'PowerShell'
     Complete-ShellDraft 1 'A' $firstShell.Id
     Test-SplitResize
 

@@ -18,6 +18,7 @@ trap {
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-navigation.ps1')
+. (Join-Path $PSScriptRoot 'ssh-pane-identity.ps1')
 . (Join-Path $PSScriptRoot 'sftp-window.ps1')
 
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
@@ -287,6 +288,7 @@ try {
     } 'a new session inherited the saved width and file panel'
     Invoke-Button '关闭标签页'
     $null = Wait-For { (Get-SplitPanes) -and (Get-FileWidthControl).Current.Value -eq 291 } 'source layout unchanged'
+    Test-SshPaneIdentity
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'The SSH split window did not close cleanly'
     }

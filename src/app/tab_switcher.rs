@@ -60,7 +60,7 @@ impl SessionTab {
         }
         let title = SearchLabel::new(title, words);
         let number = self
-            .number()
+            .source_number()
             .map(|n| SearchLabel::new(format!("· {n}").into(), words));
         let source = self
             .custom_name
@@ -104,7 +104,8 @@ impl SessionTab {
                             .text_xs()
                             .text_color(muted)
                             .max_w(detail_width)
-                            .truncate(),
+                            .truncate()
+                            .text_ellipsis_middle(),
                     )
                 })
                 .when_some(reason.as_ref(), |row, reason| {
