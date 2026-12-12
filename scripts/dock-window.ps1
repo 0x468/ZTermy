@@ -7,9 +7,9 @@ function Get-DockRange([string]$Name) {
 
 function Confirm-DockGeometry {
     $null = Wait-For {
-        $left = (Find-Button '主机目录面板').Current.BoundingRectangle
-        $right = (Find-Button '远端文件面板').Current.BoundingRectangle
-        $bottom = (Find-Button '文件传输面板').Current.BoundingRectangle
+        $left = (Find-Tab '主机目录面板').Current.BoundingRectangle
+        $right = (Find-Tab '远端文件面板').Current.BoundingRectangle
+        $bottom = (Find-Tab '文件传输面板').Current.BoundingRectangle
         $terminal = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
         $left -and $right -and $bottom -and $terminal -and
             $left.Right -lt $terminal.Left -and $right.Left -gt $terminal.Right -and
@@ -24,7 +24,7 @@ function Test-HostDock([string]$Title) {
     Click-VisibleButton $Title
     Wait-Tab "$Title · 2"
     Wait-SessionStatus $Title
-    if (Find-Button '主机目录面板') { throw 'New SSH session inherited the source host panel' }
+    if (Find-Tab '主机目录面板') { throw 'New SSH session inherited the source host panel' }
     Invoke-Button '关闭标签页'
     Wait-Tab $Title
 
@@ -103,7 +103,7 @@ function Test-DockResize([string]$Title, [double]$Scale) {
 
     Invoke-LayoutItem '纯终端'
     $null = Wait-For {
-        !(Find-Button '主机目录面板') -and !(Find-Button '远端文件面板') -and !(Find-Button '文件传输面板') -and
+        !(Find-Tab '主机目录面板') -and !(Find-Tab '远端文件面板') -and !(Find-Tab '文件传输面板') -and
             !(Find-Control "已连接 · $Title" ([System.Windows.Automation.ControlType]::StatusBar)) -and
             $window.FindFirst($tree::Descendants, $documents).Current.HasKeyboardFocus
     } 'terminal-only mode hides all tools and focuses the terminal'
@@ -116,29 +116,29 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     $null = Wait-Text 'NARROW-\s*$'
     [TerminalWindowInput]::Resize($handle, [int](540 * $Scale), $wide.Height)
     $null = Wait-For {
-        (Find-Button '终端面板') -and (Find-Button '主机目录面板') -and
-            (Find-Button '远端文件面板') -and (Find-Button '文件传输面板') -and
+        (Find-Tab '终端面板') -and (Find-Tab '主机目录面板') -and
+            (Find-Tab '远端文件面板') -and (Find-Tab '文件传输面板') -and
             !(Get-DockRange '主机目录面板宽度') -and !(Get-DockRange '远端文件面板宽度') -and
             !(Get-DockRange '文件传输面板高度') -and $window.FindFirst($tree::Descendants, $documents).Current.HasKeyboardFocus
     } 'narrow workspace groups tools without dividers'
-    Click-VisibleButton '主机目录面板'
+    Click-VisibleTab '主机目录面板'
     $null = Wait-For { (Find-Button $Title) -and !$window.FindFirst($tree::Descendants, $documents) } 'hosts replace the terminal'
-    $header = (Find-Button '主机目录面板').Current.BoundingRectangle
+    $header = (Find-Tab '主机目录面板').Current.BoundingRectangle
     [TerminalWindowInput]::Pointer($handle, 0x020A, ($header.Left + $header.Width / 2), ($header.Top + $header.Height / 2), (120 -shl 16))
     Focus-Terminal
     Click-VisibleButton '远端文件'
     $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'status button reveals the already open file panel'
     Edit-RemoteAddress
     Set-Field '远端路径' 'unfinished-path'
-    Click-VisibleButton '终端面板'
+    Click-VisibleTab '终端面板'
     Focus-Terminal
-    Click-VisibleButton '远端文件面板'
+    Click-VisibleTab '远端文件面板'
     $edit = Wait-RemoteAddress
     if ($edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'unfinished-path') {
         throw 'Switching to the terminal lost the file address draft'
     }
     [TerminalWindowInput]::PressKeys($handle, 27)
-    Click-VisibleButton '终端面板'
+    Click-VisibleTab '终端面板'
     Focus-Terminal
     Invoke-Button '新建标签页'
     Wait-Tab '新建连接'
@@ -157,8 +157,59 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     Reset-DockSize '文件传输面板高度' $baseHeight
 }
 
+function Test-DockTabOrder([string]$Title, [double]$Scale) {
+    $hosts = (Find-Tab '主机目录面板').Current.BoundingRectangle
+    $transfer = (Find-Tab '文件传输面板').Current.BoundingRectangle
+    $move = @{
+        X = $hosts.Left + $hosts.Width / 2
+        Y = $hosts.Top + $hosts.Height / 2
+        ToX = $transfer.Left + $transfer.Width * 0.75
+        ToY = $transfer.Top + $transfer.Height / 2
+    }
+    Move-SplitItem @move -Cancel
+    Wait-Tab '文件传输面板'
+    if ((Find-Tab '主机目录面板').Current.BoundingRectangle.Left -ge (Find-Tab '文件传输面板').Current.BoundingRectangle.Left) {
+        throw 'Escape reordered the tool tabs'
+    }
+    Move-SplitItem @move
+    Wait-Tab '主机目录面板'
+    $hosts = Wait-For {
+        $a = (Find-Tab '文件传输面板').Current.BoundingRectangle
+        $b = (Find-Tab '主机目录面板').Current.BoundingRectangle
+        if ($a.Right -le $b.Left -and (Find-Button $Title)) { $b }
+    } 'moving hosts after transfers selects the moved tool'
+
+    $files = (Find-Tab '远端文件面板').Current.BoundingRectangle
+    $y = $hosts.Top + $hosts.Height / 2
+    Move-SplitItem ($files.Left + $files.Width / 2) $y ($hosts.Left + $hosts.Width / 4) $y
+    $ordered = {
+        $a = (Find-Tab '文件传输面板').Current.BoundingRectangle
+        $b = (Find-Tab '远端文件面板').Current.BoundingRectangle
+        $c = (Find-Tab '主机目录面板').Current.BoundingRectangle
+        $a -and $b -and $c -and $a.Right -le $b.Left -and $b.Right -le $c.Left
+    }
+    $null = Wait-For {
+        (& $ordered) -and (Find-Button '上传').Current.IsEnabled -and
+            (Find-Tab '主机目录面板').Current.BoundingRectangle.Right -le (Find-Button '关闭远端文件面板').Current.BoundingRectangle.Left
+    } 'files inserted between transfers and hosts with the close button still accessible'
+    $files = (Find-Tab '远端文件面板').Current.BoundingRectangle
+    $x = $files.Left + $files.Width / 2
+    [TerminalWindowInput]::MovePointer($handle, $x, $y)
+    [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (-120 -shl 16))
+    $null = Wait-For { (Find-Button $Title) -and (& $ordered) } 'wheel follows the visible order without moving the tabs'
+
+    foreach ($tick in 1..2) {
+        [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (120 -shl 16))
+    }
+    Wait-Tab '文件传输面板'
+    $area = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
+    Move-SplitItem $x $y ($area.Right - 12 * $Scale) ($area.Top + $area.Height / 2)
+    $null = Wait-For { (Get-DockRange '远端文件面板宽度') -and (Find-Button '上传').Current.IsEnabled } 'files detached to the right'
+    Wait-Tab '文件传输面板'
+}
+
 function Test-DockGrouping([string]$Title, [double]$Scale) {
-    $source = (Find-Button '文件传输面板').Current.BoundingRectangle
+    $source = (Find-Tab '文件传输面板').Current.BoundingRectangle
     $target = (Find-Control '主机目录面板宽度' ([System.Windows.Automation.ControlType]::Slider)).Current.BoundingRectangle
     $x = $source.Left + $source.Width / 2
     $y = $source.Top + $source.Height / 2
@@ -168,19 +219,19 @@ function Test-DockGrouping([string]$Title, [double]$Scale) {
     Confirm-DockGeometry
     Move-SplitItem $x $y $toX $toY
     $transferActive = {
-        $a = (Find-Button '主机目录面板').Current.BoundingRectangle
-        $b = (Find-Button '文件传输面板').Current.BoundingRectangle
+        $a = (Find-Tab '主机目录面板').Current.BoundingRectangle
+        $b = (Find-Tab '文件传输面板').Current.BoundingRectangle
         $a -and $b -and $a.Top -eq $b.Top -and !(Find-Button $Title) -and !(Get-DockRange '文件传输面板高度')
     }
     $null = Wait-For $transferActive 'transfer tool active in the host group'
     Invoke-Button '切换左侧栏'
     $null = Wait-For {
-        !(Find-Button '主机目录面板') -and !(Find-Button '文件传输面板') -and (Find-Button '远端文件面板')
+        !(Find-Tab '主机目录面板') -and !(Find-Tab '文件传输面板') -and (Find-Tab '远端文件面板')
     } 'left toggle hides the whole group and keeps the right panel'
     Invoke-Button '切换左侧栏'
     $null = Wait-For $transferActive 'left toggle restores both tools and the selected transfer tab'
 
-    $header = (Find-Button '文件传输面板').Current.BoundingRectangle
+    $header = (Find-Tab '文件传输面板').Current.BoundingRectangle
     $x = [int]($header.Left + $header.Width / 2)
     $y = [int]($header.Top + $header.Height / 2)
     [TerminalWindowInput]::MovePointer($handle, $x, $y)
@@ -188,10 +239,11 @@ function Test-DockGrouping([string]$Title, [double]$Scale) {
     $null = Wait-For { Find-Button $Title } 'wheel up shows the host entry'
     [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (-120 -shl 16))
     $null = Wait-For $transferActive 'wheel down returns to transfers'
-    Click-VisibleButton '主机目录面板'
+    Test-DockTabOrder $Title $Scale
+    Click-VisibleTab '主机目录面板'
     $null = Wait-For { Find-Button $Title } 'host entry restored by switching tools'
 
-    $source = (Find-Button '文件传输面板').Current.BoundingRectangle
+    $source = (Find-Tab '文件传输面板').Current.BoundingRectangle
     $area = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
     $status = Find-Control "已连接 · $Title" ([System.Windows.Automation.ControlType]::StatusBar)
     $toY = $status.Current.BoundingRectangle.Top - 12 * $Scale
@@ -215,7 +267,7 @@ function Test-SshDocks([string]$Title) {
     $null = Wait-For { (Find-Button '保存连接') -and !(Find-Button $Title) } 'removed host disappears from the panel'
     Invoke-LayoutItem '恢复默认布局'
     $null = Wait-For {
-        !(Find-Button '主机目录面板') -and !(Find-Button '文件传输面板') -and (Find-Button '远端文件')
+        !(Find-Tab '主机目录面板') -and !(Find-Tab '文件传输面板') -and (Find-Button '远端文件')
     } 'original SSH layout'
     [TerminalWindowInput]::Resize($handle, $startSize.Width, $startSize.Height)
     Wait-SessionStatus $Title
@@ -245,7 +297,7 @@ function Return-ToCancelledUpload([string]$Title, [string]$Name) {
     Invoke-Button '清除记录'
     $null = Wait-For { !$window.FindFirst($tree::Descendants, $cancelled) } 'dismissed transfer history'
     Invoke-LayoutItem '文件传输'
-    $null = Wait-For { !(Find-Button '文件传输面板') } 'transfer panel closed'
+    $null = Wait-For { !(Find-Tab '文件传输面板') } 'transfer panel closed'
     Select-TabItem "SFTP · $Title"
     Wait-SftpWorkspace $Title
 }

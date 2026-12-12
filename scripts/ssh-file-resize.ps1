@@ -33,9 +33,9 @@ function Test-WidthControl($Wide, [double]$Scale) {
 
 function Open-NarrowFilePanel([string]$Selected) {
     [TerminalWindowInput]::Resize($handle, 540, 510)
-    $null = Wait-For { Find-Button '终端面板' } 'narrow terminal and file tabs'
+    $null = Wait-For { Find-Tab '终端面板' } 'narrow terminal and file tabs'
     Focus-Terminal
-    Click-VisibleButton '远端文件面板'
+    Click-VisibleTab '远端文件面板'
     Wait-FileRow $Selected
 }
 

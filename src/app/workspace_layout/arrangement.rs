@@ -11,7 +11,9 @@ pub(in crate::app) enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Self; 3] = [Self::Hosts, Self::Files, Self::Transfers];
+    pub const fn all() -> [Self; 3] {
+        [Self::Hosts, Self::Files, Self::Transfers]
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -50,6 +52,8 @@ pub(in crate::app) struct PanelLayout {
     positions: [Dock; 3],
     open: [bool; 3],
     collapsed: [bool; 3],
+    #[serde(default = "Tool::all")]
+    order: [Tool; 3],
     recent: [Tool; 3],
     sizes: [f32; 3],
     pub status: bool,
@@ -61,7 +65,8 @@ impl Default for PanelLayout {
             positions: Dock::ALL,
             open: [false; 3],
             collapsed: [false; 3],
-            recent: Tool::ALL,
+            order: Tool::all(),
+            recent: Tool::all(),
             sizes: [268., 310., 196.],
             status: true,
         }
@@ -71,7 +76,9 @@ impl Default for PanelLayout {
 impl PanelLayout {
     pub(super) fn validate(&mut self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            Tool::ALL.iter().all(|tool| self.recent.contains(tool)),
+            Tool::all()
+                .iter()
+                .all(|tool| self.recent.contains(tool) && self.order.contains(tool)),
             "面板顺序无效"
         );
         for dock in Dock::ALL {
@@ -90,6 +97,41 @@ impl PanelLayout {
 
     pub(super) fn position(self, tool: Tool) -> Dock {
         self.positions[tool as usize]
+    }
+
+    pub(super) fn tabs(self, dock: Option<Dock>) -> impl Iterator<Item = Tool> + Clone {
+        self.order.into_iter().filter(move |&tool| {
+            self.visible(tool) && dock.is_none_or(|d| self.position(tool) == d)
+        })
+    }
+
+    // The slot is measured before removing the dragged tab. Only move that tab,
+    // keeping collapsed tools and the remote pane of a local shell in the order.
+    pub(super) fn insert(self, tool: Tool, dock: Dock, slot: usize, ssh: bool) -> Option<Self> {
+        let tabs = self.available(ssh).tabs(Some(dock));
+        if tabs
+            .clone()
+            .position(|t| t == tool)
+            .is_some_and(|from| slot == from || slot == from + 1)
+        {
+            return None;
+        }
+        let index = |t| self.order.iter().position(|&item| item == t).unwrap();
+        let mut next = self.place(tool, dock);
+        let dest = match tabs.clone().nth(slot) {
+            Some(before) => index(before),
+            None => match tabs.last() {
+                Some(last) => index(last) + 1,
+                None => return Some(next),
+            },
+        };
+        let from = index(tool);
+        if from < dest {
+            next.order[from..dest].rotate_left(1);
+        } else {
+            next.order[dest..=from].rotate_right(1);
+        }
+        Some(next)
     }
 
     pub(super) fn visible(self, tool: Tool) -> bool {
@@ -132,7 +174,7 @@ impl PanelLayout {
         self
     }
 
-    fn selected(self, dock: Option<Dock>) -> Option<Tool> {
+    pub(super) fn selected(self, dock: Option<Dock>) -> Option<Tool> {
         self.recent
             .into_iter()
             .find(|&t| self.visible(t) && dock.is_none_or(|d| d == self.position(t)))

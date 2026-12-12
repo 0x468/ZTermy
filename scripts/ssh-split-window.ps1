@@ -173,10 +173,10 @@ try {
     (Get-SplitPanes)[1].SetFocus()
     $wide = $window.Current.BoundingRectangle
     [TerminalWindowInput]::Resize($handle, 540, $wide.Height)
-    $null = Wait-For { Find-Button '终端面板' } 'narrow split tool tabs'
-    Click-VisibleButton '远端文件面板'
+    $null = Wait-For { Find-Tab '终端面板' } 'narrow split tool tabs'
+    Click-VisibleTab '远端文件面板'
     Confirm-RemoteDirectory $passwordHome
-    Click-VisibleButton '终端面板'
+    Click-VisibleTab '终端面板'
     $null = Wait-For {
         $panes = Get-SplitPanes
         $panes -and $panes[1].Current.HasKeyboardFocus

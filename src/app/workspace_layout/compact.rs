@@ -48,7 +48,7 @@ impl Workspace {
         }
         self.dock.narrow = narrow;
         let layout = self.tools();
-        let focused = Tool::ALL.into_iter().find(|&tool| {
+        let focused = Tool::all().into_iter().find(|&tool| {
             layout.visible(tool) && self.dock.content[tool as usize].contains_focused(window, cx)
         });
         let task = &mut self.tabs[self.active];

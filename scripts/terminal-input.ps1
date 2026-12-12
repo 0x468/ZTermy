@@ -162,9 +162,16 @@ function Assert-VisibleControl($Item) {
 }
 
 function Click-VisibleButton([string]$Name) {
-    $button = Wait-For { Find-Button $Name } "button $Name"
-    Assert-VisibleControl $button
-    $r = $button.Current.BoundingRectangle
+    Click-VisibleControl (Wait-For { Find-Button $Name } "button $Name")
+}
+
+function Click-VisibleTab([string]$Name) {
+    Click-VisibleControl (Wait-For { Find-Tab $Name } "tab $Name")
+}
+
+function Click-VisibleControl($Control) {
+    Assert-VisibleControl $Control
+    $r = $Control.Current.BoundingRectangle
     [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
     [TerminalWindowInput]::LeftButton($true)
     [TerminalWindowInput]::LeftButton($false)

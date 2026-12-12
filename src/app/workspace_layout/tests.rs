@@ -3,6 +3,32 @@ use gpui_kit::{px, size};
 use super::{Dock, PanelLayout, Plan, Tool};
 
 #[test]
+fn saved_order_survives_switching_tabs_and_hiding_ssh_files() {
+    use Tool::{Files, Hosts, Transfers};
+
+    let group = PanelLayout::default()
+        .place(Hosts, Dock::Left)
+        .place(Files, Dock::Left)
+        .place(Transfers, Dock::Left);
+    // The local shell has two headers. Dropping after transfers must skip Files.
+    let ordered = group.insert(Hosts, Dock::Left, 2, false).unwrap();
+    let selected = ordered.place(Transfers, Dock::Left);
+    let saved = tempfile::tempdir().unwrap();
+    selected.save(saved.path()).unwrap();
+    let restored = PanelLayout::load(saved.path()).unwrap();
+    assert_eq!(restored.compact(), Some(Transfers));
+    assert!(
+        restored
+            .tabs(Some(Dock::Left))
+            .eq([Files, Transfers, Hosts])
+    );
+    assert!(restored.available(false).tabs(None).eq([Transfers, Hosts]));
+    // Neither half of the current slot should activate an unselected tab.
+    assert!(restored.insert(Hosts, Dock::Left, 1, false).is_none());
+    assert!(restored.insert(Hosts, Dock::Left, 2, false).is_none());
+}
+
+#[test]
 fn changing_host_or_shell_keeps_the_group_and_restores_the_remote_tool() {
     let mut task = PanelLayout::default()
         .place(Tool::Hosts, Dock::Left)

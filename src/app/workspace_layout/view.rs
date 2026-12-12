@@ -1,22 +1,32 @@
-use super::{Pane, PanelLayout, Plan, Tool, Workspace, drag::DragTool, resize::Resize};
-use crate::app::theme::{self, text_tooltip};
+use super::{Dock, Pane, PanelLayout, Plan, Tool, Workspace, drag::DragTool, resize::Resize};
+use crate::app::theme;
 use gpui_kit::{
     component::{
         ActiveTheme, ElementExt, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
+        tab::{Tab, TabBar},
     },
     prelude::FluentBuilder,
     *,
 };
 
 impl Tool {
-    fn icon(self) -> Icon {
+    pub(super) fn icon(self) -> Icon {
         use gpui_kit::assets::IconName;
         Icon::new(match self {
             Self::Hosts => IconName::Server,
             Self::Files => IconName::FolderOpen,
             Self::Transfers => IconName::ArrowUpDown,
         })
+    }
+}
+
+impl PanelLayout {
+    fn pages(self, dock: Option<Dock>) -> impl Iterator<Item = Option<Tool>> + Clone {
+        dock.is_none()
+            .then_some(None)
+            .into_iter()
+            .chain(self.tabs(dock).map(Some))
     }
 }
 
@@ -132,97 +142,82 @@ impl Workspace {
         }
     }
 
+    fn adjacent_page(&self, dock: Option<Dock>, previous: bool) -> Option<Option<Tool>> {
+        let layout = self.tools();
+        let current = match dock {
+            Some(_) => layout.selected(dock),
+            None => self.shown_tool(),
+        };
+        let mut pages = layout.pages(dock);
+        let index = pages.clone().position(|page| page == current)?;
+        let next = Self::wheel_index(index, pages.clone().count(), previous)?;
+        pages.nth(next)
+    }
+
     fn panel_header(
         &self,
         layout: PanelLayout,
         active: Option<Tool>,
         compact: bool,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Div {
         let dock = active.filter(|_| !compact).map(|t| layout.position(t));
-        let tools = Tool::ALL
-            .into_iter()
-            .filter(move |&t| layout.visible(t) && dock.is_none_or(|d| layout.position(t) == d));
-        // The terminal is the first page of the compact group only.
-        let pages = compact.then_some(None).into_iter().chain(tools.map(Some));
+        let pages = layout.pages(dock);
         let count = pages.clone().count();
-        let wheel = pages.clone().cycle();
-        let hover = cx.theme().secondary;
-        let mut header = div()
-            .id((
-                "panel-header",
-                active.map_or(Tool::ALL.len(), |t| t as usize),
-            ))
-            .h(px(30.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap_0p5()
-            .px_1()
-            .bg(cx.theme().tokens.tab_bar)
-            .when(count > 1, |header| {
-                header.on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
-                    if let ScrollDelta::Lines(delta) = event.delta
-                        && delta.y != 0.
-                        && event.modifiers == Modifiers::default()
-                        && !cx.has_active_drag()
-                    {
-                        let step = if delta.y < 0. { 1 } else { count - 1 };
-                        let next = wheel
-                            .clone()
-                            .skip_while(|&t| t != active)
-                            .nth(step)
-                            .unwrap();
-                        this.select_tool(next, window, cx);
-                        cx.stop_propagation();
-                    }
-                }))
-            });
+        let selected = pages.clone().position(|page| page == active).unwrap();
+        let mut tabs = TabBar::new(("panel-tabs", dock.map_or(3, |d| d as usize)))
+            .folder()
+            .small()
+            .w_full()
+            .selected_index(selected)
+            .when_some(dock, |bar, d| bar.track_scroll(&self.dock.tabs[d as usize]));
         for page in pages {
-            let selected = page == active;
             let title = page.map_or("终端", Tool::title);
-            let tab = div()
-                .id(("panel-tab", page.map_or(Tool::ALL.len(), |t| t as usize)))
-                .role(Role::Button)
+            let tab = Tab::new()
                 .aria_label(format!("{title}面板"))
-                .aria_toggled(if selected {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .h_full()
-                .px_2()
-                .flex()
-                .gap_1p5()
-                .items_center()
-                .text_xs()
-                .rounded_t(cx.theme().radius)
-                .text_color(cx.theme().muted_foreground)
-                .when(!selected, |tab| tab.hover(move |style| style.bg(hover)))
-                .tooltip(text_tooltip(title.into()))
                 .when(count < 3 || compact, |tab| {
                     let icon = page.map_or_else(|| Icon::new(IconName::SquareTerminal), Tool::icon);
-                    tab.child(icon.small())
+                    tab.prefix(icon.small())
                 })
-                .child(title)
-                .when(selected, |tab| {
-                    tab.bg(cx.theme().background)
-                        .text_color(cx.theme().foreground)
-                })
+                .child(div().text_xs().child(title))
+                .capture_any_mouse_down(|_, window, _| window.prevent_default())
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.select_tool(page, window, cx)),
                 );
-            header = header.child(
+            tabs = tabs.child(
                 if let Some(tool) = page
                     && !compact
                 {
                     DragTool::attach(tool, tab.cursor_grab(), cx)
                 } else {
-                    tab.cursor_pointer()
+                    tab
                 },
             );
         }
-        header
+        div()
+            .h(px(30.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .pr_1()
+            .bg(cx.theme().tokens.tab_bar)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_end()
+                    .when(count > 1, |header| {
+                        header.child(Self::wheel_switch(
+                            move |this, previous| this.adjacent_page(dock, previous),
+                            Self::select_tool,
+                            cx,
+                        ))
+                    })
+                    .child(tabs),
+            )
     }
 
     fn panel(
@@ -261,7 +256,7 @@ impl Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .child(header.child(div().flex_1()).child(close))
+            .child(header.child(close))
             .child(div().flex_1().min_h_0().overflow_hidden().child(view))
     }
 }

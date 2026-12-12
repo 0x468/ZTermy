@@ -90,7 +90,11 @@ impl Workspace {
                     .h_full()
                     .flex()
                     .items_end()
-                    .child(Self::wheel_switch(cx))
+                    .child(Self::wheel_switch(
+                        |this, previous| Self::wheel_index(this.active, this.tabs.len(), previous),
+                        Self::select,
+                        cx,
+                    ))
                     .child(tabs)
                     .on_drop(cx.listener(Self::drop_tab))
                     .on_hover(cx.listener(|this, inside: &bool, _, cx| {

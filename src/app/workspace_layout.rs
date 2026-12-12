@@ -27,6 +27,7 @@ pub(super) struct DockState {
     pub(super) activity: super::grip::Activity,
     bounds: Bounds<Pixels>,
     grips: [FocusHandle; 3],
+    tabs: [ScrollHandle; 3],
     content: [FocusHandle; 3],
     narrow: bool,
     anchor: Pixels,
@@ -37,7 +38,8 @@ impl DockState {
         Self {
             activity: super::grip::Activity::default(),
             bounds: Bounds::default(),
-            content: Tool::ALL.map(|_| cx.focus_handle()),
+            content: Tool::all().map(|_| cx.focus_handle()),
+            tabs: Dock::ALL.map(|_| ScrollHandle::new()),
             narrow: false,
             grips: Dock::ALL.map(|_| cx.focus_handle().tab_stop(true)),
             anchor: px(0.),

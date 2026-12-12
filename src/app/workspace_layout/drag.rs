@@ -1,6 +1,7 @@
-use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
+use gpui_kit::{component::Sizable, prelude::FluentBuilder, *};
 
 use super::{Dock, Pane, PanelLayout, Plan, Tool, Workspace};
+use crate::app::tab_order::{Marker, drag_label, drop_slot};
 
 #[derive(Clone)]
 pub(super) struct DragTool {
@@ -10,6 +11,7 @@ pub(super) struct DragTool {
 
 struct Preview {
     drag: DragTool,
+    source: AnyWindowHandle,
     offset: Point<Pixels>,
     _cancel: Subscription,
 }
@@ -21,9 +23,10 @@ impl DragTool {
                 owner: cx.weak_entity(),
                 tool,
             },
-            |drag, offset, _, cx| {
+            |drag, offset, window, cx| {
                 cx.new(|cx| Preview {
                     drag: drag.clone(),
+                    source: window.window_handle(),
                     offset,
                     _cancel: cx.intercept_keystrokes(|event, window, cx| {
                         if event.keystroke.key == "escape" {
@@ -60,21 +63,30 @@ fn target(layout: PanelLayout, area: Bounds<Pixels>, mouse: Point<Pixels>) -> Op
 }
 
 impl Workspace {
-    fn destination_for_tool(
-        &self,
-        tool: Tool,
-        window: &Window,
-    ) -> Option<(PanelLayout, Bounds<Pixels>)> {
+    fn destination_for_tool(&self, tool: Tool, window: &Window) -> Option<(PanelLayout, Marker)> {
         if Pane::narrow(window) {
             return None;
         }
         let area = self.dock.bounds;
-        let ssh = self.tabs[self.active].current().ssh().is_some();
-        let layout = self.tabs[self.active].panels;
-        let dest = target(layout.available(ssh), area, window.mouse_position())?;
-        let next = layout.place(tool, dest);
+        let task = &self.tabs[self.active];
+        let ssh = task.current().ssh().is_some();
+        let layout = task.panels;
+        let visible = layout.available(ssh);
+        let mouse = window.mouse_position();
+        for dock in Dock::ALL {
+            if visible.dock_open(dock)
+                && let Some((slot, marker)) = drop_slot(&self.dock.tabs[dock as usize], mouse)
+            {
+                return Some((layout.insert(tool, dock, slot, ssh)?, marker));
+            }
+        }
+        let dest = target(visible, area, mouse)?;
+        if layout.position(tool) == dest {
+            return None;
+        }
+        let next = layout.insert(tool, dest, visible.tabs(Some(dest)).count(), ssh)?;
         let rect = Plan::new(next.available(ssh), area.size).rect(dest, area)?;
-        Some((next, rect))
+        Some((next, Marker::Merge(rect)))
     }
 
     pub(super) fn drop_tool(
@@ -83,7 +95,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((next, _)) = self.destination_for_tool(drag.tool, window) {
+        if drag.owner == cx.weak_entity()
+            && let Some((next, _)) = self.destination_for_tool(drag.tool, window)
+        {
             self.set_layout(next, window, cx);
         }
     }
@@ -91,39 +105,31 @@ impl Workspace {
 
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let origin = window.mouse_position() - self.offset;
+        let mouse = window.mouse_position();
+        if window.window_handle() != self.source
+            || !Bounds::new(Point::default(), window.viewport_size()).contains(&mouse)
+        {
+            return div();
+        }
+        let origin = mouse - self.offset;
         let tool = self.drag.tool;
         let preview = self
             .drag
             .owner
             .upgrade()
             .and_then(|owner| owner.read(cx).destination_for_tool(tool, window));
-        let theme = cx.theme();
         div()
             .relative()
-            .when_some(preview, |layer, (_, rect)| {
-                layer.child(
-                    div()
-                        .absolute()
-                        .left(rect.left() - origin.x)
-                        .top(rect.top() - origin.y)
-                        .w(rect.size.width)
-                        .h(rect.size.height)
-                        .rounded(theme.radius)
-                        .bg(theme.primary.opacity(0.18))
-                        .border_2()
-                        .border_color(theme.primary),
-                )
+            .when_some(preview, |layer, (_, marker)| {
+                layer.child(marker.view(origin, cx))
             })
             .child(
-                div()
-                    .rounded(theme.radius)
-                    .shadow_md()
-                    .bg(theme.background)
-                    .text_color(theme.foreground)
+                drag_label(origin, mouse, px(104.), window, cx)
+                    .flex()
+                    .gap_1p5()
+                    .items_center()
                     .text_xs()
-                    .px_3()
-                    .py_1p5()
+                    .child(tool.icon().small())
                     .child(tool.title()),
             )
     }

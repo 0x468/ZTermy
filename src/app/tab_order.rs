@@ -4,8 +4,6 @@ use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 
 use super::Workspace;
 
-const PREVIEW_WIDTH: Pixels = px(210.);
-
 #[derive(Clone)]
 pub(super) struct DraggedTab {
     pub id: EntityId,
@@ -19,9 +17,55 @@ pub(super) enum Marker {
     Merge(Bounds<Pixels>),
 }
 
+impl Marker {
+    pub(super) fn view(self, origin: Point<Pixels>, cx: &App) -> Div {
+        let theme = cx.theme();
+        let (rect, fill) = match self {
+            Self::Insert(rect) => (rect, div().rounded_full().bg(theme.drag_border)),
+            Self::Merge(rect) => (
+                rect,
+                div()
+                    .rounded(theme.radius)
+                    .bg(theme.primary.opacity(0.18))
+                    .border_2()
+                    .border_color(theme.primary),
+            ),
+        };
+        fill.absolute()
+            .left(rect.left() - origin.x)
+            .top(rect.top() - origin.y)
+            .w(rect.size.width)
+            .h(rect.size.height)
+    }
+}
+
 pub(super) enum PeerMarker {
     Tabs(WeakEntity<Workspace>),
     Pane(Bounds<Pixels>),
+}
+
+pub(super) fn drag_label(
+    origin: Point<Pixels>,
+    mouse: Point<Pixels>,
+    width: Pixels,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    let bounds = window.viewport_size();
+    div()
+        .relative()
+        .left(mouse.x.min(bounds.width - width) - origin.x)
+        .top((mouse.y + px(12.)).min(bounds.height - px(38.)) - origin.y)
+        .max_w(width)
+        .px_3()
+        .py_1()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.tokens.tab_active)
+        .text_color(theme.tab_foreground)
+        .shadow_md()
 }
 
 pub(super) struct PeerPreview {
@@ -141,51 +185,13 @@ impl Render for Preview {
         } else {
             return div().into_any_element();
         };
-        let offset = mouse - origin;
-        let theme = cx.theme();
         div()
             .relative()
             .when_some(preview, |layer, marker| {
-                let (rect, fill) = match marker {
-                    Marker::Insert(rect) => (rect, div().rounded_full().bg(theme.drag_border)),
-                    Marker::Merge(rect) => (
-                        rect,
-                        div()
-                            .rounded(theme.radius)
-                            .bg(theme.primary.opacity(0.18))
-                            .border_2()
-                            .border_color(theme.primary),
-                    ),
-                };
-                layer.child(
-                    fill.absolute()
-                        .left(rect.left() - origin.x)
-                        .top(rect.top() - origin.y)
-                        .w(rect.size.width)
-                        .h(rect.size.height),
-                )
+                layer.child(marker.view(origin, cx))
             })
             .child(
-                div()
-                    .relative()
-                    .left(
-                        offset
-                            .x
-                            .min(window.viewport_size().width - origin.x - PREVIEW_WIDTH),
-                    )
-                    .top(
-                        (offset.y + px(12.))
-                            .min(window.viewport_size().height - origin.y - px(38.)),
-                    )
-                    .max_w(PREVIEW_WIDTH)
-                    .px_3()
-                    .py_1()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.tokens.tab_active)
-                    .text_color(theme.tab_foreground)
-                    .shadow_md()
+                drag_label(origin, mouse, px(210.), window, cx)
                     .child(div().truncate().child(self.title.clone())),
             )
             .into_any_element()
@@ -193,8 +199,16 @@ impl Render for Preview {
 }
 
 impl Workspace {
+    pub(super) fn wheel_index(current: usize, count: usize, previous: bool) -> Option<usize> {
+        (count > 1).then(|| (current + if previous { count - 1 } else { 1 }) % count)
+    }
+
     // Register before Kit's horizontal scroll mask. Precise swipes still pan the tab strip.
-    pub(super) fn wheel_switch(cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn wheel_switch<T: 'static>(
+        target: impl Fn(&Self, bool) -> Option<T> + 'static,
+        select: impl Fn(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let owner = cx.weak_entity();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -214,10 +228,9 @@ impl Workspace {
                         return;
                     }
                     let _ = owner.update(cx, |this, cx| {
-                        let len = this.tabs.len();
-                        let next = (this.active + if delta.y > 0. { len - 1 } else { 1 }) % len;
-                        if next != this.active {
-                            this.select(next, window, cx);
+                        // Several wheel events can arrive between frames.
+                        if let Some(next) = target(this, delta.y > 0.) {
+                            select(this, next, window, cx);
                             cx.stop_propagation();
                         }
                     });
