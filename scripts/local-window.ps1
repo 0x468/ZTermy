@@ -24,6 +24,39 @@ function Write-IdleSample([string]$Scenario) {
     $metrics | ConvertTo-Json -Compress
 }
 
+function Test-MinimizedOutput {
+    $name = 'Local\ztermy-output-' + [guid]::NewGuid().ToString('N')
+    $gate = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $name)
+    try {
+        # Only the shell resets the event, after writing more than the 16 x 32 KiB receive queue.
+        Send-Line (('$g=[Threading.EventWaitHandle]::OpenExisting(''{0}''); ' -f $name) +
+            '"READY-$PID"; $null=$g.WaitOne(); ' +
+            '1..16384 | ForEach-Object { [Console]::WriteLine("LOG-$_-" + ("01234567"*8)) }; "DONE-$PID"; ' +
+            '$null=$g.Reset(); $g.Dispose()')
+        $shell = (Wait-Text '(?m)^READY-(\d+)\s*$').Groups[1].Value
+        $native = $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
+        $null = Wait-For { $native.Current.WindowVisualState -eq 'Minimized' } 'minimized shell'
+        Write-IdleSample 'minimized'
+        $null = $gate.Set()
+        $null = Wait-For { !$gate.WaitOne(0) } 'PowerShell finishing output while minimized'
+        if ($native.Current.WindowVisualState -ne 'Minimized') { throw 'Restored before output finished' }
+        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal)
+        $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'restored shell'
+        $null = Wait-Text "(?m)^LOG-16384-(?:01234567){8}\s+DONE-$shell\s*$"
+        Write-Output 'PASS PowerShell finished 16,384 lines while minimized and restored the last line'
+    } finally { $gate.Dispose() }
+}
+
+function Wait-PromptRows([int]$Rows, [switch]$Fewer) {
+    $null = Wait-For {
+        $screen = Read-Terminal
+        if ($screen -notmatch '>\s*$') { return }
+        $count = ($screen -split "\n").Length
+        if ($Fewer) { $count -lt $Rows } else { $count -eq $Rows }
+    } "resized terminal with the prompt on the last row (reference $Rows)"
+}
+
 function Assert-OutputHistory([int]$LastLine) {
     $area = $window.FindFirst($tree::Descendants, (Named '终端')).Current.BoundingRectangle
     $x = [int]($area.Left + $area.Width / 2)
@@ -158,12 +191,7 @@ try {
     Switch-Tab 'PowerShell'
     if ($MeasureIdle) {
         Write-IdleSample 'shell'
-        $native = $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
-        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
-        $null = Wait-For { $native.Current.WindowVisualState -eq 'Minimized' } 'minimized shell'
-        Write-IdleSample 'minimized'
-        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal)
-        $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'restored shell'
+        Test-MinimizedOutput
     }
     Send-Line '"ORIGIN-$PID"'
     $origin = (Wait-Text '(?m)^ORIGIN-(\d+)\s*$').Groups[1].Value
@@ -198,11 +226,12 @@ try {
         $null = Wait-Text '(?m)^PAGER-CLOSED\s*$'
         Write-Output 'PASS mouse wheel in local less via PowerShell and ConPTY'
     }
-    Send-Line '''SIZE-{0}x{1} TERM={2}'' -f [Console]::WindowWidth,[Console]::WindowHeight,$env:TERM'
+    # Fill the viewport so its last prompt exposes the row count before typing into a resized PTY.
+    Send-Line '1..[Console]::WindowHeight; ''SIZE-{0}x{1} TERM={2}'' -f [Console]::WindowWidth,[Console]::WindowHeight,$env:TERM'
     $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+) TERM=xterm-256color\s*$'
     $rect = $window.Current.BoundingRectangle
     [TerminalWindowInput]::Resize($handle, [int]($rect.Width - 180), [int]($rect.Height - 110))
-    $null = Wait-For { $window.Current.BoundingRectangle.Width -lt ($rect.Width - 100) } 'resized application window'
+    Wait-PromptRows $initial.Groups[2].Value -Fewer
     Send-Line "'RESIZED-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     $resized = Wait-Text '(?m)^RESIZED-(\d+)x(\d+)\s*$'
     if ((Read-Terminal) -notmatch ('(?m)^' + [regex]::Escape($initial.Value.Trim()) + '\r?$')) {
@@ -212,11 +241,13 @@ try {
         [int]$resized.Groups[2].Value -ge [int]$initial.Groups[2].Value) { throw 'Native PTY dimensions did not follow the window' }
 
     [TerminalWindowInput]::Chord($handle, [int[]](17,187))
+    Wait-PromptRows $resized.Groups[2].Value -Fewer
     Send-Line "'FONT-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     $zoomed = Wait-Text '(?m)^FONT-(\d+)x(\d+)\s*$'
     if ([int]$zoomed.Groups[1].Value -ge [int]$resized.Groups[1].Value -or
         [int]$zoomed.Groups[2].Value -ge [int]$resized.Groups[2].Value) { throw 'Ctrl+= did not enlarge the active ConPTY text grid' }
     [TerminalWindowInput]::Chord($handle, [int[]](17,48))
+    Wait-PromptRows $resized.Groups[2].Value
 
     if ($Measure) { Measure-Window }
     Send-Line '$p = Start-Process (Get-Process -Id $PID).Path -ArgumentList "-NoProfile -NonInteractive -Command Start-Sleep 90" -NoNewWindow -PassThru; "TREE-{0}-{1}" -f $PID,$p.Id'
