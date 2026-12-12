@@ -4,13 +4,14 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         label::Label,
         progress::Progress,
-        tooltip::Tooltip,
     },
+    prelude::FluentBuilder,
     *,
 };
 use tokio::sync::oneshot;
 
 use super::byte_size;
+use crate::app::theme::text_tooltip;
 
 #[derive(Clone, Copy)]
 pub(super) enum Direction {
@@ -43,7 +44,7 @@ impl Transferred {
 }
 
 pub(super) struct ActiveTransfer {
-    title: SharedString,
+    pub title: SharedString,
     pub bytes: Transferred,
     stop: Option<oneshot::Sender<()>>,
 }
@@ -66,19 +67,25 @@ impl ActiveTransfer {
         }
     }
 
-    fn cancel(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, cx: &mut Context<Self>) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
             cx.notify();
         }
     }
-}
 
-impl Render for ActiveTransfer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn view(&self, handle: WeakEntity<Self>, host: Option<&SharedString>, cx: &App) -> Div {
+        let (label, cancel) = match host {
+            Some(host) => {
+                let label = format!("{host} · {}", self.title);
+                let cancel = format!("取消传输 · {label}");
+                (label.into(), SharedString::from(cancel))
+            }
+            None => (self.title.clone(), "取消传输".into()),
+        };
         let mut bar = Progress::new("file-transfer-progress")
             .xsmall()
-            .accessibility_label(self.title.clone());
+            .accessibility_label(label.clone());
         let mut detail = byte_size(self.bytes.copied);
         if let Some(total) = self.bytes.total {
             bar = bar.value((100. * self.bytes.copied as f64 / total as f64) as f32);
@@ -89,14 +96,14 @@ impl Render for ActiveTransfer {
         if self.stop.is_none() {
             detail = format!("正在取消 · {detail}");
         }
-        let title = self.title.clone();
         div()
             .flex()
             .flex_col()
+            .flex_none()
             .gap_1()
             .px_3()
             .py_2()
-            .border_t_1()
+            .when_else(host.is_some(), Styled::border_b_1, Styled::border_t_1)
             .border_color(cx.theme().border)
             .child(
                 div()
@@ -111,27 +118,53 @@ impl Render for ActiveTransfer {
                             .truncate()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(title.clone())
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(title.clone()).build(window, cx)
-                            }),
+                            .child(self.title.clone())
+                            .tooltip(text_tooltip(label)),
                     )
                     .child(
                         Button::new("cancel-transfer")
                             .ghost()
                             .small()
                             .icon(IconName::Close)
-                            .accessibility_label("取消传输")
+                            .accessibility_label(cancel)
                             .tooltip("取消传输")
                             .disabled(self.stop.is_none())
-                            .on_click(cx.listener(Self::cancel)),
+                            .on_click(move |_, _, cx| {
+                                let _ = handle.update(cx, Self::cancel);
+                            }),
                     ),
             )
             .child(bar)
             .child(
-                Label::new(detail)
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
                     .text_xs()
-                    .text_color(cx.theme().muted_foreground),
+                    .text_color(cx.theme().muted_foreground)
+                    .when_some(host, |line, host| {
+                        line.child(
+                            div()
+                                .id("transfer-host")
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .child(host.clone())
+                                .tooltip(text_tooltip(host.clone())),
+                        )
+                    })
+                    .child(
+                        Label::new(detail)
+                            .flex_none()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
             )
+    }
+}
+
+impl Render for ActiveTransfer {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.view(cx.weak_entity(), None, cx)
     }
 }

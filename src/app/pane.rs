@@ -1,6 +1,5 @@
 mod connect;
 mod session;
-pub(super) mod split;
 mod status;
 mod view;
 
@@ -20,7 +19,7 @@ use ztermy::ssh::{Connection, HostQuestion, profiles::Login};
 use session::Content;
 
 use super::{
-    files::{Files, OpenSftp},
+    files::{Files, OpenSftp, TransferCenter},
     form::Form,
     identity,
     landing::LandingSection,
@@ -83,7 +82,8 @@ pub(super) struct Pane {
     pub(super) active: bool,
     runtime: Handle,
     session: Option<Session>,
-    file_split: split::FileSplit,
+    pub(super) files_open: bool,
+    transfers: Entity<TransferCenter>,
     pub form: Form,
     pub(super) saved: Entity<SavedConnections>,
     pub(super) saved_list: SavedList,
@@ -103,6 +103,7 @@ impl Pane {
         purpose: Purpose,
         runtime: Handle,
         saved: Entity<SavedConnections>,
+        transfers: Entity<TransferCenter>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -113,7 +114,8 @@ impl Pane {
             purpose,
             runtime,
             session: None,
-            file_split: split::FileSplit::new(cx),
+            files_open: false,
+            transfers,
             pending: None,
             error: None,
             form,
@@ -251,7 +253,7 @@ impl Pane {
                     files.update(cx, |files, cx| files.resume_workspace(window, cx))
                 }
                 Content::Terminal { terminal, files } => {
-                    if self.file_split.open
+                    if self.files_open
                         && let Some(files) = files
                         && (Self::narrow(window)
                             || (files.read(cx).editing_field()

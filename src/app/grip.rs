@@ -1,0 +1,138 @@
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use gpui_kit::{
+    base::{ResizeHandleState, Transition, transition},
+    component::{
+        ActiveTheme,
+        resizable::{self, ResizeHandle},
+    },
+    prelude::FluentBuilder,
+    *,
+};
+
+use super::Workspace;
+
+const IDLE: Duration = Duration::from_secs(2);
+const DWELL: Duration = Duration::from_millis(300);
+
+#[derive(Default)]
+pub(super) struct Activity {
+    position: Option<Point<Pixels>>,
+    last: Option<Instant>,
+}
+
+impl Activity {
+    pub fn showing(&self) -> bool {
+        self.last.is_some()
+    }
+}
+
+impl Workspace {
+    pub(super) fn pointer_activity(
+        &mut self,
+        event: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let activity = &mut self.dock.activity;
+        if activity.position.replace(event.position) == Some(event.position) {
+            return;
+        }
+        if activity.last.replace(Instant::now()).is_some() {
+            return;
+        }
+        cx.notify();
+        // One timer per burst, independent of pointer frequency and panel count.
+        cx.spawn(async move |owner, cx| {
+            let mut delay = IDLE;
+            loop {
+                cx.background_executor().timer(delay).await;
+                let next = owner.update(cx, |this, cx| {
+                    let state = &mut this.dock.activity;
+                    let remaining = IDLE.saturating_sub(state.last?.elapsed());
+                    if remaining.is_zero() {
+                        state.last = None;
+                        cx.notify();
+                        return None;
+                    }
+                    Some(remaining)
+                });
+                let Ok(Some(next)) = next else { break };
+                delay = next;
+            }
+        })
+        .detach();
+    }
+}
+
+// Retain Kit's hit band, cursors, pointer capture and keyboard semantics.
+// The adjacent panels already paint their own borders.
+pub(super) fn handle<T: 'static, E: Render + 'static>(
+    id: impl Into<ElementId>,
+    axis: Axis,
+    dots: bool,
+) -> ResizeHandle<T, E> {
+    resizable::resize_handle(id, axis).with_appearance(Rc::new(move |handle, window, cx| {
+        let state = handle.state();
+        let motion = cx.theme().motion_tokens();
+        let fade = Transition::new(Duration::from_millis(100)).easing(motion.easing_move.clone());
+        let dot_fade = Transition::new(Duration::from_millis(if dots { 150 } else { 300 }))
+            .easing(motion.easing_move.clone());
+        let policy = match state {
+            ResizeHandleState::Hovered => fade.delay(DWELL),
+            ResizeHandleState::Idle => fade,
+            _ => Transition::new(Duration::ZERO),
+        };
+        let highlight = transition(
+            "grip-highlight",
+            f32::from(state != ResizeHandleState::Idle),
+            policy,
+            window,
+            cx,
+        )
+        .clamp(0., 1.);
+        let hint = transition("grip-hint", f32::from(dots), dot_fade, window, cx).clamp(0., 1.)
+            * (1. - highlight);
+
+        let vertical = axis == Axis::Horizontal;
+        let mut track = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(cx.theme().primary.opacity(highlight))
+            .gap(px(3.))
+            .map(|el| {
+                if vertical {
+                    el.flex_col().h_full().w(px(4.))
+                } else {
+                    el.w_full().h(px(4.))
+                }
+            });
+        if hint > 0. {
+            let color = cx.theme().foreground.opacity(hint * 0.4);
+            track = track
+                .children((0..3).map(|_| div().flex_none().size(px(2.)).rounded_full().bg(color)));
+        }
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .map(|el| {
+                    if vertical {
+                        el.h_full().w(px(1.))
+                    } else {
+                        el.w_full().h(px(1.))
+                    }
+                })
+                .child(track)
+                .into_any_element(),
+        )
+    }))
+}

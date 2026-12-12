@@ -63,7 +63,7 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         if let Some(previous) = self.session.as_ref().and_then(Session::terminal) {
-            self.file_split.open = false;
+            self.files_open = false;
             let font_size = previous.read(cx).font_size;
             terminal.update(cx, |term, _| term.font_size = font_size);
         }
@@ -97,7 +97,7 @@ impl Pane {
             content: Content::Terminal { terminal, files },
             state: SessionState::Opening,
         });
-        if self.file_split.open {
+        if self.files_open {
             self.reveal_files(None, window, cx);
         }
     }
@@ -116,6 +116,7 @@ impl Pane {
                 cx.new(|cx| {
                     let mut files =
                         Files::new(connection.clone(), self.runtime.clone(), window, cx);
+                    files.track_transfers(self.transfers.clone(), login.title().into(), cx);
                     files.standalone(path, window, cx);
                     files
                 })

@@ -1,32 +1,43 @@
+mod arrangement;
+mod drag;
+mod resize;
+#[cfg(test)]
+mod tests;
+mod view;
+
+pub(super) use arrangement::PanelLayout;
+use arrangement::{Dock, Plan, Region, Tool};
+
 use std::{fs, io::ErrorKind, path::Path};
 
-use super::pane::split;
 use gpui_kit::{
     component::{
-        IconName, Sizable, WindowExt,
+        IconName, Selectable, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         menu::{DropdownMenu, PopupMenuItem},
     },
     prelude::FluentBuilder,
     *,
 };
-use serde::{Deserialize, Serialize};
 
 use super::{Pane, SeparatePane, TogglePanels, Workspace, splits::Edge};
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub(super) struct PanelLayout {
-    pub files: bool,
-    pub width: f32,
-    pub status: bool,
+pub(super) struct DockState {
+    pub(super) activity: super::grip::Activity,
+    bounds: Bounds<Pixels>,
+    grips: [FocusHandle; 3],
+    content: [FocusHandle; 3],
+    anchor: Pixels,
 }
 
-impl Default for PanelLayout {
-    fn default() -> Self {
+impl DockState {
+    pub fn new(cx: &App) -> Self {
         Self {
-            files: false,
-            width: split::DEFAULT.into(),
-            status: true,
+            activity: super::grip::Activity::default(),
+            bounds: Bounds::default(),
+            content: Tool::ALL.map(|_| cx.focus_handle()),
+            grips: Dock::ALL.map(|_| cx.focus_handle().tab_stop(true)),
+            anchor: px(0.),
         }
     }
 }
@@ -34,7 +45,7 @@ impl Default for PanelLayout {
 impl PanelLayout {
     pub fn apply(self, pane: &Entity<Pane>, window: &mut Window, cx: &mut App) {
         pane.update(cx, |pane, cx| {
-            pane.apply_layout(self.files, px(self.width), window, cx)
+            pane.apply_layout(self.files_selected(), window, cx)
         });
     }
 
@@ -44,7 +55,7 @@ impl PanelLayout {
             result => result?,
         };
         let mut prefs: Self = serde_json::from_slice(&bytes)?;
-        prefs.width = prefs.width.clamp(split::MIN.into(), split::MAX.into());
+        prefs.validate()?;
         Ok(prefs)
     }
 
@@ -70,8 +81,9 @@ impl Workspace {
             let _ = owner.update_in(cx, |this, window, cx| match result {
                 Ok(prefs) if prefs != this.defaults => {
                     for tab in &mut this.tabs {
-                        if tab.layout(cx) == this.defaults {
-                            tab.apply(prefs, window, cx);
+                        if tab.panels == this.defaults {
+                            tab.panels = prefs;
+                            tab.sync_panel(window, cx);
                         }
                     }
                     this.defaults = prefs;
@@ -85,7 +97,7 @@ impl Workspace {
     }
 
     fn save_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let prefs = self.tabs[self.active].layout(cx);
+        let prefs = self.tabs[self.active].panels;
         let directory = self.saved.read(cx).directory().map(Path::to_owned);
         let worker = cx
             .background_executor()
@@ -105,40 +117,80 @@ impl Workspace {
 
     fn set_layout(&mut self, prefs: PanelLayout, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[self.active];
-        tab.apply(prefs, window, cx);
+        tab.panels = prefs;
+        tab.sync_panel(window, cx);
         tab.current().activate(window, cx);
         cx.notify();
     }
 
     pub(super) fn toggle_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[self.active];
-        if tab.current().ssh().is_none() || !tab.current().ready(cx) {
+        if !tab.current().ready(cx) {
             return;
         }
-        let layout = tab.layout(cx);
-        let next = if layout.files || layout.status {
+        let layout = tab.panels;
+        let next = if !layout.pure(tab.current().ssh().is_some()) {
             tab.restore = Some(layout);
-            PanelLayout {
-                files: false,
-                status: false,
-                ..layout
-            }
+            layout.hide()
         } else {
-            tab.restore.take().unwrap_or(PanelLayout {
-                status: true,
-                ..layout
-            })
+            tab.restore.take().unwrap_or(layout.toggle_status())
         };
         self.set_layout(next, window, cx);
     }
 
-    pub(super) fn layout_button(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn layout_controls(&self, wide: bool, cx: &Context<Self>) -> Div {
+        let task = &self.tabs[self.active];
+        let layout = task.panels;
+        let ssh = task.current().ssh().is_some();
+        let toggle = |dock: Dock, icon, name: &'static str| {
+            let next = layout.toggle_dock(dock, ssh)?;
+            Some(
+                Button::new(("dock-toggle", dock as usize))
+                    .small()
+                    .ghost()
+                    .tab_stop(false)
+                    .icon(icon)
+                    .selected(layout.available(ssh).dock_open(dock))
+                    .tooltip(name)
+                    .accessibility_label(name)
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.set_layout(next, window, cx)),
+                    ),
+            )
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_0p5()
+            .when(wide, |row| {
+                row.children(toggle(
+                    Dock::Left,
+                    gpui_kit::assets::IconName::PanelLeft,
+                    "切换左侧栏",
+                ))
+            })
+            .child(self.layout_button(cx))
+            .when(wide, |row| {
+                row.children(toggle(
+                    Dock::Bottom,
+                    gpui_kit::assets::IconName::PanelBottom,
+                    "切换底部面板",
+                ))
+                .children(toggle(
+                    Dock::Right,
+                    gpui_kit::assets::IconName::PanelRight,
+                    "切换右侧栏",
+                ))
+            })
+    }
+
+    fn layout_button(&self, cx: &Context<Self>) -> impl IntoElement {
         let owner = cx.weak_entity();
         let trigger = self.layout_trigger.clone();
         Button::new("layout")
             .small()
             .ghost()
-            .icon(IconName::PanelBottom)
+            .icon(IconName::LayoutDashboard)
             .tooltip("自定义布局")
             .accessibility_label("自定义布局")
             .track_focus(&self.layout_trigger)
@@ -156,7 +208,7 @@ impl Workspace {
                 let view = owner.upgrade().unwrap();
                 let workspace = view.read(cx);
                 let task = &workspace.tabs[workspace.active];
-                let layout = task.layout(cx);
+                let layout = task.panels;
                 let split = |name: &'static str, edge: Edge| {
                     let owner = owner.clone();
                     PopupMenuItem::new(name).on_click(move |_, window, cx| {
@@ -177,44 +229,38 @@ impl Workspace {
                 .when(task.sessions.len() > 1, |menu| {
                     menu.menu("移至独立标签", Box::new(SeparatePane))
                 })
+                .separator()
+                .item(
+                    item("主机目录", layout.toggle(Tool::Hosts))
+                        .checked(layout.visible(Tool::Hosts)),
+                )
                 .when(task.current().ssh().is_some(), |menu| {
-                    menu.separator()
-                        .item(
-                            item(
-                                "远端文件栏",
-                                PanelLayout {
-                                    files: !layout.files,
-                                    ..layout
-                                },
-                            )
-                            .checked(layout.files),
-                        )
-                        .item(
-                            item(
-                                "状态栏",
-                                PanelLayout {
-                                    status: !layout.status,
-                                    ..layout
-                                },
-                            )
-                            .checked(layout.status),
-                        )
-                        .menu_with_check(
-                            "纯终端",
-                            !layout.files && !layout.status,
-                            Box::new(TogglePanels),
-                        )
-                        .separator()
-                        .item(item("恢复默认布局", workspace.defaults))
-                        .item(
-                            PopupMenuItem::new("设为新标签默认布局")
-                                .disabled(layout == workspace.defaults)
-                                .on_click(move |_, window, cx| {
-                                    let _ =
-                                        save.update(cx, |this, cx| this.save_defaults(window, cx));
-                                }),
-                        )
+                    menu.item(
+                        item("远端文件栏", layout.toggle(Tool::Files))
+                            .checked(layout.visible(Tool::Files)),
+                    )
                 })
+                .item(
+                    item("文件传输", layout.toggle(Tool::Transfers))
+                        .checked(layout.visible(Tool::Transfers)),
+                )
+                .when(task.current().ssh().is_some(), |menu| {
+                    menu.item(item("状态栏", layout.toggle_status()).checked(layout.status))
+                })
+                .menu_with_check(
+                    "纯终端",
+                    layout.pure(task.current().ssh().is_some()),
+                    Box::new(TogglePanels),
+                )
+                .separator()
+                .item(item("恢复默认布局", workspace.defaults))
+                .item(
+                    PopupMenuItem::new("设为新标签默认布局")
+                        .disabled(layout == workspace.defaults)
+                        .on_click(move |_, window, cx| {
+                            let _ = save.update(cx, |this, cx| this.save_defaults(window, cx));
+                        }),
+                )
             })
     }
 }

@@ -71,16 +71,12 @@ impl Workspace {
         } else {
             body = body.child(task.current().view());
         }
+        if task.current().ready(cx) {
+            body = self.docked(body, multiple, window, cx);
+        }
         if let Some(pane) = task.current().ssh() {
             pane.update(cx, |pane, cx| {
-                pane.chrome(
-                    body,
-                    multiple,
-                    task.panels.status,
-                    px(self.defaults.width),
-                    window,
-                    cx,
-                )
+                pane.chrome(body, task.panels.status, window, cx)
             })
         } else {
             body

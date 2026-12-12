@@ -1,4 +1,4 @@
-use gpui_kit::{base::InteractiveElementExt, component::resizable::resize_handle, *};
+use gpui_kit::{base::InteractiveElementExt, *};
 
 use crate::app::{Workspace, splits::Divider};
 
@@ -25,7 +25,7 @@ impl Workspace {
             owner: cx.weak_entity(),
             divider: d,
         };
-        let divider = resize_handle(("split", d.id), d.axis)
+        let divider = crate::app::grip::handle(("split", d.id), d.axis, false)
             .on_double_click(cx.listener(move |this, _, _, cx| {
                 this.tabs[this.active].tree.resize(d.id, 0.5);
                 cx.notify();

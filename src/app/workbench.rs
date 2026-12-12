@@ -17,7 +17,7 @@ pub(super) struct TaskTab {
     pub sessions: Vec<SessionTab>,
     pub focused: usize,
     tree: Splits,
-    panels: PanelLayout,
+    pub(super) panels: PanelLayout,
     pub restore: Option<PanelLayout>,
 }
 
@@ -43,20 +43,9 @@ impl TaskTab {
         self.sessions.iter().position(|s| s.id() == id).unwrap()
     }
 
-    pub fn layout(&self, cx: &App) -> PanelLayout {
-        let mut prefs = self.panels;
+    pub fn sync_panel(&self, window: &mut Window, cx: &mut App) {
         if let Some(pane) = self.current().ssh() {
-            let (files, width) = pane.read(cx).layout();
-            prefs.files = files;
-            prefs.width = width.into();
-        }
-        prefs
-    }
-
-    pub fn apply(&mut self, prefs: PanelLayout, window: &mut Window, cx: &mut App) {
-        self.panels = prefs;
-        if let Some(pane) = self.current().ssh() {
-            prefs.apply(pane, window, cx);
+            self.panels.apply(pane, window, cx);
         }
     }
 
@@ -84,12 +73,11 @@ impl Workspace {
         let index = self.task_index(id).unwrap();
         let task = &mut self.tabs[index];
         if task.current().id() != id {
-            let layout = task.layout(cx);
             if index == self.active {
                 task.current().deactivate(window, cx);
             }
             task.focused = task.position(id);
-            task.apply(layout, window, cx);
+            task.sync_panel(window, cx);
         }
         self.select(index, window, cx);
     }
@@ -109,19 +97,17 @@ impl Workspace {
             ..
         } = destination;
         self.commit_tab_name(window, cx);
-        let layout = self.tabs[dest].layout(cx);
         self.tabs[self.active].current().deactivate(window, cx);
         let moved = if drag.single {
             let src = &mut self.tabs[source];
-            let prefs = src.layout(cx);
             let leaf = src.take(drag.id);
-            src.apply(prefs, window, cx);
-            TaskTab::new(leaf, prefs)
+            src.sync_panel(window, cx);
+            TaskTab::new(leaf, src.panels)
         } else {
             self.tabs.remove(source)
         };
         self.active = dest - usize::from(!drag.single && source < dest);
-        self.attach(moved, target, edge, layout, window, cx);
+        self.attach(moved, target, edge, window, cx);
     }
 
     pub(super) fn split_current(
@@ -136,17 +122,10 @@ impl Workspace {
         self.commit_tab_name(window, cx);
         let task = &self.tabs[self.active];
         let target = task.current().id();
-        let layout = task.layout(cx);
+        let layout = task.panels;
         task.current().deactivate(window, cx);
         let session = self.session(content, Some(target), window, cx);
-        self.attach(
-            TaskTab::new(session, layout),
-            target,
-            edge,
-            layout,
-            window,
-            cx,
-        );
+        self.attach(TaskTab::new(session, layout), target, edge, window, cx);
     }
 
     fn attach(
@@ -154,7 +133,6 @@ impl Workspace {
         moved: TaskTab,
         target: EntityId,
         edge: Edge,
-        layout: PanelLayout,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -162,7 +140,7 @@ impl Workspace {
         task.tree.insert(target, moved.tree, edge);
         task.focused = task.sessions.len() + moved.focused;
         task.sessions.extend(moved.sessions);
-        task.apply(layout, window, cx);
+        task.sync_panel(window, cx);
         self.finish_move(window, cx);
     }
 
@@ -194,11 +172,10 @@ impl Workspace {
         self.tabs[self.active].current().deactivate(window, cx);
         let index = self.task_index(id).unwrap();
         let src = &mut self.tabs[index];
-        let layout = src.layout(cx);
         let leaf = src.take(id);
-        src.apply(layout, window, cx);
-        let mut new = TaskTab::new(leaf, self.defaults);
-        new.apply(self.defaults, window, cx);
+        src.sync_panel(window, cx);
+        let new = TaskTab::new(leaf, self.defaults);
+        new.sync_panel(window, cx);
         self.tabs.insert(slot, new);
         self.active = slot;
         self.finish_move(window, cx);

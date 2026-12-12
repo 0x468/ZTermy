@@ -1,5 +1,6 @@
 mod files;
 mod form;
+mod grip;
 mod identity;
 mod landing;
 mod pane;
@@ -60,6 +61,9 @@ struct Workspace {
     saved: Entity<SavedConnections>,
     focus: FocusHandle,
     profile_menu: ProfileMenu,
+    hosts: Entity<saved::Hosts>,
+    transfers: Entity<files::TransferCenter>,
+    dock: workspace_layout::DockState,
     layout_trigger: FocusHandle,
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
@@ -79,11 +83,23 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let saved = cx.new(|_| SavedConnections::new(directory));
+        let hosts = cx.new(|cx| saved::Hosts::new(saved.clone(), window, cx));
+        cx.subscribe_in(
+            &hosts,
+            window,
+            |this, _, open: &saved::OpenHost, window, cx| {
+                this.open_host(open, window, cx);
+            },
+        )
+        .detach();
         let mut workspace = Self {
             tabs: vec![],
             active: 0,
             runtime,
             saved,
+            hosts,
+            transfers: cx.new(|_| files::TransferCenter::new()),
+            dock: workspace_layout::DockState::new(cx),
             focus: cx.focus_handle(),
             profile_menu: ProfileMenu::new(cx),
             layout_trigger: cx.focus_handle(),
@@ -113,6 +129,7 @@ impl Workspace {
                 purpose,
                 self.runtime.clone(),
                 self.saved.clone(),
+                self.transfers.clone(),
                 window,
                 cx,
             )
@@ -124,7 +141,7 @@ impl Workspace {
         })
         .detach();
         cx.subscribe_in(&pane, window, |this, pane, _: &TabChanged, window, cx| {
-            this.update_source(pane, cx);
+            this.pane_changed(pane, cx);
             if pane.read(cx).active {
                 this.set_session_title(window);
             }
@@ -261,7 +278,9 @@ gpui_kit::assets::icon_assets!(
         Terminal,
         Server,
         ServerPlus,
-        FolderPlus
+        FolderPlus,
+        ArrowUpDown,
+        PanelLeft
     ]
 );
 

@@ -26,11 +26,13 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
             catalog.entries = [first.clone(), second.clone()].into();
             catalog
         });
+        let transfers = cx.new(|_| crate::app::files::TransferCenter::new());
         let pane = cx.new(|cx| {
             Pane::new(
                 crate::app::pane::Purpose::Terminal,
                 runtime.handle().clone(),
                 saved,
+                transfers,
                 window,
                 cx,
             )

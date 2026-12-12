@@ -13,8 +13,10 @@ trap {
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
+. (Join-Path $PSScriptRoot 'dock-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-navigation.ps1')
+. (Join-Path $PSScriptRoot 'sftp-window.ps1')
 
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $fingerprints = @(Get-LabFingerprints $fixture (Join-Path $Lab 'known_hosts'))
@@ -45,8 +47,7 @@ function Open-KeyAccount {
 }
 
 function Get-FileWidthControl {
-    $grip = Find-Control '远端文件面板宽度' ([System.Windows.Automation.ControlType]::Slider)
-    if ($grip) { $grip.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern) }
+    Get-DockRange '远端文件面板宽度'
 }
 
 function Confirm-SplitPane([int]$Index, [string]$Title, [string]$Directory) {
@@ -78,6 +79,7 @@ try {
     }
     Invoke-Button '信任并连接'
     Wait-SessionStatus $keyTitle
+    Test-SshDocks $keyTitle
     Invoke-Button '远端文件'
     $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'initial SFTP directory'
     Edit-RemoteAddress

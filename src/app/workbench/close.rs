@@ -112,10 +112,9 @@ impl Workspace {
         self.commit_tab_name(window, cx);
         let task = &mut self.tabs[self.active];
         let was_active = task.current().id() == id;
-        let layout = task.layout(cx);
         task.take(id);
         if was_active {
-            task.apply(layout, window, cx);
+            task.sync_panel(window, cx);
             self.select(self.active, window, cx);
         }
         cx.notify();

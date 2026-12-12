@@ -7,6 +7,7 @@ use ztermy::ssh::transfer;
 
 use super::{
     Files, TransferNotice, byte_size,
+    center::TransferEvent,
     directory::{Target, split_parent},
     progress::{ActiveTransfer, Direction, Transferred},
 };
@@ -128,6 +129,7 @@ impl Files {
         let active = cx.new(|_| ActiveTransfer::new(&name, direction, initial, stop));
         let active_view = active.downgrade();
         self.transfer_message = None;
+        cx.emit(TransferEvent::Started(active.clone()));
         self.transfer = Some(active);
         let upload_directory =
             matches!(direction, Direction::Upload).then(|| split_parent(&remote).0);
@@ -191,13 +193,15 @@ impl Files {
                         .local
                         .update(cx, |local, cx| local.refresh(window, cx));
                 }
-                files.transfer_message = Some(match result {
+                let notice = match result {
                     Ok(n) => TransferNotice::Completed(format!("{name} · {} 已完成", byte_size(n))),
                     Err(error) => match error.downcast_ref::<transfer::UnconfirmedUpload>() {
                         Some(staging) => TransferNotice::CheckStaging(staging.clone()),
                         None => TransferNotice::Error(format!("{error:#}")),
                     },
-                });
+                };
+                cx.emit(TransferEvent::Finished(notice.clone()));
+                files.transfer_message = Some(notice);
                 cx.notify();
             });
         })

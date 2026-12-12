@@ -1,3 +1,4 @@
+mod hosts;
 mod list;
 mod open;
 mod rows;
@@ -13,6 +14,7 @@ use gpui_kit::*;
 use ztermy::ssh::profiles::{self, Change, Login};
 
 use crate::app::form::Form;
+pub(super) use hosts::{Hosts, OpenHost};
 pub(super) use list::SavedList;
 
 pub(super) fn data_directory() -> Result<PathBuf> {

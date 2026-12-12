@@ -206,7 +206,7 @@ impl Pane {
             actions = actions
                 .child(self.bookmark_button(&session.login, cx))
                 .when(session.terminal().is_some(), |actions| {
-                    actions.child(Self::file_toggle(self.file_split.open, cx))
+                    actions.child(Self::file_toggle(self.files_open, cx))
                 });
         }
         let stack = ended && !pending && Self::narrow(window);
@@ -224,23 +224,29 @@ impl Pane {
             })
             .child(status.when(!stack, |left| left.flex_1()))
             .child(actions.when(stack, |buttons| buttons.justify_end()));
-        StatusBar::new().min_h(px(41.)).px_3().child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .child(row)
-                .when_some(self.error.clone(), |body, error| {
-                    body.child(
-                        LiveRegion::new("ssh-session-error", error)
-                            .text_sm()
-                            .text_color(cx.theme().danger),
-                    )
-                })
-                .when_some(self.saved_error(cx), |body, error| {
-                    body.child(self.catalog_error(error, cx))
-                }),
-        )
+        StatusBar::new()
+            .bg(cx.theme().tokens.tab_bar)
+            .border_t_0()
+            .min_h(px(36.))
+            .py_0p5()
+            .px_3()
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(row)
+                    .when_some(self.error.clone(), |body, error| {
+                        body.child(
+                            LiveRegion::new("ssh-session-error", error)
+                                .text_sm()
+                                .text_color(cx.theme().danger),
+                        )
+                    })
+                    .when_some(self.saved_error(cx), |body, error| {
+                        body.child(self.catalog_error(error, cx))
+                    }),
+            )
     }
 }

@@ -15,6 +15,8 @@ trap {
 }
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'split-input.ps1')
+. (Join-Path $PSScriptRoot 'dock-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-test-link.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-navigation.ps1')

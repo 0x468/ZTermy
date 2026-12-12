@@ -1,4 +1,5 @@
 mod breadcrumbs;
+mod center;
 mod create;
 mod directory;
 mod filter;
@@ -19,6 +20,7 @@ use russh_sftp::{client::SftpSession, protocol::SftpString};
 use tokio::runtime::Handle;
 use ztermy::ssh::{Connection, transfer};
 
+pub(super) use center::TransferCenter;
 use create::NewFolder;
 use directory::{Entry, Resolved, Target, split_parent};
 use navigation::Navigation;
@@ -41,6 +43,7 @@ impl Drop for Listing {
     }
 }
 
+#[derive(Clone)]
 enum TransferNotice {
     Completed(String),
     Error(String),

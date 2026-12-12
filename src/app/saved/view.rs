@@ -71,7 +71,7 @@ impl Pane {
             }))
     }
 
-    pub(super) fn choose_saved(
+    pub(in crate::app) fn choose_saved(
         &mut self,
         login: &Login,
         edit: bool,

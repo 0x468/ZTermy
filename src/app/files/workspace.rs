@@ -1,7 +1,7 @@
 use crate::app::{splits::GAP, theme::panel};
 use gpui_kit::{
     base::InteractiveElementExt,
-    component::{ActiveTheme, ElementExt, resizable::resize_handle},
+    component::{ActiveTheme, ElementExt},
     prelude::FluentBuilder,
     *,
 };
@@ -159,9 +159,9 @@ impl FileWorkspace {
         let owner = cx.weak_entity();
         let slider = owner.clone();
         let ring = cx.theme().ring;
-        let divider = resize_handle("sftp-divider", split.axis)
+        let divider = crate::app::grip::handle("sftp-divider", split.axis, false)
             .track_focus(&self.divider)
-            .focus(move |style| style.bg(ring.opacity(0.35)))
+            .focus_visible(move |style| style.bg(ring.opacity(0.35)))
             .role(Role::Slider)
             .aria_label("本机文件区比例")
             .aria_orientation(if stacked {

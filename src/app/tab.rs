@@ -35,6 +35,17 @@ impl Workspace {
         self.insert_tab(TabContent::Ssh(pane), None, window, cx);
     }
 
+    pub(super) fn open_host(
+        &mut self,
+        open: &super::saved::OpenHost,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pane = self.new_pane(open.1, window, cx);
+        self.insert_tab(TabContent::Ssh(pane.clone()), Some(self.active), window, cx);
+        pane.update(cx, |pane, cx| pane.choose_saved(&open.0, false, window, cx));
+    }
+
     pub(super) fn add_sftp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.new_pane(Purpose::Sftp, window, cx);
         self.insert_tab(TabContent::Ssh(pane), None, window, cx);
@@ -78,13 +89,16 @@ impl Workspace {
         TabIdentity { source, number }
     }
 
-    pub(super) fn update_source(&mut self, pane: &Entity<Pane>, cx: &App) {
+    pub(super) fn pane_changed(&mut self, pane: &Entity<Pane>, cx: &App) {
         let source = pane.read(cx).title();
         let Some(index) = self.task_index(pane.entity_id()) else {
             return;
         };
         let group = &mut self.tabs[index];
         let pos = group.position(pane.entity_id());
+        if pos == group.focused && pane.read(cx).has_terminal() {
+            group.panels.sync_files(pane.read(cx).files_open);
+        }
         let session = &mut group.sessions[pos];
         if session.identity.source == source {
             session.connecting = None;
@@ -311,10 +325,10 @@ impl SessionTab {
         }
     }
 
-    pub fn visible_terminal(&self, window: &Window, cx: &App) -> Option<Entity<Terminal>> {
+    pub fn terminal_view(&self, cx: &App) -> Option<Entity<Terminal>> {
         match &self.content {
             TabContent::Local(tab) => Some(tab.read(cx).terminal.clone()),
-            TabContent::Ssh(pane) => pane.read(cx).visible_terminal(window),
+            TabContent::Ssh(pane) => pane.read(cx).terminal_view(),
         }
     }
 }

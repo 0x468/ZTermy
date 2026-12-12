@@ -180,7 +180,9 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         let nav = &mut self.navigation;
-        let restore_focus = nav.panel.contains_focused(window, cx);
+        // A path opened from the terminal can resolve before the panel's first paint.
+        let restore_focus = nav.panel.contains_focused(window, cx)
+            || (nav.editing && nav.field.focus_handle(cx).is_focused(window));
         let wanted = if let Some(previous) = &selection {
             Some(previous.name.as_bytes())
         } else if self.path == dir.path {

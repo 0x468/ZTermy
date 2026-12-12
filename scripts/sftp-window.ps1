@@ -69,7 +69,7 @@ function Wait-SftpConflict([string]$Side) {
     } "no overwrite on $Side"
 }
 
-function Test-SftpRoundTrip([SshTestLink]$TransferLink) {
+function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
     $name = '构建 产物.bin'
     $send = [IO.Directory]::CreateDirectory((Join-Path $stage 'send')).FullName
     $receive = [IO.Directory]::CreateDirectory((Join-Path $stage 'receive')).FullName
@@ -94,7 +94,9 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink) {
             Invoke-Button '关闭标签页'
             Invoke-Button '取消'
             $null = Wait-For { !(Find-Button '中断并关闭') -and (Find-Button '取消传输') } 'transfer survived cancelling close'
+            Stop-DockedUpload $Title $name
         } finally { $TransferLink.ResumeReplies() }
+        Restart-DockedUpload $Title $name
 
         $null = Wait-For {
             $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2 -and (Find-Button '上传').Current.IsEnabled
@@ -179,7 +181,7 @@ function Test-SftpWorkspace {
         Invoke-Button '关闭标签页'
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"
-        Test-SftpRoundTrip $origin
+        Test-SftpRoundTrip $origin $keyTitle
 
         $origin.Dispose()
         Invoke-Button '重新连接'
@@ -189,7 +191,7 @@ function Test-SftpWorkspace {
         Invoke-Button '关闭标签页'
         Wait-Tab $keyTitle
         Focus-Terminal
-        Write-Output 'PASS standalone password SFTP, private-key sidebar isolation, transfers after closing SSH, no overwrite, byte equality and reconnect'
+        Write-Output 'PASS standalone password SFTP, private-key sidebar isolation, cross-tab cancellation and retry, no overwrite, byte equality and reconnect'
     } finally {
         $origin.Dispose()
         Invoke-FixtureCommand "find '$remote' -depth -delete"

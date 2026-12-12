@@ -19,45 +19,31 @@ use crate::app::{landing::LandingSection, pane::Pane, row_list::RowList};
 
 pub(in crate::app) struct SavedList {
     pub(super) rows: RowList,
-    field: Entity<InputState>,
+    pub(super) field: Entity<InputState>,
     entries: Rc<[Login]>,
     matches: Option<Vec<usize>>,
 }
 
 impl SavedList {
-    pub(in crate::app) fn new(
+    pub(super) fn bind<V: 'static>(
         saved: &Entity<SavedConnections>,
         window: &mut Window,
-        cx: &mut Context<Pane>,
+        cx: &mut Context<V>,
+        list: fn(&mut V) -> &mut Self,
     ) -> Self {
         let field = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("账号、主机或端口")
                 .clean_on_escape()
         });
-        cx.observe(saved, |pane, saved, cx| {
+        cx.observe(saved, move |owner, saved, cx| {
+            let list = list(owner);
             let entries = &saved.read(cx).entries;
-            if !Rc::ptr_eq(entries, &pane.saved_list.entries) {
-                pane.saved_list.entries = entries.clone();
-                pane.saved_list.filter(cx);
+            if !Rc::ptr_eq(entries, &list.entries) {
+                list.entries = entries.clone();
+                list.filter(cx);
             }
             cx.notify();
-        })
-        .detach();
-        cx.subscribe_in(&field, window, |pane, _, event, window, cx| match event {
-            InputEvent::Focus => pane.landing_section = LandingSection::Saved,
-            InputEvent::Change => {
-                pane.dismiss_saved_prompt(window, cx);
-                pane.saved_list.filter(cx);
-                pane.saved_list.rows.reset();
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } if pane.pending.is_none() && !pane.saved_busy(cx) => {
-                if let Some(login) = pane.saved_list.first().cloned() {
-                    pane.choose_saved(&login, false, window, cx);
-                }
-            }
-            _ => {}
         })
         .detach();
         Self {
@@ -66,6 +52,39 @@ impl SavedList {
             entries: saved.read(cx).entries.clone(),
             matches: None,
         }
+    }
+
+    pub(in crate::app) fn new(
+        saved: &Entity<SavedConnections>,
+        window: &mut Window,
+        cx: &mut Context<Pane>,
+    ) -> Self {
+        let list = Self::bind(saved, window, cx, |pane| &mut pane.saved_list);
+        cx.subscribe_in(
+            &list.field,
+            window,
+            |pane, _, event, window, cx| match event {
+                InputEvent::Focus => pane.landing_section = LandingSection::Saved,
+                InputEvent::Change => {
+                    pane.dismiss_saved_prompt(window, cx);
+                    pane.saved_list.search(cx);
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } if pane.pending.is_none() && !pane.saved_busy(cx) => {
+                    if let Some(login) = pane.saved_list.first().cloned() {
+                        pane.choose_saved(&login, false, window, cx);
+                    }
+                }
+                _ => {}
+            },
+        )
+        .detach();
+        list
+    }
+
+    pub(super) fn search(&mut self, cx: &App) {
+        self.filter(cx);
+        self.rows.reset();
     }
 
     fn filter(&mut self, cx: &App) {
