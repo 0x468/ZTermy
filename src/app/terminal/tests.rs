@@ -9,6 +9,18 @@ use tokio::sync::mpsc;
 use ztermy::terminal::GridSize;
 
 use super::{Command, Output, Terminal};
+use crate::app::theme;
+
+fn terminal_window(
+    cx: &mut TestAppContext,
+    input: mpsc::UnboundedSender<Command>,
+    packets: mpsc::Receiver<Output>,
+) -> (gpui_kit::Entity<Terminal>, &mut gpui_kit::VisualTestContext) {
+    cx.update(theme::init);
+    cx.add_window_view(|window, cx| {
+        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
+    })
+}
 
 #[gpui_kit::test]
 fn incomplete_synchronized_frame_is_presented_and_replies_even_when_the_pty_goes_quiet(
@@ -64,7 +76,7 @@ fn find_copies_the_current_match_without_leaving_the_query(cx: &mut TestAppConte
 
     let (input, mut commands) = mpsc::unbounded_channel();
     let (_output, packets) = mpsc::channel(1);
-    cx.update(gpui_kit::init);
+    cx.update(theme::init);
     let (_, ui) = cx.add_window_view(|window, cx| {
         let terminal = cx.new(|cx| {
             let mut view = Terminal::new(input, packets, GridSize::new(80, 24), window, cx);
@@ -95,9 +107,7 @@ fn find_copies_the_current_match_without_leaving_the_query(cx: &mut TestAppConte
 fn osc52_writes_only_from_the_focused_terminal_and_never_answers_reads(cx: &mut TestAppContext) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let (view, ui) = cx.add_window_view(|window, cx| {
-        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
-    });
+    let (view, ui) = terminal_window(cx, input, packets);
     ui.update(|window, cx| {
         window.activate_window();
         window.focus(&view.read(cx).focus.clone(), cx);
@@ -131,9 +141,7 @@ fn focus_reports_follow_the_programs_mode_and_keep_the_scrollback_position(
 
     let (input, mut commands) = mpsc::unbounded_channel();
     let (_output, packets) = mpsc::channel(1);
-    let (view, ui) = cx.add_window_view(|window, cx| {
-        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
-    });
+    let (view, ui) = terminal_window(cx, input, packets);
     let focus = ui.update(|window, cx| {
         window.activate_window();
         let focus = view.read(cx).focus.clone();
@@ -167,9 +175,7 @@ fn focus_reports_follow_the_programs_mode_and_keep_the_scrollback_position(
 fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestAppContext) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let (view, ui) = cx.add_window_view(|window, cx| {
-        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
-    });
+    let (view, ui) = terminal_window(cx, input, packets);
     output
         .try_send(Output::Data(Bytes::from_static(
             b"abcdef\x1b[?1003h\x1b[?1006h",
@@ -223,9 +229,7 @@ fn a_column_selection_keeps_its_anchor_when_extended_and_pastes_only_the_paths(
 ) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let (view, ui) = cx.add_window_view(|window, cx| {
-        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
-    });
+    let (view, ui) = terminal_window(cx, input, packets);
     output
         .try_send(Output::Data(Bytes::from_static(
             "ok  /甲.log  12\r\nok  /乙.log  20\r\nok  /丙.log  99\x1b[?2004h".as_bytes(),
@@ -255,9 +259,7 @@ fn partial_wheel_movement_does_not_leak_across_history_pagers_and_mouse_tracking
 ) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
-    let (view, ui) = cx.add_window_view(|window, cx| {
-        Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
-    });
+    let (view, ui) = terminal_window(cx, input, packets);
     let geometry = ui.update(|window, cx| {
         window.render_frame(cx);
         view.read(cx).geometry

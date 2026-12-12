@@ -34,7 +34,10 @@ pub(super) fn confirm(question: HostQuestion, window: &mut Window, cx: &mut App)
                         Label::new(question.algorithm.clone())
                             .text_color(cx.theme().muted_foreground),
                     )
-                    .child(Label::new(question.fingerprint.clone()).font_family("Consolas")),
+                    .child(
+                        Label::new(question.fingerprint.clone())
+                            .font_family(cx.theme().mono_font_family.clone()),
+                    ),
             )
             .on_close(move |_, _, _| {
                 if let Some(answer) = reject.borrow_mut().take() {

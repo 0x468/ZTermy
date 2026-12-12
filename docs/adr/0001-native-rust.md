@@ -13,6 +13,12 @@
 | Features | 关闭默认开关，显式启用 `gpui-pre`、`component`、`assets`。这里的 `gpui-pre` 是 Kit 保留的 Cargo feature 名。开发测试额外开启 `test-support`。[Kit 清单](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/kit/Cargo.toml) |
 | 授权 | GPUI 与 Kit 代码采用 Apache-2.0，Kit 的 Lucide 图标有独立授权。M3 随分发物整理实际包含的依赖和资源告知。[Kit 代码许可](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/LICENSE-APACHE) · [图标许可](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/assets/LICENSE-LUCIDE) |
 
+## Windows 字体与主题
+
+2026-12-12，Kit 初始化时先指定系统 UI 字体，随后从 GPUI 的系统字体集合中一次选定等宽字体。按 Consolas、Cascadia Mono、Courier New 的顺序选取，均缺失时使用系统 UI 字体。终端网格、中文预编辑和 SSH 指纹共用该选择。Windows 切换外观时应用 Kit 内置配置并同步 Base 控件。
+
+固定版本的 [Kit 字体检查](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/component/src/theme/mono_font.rs#L89-L96) 会解析一个不存在的字体作对照。GPUI 0.3.0 的 Windows 后端遇到缺失字体会要求 [DirectWrite 检查字体集合更新](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwritefactory3-getsystemfontcollection)。升级 Kit 或 GPUI 时复测首窗与明暗切换，负探测开销消失后恢复 Kit 默认初始化和外观同步。
+
 ## 复核与退出条件
 
 1. 查 crates.io、上游发布记录、变更和维护公告。用 `cargo update --dry-run --verbose` 预览兼容更新，用 `cargo tree --locked --target x86_64-pc-windows-msvc` 复核目标依赖。

@@ -10,6 +10,7 @@ mod tab;
 mod tab_names;
 mod tab_switcher;
 mod terminal;
+mod theme;
 
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
@@ -17,7 +18,7 @@ use crate::NAME;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
-        ActiveTheme, ElementExt, IconName, Sizable, Theme,
+        ActiveTheme, ElementExt, IconName, Sizable,
         button::{Button, ButtonVariants},
     },
     *,
@@ -263,10 +264,6 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
-fn sync_appearance(window: &mut Window, cx: &mut App) {
-    Theme::sync_system_appearance(Some(window), cx);
-}
-
 gpui_kit::assets::icon_assets!(ConnectionIcons, [LockKeyhole, KeyRound, Pencil]);
 
 struct AppAssets;
@@ -305,7 +302,7 @@ pub fn run() -> ExitCode {
     gpui_kit::application()
         .with_assets(AppAssets)
         .run(move |cx| {
-            gpui_kit::init(cx);
+            theme::init(cx);
             bind_keys(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
@@ -320,8 +317,10 @@ pub fn run() -> ExitCode {
                 ..Default::default()
             };
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-                sync_appearance(window, cx);
-                window.observe_window_appearance(sync_appearance).detach();
+                theme::sync_appearance(window, cx);
+                window
+                    .observe_window_appearance(theme::sync_appearance)
+                    .detach();
                 window.activate_window();
                 cx.new(|cx| Workspace::new(handle, saved::data_directory(), window, cx))
             });

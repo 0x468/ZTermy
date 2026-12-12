@@ -8,11 +8,12 @@ use super::{Workspace, bind_keys, identity};
 
 fn workspace<'a>(cx: &'a mut TestAppContext, runtime: &Runtime) -> &'a mut VisualTestContext {
     cx.update(|cx| {
-        gpui_kit::init(cx);
+        super::theme::init(cx);
         bind_keys(cx);
         cx.set_reduce_motion(true);
     });
     let (_, ui) = cx.add_window_view(|window, cx| {
+        super::theme::sync_appearance(window, cx);
         let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let workspace =
             cx.new(|cx| Workspace::new(runtime.handle().clone(), Ok(directory), window, cx));

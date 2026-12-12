@@ -4,7 +4,7 @@ use alacritty_terminal::{
     term::cell::Flags,
     vte::ansi::{Color, NamedColor},
 };
-use gpui_kit::*;
+use gpui_kit::{component::ActiveTheme, *};
 use ztermy::terminal::palette;
 
 use super::{Terminal, paint};
@@ -58,7 +58,7 @@ impl Preview {
 }
 
 impl Terminal {
-    fn preview(&self, window: &mut Window) -> Option<Preview> {
+    fn preview(&self, window: &mut Window, cx: &App) -> Option<Preview> {
         if !self.ime.active() {
             return None;
         }
@@ -70,7 +70,12 @@ impl Terminal {
         let line = window.text_system().shape_line(
             text.clone(),
             self.geometry.font_size,
-            &[paint::text_run(text.len(), foreground, Flags::UNDERLINE)],
+            &[paint::text_run(
+                &cx.theme().mono_font_family,
+                text.len(),
+                foreground,
+                Flags::UNDERLINE,
+            )],
             None,
         );
         let area = self.geometry.area;
@@ -94,7 +99,7 @@ impl Terminal {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let Some(preview) = self.preview(window) else {
+        let Some(preview) = self.preview(window, cx) else {
             return;
         };
         let selection = preview.range_bounds(self.ime.selection.clone());
@@ -208,9 +213,9 @@ impl EntityInputHandler for Terminal {
         range: Range<usize>,
         _: Bounds<Pixels>,
         window: &mut Window,
-        _: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        Some(match self.preview(window) {
+        Some(match self.preview(window, cx) {
             Some(preview) => preview.range_bounds(range),
             None => self.input_cell_bounds(),
         })
@@ -240,6 +245,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn first_candidate_uses_the_live_row_before_the_ime_sends_text(cx: &mut TestAppContext) {
+        cx.update(crate::app::theme::init);
         let (input, _commands) = mpsc::unbounded_channel();
         let (_output, packets) = mpsc::channel(1);
         let (terminal, ui) = cx.add_window_view(|window, cx| {
@@ -264,6 +270,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn composition_at_the_margin_keeps_its_text_and_active_caret_in_view(cx: &mut TestAppContext) {
+        cx.update(crate::app::theme::init);
         let (input, _commands) = mpsc::unbounded_channel();
         let (_output, packets) = mpsc::channel(1);
         let (terminal, ui) = cx.add_window_view(|window, cx| {

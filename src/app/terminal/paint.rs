@@ -58,8 +58,8 @@ fn match_ink(background: Hsla) -> Hsla {
     }
 }
 
-pub(super) fn text_run(len: usize, color: Hsla, flags: Flags) -> TextRun {
-    let mut face = font("Consolas");
+pub(super) fn text_run(family: &SharedString, len: usize, color: Hsla, flags: Flags) -> TextRun {
+    let mut face = font(family.clone());
     if flags.contains(Flags::BOLD) {
         face.weight = FontWeight::BOLD;
     }
@@ -104,7 +104,14 @@ struct Span {
 }
 
 impl Span {
-    fn paint(self, geometry: Geometry, background: Hsla, window: &mut Window, cx: &mut App) {
+    fn paint(
+        self,
+        geometry: Geometry,
+        family: &SharedString,
+        background: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let origin = geometry.position(self.column, self.row);
         let width = geometry.width * self.cells as f32;
         if self.style.bg != background {
@@ -125,7 +132,7 @@ impl Span {
         if text.is_empty() {
             return;
         }
-        let run = text_run(text.len(), self.style.fg, self.style.flags);
+        let run = text_run(family, text.len(), self.style.fg, self.style.flags);
         let line = window.text_system().shape_line(
             text.to_owned().into(),
             geometry.font_size,
@@ -150,7 +157,7 @@ impl Terminal {
             window.rem_size() * (self.font_size as f32 / 16.)
         };
         let cell_height = (font_size * 1.45).round();
-        let sample = text_run(1, white(), Flags::empty());
+        let sample = text_run(&cx.theme().mono_font_family, 1, white(), Flags::empty());
         let cell_width = window
             .text_system()
             .shape_line("M".into(), font_size, &[sample], None)
@@ -195,6 +202,7 @@ impl Terminal {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let family = cx.theme().mono_font_family.clone();
         let background = ink(palette::background(self.screen.term.colors()));
         let focused = self.has_input_focus(window);
         let find_colors = self.find.as_ref().map(|_| {
@@ -301,7 +309,7 @@ impl Terminal {
                 continue;
             }
             if let Some(last) = span.take() {
-                last.paint(self.geometry, background, window, cx);
+                last.paint(self.geometry, &family, background, window, cx);
             }
             let mut text = String::from(ch);
             if let Some(marks) = combining {
@@ -317,7 +325,7 @@ impl Terminal {
             });
         }
         if let Some(last) = span {
-            last.paint(self.geometry, background, window, cx);
+            last.paint(self.geometry, &family, background, window, cx);
         }
         self.graphics.paint(&self.screen, self.geometry, window);
         if let Some(mut rect) = caret {
