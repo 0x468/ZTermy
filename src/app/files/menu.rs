@@ -2,7 +2,7 @@ use gpui_kit::{
     component::{
         WindowExt,
         live_region::LiveRegion,
-        menu::ContextMenuExt,
+        menu::{ContextMenuExt, PopupMenu},
         notification::{Notification, NotificationType},
     },
     *,
@@ -12,6 +12,21 @@ use russh_sftp::protocol::SftpString;
 use super::Files;
 
 const ROW: &str = "RemoteFileRow";
+
+// Resizing can unmount a row or a collapsed path before Kit can restore focus.
+pub(super) fn dismiss_on_resize(
+    focus: FocusHandle,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) {
+    let resize = cx.observe_window_bounds(window, move |menu, window, cx| {
+        if menu.focus_handle(cx).is_focused(window) {
+            cx.emit(DismissEvent);
+            window.focus(&focus, cx);
+        }
+    });
+    cx.on_release(move |_, _| drop(resize)).detach();
+}
 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = ztermy, no_json)]
@@ -83,15 +98,7 @@ impl Files {
                 }),
             )
             .context_menu(move |menu, window, cx| {
-                // A resize can unmount the row holding the menu before Kit restores focus.
-                let row = focus.clone();
-                let resize = cx.observe_window_bounds(window, move |menu, window, cx| {
-                    if menu.focus_handle(cx).is_focused(window) {
-                        cx.emit(DismissEvent);
-                        window.focus(&row, cx);
-                    }
-                });
-                cx.on_release(move |_, _| drop(resize)).detach();
+                dismiss_on_resize(focus.clone(), window, cx);
                 menu.action_context(focus.clone())
                     .menu("复制路径", Box::new(CopyFileText::Path))
                     .menu("复制为 Shell 参数", Box::new(CopyFileText::ShellArgument))

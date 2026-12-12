@@ -1,9 +1,17 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    App, Window,
-    component::{Theme, ThemeMode, ThemeRegistry},
+    AnyView, App, SharedString, Styled, Window,
+    component::{Theme, ThemeMode, ThemeRegistry, tooltip::Tooltip},
 };
+
+pub(super) fn text_tooltip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        Tooltip::new(text.clone())
+            .max_w(window.viewport_size().width - window.rem_size() * 2.)
+            .build(window, cx)
+    }
+}
 
 fn monospace(installed: &[String]) -> &'static str {
     ["Consolas", "Cascadia Mono", "Courier New"]

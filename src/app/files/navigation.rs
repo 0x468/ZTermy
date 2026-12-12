@@ -5,7 +5,7 @@ use gpui_kit::{
 
 use super::{
     DismissFiles, Files, TransferNotice,
-    directory::{Directory, Entry, Target, file_index, input_path, split_parent},
+    directory::{Directory, Entry, Target, child_toward, file_index, input_path},
     filter::NameFilter,
     history::{History, Selection},
 };
@@ -14,6 +14,7 @@ use crate::app::row_list::RowList;
 pub(super) struct Navigation {
     pub panel: FocusHandle,
     pub location: FocusHandle,
+    pub address_width: Pixels,
     pub row: FocusHandle,
     pub list: RowList,
     pub history: History,
@@ -49,6 +50,7 @@ impl Navigation {
         Self {
             panel: cx.focus_handle(),
             location: cx.focus_handle(),
+            address_width: px(0.),
             row: cx.focus_handle(),
             list: RowList::new(px(34.), window, cx),
             history: History::default(),
@@ -170,8 +172,7 @@ impl Files {
         } else if self.path == dir.path {
             nav.selected.map(|i| self.entries[i].name.as_bytes())
         } else {
-            let (parent, name) = split_parent(&self.path);
-            (parent == dir.path).then_some(name)
+            child_toward(dir.path.as_bytes(), self.path.as_bytes())
         };
         let matched = dir.file.or_else(|| {
             wanted.and_then(|name| {

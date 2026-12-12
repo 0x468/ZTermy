@@ -1,3 +1,4 @@
+mod breadcrumbs;
 mod directory;
 mod filter;
 mod header;
@@ -150,7 +151,10 @@ impl Files {
                     }
                     Err(error) => {
                         files.listing_error = Some(directory::read_error(&error, opening_link));
-                        if step.is_some() && files.navigation.panel.contains_focused(window, cx) {
+                        let panel = &files.navigation.panel;
+                        if panel.is_focused(window)
+                            || (step.is_some() && panel.contains_focused(window, cx))
+                        {
                             files.focus_content(window, cx);
                         }
                     }

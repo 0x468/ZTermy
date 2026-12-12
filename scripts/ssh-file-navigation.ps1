@@ -1,4 +1,5 @@
 ﻿. (Join-Path $PSScriptRoot 'ssh-file-resize.ps1')
+. (Join-Path $PSScriptRoot 'ssh-file-breadcrumbs.ps1')
 
 function Wait-RemoteAddress {
     Wait-For {
@@ -289,6 +290,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
             Submit-RemoteAddress $report
             Wait-FileRow $report
         } finally { $Link.ResumeReplies() }
+        Test-FileBreadcrumbs "$RemoteHome/$Directory" $report
         Edit-RemoteAddress
         $Link.HoldReplies()
         try {

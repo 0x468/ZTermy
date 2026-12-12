@@ -7,22 +7,13 @@ use gpui_kit::{
         live_region::LiveRegion,
         spinner::Spinner,
         status_bar::StatusBar,
-        tooltip::Tooltip,
     },
     prelude::FluentBuilder,
     *,
 };
 
 use super::{Pane, RetryView, Session, ShellState, TabChanged};
-use crate::app::terminal::PasteProgress;
-
-fn status_tooltip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |window, cx| {
-        Tooltip::new(text.clone())
-            .max_w(window.viewport_size().width - window.rem_size() * 2.)
-            .build(window, cx)
-    }
-}
+use crate::app::{terminal::PasteProgress, theme::text_tooltip};
 
 impl Session {
     fn status(&self, pending: bool, paste: Option<&PasteProgress>, cx: &App) -> Div {
@@ -55,7 +46,7 @@ impl Session {
             .id("ssh-session-status")
             .role(Role::Status)
             .aria_label(caption.clone())
-            .tooltip(status_tooltip(caption))
+            .tooltip(text_tooltip(caption))
             .flex()
             .items_center()
             .gap_2()
@@ -83,7 +74,7 @@ impl Session {
                 .id("paste-error")
                 .min_w_0()
                 .flex_1()
-                .tooltip(status_tooltip(detail.clone()))
+                .tooltip(text_tooltip(detail.clone()))
                 .child(
                     LiveRegion::new("paste-error-message", detail)
                         .text_sm()

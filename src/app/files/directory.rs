@@ -19,7 +19,11 @@ impl Entry {
 }
 
 pub(super) fn display_path(path: &SftpString) -> Cow<'_, str> {
-    let value = path.to_string_lossy();
+    display_bytes(path.as_bytes())
+}
+
+pub(super) fn display_bytes(bytes: &[u8]) -> Cow<'_, str> {
+    let value = String::from_utf8_lossy(bytes);
     if !value.contains(char::is_control) {
         return value;
     }
@@ -84,6 +88,14 @@ pub(super) fn split_parent(path: &SftpString) -> (SftpString, &[u8]) {
         Some(i) => (SftpString::from(&bytes[..i.max(1)]), &bytes[i + 1..]),
         None => ("..".into(), bytes),
     }
+}
+
+pub(super) fn child_toward<'a>(directory: &[u8], previous: &'a [u8]) -> Option<&'a [u8]> {
+    let prefix = directory.strip_suffix(b"/").unwrap_or(directory);
+    let rest = previous.strip_prefix(prefix)?.strip_prefix(b"/")?;
+    rest.split(|&b| b == b'/')
+        .next()
+        .filter(|name| !name.is_empty())
 }
 
 pub(super) struct Directory {

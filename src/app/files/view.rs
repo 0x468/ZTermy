@@ -119,7 +119,7 @@ impl Files {
 }
 
 impl Render for Files {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut panel = div()
             .size_full()
             .flex()
@@ -137,7 +137,7 @@ impl Render for Files {
             );
         }
         panel
-            .child(self.header(cx))
+            .child(self.header(window, cx))
             .when_some(self.listing_error.clone(), |panel, text| {
                 panel.child(
                     LiveRegion::new("file-path-error", text)

@@ -1,7 +1,7 @@
 use gpui_kit::{
     NavigationDirection::{Back, Forward},
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Sizable,
+        ActiveTheme, Disableable, IconName, Sizable,
         button::{Button, ButtonVariants},
         input::Input,
         live_region::LiveRegion,
@@ -97,7 +97,7 @@ impl Files {
             )
     }
 
-    fn address(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn address(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let nav = &self.navigation;
         if nav.editing {
             Input::new(&nav.field)
@@ -105,41 +105,11 @@ impl Files {
                 .aria_label("远端路径")
                 .into_any_element()
         } else {
-            let path = display_path(&self.path).into_owned();
-            Button::new("remote-location")
-                .small()
-                .w_full()
-                .track_focus(&nav.location)
-                .accessibility_label("编辑远端路径")
-                .tooltip(format!("{path} · Ctrl+L"))
-                .disabled(self.busy())
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Icon::new(IconName::FolderOpen)
-                                .small()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_ellipsis_start()
-                                .child(path),
-                        ),
-                )
-                .on_click(cx.listener(|files, _, window, cx| files.edit_address(window, cx)))
-                .into_any_element()
+            self.breadcrumbs(window, cx).into_any_element()
         }
     }
 
-    pub(super) fn header(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         div()
             .p_2()
             .flex()
@@ -148,7 +118,7 @@ impl Files {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(self.toolbar(cx))
-            .child(self.address(cx))
+            .child(self.address(window, cx))
             .when_some(self.navigation.filter.as_ref(), |bar, filter| {
                 let count = self.row_count();
                 let total = self.entries.len();
