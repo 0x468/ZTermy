@@ -36,6 +36,7 @@ pub(super) struct Terminal {
     graphics: graphics::Graphics,
     input: mpsc::UnboundedSender<Command>,
     focus: FocusHandle,
+    echo_window: Option<winsafe::HWND>,
     pub(super) font_size: i32,
     geometry: paint::Geometry,
     history: Entity<history::HistoryBar>,
@@ -107,6 +108,7 @@ impl Terminal {
             graphics: Default::default(),
             input,
             focus,
+            echo_window: None,
             font_size: DEFAULT_FONT_SIZE,
             geometry: paint::Geometry::default(),
             history: cx.new(|_| history::HistoryBar::new(terminal)),
@@ -172,19 +174,13 @@ impl Terminal {
             return;
         }
         self.screen.term.is_focused = focused;
+        if !focused {
+            self.echo_window = None;
+        }
         if self.screen.term.mode().contains(TermMode::FOCUS_IN_OUT) {
             let report = if focused { b"\x1b[I" } else { b"\x1b[O" };
             let _ = self.input.send(Command::Input(report.to_vec()));
         }
-    }
-
-    fn present_output(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = self.screen.take_clipboard_write() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        }
-        self.graphics.update(&mut self.screen, cx);
-        self.find_output_changed();
-        cx.notify();
     }
 
     fn has_remote_files(&self) -> bool {
@@ -203,33 +199,6 @@ impl Terminal {
         }
     }
 
-    fn schedule_sync_timeout(&mut self, cx: &mut Context<Self>) {
-        let deadline = self.screen.sync_deadline();
-        if self.sync_timer.as_ref().map(|(time, _)| *time) == deadline {
-            return;
-        }
-        self.sync_timer = deadline.map(|time| {
-            let timer = cx
-                .background_executor()
-                .timer(time.saturating_duration_since(Instant::now()));
-            let task = cx.spawn(async move |view, cx| {
-                timer.await;
-                let _ = view.update(cx, |terminal, cx| {
-                    terminal.sync_timer = None;
-                    terminal.finish_sync();
-                    terminal.present_output(cx);
-                });
-            });
-            (time, task)
-        });
-    }
-
-    fn finish_sync(&mut self) {
-        self.screen.finish_sync(|reply| {
-            let _ = self.input.send(Command::Input(reply.into_bytes()));
-        });
-    }
-
     fn reveal_input(&mut self, cx: &mut Context<Self>) {
         self.history.read(cx).discard_request();
         if self.screen.term.grid().display_offset() != 0 {
@@ -245,7 +214,11 @@ impl Terminal {
             cx.notify();
         }
         self.reveal_input(cx);
-        self.input.send(Command::Input(bytes)).is_ok()
+        let sent = self.input.send(Command::Input(bytes)).is_ok();
+        if sent && self.screen.term.is_focused {
+            self.echo_window = winsafe::HWND::GetActiveWindow();
+        }
+        sent
     }
 }
 

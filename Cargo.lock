@@ -3142,10 +3142,10 @@ dependencies = [
  "gpui-component",
  "gpui-fast",
  "gpui-fast-platform",
+ "gpui-fast-web",
  "gpui-kit-assets",
  "gpui-macros",
  "gpui_platform",
- "gpui_platform_web",
 ]
 
 [[package]]
@@ -3154,7 +3154,7 @@ version = "0.13.0"
 source = "git+https://github.com/longbridge/gpui-kit.git?rev=38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f#38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f"
 dependencies = [
  "anyhow",
- "gpui",
+ "gpui-fast",
  "log",
  "reqwest",
  "rust-embed",

@@ -1,0 +1,23 @@
+# ADR 0013 · Windows 按需刷新
+
+2026-12-13。通过 GPUI Kit 的 `gpui-fast` 特性选用 Longbridge 维护的 GPUI 分支，保留 Kit 控件、主题、输入和终端绘制逻辑。Windows 使用 [Fast 0.1.22](https://github.com/longbridge/gpui-fast/releases/tag/v0.1.22) 与 D3D11，授权为 Apache-2.0。版本取自现有锁文件。
+
+## 选择依据
+
+[原平台循环](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui_platform_windows/src/platform.rs#L466-L518) 在垂直同步后遍历窗口并请求重绘。最小化可以跳过绘制，仍有周期性唤醒。[Fast 平台循环](https://github.com/longbridge/gpui-fast/blob/0790213d2756c158fd254fabfdd1e05550b05173/crates/gpui_windows/src/platform.rs#L486-L537) 在没有请求时等待，唤醒后处理有需求的窗口。[帧调度](https://github.com/longbridge/gpui-fast/blob/0790213d2756c158fd254fabfdd1e05550b05173/crates/gpui_windows/src/fast/frame_schedule.rs) 区分空闲后的首帧与连续帧。设备移除通知不可用时仍会定时检查恢复。应用层继续按输出事件更新终端，后台照常消费 PTY。
+
+## 平台边界
+
+[Kit 清单](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/Cargo.toml) 为 Fast 启用 `windows-manifest-provided-by-host`。可执行文件自行嵌入 [Windows 清单](../../packaging/windows/ztermy.manifest)，声明普通用户权限、Windows 10/11 兼容、PerMonitorV2、Segment Heap 和 [Common Controls v6](https://learn.microsoft.com/en-us/windows/win32/controls/cookbook-overview)。缺少清单时本机在进入程序前因 `TaskDialogIndirect` 解析失败，退出码为 `0xC0000139`。
+
+使用 [Kit 的弹层设置](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/base/src/beyond_window.rs) 保持菜单、提示和鼠标命中在所属工作区内。独立任务窗口仍有完整的 Windows 标题栏行为。
+
+## 连续输入
+
+Fast 的首帧与连续帧节拍不同。同机对照发现，按键回显后立即再按键时，多等一轮调度会影响打字响应。仅在聚焦终端成功发送输入后记住当前 UI 线程的活动窗口。下一批输出到达时，若窗口仍活动，调用一次 [InvalidateRect](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-invalidaterect) 请求异步重绘。继续由 GPUI 合并绘制，常规通知保证后续输出刷新。失焦或移窗清除请求。多包输出只对首批请求，无法据此判断远端何时回显。
+
+在同一机器用 `scripts/compare-terminal.ps1 -Paced -Stream` 交替比较连续按键、每次停 90 毫秒再输入、突发与持续输出。若后端能直接达到相同响应，移除应用层的重绘请求。
+
+## 复核
+
+升级前后对照登录页、Shell 和最小化时的周期与内存。用无键盘输入的 Shell 输出核对唤醒，用屏幕像素对照回显和连续输出。复测跨窗拖动、标题栏、菜单、输入法及 Sixel。官方引擎具备同等按需刷新能力后，按相同工作负载重新比较资源、响应和维护成本。[实机记录](../PROGRESS.md)

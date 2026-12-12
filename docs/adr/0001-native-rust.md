@@ -8,9 +8,9 @@
 
 | 项目 | 选择与依据 |
 | --- | --- |
-| GPUI | crates.io 最新稳定版 `0.3.0`。已用官方引擎构建并运行 Windows 窗口。[GPUI 包](https://crates.io/crates/gpui) |
-| GPUI Kit | crates.io 发布版为 `0.13.0`。该标签使用 `gpui-pre` 包。上游提交 `38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f` 已接入官方 `gpui = 0.3.0`，核验时为上游 HEAD。将其固定为完整 SHA。[发布记录](https://github.com/longbridge/gpui-kit/releases) · [固定提交的依赖清单](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/Cargo.toml) |
-| Features | 关闭默认开关，显式启用 `gpui-pre`、`component`、`assets`。这里的 `gpui-pre` 是 Kit 保留的 Cargo feature 名。开发测试额外开启 `test-support`。[Kit 清单](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/kit/Cargo.toml) |
+| GPUI | M0 起点为官方 [GPUI 0.3.0](https://crates.io/crates/gpui)。2026-12-13 改用 [GPUI Fast 0.1.22](https://github.com/longbridge/gpui-fast/releases/tag/v0.1.22)，见 [Windows 按需刷新](0013-window-refresh.md)。 |
+| GPUI Kit | 固定上游提交 `38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f`，包含 0.13.0 发布后的 [Root 重绘修复](https://github.com/longbridge/gpui-kit/pull/4596) 和 [CRLF 粘贴修复](https://github.com/longbridge/gpui-kit/pull/4589)。[发布记录](https://github.com/longbridge/gpui-kit/releases) · [依赖清单](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/Cargo.toml) |
+| Features | 关闭默认开关，显式启用 `gpui-fast`、`component`、`assets`。开发测试额外开启 `test-support`。[Kit 清单](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/kit/Cargo.toml) |
 | 授权 | GPUI 与 Kit 代码采用 Apache-2.0，Kit 的 Lucide 图标有独立授权。M3 随分发物整理实际包含的依赖和资源告知。[Kit 代码许可](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/LICENSE-APACHE) · [图标许可](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/assets/LICENSE-LUCIDE) |
 
 ## Windows 字体与主题
@@ -24,7 +24,7 @@
 ## 复核与退出条件
 
 1. 查 crates.io、上游发布记录、变更和维护公告。用 `cargo update --dry-run --verbose` 预览兼容更新，用 `cargo tree --locked --target x86_64-pc-windows-msvc` 复核目标依赖。
-2. 当新 Kit 发布版接入官方 GPUI，先在独立变更中更新正常依赖和开发依赖，重建锁文件并执行 `scripts/check.ps1 -Native`。保留实际变化和验收结果，再更新此决定。
+2. 当 Kit 发布版纳入上述修复并支持选定的引擎时，在独立变更中将正常依赖和开发依赖一起切回 crates.io。重建锁文件，复测窗口、粘贴和静置资源，保留结果并更新此决定。
 3. 如新版本引发回归，回退固定版本与锁文件所在的同一变更。涉及 UI 时应重测动效、键盘、可访问性与原生窗口。
 
 2026-12-11 的完整锁文件中有两项上游精确约束。Linux 可选链上的 `crypto-common 0.1.7` 指定 `generic-array = 0.14.7`，Web 平台的 `gpui_platform_web 0.3.0` 指定 `unicode-properties = 0.1.3`。对更高版本分别执行定向 Cargo 解析预演，均确认版本冲突。本项目的 Windows Release 依赖图未启用这两条链。

@@ -28,16 +28,25 @@ function Write-IdleSample([string]$Scenario) {
     $metrics | ConvertTo-Json -Compress
 }
 
-function Test-MinimizedOutput {
+function Test-IdleOutput {
+    . (Join-Path $PSScriptRoot 'compare/pixel.ps1')
     $name = 'Local\ztermy-output-' + [guid]::NewGuid().ToString('N')
     $gate = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $name)
+    $pixel = [TerminalPixel]::new($handle)
     try {
-        # Only the shell resets the event, after writing more than the 16 x 32 KiB receive queue.
+        # Wake the UI with PTY output alone, then write more than the 16 x 32 KiB queue while minimized.
         Send-Line (('$g=[Threading.EventWaitHandle]::OpenExisting(''{0}''); ' -f $name) +
             '"READY-$PID"; $null=$g.WaitOne(); ' +
+            '$null=$g.Reset(); $e=[char]27; [Console]::Write("$e[48;2;38;147;201m"+' +
+            '(" "*([Console]::WindowWidth*[Console]::WindowHeight))+"$e[0m"); $null=$g.WaitOne(); ' +
             '1..16384 | ForEach-Object { [Console]::WriteLine("LOG-$_-" + ("01234567"*8)) }; "DONE-$PID"; ' +
             '$null=$g.Reset(); $g.Dispose()')
         $shell = (Wait-Text '(?m)^READY-(\d+)\s*$').Groups[1].Value
+        Write-IdleSample 'shell'
+        $startTime = [Diagnostics.Stopwatch]::GetTimestamp()
+        $null = $gate.Set()
+        $wake = $pixel.WaitFor(0xC99326, $startTime)
+        Write-Output ('PASS idle shell output reached the display within {0:F2} ms without keyboard input' -f $wake[1])
         $native = $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
         $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
         $null = Wait-For { $native.Current.WindowVisualState -eq 'Minimized' } 'minimized shell'
@@ -49,7 +58,10 @@ function Test-MinimizedOutput {
         $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'restored shell'
         $null = Wait-Text "(?m)^LOG-16384-(?:01234567){8}\s+DONE-$shell\s*$"
         Write-Output 'PASS PowerShell finished 16,384 lines while minimized and restored the last line'
-    } finally { $gate.Dispose() }
+    } finally {
+        $pixel.Dispose()
+        $gate.Dispose()
+    }
 }
 
 function Wait-PromptRows([int]$Rows, [switch]$Fewer) {
@@ -139,8 +151,7 @@ try {
         return
     }
     if ($MeasureIdle) {
-        Write-IdleSample 'shell'
-        Test-MinimizedOutput
+        Test-IdleOutput
     }
     Send-Line '"ORIGIN-$PID"'
     $origin = (Wait-Text '(?m)^ORIGIN-(\d+)\s*$').Groups[1].Value

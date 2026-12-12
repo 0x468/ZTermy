@@ -1,6 +1,7 @@
 fn main() {
     const RESOURCE: &str = "packaging/windows/ztermy.rc";
     println!("cargo::rerun-if-changed={RESOURCE}");
+    println!("cargo::rerun-if-changed=packaging/windows/ztermy.manifest");
     println!("cargo::rustc-link-arg-bin=ztermy=/Brepro");
     let version = [
         concat!(
@@ -16,5 +17,5 @@ fn main() {
     ];
     embed_resource::compile_for(RESOURCE, ["ztermy"], version)
         .manifest_required()
-        .expect("compile the Windows executable version resource");
+        .expect("compile Windows application resources");
 }

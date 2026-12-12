@@ -39,6 +39,8 @@ pub(super) fn init(cx: &mut App) {
     // each missing candidate can force DirectWrite to refresh the collection.
     cx.default_global::<Theme>().mono_font_family = ".SystemUIFont".into();
     gpui_kit::init(cx);
+    // Keep menus and their pointer targets inside the owning workspace.
+    gpui_kit::base::set_popups_beyond_window(false, cx);
     let family = monospace(&cx.text_system().all_font_names());
     let theme = Theme::global_mut(cx);
     theme.mono_font_family = family.into();

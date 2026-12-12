@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [ValidateRange(1, 8)][int]$Pairs = 2,
     [string]$BaselineExecutable,
+    [switch]$Paced,
     [switch]$Stream,
     [ValidateRange(1, 200)][int]$StreamSamples = 12
 )
@@ -34,7 +35,7 @@ function Wait-NamedWindow([string]$Tag) {
     throw 'The dedicated Windows Terminal window did not appear.'
 }
 
-function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated, [int]$Warmup = 10, [int]$Count = 40) {
+function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated, [int]$Warmup = 10, [int]$Count = 40, [int]$PauseMs = 0) {
     $samples = [Collections.Generic.List[double]]::new()
     $lower = [Collections.Generic.List[double]]::new()
     $colors = @(0xC99326, 0x246FD1) # COLORREF for the two workload frames
@@ -45,6 +46,7 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
             $consoleCpu = $consoleProcess.TotalProcessorTime
             if ($Dedicated) { $process.Refresh(); $cpu = $process.TotalProcessorTime }
         }
+        if ($PauseMs) { Start-Sleep -Milliseconds $PauseMs }
         $startTime = [Diagnostics.Stopwatch]::GetTimestamp()
         [TerminalWindowInput]::PressKeys($handle, $Key)
         $bounds = $pixel.WaitFor($colors[$i % 2], $startTime)
@@ -126,6 +128,9 @@ function Compare-Window([string]$Name) {
             client_px = [TerminalPixel]::ClientSize($handle)
             grid = $grid; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
             idle = $idle; console_host = $console; echo = $echo; burst = $burst
+        }
+        if ($Paced) {
+            $result.paced = Measure-Frames $Name 'key_to_tile_after_90ms' 0x76 $dedicated -PauseMs 90
         }
         if ($Stream) {
             $result.stream_bytes = $info.stream_bytes

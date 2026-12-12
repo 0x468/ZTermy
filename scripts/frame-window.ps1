@@ -84,9 +84,12 @@ function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
         $point = [FrameProbe]::ButtonPoint($handle, [TerminalWindowInput]::GetDpiForWindow($handle) / 96, $FromRight)
     } else {
         $point = Wait-For {
+            # The HWND can reach its restored size before UIA publishes the corresponding layout.
+            $frame = $window.Current.BoundingRectangle
             $menu = (Find-Button '标签页菜单').Current.BoundingRectangle
             $switcher = (Find-Button '切换标签页').Current.BoundingRectangle
-            if ($menu -and $switcher -and $switcher.Left -gt $menu.Right) {
+            if ($menu -and $switcher -and $switcher.Left -gt $menu.Right -and
+                [Math]::Abs($switcher.Left + $switcher.Width / 2 - $frame.Left - $frame.Width / 2) -le 2) {
                 [pscustomobject]@{ x = [int](($menu.Right + $switcher.Left) / 2); y = [int]($menu.Top + $menu.Height / 2) }
             }
         } 'draggable space between the menus and tab switcher'

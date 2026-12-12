@@ -2,10 +2,11 @@ use std::{
     cell::OnceCell,
     ops::{Deref, DerefMut},
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use bytes::Bytes;
-use gpui_kit::{App, Context, Task};
+use gpui_kit::{App, ClipboardItem, Context, Task};
 use tokio::sync::mpsc;
 use ztermy::terminal::Screen;
 
@@ -154,6 +155,48 @@ impl Terminal {
         }
         self.schedule_sync_timeout(cx);
         self.present_output(cx);
+    }
+
+    fn schedule_sync_timeout(&mut self, cx: &mut Context<Self>) {
+        let deadline = self.screen.sync_deadline();
+        if self.sync_timer.as_ref().map(|(time, _)| *time) == deadline {
+            return;
+        }
+        self.sync_timer = deadline.map(|time| {
+            let timer = cx
+                .background_executor()
+                .timer(time.saturating_duration_since(Instant::now()));
+            let task = cx.spawn(async move |view, cx| {
+                timer.await;
+                let _ = view.update(cx, |terminal, cx| {
+                    terminal.sync_timer = None;
+                    terminal.finish_sync();
+                    terminal.present_output(cx);
+                });
+            });
+            (time, task)
+        });
+    }
+
+    fn finish_sync(&mut self) {
+        self.screen.finish_sync(|reply| {
+            let _ = self.input.send(Command::Input(reply.into_bytes()));
+        });
+    }
+
+    fn present_output(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.screen.take_clipboard_write() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        self.graphics.update(&mut self.screen, cx);
+        self.find_output_changed();
+        cx.notify();
+        // Let the first reply paint without waiting for the next paced frame.
+        if let Some(window) = self.echo_window.take()
+            && winsafe::HWND::GetActiveWindow().as_ref() == Some(&window)
+        {
+            let _ = window.InvalidateRect(None, false);
+        }
     }
 }
 

@@ -12,6 +12,6 @@
 
 Alt+Space 沿用 Windows 系统菜单。当前 GPUI 在 Windows 的自绘标题栏上未提供右键系统菜单，留白右键用 Kit 提供最小化、最大化或还原、关闭窗口。右键关闭、系统关闭和 Alt+F4 共用传输检查，包括后台任务。
 
-锁定版本的 [GPUI Windows 实现](https://docs.rs/crate/gpui-pre-windows/0.3.12/source/src/window.rs) 对可见窗口调用 `zoom()` 只会最大化。仅右键还原需通过 [WinSafe](https://crates.io/crates/winsafe/0.0.29) 调用 [ShowWindowAsync](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync)。在该窗口活动时向当前 UI 线程的活动窗口请求还原。系统拒绝时提示错误。GPUI 提供可用的还原接口后移除该依赖。
+锁定版本的 [GPUI Windows 实现](https://github.com/longbridge/gpui-fast/blob/0790213d2756c158fd254fabfdd1e05550b05173/crates/gpui_windows/src/window.rs#L982-L992) 对可见窗口调用 `zoom()` 只会最大化。仅右键还原需通过 [WinSafe](https://crates.io/crates/winsafe/0.0.29) 调用 [ShowWindowAsync](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync)。在该窗口活动时向当前 UI 线程的活动窗口请求还原。系统拒绝时提示错误。GPUI 提供可用的还原接口后移除此处的系统调用。
 
 WinSafe 0.0.29 为 MIT 授权，仅启用 `user` 及所需的 `kernel`，无新增传递依赖。核对 [上游提交](https://github.com/rodrigocfd/winsafe/commits/71ed88c2a0d18b03ee452f6d4261f4c22f443483/)、crates.io 和 OSV，查询时该版本未撤回，未返回公告。
