@@ -39,7 +39,14 @@ impl Files {
                     .items_center()
                     .gap_2()
                     .child(Icon::new(icon).small().text_color(muted))
-                    .child(div().min_w_0().flex_1().truncate().child(name))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .child(name),
+                    )
                     .when(entry.kind.is_file(), |row| {
                         row.when_some(entry.size, |row, n| {
                             row.child(

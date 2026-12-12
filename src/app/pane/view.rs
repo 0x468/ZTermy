@@ -234,8 +234,12 @@ impl Render for Pane {
             }
             return self.render_form(window, cx).into_any_element();
         };
-        let narrow = Self::narrow(window);
-        if narrow && session.show_files && session.terminal.read(cx).owns_focus(window, cx) {
+        let files = session.files.as_ref().filter(|_| session.show_files);
+        if Self::narrow(window)
+            && files.is_some()
+            && (session.terminal.read(cx).owns_focus(window, cx)
+                || self.file_split.focus.is_focused(window))
+        {
             self.focus_content(window, cx);
         }
         div()
@@ -250,18 +254,8 @@ impl Render for Pane {
                     .when_some(self.visible_terminal(window), |body, terminal| {
                         body.child(div().flex_1().min_w_0().child(terminal))
                     })
-                    .when(session.show_files, |body| {
-                        body.when_some(session.files.clone(), |body, files| {
-                            body.child(
-                                div()
-                                    .min_w_0()
-                                    .when(narrow, |panel| panel.flex_1())
-                                    .when(!narrow, |panel| panel.w(px(310.)))
-                                    .border_l_1()
-                                    .border_color(cx.theme().border)
-                                    .child(files),
-                            )
-                        })
+                    .when_some(files, |body, files| {
+                        body.child(self.file_panel(files.clone(), window, cx))
                     }),
             )
             .child(self.session_bar(session, cx))

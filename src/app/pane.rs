@@ -1,3 +1,4 @@
+mod split;
 mod view;
 
 use std::sync::Arc;
@@ -64,6 +65,7 @@ pub(super) struct Pane {
     pub(super) active: bool,
     runtime: Handle,
     session: Option<Session>,
+    file_split: split::FileSplit,
     pub form: Form,
     pub(super) saved: Entity<SavedConnections>,
     pub(super) saved_list: SavedList,
@@ -90,6 +92,7 @@ impl Pane {
             active: false,
             runtime,
             session: None,
+            file_split: split::FileSplit::new(cx),
             pending: None,
             error: None,
             form,

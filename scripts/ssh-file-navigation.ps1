@@ -1,4 +1,6 @@
-﻿function Wait-RemoteAddress {
+﻿. (Join-Path $PSScriptRoot 'ssh-file-resize.ps1')
+
+function Wait-RemoteAddress {
     Wait-For {
         $field = Find-Control '远端路径' ([System.Windows.Automation.ControlType]::Edit)
         if ($field -and $field.Current.HasKeyboardFocus) { $field }
@@ -218,7 +220,7 @@ umask 077 && mkdir -p '{0}/release' && cd '{0}' && old=$(printf 'old-\377.log') 
 function Test-FileNavigation([string]$RemoteHome, [string]$Directory, [string]$StagePath, [SshTestLink]$Link) {
     $root = "$Directory/build outputs"
     $logs = "$root/nightly"
-    $report = 'report 汇总.log'
+    $report = 'report windows-x64-nightly-2026-12-12-汇总.log'
     $last = 'z-last.log'
     $local = Join-Path $StagePath 'navigation-download.log'
     $sample = 'ztermy-remote-file-49'
@@ -244,6 +246,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         $null = Wait-For { (Read-Terminal) -notmatch [regex]::Escape("~/$Directory") } 'Ctrl+L cleared the path from the Shell'
         Send-Line 'printf "NAV-FOCUS-%s\n" SHELL'
         $null = Wait-Text '(?m)^NAV-FOCUS-SHELL\s*$'
+        Test-FilePanelResize $wide 'nightly'
         [TerminalWindowInput]::Resize($handle, 540, 510)
         Wait-FileRow 'nightly'
         [TerminalWindowInput]::Chord($handle, @(18,37))
