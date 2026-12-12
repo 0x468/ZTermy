@@ -21,7 +21,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Pane, SeparatePane, TogglePanels, Workspace, splits::Edge};
+use super::{Pane, SeparatePane, TogglePanels, Workspace, splits::Edge, workbench::SplitPane};
 
 pub(super) struct DockState {
     pub(super) activity: super::grip::Activity,
@@ -169,6 +169,7 @@ impl Workspace {
             )
         };
         div()
+            .key_context("LayoutControls")
             .flex()
             .items_center()
             .gap_0p5()
@@ -221,12 +222,6 @@ impl Workspace {
                 let layout = task.panels;
                 let ssh = task.current().ssh().is_some();
                 let pure = layout.pure(ssh);
-                let split = |name: &'static str, edge: Edge| {
-                    let owner = owner.clone();
-                    PopupMenuItem::new(name).on_click(move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| this.split_current(edge, window, cx));
-                    })
-                };
                 let item = |name: &'static str, next: PanelLayout| {
                     let owner = owner.clone();
                     PopupMenuItem::new(name).on_click(move |_, window, cx| {
@@ -235,8 +230,8 @@ impl Workspace {
                 };
                 let save = owner.clone();
                 menu.when(task.current().can_duplicate(cx), |menu| {
-                    menu.item(split("向右拆分", Edge::Right))
-                        .item(split("向下拆分", Edge::Bottom))
+                    menu.menu("向右拆分", Box::new(SplitPane(Edge::Right)))
+                        .menu("向下拆分", Box::new(SplitPane(Edge::Bottom)))
                 })
                 .when(task.sessions.len() > 1, |menu| {
                     menu.menu("移至独立标签", Box::new(SeparatePane))

@@ -36,7 +36,10 @@ impl Workspace {
             })
             .on_drop(cx.listener(Self::drop_on_surface));
         if multiple {
-            body = body.bg(cx.theme().tokens.tab_bar);
+            body = body
+                .key_context("SplitPanes")
+                .on_action(cx.listener(Self::focus_neighbor))
+                .bg(cx.theme().tokens.tab_bar);
             let layout = task.tree.layout(self.surface);
             for (id, rect) in layout.panes {
                 let session = &task.sessions[task.position(id)];

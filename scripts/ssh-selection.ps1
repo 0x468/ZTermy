@@ -33,8 +33,9 @@ function Test-SshHistoryKeys {
     $null = Wait-Text '\AKEYS-READY\s*$'
     if (Find-Control '终端历史位置' ([System.Windows.Automation.ControlType]::Slider)) { throw 'Shell history was exposed over the alternate screen' }
     foreach ($key in @(36,35,33,34)) { [TerminalWindowInput]::Chord($handle, @(17,16,$key)) }
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
     [TerminalWindowInput]::PressKeys($handle, 13)
     $packet = (Wait-Text '(?m)^KEYS<([0-9a-f\s]*)>').Groups[1].Value -replace '\s'
-    if ($packet -ne '1b5b313b36481b5b313b36461b5b353b367e1b5b363b367e') { throw "SSH history key bytes: $packet" }
-    Write-Output 'PASS alternate-screen SSH program received modified Home, End, Page Up and Page Down'
+    if ($packet -ne '1b5b313b36481b5b313b36461b5b353b367e1b5b363b367e1b5b313b3743') { throw "SSH navigation key bytes: $packet" }
+    Write-Output 'PASS single SSH pane received modified Home, End, Page Up, Page Down and Ctrl+Alt+Right'
 }

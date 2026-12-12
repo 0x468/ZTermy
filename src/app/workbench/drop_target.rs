@@ -95,7 +95,7 @@ impl Workspace {
         let edge = nearest_edge(bounds, mouse);
         let mut tree = task.tree.clone();
         if source == Some(dest) {
-            tree.remove(drag.id);
+            tree.remove(drag.id, None);
         }
         let incoming = if drag.single {
             Splits::new(drag.id)

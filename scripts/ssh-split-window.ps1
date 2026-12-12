@@ -53,7 +53,7 @@ function Get-FileWidthControl {
     Get-DockRange '远端文件面板宽度'
 }
 
-function Confirm-SplitPane([int]$Index, [string]$Title, [string]$Directory) {
+function Confirm-SplitPane([int]$Index, [string]$Title, [string]$Directory, [switch]$Resume) {
     Wait-SessionStatus $Title
     $other = if ($Index -eq 0) { $passwordTitle } else { $keyTitle }
     if (Find-Control "已连接 · $other" ([System.Windows.Automation.ControlType]::StatusBar)) {
@@ -69,6 +69,35 @@ function Confirm-SplitPane([int]$Index, [string]$Title, [string]$Directory) {
     } 'target file width retained with a usable file list'
     Confirm-RemoteDirectory $Directory
     Wait-SessionStatus $Title
+    if ($Resume) {
+        # Inspecting the full directory opens the address field and leaves focus in the list.
+        (Get-SplitPanes)[$Index].SetFocus()
+        $null = Wait-For { (Get-SplitPanes)[$Index].Current.HasKeyboardFocus } 'back from the address field'
+    }
+}
+
+function Test-SshPaneKeys {
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    Confirm-SplitPane 0 $keyTitle '/' -Resume
+    [TerminalWindowInput]::Chord($handle, @(18,16,189))
+    $null = Wait-For {
+        $panes = $window.FindAll($tree::Descendants, $documents)
+        if ($panes.Count -eq 3) {
+            $upper, $lower, $null = $panes | Sort-Object { $_.Current.BoundingRectangle.Left }, { $_.Current.BoundingRectangle.Top }
+            $lower.Current.HasKeyboardFocus -and $lower.Current.BoundingRectangle.Top -gt $upper.Current.BoundingRectangle.Bottom
+        }
+    } 'a new terminal below the key session'
+    [TerminalWindowInput]::Chord($handle, @(17,16,87))
+    $null = Wait-For { $pair = Get-SplitPanes; $pair -and $pair[0].Current.HasKeyboardFocus } 'focus after closing the third SSH pane'
+    Send-Line 'echo RESUME-$USER'
+    $expected = [regex]::Escape($fixture.key_user)
+    $null = Wait-For {
+        (Get-SplitPanes)[0].GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -match "(?m)^RESUME-$expected\s*$"
+    } 'the original left shell received the next command'
+    Confirm-SplitPane 0 $keyTitle '/' -Resume
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
+    Confirm-SplitPane 1 $passwordTitle $passwordHome
+    Write-Output 'PASS closing a nested SSH pane returned input to its sibling, then Right switched account and directory'
 }
 
 function Test-SshWindowTransfer {
@@ -151,7 +180,8 @@ try {
     $tab = (Find-Tab $passwordTitle).Current.BoundingRectangle
     $target = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
     Move-SplitItem ($tab.Left + $tab.Width / 2) ($tab.Top + $tab.Height / 2) ($target.Left + $target.Width * 0.75) ($target.Top + $target.Height / 2)
-    Confirm-SplitPane 1 $passwordTitle $passwordHome
+    Confirm-SplitPane 1 $passwordTitle $passwordHome -Resume
+    Test-SshPaneKeys
     [TerminalWindowInput]::Chord($handle, @(17,70))
     Wait-FileFilter
     Set-Field '筛选文件名' 'keep-filter'
@@ -168,6 +198,15 @@ try {
     if ($value -cne 'keep-filter') { throw 'File filter changed while another pane was active' }
     if ($filter.Current.HasKeyboardFocus) { throw 'File filter stole focus from the clicked terminal' }
     $null = Wait-For { (Get-SplitPanes)[1].Current.HasKeyboardFocus } 'clicked terminal owns the keyboard despite the open filter'
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    Wait-SessionStatus $keyTitle
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
+    Wait-SessionStatus $passwordTitle
+    $null = Wait-For { (Get-SplitPanes)[1].Current.HasKeyboardFocus } 'keyboard navigation bypasses the open file filter'
+    $filter = Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)
+    if ($filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $value) {
+        throw 'Keyboard navigation changed the file filter'
+    }
     $filter.SetFocus()
     [TerminalWindowInput]::PressKeys($handle, 27)
     (Get-SplitPanes)[1].SetFocus()

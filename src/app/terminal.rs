@@ -252,6 +252,7 @@ impl Render for Terminal {
             .map(|hit| hit.range);
         let surface = div()
             .id("terminal")
+            .when(!self.ime.active(), |view| view.key_context("Terminal"))
             .size_full()
             .overflow_hidden()
             .track_focus(&self.focus)

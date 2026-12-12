@@ -131,7 +131,7 @@ impl Workspace {
         let was_active = task.current().id() == id;
         let removed = task.take(id);
         if was_active {
-            self.select(self.active, window, cx);
+            self.select_pane(self.active, window, cx);
         }
         cx.notify();
         removed

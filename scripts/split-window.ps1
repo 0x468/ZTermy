@@ -61,6 +61,54 @@ function Complete-ShellDraft([int]$Side, [string]$Mark, [int]$ExpectedPid) {
     } "original draft, variable and process in pane $Mark"
 }
 
+function Test-KeyboardSplits([int]$ExpectedPid) {
+    $value = [System.Windows.Automation.ValuePattern]::ValueProperty
+    [TerminalWindowInput]::Text($handle, '"KEY-')
+    $null = Wait-Text 'KEY-\s*$'
+    [TerminalWindowInput]::Chord($handle, @(18,16,187))
+    Wait-SplitFocus 1 'PowerShell · 2'
+    $right = (Get-SplitPanes)[1]
+    $null = Wait-For { $right.GetCurrentPropertyValue($value) -match '>\s*$' } 'right shell prompt'
+    [TerminalWindowInput]::Chord($handle, @(18,16,189))
+    $left, $top, $bottom = Wait-For {
+        $panes = $window.FindAll($tree::Descendants, $documents)
+        if ($panes.Count -eq 3) {
+            $panes | Sort-Object { $_.Current.BoundingRectangle.Left }, { $_.Current.BoundingRectangle.Top }
+        }
+    } 'three terminals after the two split shortcuts'
+    $a = $left.Current.BoundingRectangle
+    $b = $top.Current.BoundingRectangle
+    $c = $bottom.Current.BoundingRectangle
+    if ($a.Right -ge $b.Left -or $b.Left -ne $c.Left -or $b.Bottom -ge $c.Top) {
+        throw "Expected a left terminal and two stacked on its right ($a, $b, $c)"
+    }
+    $null = Wait-For {
+        $bottom.Current.HasKeyboardFocus -and $bottom.GetCurrentPropertyValue($value) -match '>\s*$'
+    } 'focused lower-right shell prompt'
+    [TerminalWindowInput]::Chord($handle, @(17,18,38))
+    $null = Wait-For { $top.Current.HasKeyboardFocus } 'Up selects the upper-right terminal'
+    [TerminalWindowInput]::Chord($handle, @(17,18,40))
+    $null = Wait-For { $bottom.Current.HasKeyboardFocus } 'Down returns to the lower-right terminal'
+    # Queue real keystrokes after Down so a stale focus reading cannot hide wraparound.
+    [TerminalWindowInput]::Chord($handle, @(17,18,40))
+    [TerminalWindowInput]::PressKeys($handle, @(52,50,13))
+    $null = Wait-For {
+        $bottom.Current.HasKeyboardFocus -and $bottom.GetCurrentPropertyValue($value) -match '(?m)^42\s*$'
+    } 'Down at the edge keeps input in the lower-right shell'
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,87))
+    Wait-SplitFocus 1 'PowerShell · 2'
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    Wait-SplitFocus 0 'PowerShell'
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
+    Wait-SplitFocus 1 'PowerShell · 2'
+    [TerminalWindowInput]::Chord($handle, @(17,16,87))
+    Wait-Tab 'PowerShell'
+    Send-Line '$task-$PID"'
+    $null = Wait-Text "(?m)^KEY-A-$ExpectedPid\s*$"
+    Write-Output 'PASS keyboard splits, four directions, edge input and original shell draft'
+}
+
 function Test-SplitResize {
     if (Get-GridHints) { throw 'Dropping a tab should not show grid dimensions' }
     $left, $right = Get-SplitPanes
@@ -184,6 +232,7 @@ try {
     Wait-Tab 'PowerShell · 2'
     Invoke-Button '关闭标签页'
     Wait-Tab 'PowerShell'
+    Test-KeyboardSplits $firstShell.Id
 
     $tab = (Find-Tab 'PowerShell').Current.BoundingRectangle
     $x = [int]($tab.Left + $tab.Width / 2)

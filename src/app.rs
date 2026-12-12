@@ -209,6 +209,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SeparatePane, window, cx| {
                 this.separate_current(window, cx);
             }))
+            .on_action(
+                cx.listener(|this, split: &workbench::SplitPane, window, cx| {
+                    this.split_current(split.0, window, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &RenameTab, window, cx| {
                 this.edit_tab_name(this.active, window, cx)
             }))
@@ -240,6 +245,7 @@ impl Render for Workspace {
 }
 
 fn bind_keys(cx: &mut App) {
+    Workspace::bind_pane_keys(cx);
     ProfileMenu::bind_keys(cx);
     files::Files::bind_keys(cx);
     cx.bind_keys([

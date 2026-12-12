@@ -30,6 +30,39 @@ pub(super) struct Layout {
     pub dividers: Vec<Divider>,
 }
 
+impl Layout {
+    pub fn neighbor(
+        &self,
+        current: EntityId,
+        edge: Edge,
+        previous: Option<EntityId>,
+    ) -> Option<EntityId> {
+        let (_, a) = self.panes.iter().find(|(id, _)| *id == current).unwrap();
+        // Retracing a step should return to the same pane, even across a T junction.
+        self.panes
+            .iter()
+            .rev()
+            .filter_map(|&(id, b)| {
+                let distance = match edge {
+                    Edge::Left => a.left() - b.right(),
+                    Edge::Right => b.left() - a.right(),
+                    Edge::Top => a.top() - b.bottom(),
+                    Edge::Bottom => b.top() - a.bottom(),
+                };
+                if !(px(0.)..=GAP).contains(&distance) {
+                    return None;
+                }
+                let overlap = match edge {
+                    Edge::Left | Edge::Right => a.bottom().min(b.bottom()) - a.top().max(b.top()),
+                    Edge::Top | Edge::Bottom => a.right().min(b.right()) - a.left().max(b.left()),
+                };
+                (overlap > px(0.)).then_some((id, overlap))
+            })
+            .max_by_key(|&(id, overlap)| (previous == Some(id), overlap))
+            .map(|(id, _)| id)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Divider {
     pub id: EntityId,
@@ -73,7 +106,7 @@ impl Splits {
         self.measure();
     }
 
-    pub fn remove(&mut self, id: EntityId) {
+    pub fn remove(&mut self, id: EntityId, previous: Option<EntityId>) -> EntityId {
         let parent = self
             .find(|node| {
                 node.fork
@@ -83,7 +116,11 @@ impl Splits {
             .unwrap();
         let [left, right] = parent.fork.take().unwrap().children;
         *parent = if left.is_leaf(id) { right } else { left };
+        let successor = previous
+            .filter(|&recent| parent.find(|node| node.is_leaf(recent)).is_some())
+            .unwrap_or(parent.first);
         self.measure();
+        successor
     }
 
     pub fn resize(&mut self, id: EntityId, ratio: f32) {
@@ -227,12 +264,29 @@ mod tests {
         source.resize(c, 0.25);
         let mut destination = Splits::new(a);
         destination.insert(a, source.clone(), Edge::Left);
-        destination.remove(a);
+        assert_eq!(destination.remove(a, Some(c)), c);
         let area = region(920.);
         assert_eq!(destination.layout(area).panes, source.layout(area).panes);
-        destination.remove(b);
+        assert_eq!(destination.remove(b, None), c);
         let single = destination.layout(area);
         assert!(single.dividers.is_empty());
         assert_eq!(single.panes, [(c, area)]);
+    }
+
+    #[test]
+    fn crossing_an_uneven_split_prefers_the_return_path_but_never_skips_a_pane() {
+        let [a, b, c, d] = [1, 2, 3, 4].map(EntityId::from);
+        let mut task = Splits::new(a);
+        task.insert(a, Splits::new(b), Edge::Right);
+        task.insert(b, Splits::new(c), Edge::Bottom);
+        task.resize(c, 0.25);
+        task.insert(b, Splits::new(d), Edge::Right);
+        let layout = task.layout(region(1206.));
+        assert_eq!(layout.neighbor(a, Edge::Right, None), Some(c));
+        assert_eq!(layout.neighbor(a, Edge::Right, Some(b)), Some(b));
+        assert_eq!(layout.neighbor(d, Edge::Left, Some(a)), Some(b));
+        assert_eq!(layout.neighbor(c, Edge::Top, Some(d)), Some(d));
+        assert_eq!(layout.neighbor(a, Edge::Bottom, Some(c)), None);
+        assert_eq!(task.remove(d, Some(a)), b);
     }
 }

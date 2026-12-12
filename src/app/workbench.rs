@@ -13,9 +13,18 @@ use super::{
 };
 pub(super) use drop_target::Destination;
 
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = workspace, no_json)]
+pub(super) struct SplitPane(pub Edge);
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = workspace, no_json)]
+struct FocusPane(Edge);
+
 pub(super) struct TaskTab {
     pub sessions: Vec<SessionTab>,
     pub focused: usize,
+    previous: Option<EntityId>,
     tree: Splits,
     pub(super) panels: PanelLayout,
     pub(super) compact_tool: Option<Tool>,
@@ -28,6 +37,7 @@ impl TaskTab {
             tree: Splits::new(session.id()),
             sessions: vec![session],
             focused: 0,
+            previous: None,
             panels,
             compact_tool: None,
             restore: None,
@@ -52,19 +62,52 @@ impl TaskTab {
     }
 
     fn take(&mut self, id: EntityId) -> SessionTab {
-        self.tree.remove(id);
+        let successor = self.tree.remove(id, self.previous);
         let index = self.position(id);
         let removed = self.sessions.remove(index);
         if self.focused > index {
             self.focused -= 1;
         } else if self.focused == index {
-            self.focused = index.min(self.sessions.len() - 1);
+            self.focused = self.position(successor);
         }
         removed
     }
 }
 
 impl Workspace {
+    pub(super) fn bind_pane_keys(cx: &mut App) {
+        // Resolve shifted punctuation with the platform's keyboard mapper.
+        let terminal = KeyBindingContextPredicate::parse("Terminal || LayoutControls").unwrap();
+        let split = |keys, edge| {
+            KeyBinding::load(
+                keys,
+                Box::new(SplitPane(edge)),
+                Some(terminal.clone().into()),
+                false,
+                None,
+                cx,
+            )
+            .unwrap()
+        };
+        let panes = Some("SplitPanes > Terminal");
+        cx.bind_keys([
+            split("alt-shift-=", Edge::Right),
+            split("alt-shift--", Edge::Bottom),
+            KeyBinding::new("ctrl-alt-left", FocusPane(Edge::Left), panes),
+            KeyBinding::new("ctrl-alt-right", FocusPane(Edge::Right), panes),
+            KeyBinding::new("ctrl-alt-up", FocusPane(Edge::Top), panes),
+            KeyBinding::new("ctrl-alt-down", FocusPane(Edge::Bottom), panes),
+        ]);
+    }
+
+    fn focus_neighbor(&mut self, action: &FocusPane, window: &mut Window, cx: &mut Context<Self>) {
+        let task = &self.tabs[self.active];
+        let layout = task.tree.layout(self.surface);
+        if let Some(id) = layout.neighbor(task.current().id(), action.0, task.previous) {
+            self.focus_pane(id, window, cx);
+        }
+    }
+
     pub(super) fn task_index(&self, id: EntityId) -> Option<usize> {
         self.tabs
             .iter()
@@ -78,8 +121,21 @@ impl Workspace {
             if index == self.active {
                 task.current().deactivate(window, cx);
             }
+            task.previous = Some(task.current().id());
             task.focused = task.position(id);
             task.compact_tool = None;
+        }
+        self.select_pane(index, window, cx);
+    }
+
+    fn select_pane(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Select the terminal before tab activation can restore the file filter or address field.
+        let task = &self.tabs[index];
+        if let Some(pane) = task.current().ssh()
+            && let Some(terminal) = pane.read(cx).terminal_view()
+            && !terminal.read(cx).owns_focus(window, cx)
+        {
+            window.focus(&terminal.focus_handle(cx), cx);
         }
         self.select(index, window, cx);
     }
@@ -137,6 +193,7 @@ impl Workspace {
     ) {
         let task = &mut self.tabs[self.active];
         task.tree.insert(target, moved.tree, edge);
+        task.previous = Some(target);
         task.focused = task.sessions.len() + moved.focused;
         task.sessions.extend(moved.sessions);
         task.compact_tool = None;
