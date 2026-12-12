@@ -14,10 +14,10 @@ function Select-Upload([string]$LocalPath) {
 function Find-FilePicker {
     $owner = [System.Windows.Automation.PropertyCondition]::new($element::ProcessIdProperty, [int]$process.Id)
     $class = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, '#32770')
-    foreach ($top in $element::RootElement.FindAll($tree::Children, $owner)) {
-        $candidate = $top.FindFirst($tree::Subtree, $class)
-        if ($candidate) { return $candidate }
-    }
+    $dialog = [System.Windows.Automation.AndCondition]::new($owner, $class)
+    $candidate = $window.FindFirst($tree::Descendants, $dialog)
+    if ($candidate) { return $candidate }
+    $element::RootElement.FindFirst($tree::Children, $dialog)
 }
 
 function Complete-FilePicker([string]$LocalPath, [switch]$Save, [string]$ExpectedName) {

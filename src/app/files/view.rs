@@ -1,7 +1,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
+        ActiveTheme, Disableable, ElementExt, Icon, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
         clipboard::Clipboard,
         input::Input,
@@ -15,8 +15,10 @@ use super::{Files, TransferNotice, byte_size, directory::Target};
 
 impl Files {
     fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
+        let selected_row = self.selected_row();
         range
-            .map(|index| {
+            .map(|row| {
+                let index = self.entry_index(row);
                 let entry = &self.entries[index];
                 let name: SharedString = entry.name.to_string_lossy().into_owned().into();
                 let (icon, label) = if entry.kind.is_symlink() {
@@ -27,7 +29,7 @@ impl Files {
                     (IconName::File, name.clone())
                 };
                 let muted = cx.theme().muted_foreground;
-                let selected = self.navigation.selected == Some(index);
+                let selected = selected_row == Some(row);
                 let content = div()
                     .w_full()
                     .min_w_0()
@@ -53,7 +55,7 @@ impl Files {
                     .flex()
                     .items_center()
                     .on_key_down(cx.listener(move |files, event, window, cx| {
-                        files.row_key(index, event, window, cx)
+                        files.row_key(row, event, window, cx)
                     }))
                     .child(
                         Button::new(("file", index))
@@ -135,6 +137,23 @@ impl Files {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
+                        Button::new("filter-files")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Search)
+                            .accessibility_label("筛选文件名")
+                            .tooltip("筛选文件名 · Ctrl+F")
+                            .toggled(nav.filter.is_some())
+                            .disabled(!self.can_filter())
+                            .on_click(cx.listener(|files, _, window, cx| {
+                                if files.navigation.filter.is_some() {
+                                    files.close_filter(window, cx);
+                                } else {
+                                    files.open_filter(window, cx);
+                                }
+                            })),
+                    )
+                    .child(
                         Button::new("refresh-files")
                             .small()
                             .ghost()
@@ -176,6 +195,57 @@ impl Files {
                     )
                     .child(div().flex_1().min_w_0().child(address)),
             )
+            .when_some(nav.filter.as_ref(), |bar, filter| {
+                let count = self.row_count();
+                let total = self.entries.len();
+                bar.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Input::new(&filter.field)
+                                    .small()
+                                    .cleanable(true)
+                                    .aria_label("筛选文件名"),
+                            ),
+                        )
+                        .when(count > 0 && count != total, |row| {
+                            row.child(
+                                LiveRegion::new("file-count", format!("{count} / {total}"))
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground),
+                            )
+                        }),
+                )
+            })
+    }
+
+    fn file_list(&self, cx: &mut Context<Self>) -> Div {
+        let scroll = self.navigation.scroll.clone();
+        let focus = self.navigation.row.clone();
+        div()
+            .flex_1()
+            .min_h_0()
+            .when_some(self.selected_row(), |list, row| {
+                // Run before the virtual list decides which buttons to mount.
+                list.on_prepaint(move |bounds, window, _| {
+                    let previous = scroll.0.borrow().base_handle.bounds();
+                    if bounds.size.height < previous.size.height && focus.is_focused(window) {
+                        scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                    }
+                })
+            })
+            .child(
+                uniform_list(
+                    "files-list",
+                    self.row_count(),
+                    cx.processor(|this, range, _, cx| this.rows(range, cx)),
+                )
+                .track_scroll(&self.navigation.scroll)
+                .size_full(),
+            )
     }
 }
 
@@ -200,27 +270,26 @@ impl Render for Files {
             })
             .when(
                 self.sftp.is_some()
-                    && self.entries.is_empty()
+                    && self.row_count() == 0
                     && self.listing.is_none()
                     && self.listing_error.is_none(),
                 |panel| {
                     panel.child(
-                        Label::new("空目录")
-                            .m_3()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                        LiveRegion::new(
+                            "files-empty",
+                            if self.entries.is_empty() {
+                                "空目录"
+                            } else {
+                                "没有匹配的文件"
+                            },
+                        )
+                        .m_3()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
                     )
                 },
             )
-            .child(
-                uniform_list(
-                    "files-list",
-                    self.entries.len(),
-                    cx.processor(|this, range, _, cx| this.rows(range, cx)),
-                )
-                .track_scroll(&self.navigation.scroll)
-                .flex_1(),
-            )
+            .child(self.file_list(cx))
             .when(self.listing.is_some(), |panel| {
                 panel.child(Label::new("读取中…").m_2())
             })

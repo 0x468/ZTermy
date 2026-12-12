@@ -1,4 +1,5 @@
 mod directory;
+mod filter;
 mod navigation;
 mod progress;
 mod view;
@@ -72,6 +73,7 @@ impl Files {
     pub fn reconnect(&mut self, connection: Arc<Connection>) {
         self.listing = None;
         self.navigation.editing = false;
+        self.navigation.filter = None;
         self.sftp = None;
         self.connection = connection;
     }

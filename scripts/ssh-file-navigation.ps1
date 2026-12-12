@@ -22,6 +22,61 @@ function Wait-FileRow([string]$Name) {
     } "focused and visible file row '$Name'"
 }
 
+function Test-FileListResize($Wide, [string]$Last, [string]$Previous) {
+    [TerminalWindowInput]::PressKeys($handle, 35)
+    Wait-FileRow $Last
+    [TerminalWindowInput]::Resize($handle, $Wide.Width, 420)
+    $null = Wait-For {
+        $row = Find-Button $Last
+        if ($row -and $row.Current.HasKeyboardFocus) {
+            $rect = $row.Current.BoundingRectangle
+            [TerminalWindowInput]::Contains($handle, $rect.Left, $rect.Top, $rect.Width, $rect.Height)
+        }
+    } 'last row stays inside the shorter file list'
+    [TerminalWindowInput]::PressKeys($handle, 38)
+    Wait-FileRow $Previous
+    [TerminalWindowInput]::Resize($handle, $Wide.Width, $Wide.Height)
+}
+
+function Wait-FileFilter {
+    $null = Wait-For {
+        $field = Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)
+        $field -and $field.Current.HasKeyboardFocus
+    } 'focused file name filter'
+}
+
+function Test-FileFilter([string]$LocalPath, [string]$Report, [string]$Sample) {
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-FileFilter
+    [TerminalWindowInput]::Text($handle, 'no-such-file')
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的文件')) } 'no matching files'
+    [TerminalWindowInput]::PressKeys($handle, @(13,27))
+    $null = Wait-For { Find-Button $Report } 'Escape clears the filter and reveals the original item'
+    Wait-FileFilter
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-FileRow $Report
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-FileFilter
+    [TerminalWindowInput]::Text($handle, 'PART-1')
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '10 / 38')) } 'ten of thirty-eight entries'
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-FileRow 'part-10.log'
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-FileRow 'part-11.log'
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-FileFilter
+    [TerminalWindowInput]::Text($handle, '汇总.LOG')
+    $null = Wait-For { (Find-Button $Report) -and !(Find-Button 'part-11.log') } 'new filter replacing the prior query'
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Complete-FilePicker $LocalPath -Save
+    $null = Wait-For { [IO.File]::Exists($LocalPath) -and [IO.File]::ReadAllText($LocalPath) -ceq $Sample } 'content of the filtered report'
+    Wait-FileRow $Report
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { !(Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)) } 'return to unfiltered files'
+    Wait-FileRow $Report
+    'PASS empty result, filter reset, keyboard row mapping, exact filtered download and focus after clearing'
+}
+
 function Confirm-RemoteDirectory([string]$Path) {
     Invoke-Button '编辑远端路径'
     $address = Wait-RemoteAddress
@@ -119,9 +174,10 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         $null = Wait-For { (Read-Terminal) -notmatch [regex]::Escape("~/$Directory") } 'Ctrl+L cleared the path from the Shell'
         Send-Line 'printf "NAV-FOCUS-%s\n" SHELL'
         $null = Wait-Text '(?m)^NAV-FOCUS-SHELL\s*$'
-        Invoke-Button '收起文件'
-        Focus-Terminal
         [TerminalWindowInput]::Resize($handle, 540, 510)
+        Wait-FileRow 'build outputs'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
         Send-Line ('printf "\033[2J\033[H%s\n" "$HOME/{0}"/report*' -f $logs)
         $null = Wait-For { (Read-Terminal).Replace("`n", '').StartsWith("$RemoteHome/$logs/$report") } 'wrapped report path in the narrow SSH terminal'
         $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
@@ -132,11 +188,9 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         }
         [TerminalWindowInput]::Chord($handle, [int[]](17,16,69))
         Wait-FileRow $report
-        [TerminalWindowInput]::PressKeys($handle, 13)
-        Complete-FilePicker $local -Save
-        $null = Wait-For { [IO.File]::Exists($local) -and [IO.File]::ReadAllText($local) -ceq $sample } 'download from the located file'
-        Wait-FileRow $report
+        Test-FileFilter $local $report $sample
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
+        Test-FileListResize $wide $last $report
         [TerminalWindowInput]::PressKeys($handle, 40)
         Wait-FileRow $last
         Edit-RemoteAddress

@@ -231,6 +231,9 @@ impl Render for Pane {
             return self.render_form(window, cx).into_any_element();
         };
         let narrow = Self::narrow(window);
+        if narrow && session.show_files && session.terminal.read(cx).owns_focus(window, cx) {
+            self.focus_content(window, cx);
+        }
         div()
             .size_full()
             .flex()

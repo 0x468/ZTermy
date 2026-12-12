@@ -36,9 +36,6 @@ public static class TerminalWindowInput {
     [DllImport("user32.dll", SetLastError=true)]
     static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-    static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, IntPtr key, string text,
-        uint flags, uint timeout, out IntPtr result);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, IntPtr key, System.Text.StringBuilder text,
         uint flags, uint timeout, out IntPtr result);
 
@@ -94,8 +91,9 @@ public static class TerminalWindowInput {
             if (name.ToString() != expectedName)
                 throw new InvalidOperationException("Expected file name '" + expectedName + "', got '" + name + "'.");
         }
-        if (SendMessageTimeoutW(filename, 0x000C, IntPtr.Zero, path, 2, 3000, out accepted) == IntPtr.Zero ||
-            accepted == IntPtr.Zero) throw new Win32Exception();
+        // WM_SETTEXT can leave Save As using its original name when extensions are hidden.
+        Post(filename, 0x00B1, 0, -1); // EM_SETSEL
+        Text(filename, path);
         Post(button, 0x00F5, 0, 0);
     }
     public static void Key(IntPtr hwnd, int key, int scan) {

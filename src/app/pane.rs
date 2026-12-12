@@ -215,7 +215,7 @@ impl Pane {
         {
             if session.show_files
                 && let Some(files) = &session.files
-                && (Self::narrow(window) || files.read(cx).editing_address())
+                && (Self::narrow(window) || files.read(cx).editing_field())
             {
                 files.update(cx, |files, cx| files.focus_content(window, cx));
             } else {

@@ -1,0 +1,147 @@
+use gpui_kit::{
+    component::input::{InputEvent, InputState},
+    *,
+};
+
+use super::{Files, directory::Entry};
+
+pub(super) struct NameFilter {
+    pub field: Entity<InputState>,
+    matches: Option<Matches>,
+    _events: Subscription,
+}
+
+// Only the list uses filtered positions. Navigation and SFTP keep the original
+// entry index, including when different byte names have the same display text.
+struct Matches {
+    indices: Vec<usize>,
+    first_openable: Option<usize>,
+}
+
+impl Matches {
+    fn find(entries: &[Entry], query: &str) -> Option<Self> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return None;
+        }
+        let indices: Vec<_> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.name.to_string_lossy().to_lowercase().contains(&query))
+            .map(|(index, _)| index)
+            .collect();
+        let first_openable = indices.iter().position(|&i| entries[i].can_open());
+        Some(Self {
+            indices,
+            first_openable,
+        })
+    }
+
+    fn selected(&self, index: Option<usize>) -> Option<usize> {
+        index
+            .and_then(|i| self.indices.binary_search(&i).ok())
+            .or(self.first_openable)
+    }
+}
+
+impl Files {
+    pub(super) fn can_filter(&self) -> bool {
+        self.navigation.filter.is_some() || self.sftp.is_some() && !self.busy()
+    }
+
+    fn matches(&self) -> Option<&Matches> {
+        self.navigation.filter.as_ref()?.matches.as_ref()
+    }
+
+    pub(super) fn row_count(&self) -> usize {
+        self.matches()
+            .map_or(self.entries.len(), |m| m.indices.len())
+    }
+
+    pub(super) fn entry_index(&self, row: usize) -> usize {
+        self.matches().map_or(row, |m| m.indices[row])
+    }
+
+    pub(super) fn selected_row(&self) -> Option<usize> {
+        let selected = self.navigation.selected;
+        self.matches().map_or(selected, |m| m.selected(selected))
+    }
+
+    pub(super) fn refilter(&mut self, cx: &App) {
+        if let Some(filter) = &mut self.navigation.filter {
+            filter.matches = Matches::find(&self.entries, &filter.field.read(cx).value());
+        }
+    }
+
+    pub(super) fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.navigation.editing {
+            self.navigation.editing = false;
+            self.listing_error = None;
+        }
+        let filter = self.navigation.filter.get_or_insert_with(|| {
+            let field = cx.new(|cx| InputState::new(window, cx).placeholder("筛选文件名"));
+            let events =
+                cx.subscribe_in(&field, window, |files, _, event, window, cx| match event {
+                    InputEvent::Change => {
+                        files.refilter(cx);
+                        files.reveal_selection();
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } if !files.busy() => {
+                        if let Some(row) = files.selected_row() {
+                            files.open(files.entry_index(row), window, cx);
+                        }
+                    }
+                    _ => {}
+                });
+            NameFilter {
+                field,
+                matches: None,
+                _events: events,
+            }
+        });
+        filter.field.update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        self.reveal_selection();
+        cx.notify();
+    }
+
+    pub(super) fn close_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigation.filter = None;
+        self.focus_content(window, cx);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Entry, Matches};
+    use russh_sftp::protocol::FileType;
+
+    #[test]
+    fn filtering_preserves_distinct_remote_bytes_and_skips_special_files() {
+        let entry = |name: &[u8], kind| Entry {
+            name: name.into(),
+            kind,
+            size: None,
+        };
+        let files = [
+            entry(b"events.log", FileType::Other),
+            entry(b"events.txt", FileType::File),
+            entry(b"events-\xfe.log", FileType::File),
+            entry(b"events-\xff.log", FileType::File),
+        ];
+        let hits = Matches::find(&files, ".LOG").unwrap();
+        let selected = |index| hits.selected(Some(index)).map(|row| hits.indices[row]);
+        assert_eq!(selected(1), Some(2));
+        assert_eq!(selected(3), Some(3));
+        assert!(
+            Matches::find(&files, "events.log")
+                .unwrap()
+                .selected(Some(1))
+                .is_none()
+        );
+    }
+}

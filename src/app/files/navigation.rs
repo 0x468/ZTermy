@@ -6,6 +6,7 @@ use gpui_kit::{
 use super::{
     DismissFiles, Files,
     directory::{Directory, Entry, Target, file_index, input_path, split_parent},
+    filter::NameFilter,
 };
 
 pub(super) struct Navigation {
@@ -15,6 +16,7 @@ pub(super) struct Navigation {
     pub scroll: UniformListScrollHandle,
     pub field: Entity<InputState>,
     pub editing: bool,
+    pub filter: Option<NameFilter>,
     pub selected: Option<usize>,
 }
 
@@ -48,21 +50,33 @@ impl Navigation {
             scroll: UniformListScrollHandle::new(),
             field,
             editing: false,
+            filter: None,
             selected: None,
         }
     }
 }
 
 impl Files {
-    pub(in crate::app) fn editing_address(&self) -> bool {
-        self.navigation.editing
+    pub(in crate::app) fn editing_field(&self) -> bool {
+        self.navigation.editing || self.navigation.filter.is_some()
+    }
+
+    pub(super) fn reveal_selection(&self) {
+        if let Some(row) = self.selected_row() {
+            self.navigation
+                .scroll
+                .scroll_to_item(row, ScrollStrategy::Nearest);
+        }
     }
 
     pub(in crate::app) fn focus_content(&self, window: &mut Window, cx: &mut App) {
         let nav = &self.navigation;
         if nav.editing {
             window.focus(&nav.field.focus_handle(cx), cx);
+        } else if let Some(filter) = &nav.filter {
+            window.focus(&filter.field.focus_handle(cx), cx);
         } else if nav.selected.is_some() && self.sftp.is_some() && !self.busy() {
+            self.reveal_selection();
             window.focus(&nav.row, cx);
         } else if self.busy() {
             window.focus(&nav.panel, cx);
@@ -73,6 +87,7 @@ impl Files {
 
     pub(super) fn edit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let nav = &mut self.navigation;
+        nav.filter = None;
         nav.field.update(cx, |field, cx| {
             if !nav.editing {
                 // A relative edit also works inside a directory whose name isn't UTF-8.
@@ -106,6 +121,7 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.navigation.filter = None;
         self.navigation.editing = true;
         self.navigation.field.update(cx, |field, cx| {
             field.set_value(value.to_owned(), window, cx);
@@ -113,11 +129,11 @@ impl Files {
         self.submit_address(value, window, cx);
     }
 
-    fn focus_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.navigation.selected = Some(index);
+    fn focus_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigation.selected = Some(self.entry_index(row));
         self.navigation
             .scroll
-            .scroll_to_item(index, ScrollStrategy::Center);
+            .scroll_to_item(row, ScrollStrategy::Center);
         window.focus(&self.navigation.row, cx);
         cx.notify();
     }
@@ -146,12 +162,14 @@ impl Files {
                 })
             })
             .or_else(|| dir.entries.iter().position(Entry::can_open));
+        if self.path != dir.path || dir.file.is_some() {
+            nav.filter = None;
+        }
         self.path = dir.path;
         self.entries = dir.entries;
         nav.editing = false;
-        if let Some(i) = nav.selected {
-            nav.scroll.scroll_to_item(i, ScrollStrategy::Center);
-        }
+        self.refilter(cx);
+        self.reveal_selection();
         if restore_focus {
             self.focus_content(window, cx);
         }
@@ -164,10 +182,25 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
-        if self.navigation.editing && self.navigation.field.read(cx).is_composing() {
+        let filter = self.navigation.filter.as_ref().map(|filter| &filter.field);
+        if self.navigation.editing && self.navigation.field.read(cx).is_composing()
+            || filter.is_some_and(|field| field.read(cx).is_composing())
+        {
             return;
         }
         match (key.key.as_str(), key.modifiers) {
+            ("f", m) if m == Modifiers::control() && self.can_filter() => {
+                self.open_filter(window, cx)
+            }
+            ("down", m)
+                if m == Modifiers::default()
+                    && !self.busy()
+                    && filter.is_some_and(|field| field.focus_handle(cx).is_focused(window)) =>
+            {
+                if let Some(row) = self.selected_row() {
+                    self.focus_row(row, window, cx);
+                }
+            }
             ("l", m) if m == Modifiers::control() && (self.navigation.editing || !self.busy()) => {
                 self.edit_address(window, cx)
             }
@@ -178,6 +211,14 @@ impl Files {
                     self.navigation.editing = false;
                     self.focus_content(window, cx);
                     cx.notify();
+                } else if let Some(field) = filter {
+                    if field.focus_handle(cx).is_focused(window)
+                        && !field.read(cx).value().is_empty()
+                    {
+                        field.update(cx, |field, cx| field.clean(window, cx));
+                    } else {
+                        self.close_filter(window, cx);
+                    }
                 } else {
                     cx.emit(DismissFiles);
                 }
@@ -201,7 +242,7 @@ impl Files {
         if event.keystroke.modifiers != Modifiers::default() || self.busy() {
             return;
         }
-        let len = self.entries.len();
+        let len = self.row_count();
         let (mut rows, reverse) = match event.keystroke.key.as_str() {
             "up" => (0..index, true),
             "down" => (index + 1..len, false),
@@ -209,7 +250,7 @@ impl Files {
             "end" => (0..len, true),
             _ => return,
         };
-        let available = |i: &usize| self.entries[*i].can_open();
+        let available = |i: &usize| self.entries[self.entry_index(*i)].can_open();
         let next = if reverse {
             rows.rfind(available)
         } else {

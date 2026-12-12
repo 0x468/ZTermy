@@ -167,6 +167,14 @@ impl Terminal {
         window.is_window_active() && self.focus.is_focused(window)
     }
 
+    pub(super) fn owns_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.is_focused(window)
+            || self
+                .find
+                .as_ref()
+                .is_some_and(|find| find.field.focus_handle(cx).is_focused(window))
+    }
+
     fn report_focus(&mut self, focused: bool) {
         if self.screen.term.is_focused == focused {
             return;
