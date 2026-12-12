@@ -66,7 +66,7 @@ impl Files {
                     .accessibility_label("筛选文件名")
                     .tooltip("筛选文件名 · Ctrl+F")
                     .toggled(nav.filter.is_some())
-                    .disabled(!self.can_filter())
+                    .disabled(self.new_folder.is_some() || !self.can_filter())
                     .on_click(cx.listener(|files, _, window, cx| {
                         if files.navigation.filter.is_some() {
                             files.close_filter(window, cx);
@@ -89,10 +89,20 @@ impl Files {
                     })),
             )
             .child(
+                Button::new("new-folder")
+                    .small()
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::FolderPlus)
+                    .accessibility_label("新建文件夹")
+                    .tooltip("新建文件夹 · Ctrl+Shift+N")
+                    .disabled(!self.can_write())
+                    .on_click(cx.listener(|files, _, window, cx| files.begin_folder(window, cx))),
+            )
+            .child(
                 Button::new("upload")
                     .small()
                     .label("上传")
-                    .disabled(busy || nav.editing || self.sftp.is_none())
+                    .disabled(!self.can_write())
                     .on_click(cx.listener(Self::upload)),
             )
     }
@@ -110,7 +120,7 @@ impl Files {
     }
 
     pub(super) fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        div()
+        let header = div()
             .p_2()
             .flex()
             .flex_col()
@@ -118,31 +128,34 @@ impl Files {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(self.toolbar(cx))
-            .child(self.address(window, cx))
-            .when_some(self.navigation.filter.as_ref(), |bar, filter| {
-                let count = self.row_count();
-                let total = self.entries.len();
-                bar.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                Input::new(&filter.field)
-                                    .small()
-                                    .cleanable(true)
-                                    .aria_label("筛选文件名"),
-                            ),
+            .child(self.address(window, cx));
+        if let Some(folder) = &self.new_folder {
+            return header.child(folder.editor(!self.connection.is_closed(), cx));
+        }
+        header.when_some(self.navigation.filter.as_ref(), |bar, filter| {
+            let count = self.row_count();
+            let total = self.entries.len();
+            bar.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&filter.field)
+                                .small()
+                                .cleanable(true)
+                                .aria_label("筛选文件名"),
+                        ),
+                    )
+                    .when(count > 0 && count != total, |row| {
+                        row.child(
+                            LiveRegion::new("file-count", format!("{count} / {total}"))
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
                         )
-                        .when(count > 0 && count != total, |row| {
-                            row.child(
-                                LiveRegion::new("file-count", format!("{count} / {total}"))
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
-                            )
-                        }),
-                )
-            })
+                    }),
+            )
+        })
     }
 }

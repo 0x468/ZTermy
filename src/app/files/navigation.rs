@@ -64,7 +64,7 @@ impl Navigation {
 
 impl Files {
     pub(in crate::app) fn editing_field(&self) -> bool {
-        self.navigation.editing || self.navigation.filter.is_some()
+        self.navigation.editing || self.navigation.filter.is_some() || self.new_folder.is_some()
     }
 
     pub(super) fn reveal_selection(&self) {
@@ -75,7 +75,13 @@ impl Files {
 
     pub(in crate::app) fn focus_content(&self, window: &mut Window, cx: &mut App) {
         let nav = &self.navigation;
-        if nav.editing {
+        if let Some(folder) = &self.new_folder {
+            if folder.pending() {
+                window.focus(&nav.panel, cx);
+            } else {
+                window.focus(&folder.field.focus_handle(cx), cx);
+            }
+        } else if nav.editing {
             window.focus(&nav.field.focus_handle(cx), cx);
         } else if let Some(filter) = &nav.filter {
             window.focus(&filter.field.focus_handle(cx), cx);
@@ -130,6 +136,14 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .new_folder
+            .as_ref()
+            .is_some_and(|folder| folder.pending())
+        {
+            return;
+        }
+        self.new_folder = None;
         self.navigation.filter = None;
         self.navigation.editing = true;
         self.navigation.field.update(cx, |field, cx| {
@@ -210,6 +224,21 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
+        if let Some(folder) = &self.new_folder {
+            if key.key == "escape"
+                && key.modifiers == Modifiers::default()
+                && !folder.field.read(cx).is_composing()
+            {
+                if folder.pending() {
+                    cx.emit(DismissFiles);
+                } else {
+                    self.cancel_folder(window, cx);
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
         let filter = self.navigation.filter.as_ref().map(|filter| &filter.field);
         if self.navigation.editing && self.navigation.field.read(cx).is_composing()
             || filter.is_some_and(|field| field.read(cx).is_composing())
@@ -217,6 +246,9 @@ impl Files {
             return;
         }
         match (key.key.as_str(), key.modifiers) {
+            ("n", m) if m == Modifiers::control_shift() && self.can_write() => {
+                self.begin_folder(window, cx)
+            }
             ("left" | "right", m) if m == Modifiers::alt() => {
                 let direction = if key.key == "left" {
                     NavigationDirection::Back

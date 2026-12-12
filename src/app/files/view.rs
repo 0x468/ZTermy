@@ -45,6 +45,7 @@ impl Files {
                             .flex_1()
                             .truncate()
                             .text_ellipsis_middle()
+                            .when(self.new_folder.is_some(), |name| name.text_color(muted))
                             .child(name),
                     )
                     .when(entry.kind.is_file(), |row| {

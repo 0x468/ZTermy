@@ -1,4 +1,5 @@
 mod breadcrumbs;
+mod create;
 mod directory;
 mod filter;
 mod header;
@@ -18,6 +19,7 @@ use tokio::{
 };
 use ztermy::ssh::{Connection, transfer};
 
+use create::NewFolder;
 use directory::{Entry, Resolved, Target, split_parent};
 use navigation::Navigation;
 use progress::{ActiveTransfer, Direction, Transferred};
@@ -49,6 +51,7 @@ pub(super) struct Files {
     entries: Vec<Entry>,
     navigation: Navigation,
     listing: Option<Listing>,
+    new_folder: Option<NewFolder>,
     transfer: Option<Entity<ActiveTransfer>>,
     listing_error: Option<String>,
     transfer_message: Option<TransferNotice>,
@@ -69,6 +72,7 @@ impl Files {
             entries: Vec::new(),
             navigation: Navigation::new(window, cx),
             listing: None,
+            new_folder: None,
             transfer: None,
             listing_error: None,
             transfer_message: None,
@@ -77,6 +81,7 @@ impl Files {
 
     pub fn reconnect(&mut self, connection: Arc<Connection>) {
         self.listing = None;
+        self.new_folder = None;
         self.navigation.editing = false;
         self.navigation.filter = None;
         self.sftp = None;
@@ -94,7 +99,14 @@ impl Files {
     }
 
     fn busy(&self) -> bool {
-        self.listing.is_some() || self.transfer.is_some() || self.connection.is_closed()
+        self.listing.is_some()
+            || self.new_folder.is_some()
+            || self.transfer.is_some()
+            || self.connection.is_closed()
+    }
+
+    fn can_write(&self) -> bool {
+        self.sftp.is_some() && !self.busy() && !self.navigation.editing
     }
 
     fn parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {

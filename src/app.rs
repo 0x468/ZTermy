@@ -222,15 +222,15 @@ fn bind_keys(cx: &mut App) {
 }
 
 gpui_kit::assets::icon_assets!(
-    ConnectionIcons,
-    [LockKeyhole, KeyRound, Pencil, Terminal, Server]
+    AppIcons,
+    [LockKeyhole, KeyRound, Pencil, Terminal, Server, FolderPlus]
 );
 
 struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> anyhow::Result<Option<std::borrow::Cow<'static, [u8]>>> {
-        if let Some(bytes) = ConnectionIcons.load(path)? {
+        if let Some(bytes) = AppIcons.load(path)? {
             return Ok(Some(bytes));
         }
         gpui_kit::assets::Assets.load(path)
@@ -238,7 +238,7 @@ impl AssetSource for AppAssets {
 
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(ConnectionIcons.list(path)?);
+        paths.extend(AppIcons.list(path)?);
         paths.sort_unstable();
         Ok(paths)
     }

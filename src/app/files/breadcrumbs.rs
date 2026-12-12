@@ -194,6 +194,9 @@ impl Files {
                         current,
                         format!("{} · Ctrl+L", display_path(&self.path)).into(),
                     )
+                    .when(self.new_folder.is_some(), |label| {
+                        label.text_color(cx.theme().foreground)
+                    })
                     .flex_1(),
                 )
                 .child(

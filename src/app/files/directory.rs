@@ -148,6 +148,18 @@ impl Target {
                 }
             }
         };
+        let mut directory = Directory::read(sftp, path).await?;
+        if let Some(name) = file {
+            let index = file_index(&directory.entries, name.as_bytes())
+                .context("文件已移走，请重新定位")?;
+            directory.file = Some(index);
+        }
+        Ok(Resolved::Directory(directory))
+    }
+}
+
+impl Directory {
+    pub async fn read(sftp: &SftpSession, path: SftpString) -> Result<Self> {
         let mut entries: Vec<_> = sftp
             .read_dir(&path)
             .await?
@@ -163,13 +175,10 @@ impl Target {
                 .cmp(&a.kind.is_dir())
                 .then_with(|| a.name.cmp(&b.name))
         });
-        let file = file
-            .map(|name| file_index(&entries, name.as_bytes()).context("文件已移走，请重新定位"))
-            .transpose()?;
-        Ok(Resolved::Directory(Directory {
+        Ok(Self {
             path,
             entries,
-            file,
-        }))
+            file: None,
+        })
     }
 }
