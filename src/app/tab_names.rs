@@ -39,18 +39,29 @@ impl EditingName {
 }
 
 impl Workspace {
-    pub(super) fn set_session_title(&self, window: &mut Window) {
+    pub(super) fn window_caption(&self) -> Option<SharedString> {
         let tab = self.tabs[self.active].current();
-        let title = match (tab.custom_name.as_ref(), tab.source()) {
-            (Some(name), Some(source)) => format!("{source} · {name} — {NAME}"),
-            (None, _) if let Some(number) = tab.number() => {
-                format!("{} · {number} — {NAME}", tab.default_name())
-            }
-            (Some(label), None) | (None, Some(label)) => format!("{label} — {NAME}"),
-            (None, None) => NAME.to_owned(),
-        };
-        window.set_window_title(&title);
+        match (tab.custom_name.as_ref(), tab.source()) {
+            (Some(name), Some(source)) => Some(format!("{source} · {name}").into()),
+            (None, None) if tab.number().is_none() => None,
+            _ => Some(tab.numbered(&tab.name())),
+        }
+    }
+
+    pub(super) fn set_session_title(&self, window: &mut Window) {
+        if let Some(caption) = self.window_caption() {
+            window.set_window_title(&format!("{caption} — {NAME}"));
+        } else {
+            window.set_window_title(NAME);
+        }
         self.tab_scroll.scroll_to_item(self.active);
+    }
+
+    pub(super) fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_name.is_some() {
+            self.commit_tab_name(window, cx);
+            self.tabs[self.active].current().activate(window, cx);
+        }
     }
 
     pub(super) fn edit_tab_name(
@@ -63,10 +74,7 @@ impl Workspace {
         let name = self.tabs[index].current().name();
         let field = cx.new(|cx| InputState::new(window, cx).default_value(name));
         let events = cx.subscribe_in(&field, window, |this, _, event, window, cx| match event {
-            InputEvent::PressEnter { .. } => {
-                this.commit_tab_name(window, cx);
-                this.tabs[this.active].current().activate(window, cx);
-            }
+            InputEvent::PressEnter { .. } => this.finish_rename(window, cx),
             InputEvent::Blur => this.commit_tab_name(window, cx),
             _ => {}
         });

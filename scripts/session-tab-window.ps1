@@ -14,7 +14,7 @@ function Open-TabMenu([string]$Name) {
 function Wait-VisibleTabs([string[]]$Names) {
     # UIA also returns tabs scrolled behind the toolbar buttons.
     $null = Wait-For {
-        $left = (Find-Button '切换标签页').Current.BoundingRectangle.Right
+        $left = $window.Current.BoundingRectangle.Left
         $right = (Find-Button '查找终端内容').Current.BoundingRectangle.Left
         foreach ($name in $Names) {
             $r = (Find-Tab $name).Current.BoundingRectangle
@@ -54,7 +54,7 @@ function Test-TabLayout {
     Assert-VisibleControl $field
     $null = Wait-For {
         $close = (Find-Button '关闭标签页').Current.BoundingRectangle
-        $close.Left -gt (Find-Button '切换标签页').Current.BoundingRectangle.Right -and
+        $close.Left -gt $window.Current.BoundingRectangle.Left -and
             $close.Right -le $field.Current.BoundingRectangle.Left
     } 'active tab close button beside narrow search'
     [TerminalWindowInput]::PressKeys($handle, 27)

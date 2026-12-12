@@ -58,7 +58,7 @@ fn sequence(key: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
         "f1" => Some('P'),
         "f2" => Some('Q'),
         "f3" => Some('R'),
-        "f4" => Some('S'),
+        "f4" if m != Modifiers::alt() => Some('S'),
         _ => None,
     } {
         return Some(
@@ -174,11 +174,13 @@ mod tests {
             ("ctrl-left", true, b"\x1b[1;5D"),
             ("shift-tab", false, b"\x1b[Z"),
             ("f5", false, b"\x1b[15~"),
+            ("f10", false, b"\x1b[21~"),
         ] {
             assert_eq!(
                 sequence(&Keystroke::parse(key).unwrap(), app).as_deref(),
                 Some(bytes)
             );
         }
+        assert_eq!(sequence(&Keystroke::parse("alt-f4").unwrap(), false), None);
     }
 }

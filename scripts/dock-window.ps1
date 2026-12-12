@@ -164,6 +164,11 @@ function Stop-DockedUpload([string]$Title, [string]$Name) {
     $transfer = "$Title · 上传 $Name"
     $bar = Wait-For { Find-Control $transfer ([System.Windows.Automation.ControlType]::ProgressBar) } 'SFTP transfer visible from SSH'
     Assert-VisibleControl $bar
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(18,115))
+    $null = Wait-For { Find-Button '中断并关闭' } 'Alt+F4 saw the transfer on the background SFTP tab'
+    Invoke-Button '取消'
+    $null = Wait-For { !(Find-Button '中断并关闭') -and (Find-Control $transfer ([System.Windows.Automation.ControlType]::ProgressBar)) } 'background transfer survived cancelling window close'
     $cancel = "取消传输 · $transfer"
     Invoke-Button $cancel
     $null = Wait-For { !(Find-Button $cancel).Current.IsEnabled } 'cancellation accepted before releasing the SFTP reply'

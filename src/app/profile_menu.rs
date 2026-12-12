@@ -8,7 +8,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{ChooseProfile, NewCmd, NewPowerShell, NewSftp, NewTab, Shell};
+use super::{ChooseProfile, NewCmd, NewPowerShell, NewSftp, NewTab, OpenMenu, Shell};
 
 const CONTEXT: &str = "ProfileMenu";
 
@@ -114,6 +114,10 @@ impl ProfileMenu {
                     .w(px(154.))
                     .flex()
                     .flex_col()
+                    .on_action(cx.listener(|popover, _: &OpenMenu, window, cx| {
+                        popover.dismiss(window, cx);
+                        cx.propagate();
+                    }))
                     .on_action(cx.listener(
                         move |popover, action: &LeaveProfileMenu, window, cx| {
                             popover.dismiss(window, cx);

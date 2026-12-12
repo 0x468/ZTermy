@@ -16,6 +16,7 @@ use super::{
 };
 
 pub(super) const MAX_TAB_WIDTH: Pixels = px(210.);
+pub(super) const TAB_STRIP_HEIGHT: Pixels = px(34.);
 const MIN_TAB_WIDTH: Pixels = px(118.);
 type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
@@ -50,13 +51,6 @@ impl Workspace {
             .as_ref()
             .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
         let find_width = (window.viewport_size().width * 0.48).min(px(410.));
-        // Keep the session strip usable before spending space on dock shortcuts.
-        let width_for_tabs = window.viewport_size().width
-            - px(272.)
-            - if find.is_some() { find_width } else { px(0.) };
-        let show_docks = window.viewport_size().width >= px(900.)
-            && width_for_tabs
-                >= (MIN_TAB_WIDTH + window.rem_size() * 0.25) * self.tabs.len() as f32;
         let width = self
             .held_tab_width
             .unwrap_or_else(|| self.tab_width(window, cx));
@@ -66,13 +60,10 @@ impl Workspace {
         div()
             .flex()
             .items_center()
-            .h(px(42.))
+            .h(TAB_STRIP_HEIGHT)
             .bg(cx.theme().tokens.tab_bar)
             .gap_1()
             .px_2()
-            .when(self.tabs.len() > 1, |bar| {
-                bar.child(Self::switch_button(cx))
-            })
             .child(
                 div()
                     .id("session-strip")
@@ -116,9 +107,6 @@ impl Workspace {
                             terminal.update(cx, |view, cx| view.open_find(window, cx))
                         }),
                 )
-            })
-            .when(self.tabs[self.active].current().ready(cx), |bar| {
-                bar.child(self.layout_controls(show_docks, cx))
             })
             .child(
                 Button::new("new-tab")

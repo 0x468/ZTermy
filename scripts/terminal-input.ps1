@@ -117,6 +117,12 @@ public static class TerminalWindowInput {
         input.payload.mouse.flags = down ? 2u : 4u;
         if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1) throw new Win32Exception();
     }
+    public static void RightClick() {
+        var click = new Input[2];
+        click[0].payload.mouse.flags = 8;
+        click[1].payload.mouse.flags = 16;
+        if (SendInput(2, click, Marshal.SizeOf(typeof(Input))) != 2) throw new Win32Exception();
+    }
     public static void ControlWheel(IntPtr hwnd, int x, int y, int delta) {
         ControlMouse(hwnd, x, y, new MouseData { flags = 0x0800, data = unchecked((uint)delta) });
     }

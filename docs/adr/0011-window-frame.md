@@ -1,0 +1,17 @@
+# ADR 0011 · 窗口标题栏与菜单
+
+2026-12-13。窗口顶行集中会话、标签搜索和布局操作，第二行留给任务标签和终端查找。布局和会话的归属沿用 [ADR 0010](0010-tool-docks.md)。
+
+## 交互
+
+用 Kit 的 `TitleBar` 同时创建窗口和绘制顶行。留白保留 Windows 标题栏命中，菜单、任务搜索与布局按钮各自接收点击。最大化按钮保留 `HTMAXBUTTON`，按[微软的贴靠要求](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)分别验证悬停与 Win+Z。窗口标题和居中的任务名共用会话来源与名称。紧凑布局保留任务搜索和布局菜单。[Arke 的拖窗区域](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/title_bar.rs#L181-L267)
+
+“会话”和“标签页”复用工作区动作，根据当前任务提供选项。Ctrl+Shift+M 打开菜单，F10 留给终端。菜单记住打开前的输入焦点，左右切换沿用它，Esc 返回。重命名时先提交名称再取焦点。打开标签搜索前收起菜单，切换任务后释放旧菜单。[Motty 的菜单上下文](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/menu_bar.go#L16-L89)
+
+## Windows 边界
+
+Alt+Space 沿用 Windows 系统菜单。当前 GPUI 在 Windows 的自绘标题栏上未提供右键系统菜单，留白右键用 Kit 提供最小化、最大化或还原、关闭窗口。右键关闭、系统关闭和 Alt+F4 共用传输检查，包括后台任务。
+
+锁定版本的 [GPUI Windows 实现](https://docs.rs/crate/gpui-pre-windows/0.3.12/source/src/window.rs) 对可见窗口调用 `zoom()` 只会最大化。仅右键还原需通过 [WinSafe](https://crates.io/crates/winsafe/0.0.29) 调用 [ShowWindowAsync](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync)。在该窗口活动时向当前 UI 线程的活动窗口请求还原。系统拒绝时提示错误。GPUI 提供可用的还原接口后移除该依赖。
+
+WinSafe 0.0.29 为 MIT 授权，仅启用 `user` 及所需的 `kernel`，无新增传递依赖。核对 [上游提交](https://github.com/rodrigocfd/winsafe/commits/71ed88c2a0d18b03ee452f6d4261f4c22f443483/)、crates.io 和 OSV，查询时该版本未撤回，未返回公告。

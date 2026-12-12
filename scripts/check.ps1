@@ -24,6 +24,8 @@ try {
         if ($ConPtyPackage) { & (Join-Path $PSScriptRoot 'installer/check-conpty-update.ps1') -ConPtyPackage $ConPtyPackage }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'native-smoke.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native window checks failed ($LASTEXITCODE)" }
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'frame-window.ps1') -Executable $exe
+        if ($LASTEXITCODE -ne 0) { throw "Window frame checks failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'local-window.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native local shell checks failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'split-window.ps1') -Executable $exe

@@ -2,7 +2,7 @@
 
 ## 视觉语言
 
-窗口使用系统标题栏，保留 Windows 的移动、缩放、系统菜单与原生关闭行为。窗口内的“原生圆角、阴影和动画”指 GPUI Kit 控件随活动主题提供的外观与动效。使用按钮、菜单、对话框或抽屉时直接采用组件提供的样式与过渡。需要组合控件时，共享同一主题的颜色、字体、圆角档位和动效参数。
+窗口使用 GPUI Kit 的 TitleBar。窗口移动、缩放、系统菜单快捷键和右上角窗口按钮由 Windows 处理。窗口内的“原生圆角、阴影和动画”指 GPUI Kit 控件随活动主题提供的外观与动效。使用按钮、菜单、对话框或抽屉时直接采用组件提供的样式与过渡。需要组合控件时，共享同一主题的颜色、字体、圆角档位和动效参数。
 
 | 元素 | 项目约定 |
 | --- | --- |
@@ -30,7 +30,7 @@
 - 切换窗格时同步终端输入、窗口标题、查找、SSH 状态和附属文件栏。进入文件列表、布局菜单或对话框仍沿用最近活动窗格。键盘、辅助技术和鼠标都按同一会话归属验收。
 - 独立 SFTP 同时展示本机和远端目录。宽度低于 620 个逻辑像素时上下排列。各方向分别记忆当前标签的分隔比例，双击或 Enter 恢复均分。F6 在两栏间移动焦点。普通文件单击选中，显式操作才传输，目标取执行时另一栏的目录。
 
-- 窗口框架规划将菜单、可拖动留白、布局入口与系统窗口按钮放在同一行。左右侧栏和底部面板各自停靠，状态栏单独控制。底部面板承载可操作内容，状态栏显示当前会话信息。各区可以完全隐藏。收起所有辅助区时，标题栏仍能恢复布局。新窗口复用相同框架。参考 [VS Code 的布局控制](https://code.visualstudio.com/docs/configure/custom-layout)。
+- [标题栏](adr/0011-window-frame.md)从左到右放置会话与标签页菜单、当前任务搜索、布局入口与系统按钮。任务搜索两侧保留拖窗区域。窄窗先收纳布局开关，再将任务名缩成列表图标。左右侧栏和底部面板各自停靠，状态栏单独控制。底部面板承载可操作内容，状态栏显示当前会话信息。各区可以完全隐藏。收起所有辅助区时，标题栏仍能恢复布局。新窗口复用相同框架。参考 [VS Code 的布局控制](https://code.visualstudio.com/docs/configure/custom-layout)。
 - 自绘标题栏须在 Windows 11 分别实测悬停最大化按钮和 Win+Z 唤起系统贴靠布局。拖动留白、点击菜单和拖动标签的命中区域分开验证。[Windows 贴靠布局验收依据](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)
 
 - 主机名独占首行，账号与非默认端口在次行，优先保留端口。宽窗选择已保存账号后，原行高亮，登录框在右侧打开。再次选择当前账号保留正在输入的口令，改选账号、返回或重新筛选时清空。连接中禁用目录。缩窄时若左侧筛选框被隐藏，焦点回到右侧凭据或重试按钮。[Motty 的主机行](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L3068-L3136) · [Arke 的认证切换](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/net_dialog.rs#L876-L938)
@@ -64,6 +64,6 @@
 - 拖动标签时显示名称。目标标签中间三分之一区域用于合并会话，其余位置显示排序插入线，靠近栏边逐渐加快滚动。取消时还原原先的滚动位置。后台标签排序保留当前输入焦点。[Arke 的拖动预览](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/tabdrag.rs#L1-L10) · [Motty 的插入位置](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/tab_drag.go#L381-L394)
 - 标签、启动入口和切换面板共用 Kit 图标。服务器加号标识新建连接，服务器标识 SSH，PowerShell 用命令提示符号，CMD 用方框终端。图标不随标题压缩。会话结束后，标签原位显示结束图标，切换面板同时保留来源和结束原因。多词查询时每个字段高亮最长的匹配词。[Motty 的本机终端图标](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/local_shell_icon.go#L49-L86) · [Arke 的标签布局](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/sidebar/tabs.rs#L334-L356)
 - 标签按内容排布，单项上限 210 逻辑像素。放不下全部上限宽度时均分可用空间，以 118 为多项并排下限，再多则横向滚动。活动标签用主题底色区分，编号和来源图标不缩。等宽时后台项把关闭按钮的空间让给标题，悬停显示关闭按钮。点击中间的关闭按钮后保持后继项的命中位置，指针离栏时重新分配。缩窗时优先显示正在改名的标签。[Motty 的宽度分配](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L1098-L1105) · [Arke 的连续关闭](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/tabstrip.rs#L323-L364)
-- 多标签时，切换入口固定在标签栏左侧。窄窗展开终端查找后，当前标签独占剩余宽度。切换面板用 Kit 的 Command 和 Dialog，沿用主题的圆角、阴影与淡入滑动。上下键只移动高亮，确认后才切换，退出时还原输入焦点。[Arke 的浮层](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/render.rs#L293-L320) · [Motty 的会话定位](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/command_palette.go#L285-L289)
+- 切换入口固定在标题栏中央，窗口标题同时保留会话来源与任务名。窄窗展开终端查找后，当前标签独占剩余宽度。切换面板用 Kit 的 Command 和 Dialog，沿用主题的圆角、阴影与淡入滑动。上下键只移动高亮，确认后才切换，退出时还原输入焦点。[Arke 的浮层](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/render.rs#L293-L320) · [Motty 的会话定位](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/command_palette.go#L285-L289)
 
 设计与动画细节以上游接口和行为为依据。[Kit 设计指南](https://gpui-kit.com/docs/design-guides/) · [Kit 动画指南](https://gpui-kit.com/docs/animation/) · [Kit 测试指南](https://gpui-kit.com/docs/test/)

@@ -1,5 +1,7 @@
+mod assets;
 mod files;
 mod form;
+mod frame;
 mod grip;
 mod identity;
 mod landing;
@@ -21,7 +23,10 @@ mod workspace_layout;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::NAME;
-use gpui_kit::{component::ActiveTheme, *};
+use gpui_kit::{
+    component::{ActiveTheme, TitleBar},
+    *,
+};
 use pane::{Pane, Purpose, TabChanged};
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
@@ -35,6 +40,7 @@ use workspace_layout::PanelLayout;
 actions!(
     workspace,
     [
+        OpenMenu,
         NewTab,
         NewSftp,
         ChooseProfile,
@@ -61,6 +67,7 @@ struct Workspace {
     saved: Entity<SavedConnections>,
     focus: FocusHandle,
     profile_menu: ProfileMenu,
+    window_menu: Option<frame::WindowMenu>,
     hosts: Entity<saved::Hosts>,
     transfers: Entity<files::TransferCenter>,
     dock: workspace_layout::DockState,
@@ -102,6 +109,7 @@ impl Workspace {
             dock: workspace_layout::DockState::new(cx),
             focus: cx.focus_handle(),
             profile_menu: ProfileMenu::new(cx),
+            window_menu: None,
             layout_trigger: cx.focus_handle(),
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
@@ -190,12 +198,14 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .on_action(cx.listener(Self::open_menu))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
             .on_action(cx.listener(|this, _: &NewSftp, window, cx| this.add_sftp(window, cx)))
             .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
                 this.duplicate(this.active, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ChooseProfile, window, cx| {
+                this.prepare_overlay(window, cx);
                 this.profile_menu.open(window, cx);
             }))
             .on_action(cx.listener(|this, _: &NewPowerShell, window, cx| {
@@ -242,6 +252,7 @@ impl Render for Workspace {
                     cx,
                 )
             }))
+            .child(self.title_bar(window, cx))
             .child(self.toolbar(window, cx))
             .child(div().flex_1().min_h_0().child(self.workbench(window, cx)))
     }
@@ -251,6 +262,7 @@ fn bind_keys(cx: &mut App) {
     ProfileMenu::bind_keys(cx);
     files::Files::bind_keys(cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-shift-m", OpenMenu, Some("Workspace")),
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-s", NewSftp, Some("Workspace")),
         KeyBinding::new("ctrl-shift-d", DuplicateTab, Some("Workspace")),
@@ -266,40 +278,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
     ]);
-}
-
-gpui_kit::assets::icon_assets!(
-    AppIcons,
-    [
-        LockKeyhole,
-        KeyRound,
-        UserRound,
-        Pencil,
-        Terminal,
-        Server,
-        ServerPlus,
-        FolderPlus,
-        ArrowUpDown,
-        PanelLeft
-    ]
-);
-
-struct AppAssets;
-
-impl AssetSource for AppAssets {
-    fn load(&self, path: &str) -> anyhow::Result<Option<std::borrow::Cow<'static, [u8]>>> {
-        if let Some(bytes) = AppIcons.load(path)? {
-            return Ok(Some(bytes));
-        }
-        gpui_kit::assets::Assets.load(path)
-    }
-
-    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
-        let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(AppIcons.list(path)?);
-        paths.sort_unstable();
-        Ok(paths)
-    }
 }
 
 pub fn run() -> ExitCode {
@@ -318,7 +296,7 @@ pub fn run() -> ExitCode {
     let status = Rc::new(Cell::new(ExitCode::SUCCESS));
     let window_status = Rc::clone(&status);
     gpui_kit::application()
-        .with_assets(AppAssets)
+        .with_assets(assets::AppAssets)
         .run(move |cx| {
             theme::init(cx);
             bind_keys(cx);
@@ -332,7 +310,7 @@ pub fn run() -> ExitCode {
                 show: false,
                 window_bounds: Some(WindowBounds::centered(None, size(px(940.), px(640.)), cx)),
                 window_min_size: Some(size(px(455.), px(420.))),
-                ..Default::default()
+                ..TitleBar::window_options()
             };
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 theme::sync_appearance(window, cx);

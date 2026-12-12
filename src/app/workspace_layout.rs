@@ -129,11 +129,16 @@ impl Workspace {
             return;
         }
         let layout = tab.panels;
-        let next = if !layout.pure(tab.current().ssh().is_some()) {
+        let ssh = tab.current().ssh().is_some();
+        let next = if !layout.pure(ssh) {
             tab.restore = Some(layout);
             layout.hide()
+        } else if let Some(previous) = tab.restore.take() {
+            previous
+        } else if ssh {
+            layout.toggle_status()
         } else {
-            tab.restore.take().unwrap_or(layout.toggle_status())
+            return;
         };
         self.set_layout(next, window, cx);
     }
@@ -209,6 +214,8 @@ impl Workspace {
                 let workspace = view.read(cx);
                 let task = &workspace.tabs[workspace.active];
                 let layout = task.panels;
+                let ssh = task.current().ssh().is_some();
+                let pure = layout.pure(ssh);
                 let split = |name: &'static str, edge: Edge| {
                     let owner = owner.clone();
                     PopupMenuItem::new(name).on_click(move |_, window, cx| {
@@ -234,7 +241,7 @@ impl Workspace {
                     item("主机目录", layout.toggle(Tool::Hosts))
                         .checked(layout.visible(Tool::Hosts)),
                 )
-                .when(task.current().ssh().is_some(), |menu| {
+                .when(ssh, |menu| {
                     menu.item(
                         item("远端文件栏", layout.toggle(Tool::Files))
                             .checked(layout.visible(Tool::Files)),
@@ -244,13 +251,14 @@ impl Workspace {
                     item("文件传输", layout.toggle(Tool::Transfers))
                         .checked(layout.visible(Tool::Transfers)),
                 )
-                .when(task.current().ssh().is_some(), |menu| {
+                .when(ssh, |menu| {
                     menu.item(item("状态栏", layout.toggle_status()).checked(layout.status))
                 })
-                .menu_with_check(
+                .menu_with_check_and_disabled(
                     "纯终端",
-                    layout.pure(task.current().ssh().is_some()),
+                    pure,
                     Box::new(TogglePanels),
+                    pure && !ssh && task.restore.is_none(),
                 )
                 .separator()
                 .item(item("恢复默认布局", workspace.defaults))

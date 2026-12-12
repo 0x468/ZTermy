@@ -1,0 +1,293 @@
+use gpui_kit::{
+    base::actions::{SelectLeft, SelectRight},
+    component::{
+        ActiveTheme, Icon, IconName, Selectable, Sizable, TitleBar, WindowExt,
+        button::{Button, ButtonVariants},
+        menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
+    },
+    prelude::FluentBuilder,
+    *,
+};
+
+use super::{
+    CloseTab, DuplicateTab, MoveTabLeft, MoveTabRight, NewCmd, NewPowerShell, NewSftp, NewTab,
+    NextTab, OpenMenu, PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
+};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Session,
+    Tabs,
+}
+
+pub(super) struct WindowMenu {
+    section: Section,
+    popup: Entity<PopupMenu>,
+    previous: FocusHandle,
+    _blur: Subscription,
+}
+
+impl Workspace {
+    pub(super) fn title_bar(&self, window: &Window, cx: &mut Context<Self>) -> TitleBar {
+        let width = window.viewport_size().width;
+        let current = self.tabs[self.active].current();
+        let ready = current.ready(cx);
+        let wide = width >= px(760.);
+        // Reserve symmetric caption space for the menus on the left and
+        // the layout controls and Windows caption buttons on the right.
+        let side = if ready && wide { px(265.) } else { px(190.) };
+        let search_width = (width - side * 2.).min(px(410.));
+        let compact = search_width < px(152.);
+        let search_width = if compact { px(30.) } else { search_width };
+        let theme = cx.theme();
+        let search = Button::new("switch-tab")
+            .small()
+            .ghost()
+            .tab_stop(false)
+            .accessibility_label("切换标签页")
+            .tooltip("切换标签页 · Ctrl+Shift+P")
+            .w(search_width)
+            .icon(if compact {
+                gpui_kit::assets::IconName::ListFilter
+            } else {
+                gpui_kit::assets::IconName::Search
+            })
+            .when(!compact, |button| {
+                button
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(self.window_caption().unwrap_or_else(|| super::NAME.into())),
+                    )
+            })
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_click(cx.listener(|this, _, window, cx| this.switch_tabs(window, cx)));
+        let menus = div()
+            .id("main-menu")
+            .role(Role::MenuBar)
+            .key_context("AppMenuBar")
+            .occlude()
+            .flex()
+            .items_center()
+            .on_action(cx.listener(|this, _: &SelectLeft, window, cx| this.cycle_menu(window, cx)))
+            .on_action(cx.listener(|this, _: &SelectRight, window, cx| this.cycle_menu(window, cx)))
+            .child(self.menu_trigger(Section::Session, "会话", cx))
+            .child(self.menu_trigger(Section::Tabs, "标签页", cx));
+        TitleBar::new()
+            .pl_0()
+            .border_b_0()
+            .bg(cx.theme().tokens.tab_bar)
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .pl_2()
+                    .gap_1p5()
+                    .child(Icon::new(IconName::SquareTerminal).text_color(cx.theme().primary))
+                    .child(menus)
+                    .child(Self::caption_area(cx))
+                    .child(
+                        div()
+                            .absolute()
+                            .occlude()
+                            .left((width - search_width) * 0.5)
+                            .child(search),
+                    )
+                    .when(ready, |bar| {
+                        bar.child(self.layout_controls(wide, cx).occlude().mr_2())
+                    }),
+            )
+    }
+
+    fn caption_area(cx: &Context<Self>) -> impl IntoElement {
+        let owner = cx.weak_entity();
+        div()
+            .flex_1()
+            .h_full()
+            .context_menu(move |menu, window, _| {
+                let zoom = if window.is_maximized() {
+                    PopupMenuItem::new("还原").on_click(|_, window, cx| {
+                        // GPUI's Windows zoom() only requests SW_MAXIMIZE.
+                        if window.is_window_active()
+                            && let Some(hwnd) = winsafe::HWND::GetActiveWindow()
+                            && let Err(err) = hwnd.ShowWindowAsync(winsafe::co::SW::RESTORE)
+                        {
+                            window.push_notification(format!("还原窗口失败 · {err}"), cx);
+                        }
+                    })
+                } else {
+                    PopupMenuItem::new("最大化").on_click(|_, window, _| window.zoom_window())
+                };
+                let owner = owner.clone();
+                menu.item(
+                    PopupMenuItem::new("最小化").on_click(|_, window, _| window.minimize_window()),
+                )
+                .item(zoom)
+                .separator()
+                .item(
+                    PopupMenuItem::new("关闭窗口").on_click(move |_, window, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            if this.should_close_window(window, cx) {
+                                window.remove_window();
+                            }
+                        });
+                    }),
+                )
+            })
+    }
+
+    pub(super) fn prepare_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = self.window_menu.take() {
+            window.focus(&menu.previous, cx);
+            cx.notify();
+        }
+        self.finish_rename(window, cx);
+    }
+
+    fn menu_trigger(
+        &self,
+        section: Section,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let menu = self.window_menu.as_ref().filter(|m| m.section == section);
+        let trigger = Button::new(("window-trigger", section as usize))
+            .ghost()
+            .small()
+            .compact()
+            .tab_stop(false)
+            .label(label)
+            .accessibility_label(format!("{label}菜单"))
+            .selected(menu.is_some())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.toggle_menu(section, window, cx);
+                }),
+            )
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if !matches!(event, ClickEvent::Mouse(_)) {
+                    this.toggle_menu(section, window, cx);
+                }
+            }));
+        div()
+            .id(("window-menu", section as usize))
+            .relative()
+            .child(trigger)
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                if *hovered
+                    && this
+                        .window_menu
+                        .as_ref()
+                        .is_some_and(|m| m.section != section)
+                {
+                    this.toggle_menu(section, window, cx);
+                }
+            }))
+            .when_some(menu, |el, menu| {
+                el.child(deferred(
+                    anchored()
+                        .anchor(Anchor::TopLeft)
+                        .snap_to_window_with_margin(px(6.))
+                        .child(div().occlude().top_1().child(menu.popup.clone())),
+                ))
+            })
+    }
+
+    pub(super) fn open_menu(&mut self, _: &OpenMenu, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_menu(Section::Session, window, cx);
+    }
+
+    fn cycle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = &self.window_menu {
+            let next = match menu.section {
+                Section::Session => Section::Tabs,
+                Section::Tabs => Section::Session,
+            };
+            self.toggle_menu(next, window, cx);
+        }
+    }
+
+    fn toggle_menu(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = if let Some(menu) = self.window_menu.take() {
+            if menu.section == section {
+                window.focus(&menu.previous, cx);
+                cx.notify();
+                return;
+            }
+            menu.previous
+        } else {
+            self.finish_rename(window, cx);
+            window.focused(cx).unwrap_or_else(|| self.focus.clone())
+        };
+        let task = &self.tabs[self.active];
+        let multiple = task.sessions.len() > 1;
+        let popup = PopupMenu::build(window, cx, |menu, _, cx| {
+            let menu = menu.action_context(previous.clone());
+            match section {
+                Section::Session => menu
+                    .accessibility_label("会话")
+                    .menu("新建 SSH 连接", Box::new(NewTab))
+                    .menu("新建 SFTP 连接", Box::new(NewSftp))
+                    .separator()
+                    .menu("PowerShell", Box::new(NewPowerShell))
+                    .menu("命令提示符", Box::new(NewCmd))
+                    .when(task.current().can_duplicate(cx), |menu| {
+                        menu.separator()
+                            .menu("再开一个终端", Box::new(DuplicateTab))
+                    }),
+                Section::Tabs => menu
+                    .accessibility_label("标签页")
+                    .menu("切换标签页", Box::new(SwitchTab))
+                    .menu("重命名标签页", Box::new(RenameTab))
+                    .when(self.tabs.len() > 1, |menu| {
+                        menu.separator()
+                            .menu("上一个标签页", Box::new(PreviousTab))
+                            .menu("下一个标签页", Box::new(NextTab))
+                            .separator()
+                            .menu_with_enable("向左移动", Box::new(MoveTabLeft), self.active > 0)
+                            .menu_with_enable(
+                                "向右移动",
+                                Box::new(MoveTabRight),
+                                self.active + 1 < self.tabs.len(),
+                            )
+                    })
+                    .when(multiple, |menu| {
+                        menu.menu("移至独立标签", Box::new(SeparatePane))
+                    })
+                    .separator()
+                    .menu(
+                        if multiple {
+                            "关闭窗格"
+                        } else {
+                            "关闭标签页"
+                        },
+                        Box::new(CloseTab),
+                    ),
+            }
+        });
+        let focus = popup.focus_handle(cx);
+        let blur = cx.on_blur(&focus, window, |this, _, cx| {
+            this.window_menu = None;
+            cx.notify();
+        });
+        window.focus(&focus, cx);
+        self.window_menu = Some(WindowMenu {
+            section,
+            popup,
+            previous,
+            _blur: blur,
+        });
+        cx.notify();
+    }
+}

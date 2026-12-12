@@ -13,28 +13,34 @@ impl Workspace {
         let owner = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             owner
-                .update(cx, |this, cx| {
-                    if !this
-                        .tabs
-                        .iter()
-                        .flat_map(|task| &task.sessions)
-                        .any(|session| session.transferring(cx))
-                    {
-                        return true;
-                    }
-                    if !window.has_active_dialog(cx) {
-                        this.confirm_close(
-                            "中断文件传输并关闭窗口？".into(),
-                            true,
-                            window,
-                            cx,
-                            |_, window, _| window.remove_window(),
-                        );
-                    }
-                    false
-                })
+                .update(cx, |this, cx| this.should_close_window(window, cx))
                 .unwrap_or(true)
         });
+    }
+
+    pub(in crate::app) fn should_close_window(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self
+            .tabs
+            .iter()
+            .flat_map(|task| &task.sessions)
+            .any(|session| session.transferring(cx))
+        {
+            return true;
+        }
+        if !window.has_active_dialog(cx) {
+            self.confirm_close(
+                "中断文件传输并关闭窗口？".into(),
+                true,
+                window,
+                cx,
+                |_, window, _| window.remove_window(),
+            );
+        }
+        false
     }
 
     pub(in crate::app) fn close(

@@ -2,8 +2,7 @@ use std::cell::Cell;
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Icon, IconName, IndexPath, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
+        ActiveTheme, Icon, IconName, IndexPath, Sizable, TITLE_BAR_HEIGHT, WindowExt,
         command::{Command, CommandItem, CommandState},
         dialog::DialogEntrance,
         label::Label,
@@ -13,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{SessionTab, TabContent, Workspace};
+use super::{SessionTab, TabContent, Workspace, tab_strip::TAB_STRIP_HEIGHT};
 
 struct SearchLabel {
     text: SharedString,
@@ -124,23 +123,8 @@ impl SessionTab {
 }
 
 impl Workspace {
-    pub(super) fn switch_button(cx: &mut Context<Self>) -> Button {
-        Button::new("switch-tab")
-            .ghost()
-            .small()
-            .icon(IconName::LayoutDashboard)
-            .accessibility_label("切换标签页")
-            .tooltip("切换标签页 · Ctrl+Shift+P")
-            // An exiting dialog can take focus before Button's bubble handler.
-            .capture_any_mouse_down(|_, window, _| window.prevent_default())
-            .on_click(cx.listener(|this, _, window, cx| this.switch_tabs(window, cx)))
-    }
-
     pub(super) fn switch_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing_name.is_some() {
-            self.commit_tab_name(window, cx);
-            self.tabs[self.active].current().activate(window, cx);
-        }
+        self.prepare_overlay(window, cx);
         let owner = cx.entity();
         let connecting = match &self.tabs[self.active].current().content {
             TabContent::Ssh(pane) if pane.read(cx).pending.is_some() => Some(pane.clone()),
@@ -186,6 +170,14 @@ impl Workspace {
                 })
                 .unzip();
             let owner = owner.clone();
+            // Keep the moving surface clear of the tab strip even on exit.
+            let height = window.viewport_size().height;
+            let slide = cx
+                .theme()
+                .motion_tokens()
+                .distance_short
+                .to_pixels(window.rem_size());
+            let top = (height * 0.1).max(TITLE_BAR_HEIGHT + TAB_STRIP_HEIGHT + slide);
             let list = Command::new(&state)
                 .aria_label("切换标签页")
                 .placeholder("搜索标签页")
@@ -193,7 +185,7 @@ impl Workspace {
                 .large()
                 .bordered(false)
                 .rounded(cx.theme().radius_lg)
-                .max_h(px(288.).min(window.viewport_size().height * 0.68))
+                .max_h(px(288.).min((height - top) * 0.75))
                 .items(items)
                 .empty(|_, _, cx| {
                     LiveRegion::new("no-matching-tabs", "没有匹配的标签页")
@@ -212,6 +204,7 @@ impl Workspace {
             dialog
                 .close_button(false)
                 .entrance(DialogEntrance::FadeSlide)
+                .margin_top(top)
                 .when_some(connecting.clone(), |dialog, pane| {
                     dialog.on_close(move |_, window, cx| {
                         // The login can replace the control that opened this dialog.

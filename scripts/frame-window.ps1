@@ -1,0 +1,228 @@
+﻿#Requires -Version 5.1
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Executable)
+
+$ErrorActionPreference = 'Stop'
+trap {
+    Write-Output $_.Exception.Message
+    Write-Output $_.ScriptStackTrace
+    exit 1
+}
+. (Join-Path $PSScriptRoot 'ui-automation.ps1')
+. (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'split-input.ps1')
+. (Join-Path $PSScriptRoot 'session-tab-window.ps1')
+
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class FrameProbe {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Point { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo {
+        public int size, flags;
+        public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+        public Rect caretRect;
+    }
+
+    [DllImport("user32.dll", SetLastError=true)] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
+    [DllImport("user32.dll", SetLastError=true)] static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SendMessageTimeoutW(
+        IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+    [DllImport("user32.dll", SetLastError=true)] static extern bool PostMessageW(IntPtr hwnd, uint msg, int key, int data);
+
+    public static void OpenSystemMenu(IntPtr hwnd) {
+        // Send Alt+Space to the test HWND only. A global launcher can otherwise take the chord.
+        const uint WM_SYSKEYDOWN = 0x104;
+        const int VK_SPACE = 32, altSpace = 0x20390001;
+        if (!PostMessageW(hwnd, WM_SYSKEYDOWN, VK_SPACE, altSpace)) throw new Win32Exception();
+    }
+
+    // Kit uses square 34 DIP caption buttons aligned with the client area's right edge.
+    public static Point ButtonPoint(IntPtr hwnd, double scale, int fromRight) {
+        Rect rect;
+        if (!GetClientRect(hwnd, out rect)) throw new Win32Exception();
+        var p = new Point {
+            x = rect.right - (int)Math.Round(fromRight * scale),
+            y = (int)Math.Round(17 * scale)
+        };
+        if (!ClientToScreen(hwnd, ref p)) throw new Win32Exception();
+        return p;
+    }
+
+    public static int HitTest(IntPtr hwnd, int x, int y) {
+        const uint WM_NCHITTEST = 0x84, SMTO_ABORTIFHUNG = 2;
+        var point = new IntPtr((x & 0xffff) | (y << 16));
+        IntPtr result;
+        if (SendMessageTimeoutW(hwnd, WM_NCHITTEST, IntPtr.Zero, point, SMTO_ABORTIFHUNG, 2000, out result) == IntPtr.Zero)
+            throw new Win32Exception();
+        return result.ToInt32();
+    }
+
+    public static bool InSystemMenu(IntPtr hwnd) {
+        const int GUI_SYSTEMMENUMODE = 8;
+        var info = new GuiThreadInfo { size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+        var thread = GetWindowThreadProcessId(hwnd, IntPtr.Zero);
+        if (thread == 0 || !GetGUIThreadInfo(thread, ref info)) throw new Win32Exception();
+        return info.menuOwner == hwnd && (info.flags & GUI_SYSTEMMENUMODE) != 0;
+    }
+}
+'@
+
+function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
+    if ($FromRight) {
+        $point = [FrameProbe]::ButtonPoint($handle, [TerminalWindowInput]::GetDpiForWindow($handle) / 96, $FromRight)
+    } else {
+        $point = Wait-For {
+            $menu = (Find-Button '标签页菜单').Current.BoundingRectangle
+            $switcher = (Find-Button '切换标签页').Current.BoundingRectangle
+            if ($menu -and $switcher -and $switcher.Left -gt $menu.Right) {
+                [pscustomobject]@{ x = [int](($menu.Right + $switcher.Left) / 2); y = [int]($menu.Top + $menu.Height / 2) }
+            }
+        } 'draggable space between the menus and tab switcher'
+    }
+    # GPUI consults the latest pointer hit map on WM_NCHITTEST.
+    [TerminalWindowInput]::MovePointer($handle, $point.x, $point.y)
+    $null = Wait-For { [FrameProbe]::HitTest($handle, $point.x, $point.y) -eq $Expected } "$Name at $($point.x),$($point.y)"
+    $point
+}
+
+function Click-FrameArea([int]$FromRight, [int]$Expected, [string]$Name, [int]$Count = 1) {
+    $null = Move-ToFrameArea $FromRight $Expected $Name
+    for ($i = 0; $i -lt $Count; ++$i) {
+        [TerminalWindowInput]::LeftButton($true)
+        [TerminalWindowInput]::LeftButton($false)
+    }
+}
+
+function Test-FrameMovement {
+    $before = $window.Current.BoundingRectangle
+    $point = Move-ToFrameArea 0 2 'HTCAPTION'
+    Move-SplitItem $point.x $point.y ($point.x + 55) ($point.y + 24)
+    $moved = Wait-For {
+        $rect = $window.Current.BoundingRectangle
+        if ($rect.Left -gt $before.Left + 20 -and $rect.Top -gt $before.Top -and
+            $rect.Width -eq $before.Width -and $rect.Height -eq $before.Height) { $rect }
+    } 'native caption drag without resizing'
+
+    Click-FrameArea 0 2 'HTCAPTION' 2
+    $null = Wait-For { [FrameProbe]::IsZoomed($handle) } 'double-click maximized'
+    Click-FrameArea 0 2 'maximized HTCAPTION' 2
+    $null = Wait-For { ![FrameProbe]::IsZoomed($handle) -and $window.Current.BoundingRectangle -eq $moved } 'double-click restored placement'
+    Click-FrameArea 51 9 'HTMAXBUTTON'
+    $null = Wait-For { [FrameProbe]::IsZoomed($handle) } 'maximize button'
+    Click-FrameArea 51 9 'restore HTMAXBUTTON'
+    $null = Wait-For { ![FrameProbe]::IsZoomed($handle) -and $window.Current.BoundingRectangle -eq $moved } 'restore button'
+
+    $null = Move-ToFrameArea 0 2 'HTCAPTION'
+    [TerminalWindowInput]::RightClick()
+    Click-FrameMenuItem '最大化'
+    $null = Wait-For { [FrameProbe]::IsZoomed($handle) } 'maximize from the caption context menu'
+    $null = Move-ToFrameArea 0 2 'maximized HTCAPTION'
+    [TerminalWindowInput]::RightClick()
+    Click-FrameMenuItem '还原'
+    $null = Wait-For { ![FrameProbe]::IsZoomed($handle) -and $window.Current.BoundingRectangle -eq $moved } 'restore from the caption context menu'
+
+    Click-FrameArea 85 8 'HTMINBUTTON'
+    $null = Wait-For { [FrameProbe]::IsIconic($handle) } 'minimize button'
+    if (![FrameProbe]::ShowWindowAsync($handle, 9)) { throw 'Windows rejected SW_RESTORE' }
+    $null = Wait-For {
+        ![FrameProbe]::IsIconic($handle) -and [TerminalWindowInput]::GetForegroundWindow() -eq $handle
+    } 'restored window receives input'
+    Write-Output 'PASS caption drag, double-click restore, native maximize hit target, minimize and restore'
+}
+
+function Test-SystemMenu {
+    [FrameProbe]::OpenSystemMenu($handle)
+    $null = Wait-For { [FrameProbe]::InSystemMenu($handle) } 'Alt+Space entered the native system menu'
+    # Windows first collapses the popup, then exits system-menu mode.
+    [TerminalWindowInput]::PressKeys($handle, @(27,27))
+    $null = Wait-For { ![FrameProbe]::InSystemMenu($handle) } 'Escape dismissed the system menu'
+}
+
+function Get-FrameMenuItem([string]$Name) {
+    Wait-For {
+        $item = Find-Control $Name ([System.Windows.Automation.ControlType]::MenuItem)
+        if ($item -and $item.Current.IsEnabled -and !$item.Current.IsOffscreen) { $item }
+    } "available frame menu item $Name"
+}
+
+function Click-FrameMenuItem([string]$Name) {
+    $item = Get-FrameMenuItem $Name
+    Assert-VisibleControl $item
+    $rect = $item.Current.BoundingRectangle
+    [TerminalWindowInput]::MovePointer($handle, ($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2))
+    [TerminalWindowInput]::LeftButton($true)
+    [TerminalWindowInput]::LeftButton($false)
+}
+
+function Test-FrameMenu {
+    Click-VisibleButton '会话菜单'
+    Click-FrameMenuItem 'PowerShell'
+    Wait-Tab 'PowerShell'
+    Focus-Terminal
+    $null = Wait-Text '>\s*$'
+    [TerminalWindowInput]::Text($handle, '"FRAME-SHELL=')
+    $null = Wait-Text 'FRAME-SHELL='
+    Test-SystemMenu
+    Focus-Terminal
+    $null = Edit-SessionName
+    Set-Field '标签页名称' '构建'
+    [TerminalWindowInput]::Chord($handle, @(17,16,77))
+    $null = Get-FrameMenuItem '新建 SSH 连接'
+    Wait-Tab '构建'
+    [TerminalWindowInput]::PressKeys($handle, 39)
+    $null = Get-FrameMenuItem '重命名标签页'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,32))
+    $null = Get-FrameMenuItem 'SSH 连接'
+    [TerminalWindowInput]::Chord($handle, @(17,16,77))
+    $null = Get-FrameMenuItem '新建 SSH 连接'
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    if (Find-Control 'PowerShell' ([System.Windows.Automation.ControlType]::MenuItem)) { throw 'A stale menu remained over the terminal' }
+    Send-Line '$PID"'
+    $childId = (Wait-Text '(?m)^FRAME-SHELL=(\d+)\s*$').Groups[1].Value
+    Get-Process -Id $childId
+}
+
+$start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
+$start.UseShellExecute = $false
+$start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
+$stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')))).FullName
+$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
+$start.WorkingDirectory = $stage
+try {
+    $process = [Diagnostics.Process]::Start($start)
+    $window = Wait-ForSshWindow
+    $handle = [IntPtr]$window.Current.NativeWindowHandle
+    Test-SystemMenu
+    Test-FrameMovement
+    $shell = Test-FrameMenu
+    Write-Output 'PASS PowerShell from the session menu, targeted Alt+Space message and keyboard menu navigation kept the draft and focus'
+    Click-FrameArea 17 20 'HTCLOSE'
+    if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Caption button did not close the application normally' }
+    if (!$shell.WaitForExit(5000)) { throw 'Caption close left the shell running' }
+    Write-Output 'PASS native close button released the child shell'
+} finally {
+    if ($process) {
+        if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+        $process.Dispose()
+    }
+    if ($shell) { $shell.Dispose() }
+    [IO.Directory]::Delete($stage)
+}
