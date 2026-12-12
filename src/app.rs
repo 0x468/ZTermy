@@ -21,7 +21,7 @@ use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::NAME;
 use gpui_kit::{component::ActiveTheme, *};
-use pane::{Pane, TabChanged};
+use pane::{Pane, Purpose, TabChanged};
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
 use tab::{SessionTab, TabContent};
@@ -35,6 +35,7 @@ actions!(
     workspace,
     [
         NewTab,
+        NewSftp,
         ChooseProfile,
         FilterConnections,
         DuplicateTab,
@@ -101,8 +102,21 @@ impl Workspace {
         workspace
     }
 
-    fn new_pane(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Pane> {
-        let pane = cx.new(|cx| Pane::new(self.runtime.clone(), self.saved.clone(), window, cx));
+    fn new_pane(
+        &self,
+        purpose: Purpose,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Pane> {
+        let pane = cx.new(|cx| {
+            Pane::new(
+                purpose,
+                self.runtime.clone(),
+                self.saved.clone(),
+                window,
+                cx,
+            )
+        });
         cx.observe(&pane, |_, pane, cx| {
             if pane.read(cx).active {
                 cx.notify();
@@ -117,6 +131,16 @@ impl Workspace {
             cx.notify();
         })
         .detach();
+        if purpose == Purpose::Terminal {
+            cx.subscribe_in(
+                &pane,
+                window,
+                |this, source, path: &files::OpenSftp, window, cx| {
+                    this.open_sftp(source, path.0.clone(), window, cx);
+                },
+            )
+            .detach();
+        }
         pane
     }
 
@@ -150,6 +174,7 @@ impl Render for Workspace {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
+            .on_action(cx.listener(|this, _: &NewSftp, window, cx| this.add_sftp(window, cx)))
             .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
                 this.duplicate(this.active, window, cx)
             }))
@@ -210,6 +235,7 @@ fn bind_keys(cx: &mut App) {
     files::Files::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-s", NewSftp, Some("Workspace")),
         KeyBinding::new("ctrl-shift-d", DuplicateTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-space", ChooseProfile, Some("Workspace")),
         KeyBinding::new("ctrl-f", FilterConnections, Some("ConnectionLanding")),

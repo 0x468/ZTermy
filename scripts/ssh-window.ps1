@@ -81,6 +81,8 @@ try {
         Write-Output 'PASS search in SSH scrollback and interactive shell after Escape'
         . (Join-Path $PSScriptRoot 'ssh-graphics.ps1')
         Test-SixelWindow
+        . (Join-Path $PSScriptRoot 'sftp-window.ps1')
+        Test-SftpWorkspace
         if ($Vim) {
             . (Join-Path $PSScriptRoot 'ssh-vim.ps1')
             Test-VimFocus $directory
@@ -256,6 +258,12 @@ try {
         Send-Line 'exit 23'
         Wait-Tab "$passwordTitle · Shell 已退出 · 23"
         Wait-SessionStatus $passwordTitle 'Shell 已退出 · 23'
+        Invoke-Button '远端文件'
+        Invoke-Button '在独立 SFTP 中打开'
+        Wait-SftpWorkspace $passwordTitle
+        Confirm-RemoteDirectory $accountHome
+        Invoke-Button '关闭标签页'
+        Wait-Tab "$passwordTitle · Shell 已退出 · 23"
         Invoke-Button '关闭标签页'
         if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Window did not exit normally' }
         Write-Output "PASS background key tab showed link loss in $dropMs ms while CMD completed pending input; key retry cleared the marker, remote shell exit reported code 23"

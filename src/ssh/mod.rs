@@ -9,7 +9,11 @@ use anyhow::{Context, Result, ensure};
 use russh::{Channel, client, keys::PrivateKeyWithHashAlg};
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
-use tokio::{net::TcpStream, sync::mpsc, time::timeout};
+use tokio::{
+    net::TcpStream,
+    sync::{mpsc, watch},
+    time::timeout,
+};
 use zeroize::Zeroizing;
 
 pub use trust::HostQuestion;
@@ -71,11 +75,18 @@ pub enum Credentials {
     },
 }
 
-pub struct Connection(client::Handle<trust::HostVerifier>);
+pub struct Connection {
+    handle: client::Handle<trust::HostVerifier>,
+    lifetime: watch::Sender<()>,
+}
 
 impl Connection {
     pub fn is_closed(&self) -> bool {
-        self.0.is_closed()
+        self.handle.is_closed()
+    }
+
+    pub async fn closed(&self) {
+        self.lifetime.closed().await;
     }
 
     pub async fn connect(
@@ -92,7 +103,10 @@ impl Connection {
         .context("连接主机超时")?
         .context("无法连接主机")?;
         socket.set_nodelay(true)?;
-        let verifier = trust::HostVerifier::new(pins, endpoint.authority(), questions);
+        // The SSH driver owns the verifier until it exits. File-only sessions
+        // have no shell channel from which to observe transport shutdown.
+        let (lifetime, driver) = watch::channel(());
+        let verifier = trust::HostVerifier::new(pins, endpoint.authority(), questions, driver);
         let config = client::Config {
             keepalive_interval: Some(Duration::from_secs(15)),
             ..Default::default()
@@ -129,7 +143,7 @@ impl Connection {
             .await
             .context("身份验证超时")??;
         ensure!(result.success(), "身份验证失败，请检查用户名和凭据");
-        Ok(Self(handle))
+        Ok(Self { handle, lifetime })
     }
 
     pub async fn shell(
@@ -137,7 +151,7 @@ impl Connection {
         grid: crate::terminal::GridSize,
         options: TerminalOptions,
     ) -> Result<Channel<client::Msg>> {
-        let mut channel = self.0.channel_open_session().await?;
+        let mut channel = self.handle.channel_open_session().await?;
         if let Err(error) = Self::start_shell(&mut channel, grid, options).await {
             let _ = channel.close().await;
             return Err(error);
@@ -176,7 +190,7 @@ impl Connection {
     }
 
     pub async fn files(&self) -> Result<SftpSession> {
-        let mut channel = self.0.channel_open_session().await?;
+        let mut channel = self.handle.channel_open_session().await?;
         channel.request_subsystem(true, "sftp").await?;
         wait_for_accept(&mut channel, "服务器未提供 SFTP").await?;
         Ok(SftpSession::new(channel.into_stream()).await?)
@@ -184,7 +198,7 @@ impl Connection {
 
     pub async fn disconnect(&self) -> Result<()> {
         Ok(self
-            .0
+            .handle
             .disconnect(russh::Disconnect::ByApplication, "", "")
             .await?)
     }

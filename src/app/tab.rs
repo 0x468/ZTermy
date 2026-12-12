@@ -4,7 +4,7 @@ use local::LocalTab;
 
 use super::{
     TaskTab, Workspace,
-    pane::Pane,
+    pane::{Pane, Purpose},
     profile_menu::Profile,
     terminal::{Shell, Terminal},
 };
@@ -31,8 +31,31 @@ pub(super) enum TabContent {
 
 impl Workspace {
     pub(super) fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = self.new_pane(window, cx);
+        let pane = self.new_pane(Purpose::Terminal, window, cx);
         self.insert_tab(TabContent::Ssh(pane), None, window, cx);
+    }
+
+    pub(super) fn add_sftp(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.new_pane(Purpose::Sftp, window, cx);
+        self.insert_tab(TabContent::Ssh(pane), None, window, cx);
+    }
+
+    pub(super) fn open_sftp(
+        &mut self,
+        source: &Entity<Pane>,
+        path: russh_sftp::protocol::SftpString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((login, connection)) = source.read(cx).connection_for(Purpose::Sftp) else {
+            return;
+        };
+        let (login, connection) = (login.clone(), connection.clone());
+        let pane = self.new_pane(Purpose::Sftp, window, cx);
+        pane.update(cx, |pane, cx| {
+            pane.open_sftp(login, connection, path, window, cx)
+        });
+        self.insert_tab(TabContent::Ssh(pane), Some(self.active), window, cx);
     }
 
     pub(super) fn add_local(&mut self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) {
@@ -155,9 +178,9 @@ impl Workspace {
         Some(match &self.tabs[index].current().content {
             TabContent::Local(tab) => self.local_tab(tab.read(cx).shell, window, cx),
             TabContent::Ssh(source) => {
-                let (login, connection) = source.read(cx).active_connection()?;
+                let (login, connection) = source.read(cx).connection_for(Purpose::Terminal)?;
                 let (login, connection) = (login.clone(), connection.clone());
-                let pane = self.new_pane(window, cx);
+                let pane = self.new_pane(Purpose::Terminal, window, cx);
                 pane.update(cx, |pane, cx| {
                     pane.open_terminal(login, connection, window, cx)
                 });
@@ -177,7 +200,7 @@ impl SessionTab {
 
     pub fn ready(&self, cx: &App) -> bool {
         self.ssh()
-            .is_none_or(|pane| pane.read(cx).has_session() && !pane.read(cx).editing_connection())
+            .is_none_or(|pane| pane.read(cx).has_terminal() && !pane.read(cx).editing_connection())
     }
 
     pub fn transferring(&self, cx: &App) -> bool {
@@ -193,6 +216,7 @@ impl SessionTab {
 
     pub fn profile(&self, cx: &App) -> Profile {
         match &self.content {
+            TabContent::Ssh(pane) if pane.read(cx).purpose == Purpose::Sftp => Profile::Sftp,
             TabContent::Ssh(_) if self.source().is_none() => Profile::Connect,
             TabContent::Ssh(_) => Profile::Ssh,
             TabContent::Local(tab) => Profile::Local(tab.read(cx).shell),
@@ -209,7 +233,7 @@ impl SessionTab {
     pub fn can_duplicate(&self, cx: &App) -> bool {
         match &self.content {
             TabContent::Local(_) => true,
-            TabContent::Ssh(pane) => pane.read(cx).active_connection().is_some(),
+            TabContent::Ssh(pane) => pane.read(cx).connection_for(Purpose::Terminal).is_some(),
         }
     }
 

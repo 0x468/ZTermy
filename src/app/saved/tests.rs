@@ -26,7 +26,15 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
             catalog.entries = [first.clone(), second.clone()].into();
             catalog
         });
-        let pane = cx.new(|cx| Pane::new(runtime.handle().clone(), saved, window, cx));
+        let pane = cx.new(|cx| {
+            Pane::new(
+                crate::app::pane::Purpose::Terminal,
+                runtime.handle().clone(),
+                saved,
+                window,
+                cx,
+            )
+        });
         pane.update(cx, |pane, cx| {
             pane.choose_saved(&first, false, window, cx);
             pane.form

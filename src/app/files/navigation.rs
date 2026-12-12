@@ -152,7 +152,7 @@ impl Files {
         self.submit_address(value, window, cx);
     }
 
-    fn focus_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.navigation.selected = Some(self.entry_index(row));
         self.navigation.list.reveal(row);
         window.focus(&self.navigation.row, cx);
@@ -229,10 +229,10 @@ impl Files {
                 && key.modifiers == Modifiers::default()
                 && !folder.field.read(cx).is_composing()
             {
-                if folder.pending() {
-                    cx.emit(DismissFiles);
-                } else {
+                if !folder.pending() {
                     self.cancel_folder(window, cx);
+                } else if self.workspace.is_none() {
+                    cx.emit(DismissFiles);
                 }
                 window.prevent_default();
                 cx.stop_propagation();
@@ -287,7 +287,7 @@ impl Files {
                     } else {
                         self.close_filter(window, cx);
                     }
-                } else {
+                } else if self.workspace.is_none() {
                     cx.emit(DismissFiles);
                 }
             }
@@ -308,6 +308,23 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         if self.busy() {
+            return;
+        }
+        // Several keys can arrive before the selected row is painted again.
+        let index = if self.navigation.row.is_focused(window) {
+            self.selected_row().unwrap_or(index)
+        } else {
+            index
+        };
+        if event.keystroke.key == "enter"
+            && event.keystroke.modifiers == Modifiers::default()
+            && !self.navigation.list.focus.is_focused(window)
+        {
+            if !event.is_held {
+                self.open(self.entry_index(index), window, cx);
+            }
+            window.prevent_default();
+            cx.stop_propagation();
             return;
         }
         if let Some(row) =

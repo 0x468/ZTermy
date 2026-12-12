@@ -13,6 +13,63 @@ use gpui_kit::{
 
 use super::{Files, TransferNotice, byte_size, directory::display_path};
 
+pub(super) fn side_label(name: &'static str, active: bool, cx: &App) -> impl IntoElement {
+    Label::new(name)
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if active {
+            cx.theme().primary
+        } else {
+            cx.theme().muted_foreground
+        })
+        .mx_1()
+}
+
+pub(super) fn entry_button(
+    id: (&'static str, usize),
+    icon: IconName,
+    name: SharedString,
+    size: Option<u64>,
+    focus: Option<&FocusHandle>,
+    cx: &App,
+) -> Button {
+    let muted = cx.theme().muted_foreground;
+    let content = div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(Icon::new(icon).small().text_color(muted))
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_ellipsis_middle()
+                .child(name.clone()),
+        )
+        .when_some(size, |row, n| {
+            row.child(
+                Label::new(byte_size(n))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(muted),
+            )
+        });
+    Button::new(id)
+        .ghost()
+        .small()
+        .w_full()
+        .h(px(30.))
+        .px_2()
+        .selected(focus.is_some())
+        .when_some(focus, |button, handle| button.track_focus(handle))
+        .accessibility_label(name.clone())
+        .tooltip(name)
+        .child(content)
+}
+
 impl Files {
     fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let selected_row = self.selected_row();
@@ -22,42 +79,30 @@ impl Files {
                 let index = self.entry_index(row);
                 let entry = &self.entries[index];
                 let name: SharedString = display_path(&entry.name).into_owned().into();
-                let (icon, label) = if entry.kind.is_symlink() {
-                    (IconName::ExternalLink, format!("{name} · 符号链接").into())
+                let icon = if entry.kind.is_symlink() {
+                    IconName::ExternalLink
                 } else if entry.kind.is_dir() {
-                    (IconName::Folder, name.clone())
+                    IconName::Folder
                 } else {
-                    (IconName::File, name.clone())
+                    IconName::File
                 };
-                let muted = cx.theme().muted_foreground;
                 let selected = selected_row == Some(row);
                 let enabled = ready && entry.can_open();
-                let content = div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(Icon::new(icon).small().text_color(muted))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .truncate()
-                            .text_ellipsis_middle()
-                            .when(self.new_folder.is_some(), |name| name.text_color(muted))
-                            .child(name),
-                    )
-                    .when(entry.kind.is_file(), |row| {
-                        row.when_some(entry.size, |row, n| {
-                            row.child(
-                                Label::new(byte_size(n))
-                                    .flex_shrink_0()
-                                    .text_xs()
-                                    .text_color(muted),
-                            )
-                        })
-                    });
+                let size = entry.size.filter(|_| entry.kind.is_file());
+                let focus = selected.then_some(&self.navigation.row);
+                let button = entry_button(("file", index), icon, name.clone(), size, focus, cx)
+                    .when(entry.kind.is_symlink(), |button| {
+                        let label: SharedString = format!("{name} · 符号链接").into();
+                        button.accessibility_label(label.clone()).tooltip(label)
+                    })
+                    .disabled(!enabled)
+                    .on_click(cx.listener(move |files, _, window, cx| {
+                        if files.workspace.is_some() && files.entries[index].kind.is_file() {
+                            files.focus_row(row, window, cx);
+                        } else {
+                            files.open(index, window, cx);
+                        }
+                    }));
                 let line = div()
                     .h(self.navigation.list.height)
                     .w_full()
@@ -65,26 +110,10 @@ impl Files {
                     .pr_4()
                     .flex()
                     .items_center()
-                    .on_key_down(cx.listener(move |files, event, window, cx| {
+                    .capture_key_down(cx.listener(move |files, event, window, cx| {
                         files.row_key(row, event, window, cx)
                     }))
-                    .child(
-                        Button::new(("file", index))
-                            .ghost()
-                            .small()
-                            .w_full()
-                            .h(px(30.))
-                            .px_2()
-                            .selected(selected)
-                            .when(selected, |button| button.track_focus(&self.navigation.row))
-                            .accessibility_label(label.clone())
-                            .tooltip(label)
-                            .child(content)
-                            .disabled(!enabled)
-                            .on_click(cx.listener(move |files, _, window, cx| {
-                                files.open(index, window, cx)
-                            })),
-                    );
+                    .child(button);
                 if enabled {
                     self.row_menu(line, index, cx)
                 } else {
@@ -137,7 +166,7 @@ impl Render for Files {
                 }),
             );
         }
-        panel
+        let panel = panel
             .child(self.header(window, cx))
             .when_some(self.listing_error.clone(), |panel, text| {
                 panel.child(
@@ -172,7 +201,18 @@ impl Render for Files {
             .child(self.file_list(cx))
             .when(self.listing.is_some(), |panel| {
                 panel.child(Label::new("读取中…").m_2())
-            })
+            });
+        let content = if let Some(workspace) = &self.workspace {
+            workspace.view(panel, self.can_write(), window, cx)
+        } else {
+            panel
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .child(content.flex_1().min_h_0())
             .when_some(self.transfer_message.as_ref(), |panel, notice| {
                 let footer = div().p_2().border_t_1().border_color(cx.theme().border);
                 panel.child(match notice {

@@ -117,7 +117,7 @@ impl Files {
             .into_any_element()
     }
 
-    pub(super) fn breadcrumbs(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn breadcrumbs(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let width = self.navigation.address_width;
         let owner = cx.entity();
         let mut row = div()
@@ -147,7 +147,8 @@ impl Files {
         };
         // Prefer recent ancestors. Keep the immediate parent and current folder even when
         // both must truncate, and reserve the first button for the rest of the path.
-        let mut available = width - measure(&current) - rem * 3.75;
+        let current_width = (measure(&current) + rem * 2.5).min(width * 0.45);
+        let mut available = width - current_width - rem * 3.;
         let mut visible = Vec::new();
         for target in ancestors(path) {
             let label = folder_name(target);
@@ -185,7 +186,7 @@ impl Files {
                 .ghost()
                 .px_1()
                 .flex_1()
-                .min_w_0()
+                .min_w(current_width)
                 .track_focus(&self.navigation.location)
                 .accessibility_label("编辑远端路径")
                 .disabled(self.busy())

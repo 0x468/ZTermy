@@ -10,7 +10,7 @@ use russh::{
     keys::{HashAlg, PublicKeyOrCertificate},
 };
 use sha2::{Digest, Sha256};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub struct HostQuestion {
     pub host: String,
@@ -23,6 +23,7 @@ pub(super) struct HostVerifier {
     directory: PathBuf,
     host: String,
     questions: mpsc::Sender<HostQuestion>,
+    _lifetime: watch::Receiver<()>,
 }
 
 impl HostVerifier {
@@ -30,11 +31,13 @@ impl HostVerifier {
         directory: PathBuf,
         host: String,
         questions: mpsc::Sender<HostQuestion>,
+        lifetime: watch::Receiver<()>,
     ) -> Self {
         Self {
             directory,
             host,
             questions,
+            _lifetime: lifetime,
         }
     }
 }

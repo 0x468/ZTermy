@@ -32,6 +32,7 @@ impl Workspace {
             })
             .on_drop(cx.listener(Self::drop_on_surface));
         if multiple {
+            body = body.bg(cx.theme().tokens.tab_bar);
             let layout = task.tree.layout(self.surface);
             for (id, rect) in layout.panes {
                 let session = &task.sessions[task.position(id)];
@@ -43,7 +44,7 @@ impl Workspace {
                 } else {
                     theme.border
                 };
-                let cell = div()
+                let cell = crate::app::theme::panel(cx)
                     .id(("pane", id))
                     .absolute()
                     .left(origin.x)
@@ -52,9 +53,6 @@ impl Workspace {
                     .h(rect.size.height)
                     .flex()
                     .flex_col()
-                    .rounded(theme.radius)
-                    .overflow_hidden()
-                    .border_1()
                     .border_color(outline)
                     .child(self.pane_title(session, active, cx))
                     .child(
@@ -77,6 +75,7 @@ impl Workspace {
             pane.update(cx, |pane, cx| {
                 pane.chrome(
                     body,
+                    multiple,
                     task.panels.status,
                     px(self.defaults.width),
                     window,

@@ -8,7 +8,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{ChooseProfile, NewCmd, NewPowerShell, NewTab, Shell};
+use super::{ChooseProfile, NewCmd, NewPowerShell, NewSftp, NewTab, Shell};
 
 const CONTEXT: &str = "ProfileMenu";
 
@@ -16,6 +16,7 @@ const CONTEXT: &str = "ProfileMenu";
 pub(super) enum Profile {
     Connect,
     Ssh,
+    Sftp,
     Local(Shell),
 }
 
@@ -25,6 +26,7 @@ impl Profile {
         let shade = if cx.theme().is_dark() { 400 } else { 700 };
         let (icon, color) = match self {
             Self::Connect => (IconName::ServerPlus, cx.theme().muted_foreground),
+            Self::Sftp => (IconName::Folder, teal(shade)),
             Self::Ssh => (IconName::Server, teal(shade)),
             Self::Local(Shell::PowerShell) => (IconName::Terminal, blue(shade)),
             Self::Local(Shell::Cmd) => (IconName::SquareTerminal, cx.theme().muted_foreground),
@@ -34,6 +36,7 @@ impl Profile {
 
     pub fn keyword(self) -> &'static str {
         match self {
+            Self::Sftp => "sftp",
             Self::Connect | Self::Ssh => "ssh",
             Self::Local(Shell::Cmd) => "cmd.exe",
             Self::Local(Shell::PowerShell) => "pwsh",
@@ -49,7 +52,7 @@ struct LeaveProfileMenu {
 
 pub(super) struct ProfileMenu {
     trigger: FocusHandle,
-    items: [FocusHandle; 3],
+    items: [FocusHandle; 4],
 }
 
 impl ProfileMenu {
@@ -140,14 +143,16 @@ impl ProfileMenu {
                         window.prevent_default();
                         cx.stop_propagation();
                     });
-                let choices: [(Profile, Box<dyn Action>); 3] = [
+                let choices: [(Profile, Box<dyn Action>); 4] = [
                     (Profile::Local(Shell::PowerShell), Box::new(NewPowerShell)),
                     (Profile::Local(Shell::Cmd), Box::new(NewCmd)),
                     (Profile::Connect, Box::new(NewTab)),
+                    (Profile::Sftp, Box::new(NewSftp)),
                 ];
                 for (index, (profile, action)) in choices.into_iter().enumerate() {
                     let label = match profile {
                         Profile::Local(shell) => shell.name(),
+                        Profile::Sftp => "SFTP 连接",
                         Profile::Connect | Profile::Ssh => {
                             menu = menu.child(div().h(px(1.)).my_1().bg(cx.theme().border));
                             "SSH 连接"

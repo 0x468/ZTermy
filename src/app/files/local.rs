@@ -1,0 +1,281 @@
+mod view;
+
+use std::{
+    ffi::OsString,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use gpui_kit::{
+    component::input::{InputEvent, InputState},
+    *,
+};
+
+use crate::app::row_list::RowList;
+
+pub(super) struct Upload(pub PathBuf);
+impl EventEmitter<Upload> for LocalFiles {}
+
+struct Entry {
+    name: OsString,
+    size: Option<u64>,
+}
+
+fn read_directory(path: Option<PathBuf>) -> io::Result<(PathBuf, Vec<Entry>)> {
+    let path = path
+        .or_else(std::env::home_dir)
+        .ok_or_else(|| io::Error::other("找不到用户目录"))?;
+    let path = std::path::absolute(path)?;
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(&path)? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        if meta.is_dir() || meta.is_file() {
+            entries.push(Entry {
+                name: entry.file_name(),
+                size: meta.is_file().then_some(meta.len()),
+            });
+        }
+    }
+    entries.sort_unstable_by(|a, b| (a.size.is_some(), &a.name).cmp(&(b.size.is_some(), &b.name)));
+    Ok((path, entries))
+}
+
+pub(super) struct LocalFiles {
+    path: Option<PathBuf>,
+    entries: Vec<Entry>,
+    selected: Option<usize>,
+    list: RowList,
+    pub(super) panel: FocusHandle,
+    row: FocusHandle,
+    field: Entity<InputState>,
+    editing: bool,
+    pending: Option<Task<()>>,
+    error: Option<String>,
+    upload_enabled: bool,
+}
+
+impl LocalFiles {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder("本机路径"));
+        cx.subscribe_in(&field, window, |files, field, event, window, cx| {
+            if !files.editing {
+                return;
+            }
+            match event {
+                InputEvent::PressEnter { .. } if files.pending.is_none() => {
+                    let path = PathBuf::from(field.read(cx).value().as_ref());
+                    if path.is_absolute() {
+                        files.load(Some(path), window, cx);
+                    } else {
+                        files.error = Some("请输入完整目录路径".into());
+                        cx.notify();
+                    }
+                }
+                InputEvent::Change if files.pending.is_some() || files.error.is_some() => {
+                    files.pending = None;
+                    files.error = None;
+                    cx.notify();
+                }
+                _ => {}
+            }
+        })
+        .detach();
+        let mut files = Self {
+            path: None,
+            entries: Vec::new(),
+            selected: None,
+            list: RowList::new(px(34.), window, cx),
+            panel: cx.focus_handle(),
+            row: cx.focus_handle(),
+            field,
+            editing: false,
+            pending: None,
+            error: None,
+            upload_enabled: false,
+        };
+        files.refresh(window, cx);
+        files
+    }
+
+    pub(super) fn directory(&self) -> Option<&Path> {
+        self.path
+            .as_deref()
+            .filter(|_| !self.editing && self.pending.is_none())
+    }
+
+    pub(super) fn set_upload_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.upload_enabled != enabled {
+            self.upload_enabled = enabled;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load(self.path.clone(), window, cx);
+    }
+
+    fn load(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        let job = cx
+            .background_executor()
+            .spawn(async move { read_directory(path) });
+        self.pending = Some(cx.spawn_in(window, async move |view, cx| {
+            let result = job.await;
+            let _ = view.update_in(cx, |files, window, cx| {
+                files.pending = None;
+                match result {
+                    Ok((path, entries)) => {
+                        let same = files.path.as_ref() == Some(&path);
+                        let wanted = if same {
+                            files.selected.map(|i| files.entries[i].name.as_os_str())
+                        } else {
+                            files.list.reset();
+                            files
+                                .path
+                                .as_ref()
+                                .and_then(|old| old.strip_prefix(&path).ok()?.iter().next())
+                        };
+                        files.selected =
+                            wanted.and_then(|name| entries.iter().position(|e| e.name == name));
+                        files.path = Some(path);
+                        files.entries = entries;
+                        files.editing = false;
+                        if files.panel.contains_focused(window, cx) {
+                            files.focus(window, cx);
+                        }
+                    }
+                    Err(error) => files.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
+        if self.editing {
+            window.focus(&self.field.focus_handle(cx), cx);
+        } else if let Some(row) = self.selected {
+            self.list.reveal(row);
+            window.focus(&self.row, cx);
+        } else {
+            window.focus(&self.list.focus, cx);
+        }
+    }
+
+    fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| {
+            if !self.editing {
+                let value = self
+                    .path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                field.set_value(value, window, cx);
+            }
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        self.editing = true;
+        cx.notify();
+    }
+
+    fn parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(parent) = self.directory().and_then(Path::parent) {
+            self.load(Some(parent.to_owned()), window, cx);
+        }
+    }
+
+    fn can_upload(&self) -> bool {
+        self.upload_enabled
+            && self.directory().is_some()
+            && self
+                .selected
+                .is_some_and(|i| self.entries[i].size.is_some())
+    }
+
+    fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(base), Some(index)) = (self.directory(), self.selected) else {
+            return;
+        };
+        let entry = &self.entries[index];
+        if entry.size.is_none() {
+            self.load(Some(base.join(&entry.name)), window, cx);
+        } else if self.upload_enabled {
+            cx.emit(Upload(base.join(&entry.name)));
+        }
+    }
+
+    fn row_key(
+        &mut self,
+        row: Option<usize>,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = &event.keystroke;
+        if key.modifiers != Modifiers::default()
+            || self.directory().is_none()
+            || self.entries.is_empty()
+        {
+            return;
+        }
+        let row = if self.row.is_focused(window) {
+            self.selected
+        } else {
+            row
+        };
+        if let Some(index) = row
+            && key.key == "enter"
+            && !self.list.focus.is_focused(window)
+        {
+            if !event.is_held {
+                self.selected = Some(index);
+                self.activate(window, cx);
+                cx.notify();
+            }
+        } else {
+            let index = match row {
+                Some(i) => self.list.target(key, i, self.entries.len(), |_| true),
+                None => match key.key.as_str() {
+                    "home" | "down" | "pagedown" => Some(0),
+                    "end" | "up" | "pageup" => Some(self.entries.len() - 1),
+                    _ => None,
+                },
+            };
+            let Some(index) = index else { return };
+            self.selected = Some(index);
+            self.focus(window, cx);
+            cx.notify();
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing && self.field.read(cx).is_composing() {
+            return;
+        }
+        let key = &event.keystroke;
+        match (key.key.as_str(), key.modifiers) {
+            ("l", m) if m == Modifiers::control() && self.pending.is_none() => {
+                self.edit(window, cx)
+            }
+            ("up", m) if m == Modifiers::alt() => self.parent(window, cx),
+            ("escape", m) if m == Modifiers::default() && self.editing => {
+                self.pending = None;
+                self.editing = false;
+                self.error = None;
+                self.focus(window, cx);
+                cx.notify();
+            }
+            _ if self.list.focus.is_focused(window) => {
+                return self.row_key(self.selected, event, window, cx);
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}

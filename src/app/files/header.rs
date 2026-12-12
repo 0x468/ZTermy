@@ -11,12 +11,18 @@ use gpui_kit::{
 };
 
 use super::{
-    Files,
+    Files, OpenSftp,
     directory::{Target, display_path},
 };
 
 impl Files {
-    fn toolbar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn selected_file(&self) -> Option<usize> {
+        self.selected_row()
+            .map(|row| self.entry_index(row))
+            .filter(|&index| self.entries[index].kind.is_file())
+    }
+
+    fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let busy = self.busy();
         let nav = &self.navigation;
         let history_button = |direction| {
@@ -45,6 +51,13 @@ impl Files {
             .flex()
             .items_center()
             .gap_1()
+            .when(self.workspace.is_some(), |toolbar| {
+                toolbar.child(super::view::side_label(
+                    "远端",
+                    nav.panel.contains_focused(window, cx),
+                    cx,
+                ))
+            })
             .child(history_button(Back))
             .child(history_button(Forward))
             .child(
@@ -98,13 +111,27 @@ impl Files {
                     .disabled(!self.can_write())
                     .on_click(cx.listener(|files, _, window, cx| files.begin_folder(window, cx))),
             )
-            .child(
+            .child(if self.workspace.is_some() {
+                Button::new("download")
+                    .small()
+                    .label("下载")
+                    .disabled(
+                        !self.can_write()
+                            || self.selected_file().is_none()
+                            || self.local_directory(cx).is_none(),
+                    )
+                    .on_click(cx.listener(|files, _, window, cx| {
+                        if let Some(index) = files.selected_file() {
+                            files.open(index, window, cx);
+                        }
+                    }))
+            } else {
                 Button::new("upload")
                     .small()
                     .label("上传")
                     .disabled(!self.can_write())
-                    .on_click(cx.listener(Self::upload)),
-            )
+                    .on_click(cx.listener(Self::upload))
+            })
     }
 
     fn address(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -115,7 +142,32 @@ impl Files {
                 .aria_label("远端路径")
                 .into_any_element()
         } else {
-            self.breadcrumbs(window, cx).into_any_element()
+            let path = self.breadcrumbs(window, cx);
+            if self.workspace.is_some() {
+                return path.into_any_element();
+            }
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(path.flex_1())
+                .child(
+                    Button::new("open-sftp")
+                        .small()
+                        .ghost()
+                        .icon(IconName::ExternalLink)
+                        .accessibility_label("在独立 SFTP 中打开")
+                        .tooltip("在独立 SFTP 中打开")
+                        .disabled(
+                            self.sftp.is_none()
+                                || self.connection.is_closed()
+                                || self.listing.is_some(),
+                        )
+                        .on_click(cx.listener(|files, _, _, cx| {
+                            cx.emit(OpenSftp(files.path.clone()));
+                        })),
+                )
+                .into_any_element()
         }
     }
 
@@ -127,7 +179,7 @@ impl Files {
             .gap_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(self.toolbar(cx))
+            .child(self.toolbar(window, cx))
             .child(self.address(window, cx));
         if let Some(folder) = &self.new_folder {
             return header.child(folder.editor(!self.connection.is_closed(), cx));

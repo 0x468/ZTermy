@@ -5,6 +5,7 @@ use gpui_kit::{
         menu::{ContextMenuExt, PopupMenu},
         notification::{Notification, NotificationType},
     },
+    prelude::FluentBuilder,
     *,
 };
 use russh_sftp::protocol::SftpString;
@@ -12,6 +13,10 @@ use russh_sftp::protocol::SftpString;
 use super::Files;
 
 const ROW: &str = "RemoteFileRow";
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = ztermy, no_json)]
+struct SaveAs;
 
 // Resizing can unmount a row or a collapsed path before Kit can restore focus.
 pub(super) fn dismiss_on_resize(
@@ -81,6 +86,7 @@ impl Files {
 
     pub(super) fn row_menu(&self, line: Div, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.navigation.row.clone();
+        let can_save_as = self.workspace.is_some() && self.entries[index].kind.is_file();
         line.id(("file-row", index))
             .key_context(ROW)
             .on_mouse_down(
@@ -97,9 +103,22 @@ impl Files {
                     action.write(&files.path, &files.entries[index].name, window, cx);
                 }),
             )
+            .on_action(cx.listener(move |files, _: &SaveAs, window, cx| {
+                let entry = &files.entries[index];
+                files.choose_download(
+                    files.path.join(&entry.name),
+                    &entry.name,
+                    entry.size,
+                    window,
+                    cx,
+                );
+            }))
             .context_menu(move |menu, window, cx| {
                 dismiss_on_resize(focus.clone(), window, cx);
                 menu.action_context(focus.clone())
+                    .when(can_save_as, |menu| {
+                        menu.menu("另存为…", Box::new(SaveAs)).separator()
+                    })
                     .menu("复制路径", Box::new(CopyFileText::Path))
                     .menu("复制为 Shell 参数", Box::new(CopyFileText::ShellArgument))
                     .menu("复制名称", Box::new(CopyFileText::Name))

@@ -1,13 +1,11 @@
 use gpui_kit::{
     base::InteractiveElementExt,
-    component::{
-        ActiveTheme,
-        resizable::{HandleEdge, resize_handle},
-    },
+    component::{ActiveTheme, resizable::resize_handle},
     *,
 };
 
 use super::{Files, Pane};
+use crate::app::{splits::GAP, theme};
 
 pub(in crate::app) const DEFAULT: Pixels = px(310.);
 pub(in crate::app) const MIN: Pixels = px(260.);
@@ -99,15 +97,13 @@ impl Pane {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let panel = div().min_w_0().child(files);
         if Self::narrow(window) {
-            return panel.flex_1();
+            return div().min_w_0().flex_1().child(files);
         }
         let width = self.file_split.width(window);
         let pane = cx.weak_entity();
         let ring = cx.theme().ring;
         let divider = resize_handle("resize-remote-files", Axis::Horizontal)
-            .inside(HandleEdge::Leading)
             .track_focus(&self.file_split.focus)
             .focus(move |style| style.bg(ring.opacity(0.35)))
             .role(Role::Slider)
@@ -144,6 +140,19 @@ impl Pane {
                     .clone()
                     .move_to(event.event.position.x, window, cx)
             });
-        panel.relative().flex_shrink_0().w(width).child(divider)
+        div()
+            .relative()
+            .flex_shrink_0()
+            .w(width)
+            .pl(GAP)
+            .child(theme::panel(cx).size_full().child(files))
+            .child(
+                div()
+                    .absolute()
+                    .left(GAP * 0.5)
+                    .top_0()
+                    .h_full()
+                    .child(divider),
+            )
     }
 }

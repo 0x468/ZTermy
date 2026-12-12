@@ -1,9 +1,19 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyView, App, SharedString, Styled, Window,
-    component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry, tooltip::Tooltip},
+    AnyView, App, Div, SharedString, Styled, Window,
+    component::{ActiveTheme, Theme, ThemeConfig, ThemeMode, ThemeRegistry, tooltip::Tooltip},
+    div,
 };
+
+pub(super) fn panel(cx: &App) -> Div {
+    div()
+        .bg(cx.theme().background)
+        .rounded(cx.theme().radius)
+        .overflow_hidden()
+        .border_1()
+        .border_color(cx.theme().border)
+}
 
 pub(super) fn text_tooltip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| {
@@ -84,6 +94,7 @@ fn workspace_colors(config: &mut ThemeConfig) {
     c.ring = tone("#07816b", "#42c9ad");
     c.caret = c.primary.clone();
     c.list_active = tone("#d4f1ea", "#193a38");
+    c.secondary_active = c.list_active.clone();
     c.list_hover = c.accent.clone();
     c.selection = tone("#8addcb80", "#36b6a257");
 }

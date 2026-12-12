@@ -12,27 +12,27 @@ use gpui_kit::{
     *,
 };
 
-use super::{Pane, RetryView, Session, ShellState, TabChanged};
+use super::{Pane, RetryView, Session, SessionState, TabChanged};
 use crate::app::{terminal::PasteProgress, theme::text_tooltip};
 
 impl Session {
     fn status(&self, pending: bool, paste: Option<&PasteProgress>, cx: &App) -> Div {
         let theme = cx.theme();
         let waiting = || Spinner::new().small().into_any_element();
-        let (message, indicator) = match &self.shell {
+        let (message, indicator) = match &self.state {
             _ if pending => (Some("正在连接…"), waiting()),
-            ShellState::Opening => (Some("正在打开终端…"), waiting()),
-            ShellState::Ended { message, .. } => (
+            SessionState::Opening => (Some("正在打开终端…"), waiting()),
+            SessionState::Ended { message, .. } => (
                 Some(message.as_str()),
                 Icon::new(IconName::Ban)
                     .small()
                     .text_color(theme.danger)
                     .into_any_element(),
             ),
-            ShellState::Connected if matches!(paste, Some(PasteProgress::Uploading { .. })) => {
+            SessionState::Connected if matches!(paste, Some(PasteProgress::Uploading { .. })) => {
                 (Some("正在粘贴图片…"), waiting())
             }
-            ShellState::Connected => (
+            SessionState::Connected => (
                 None,
                 Icon::new(IconName::CircleCheck)
                     .small()
@@ -89,7 +89,7 @@ impl Pane {
     fn reconnect(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Session {
             login,
-            shell: ShellState::Ended { view, .. },
+            state: SessionState::Ended { view, .. },
             ..
         }) = &mut self.session
         else {
@@ -108,7 +108,7 @@ impl Pane {
     fn edit_connection(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Session {
             login,
-            shell: ShellState::Ended { view, .. },
+            state: SessionState::Ended { view, .. },
             ..
         }) = &mut self.session
         else {
@@ -148,13 +148,16 @@ impl Pane {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let pending = self.pending.is_some();
-        let ended = matches!(session.shell, ShellState::Ended { .. });
+        let ended = matches!(session.state, SessionState::Ended { .. });
         let secret = !pending && self.retry_view() == Some(RetryView::Secret);
-        let paste = session.terminal.read(cx).image_paste_status();
+        let paste = session
+            .terminal()
+            .and_then(|term| term.read(cx).image_paste_status());
         let status = session.status(pending, paste, cx);
         let mut actions = div().flex().flex_shrink_0().items_center().gap_2();
-        if matches!(paste, Some(PasteProgress::Uploading { .. })) {
-            let terminal = session.terminal.clone();
+        if matches!(paste, Some(PasteProgress::Uploading { .. }))
+            && let Some(terminal) = session.terminal().cloned()
+        {
             actions = actions.child(
                 Button::new("cancel-image-paste")
                     .ghost()
@@ -199,10 +202,12 @@ impl Pane {
                     .on_click(cx.listener(Self::reconnect)),
             );
         }
-        if !pending && !secret && (session.files.is_some() || !session.connection.is_closed()) {
+        if !pending && !secret && (session.files().is_some() || !session.connection.is_closed()) {
             actions = actions
                 .child(self.bookmark_button(&session.login, cx))
-                .child(Self::file_toggle(self.file_split.open, cx));
+                .when(session.terminal().is_some(), |actions| {
+                    actions.child(Self::file_toggle(self.file_split.open, cx))
+                });
         }
         let stack = ended && !pending && Self::narrow(window);
         let row = div()

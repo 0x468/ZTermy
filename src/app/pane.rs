@@ -1,3 +1,5 @@
+mod connect;
+mod session;
 pub(super) mod split;
 mod status;
 mod view;
@@ -12,19 +14,18 @@ use gpui_kit::{
     },
     *,
 };
-use tokio::{runtime::Handle, sync::mpsc, task::AbortHandle};
-use ztermy::{
-    ssh::{Connection, HostQuestion, profiles::Login},
-    terminal::GridSize,
-};
+use tokio::{runtime::Handle, task::AbortHandle};
+use ztermy::ssh::{Connection, HostQuestion, profiles::Login};
+
+use session::Content;
 
 use super::{
-    files::Files,
+    files::{Files, OpenSftp},
     form::Form,
     identity,
     landing::LandingSection,
     saved::{SavedConnections, SavedList, SavedView},
-    terminal::{Exited, ImagePasteChanged, RevealPath, ShellOpened, Terminal},
+    terminal::Terminal,
 };
 
 pub(super) struct Pending {
@@ -45,12 +46,11 @@ struct Session {
     title: SharedString,
     login: Login,
     connection: Arc<Connection>,
-    terminal: Entity<Terminal>,
-    files: Option<Entity<Files>>,
-    shell: ShellState,
+    content: Content,
+    state: SessionState,
 }
 
-enum ShellState {
+enum SessionState {
     Opening,
     Connected,
     Ended { message: String, view: RetryView },
@@ -63,7 +63,23 @@ enum RetryView {
     Settings,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Purpose {
+    Terminal,
+    Sftp,
+}
+
+impl Purpose {
+    fn title(self, login: &Login) -> SharedString {
+        match self {
+            Self::Terminal => login.title().into(),
+            Self::Sftp => format!("SFTP · {}", login.title()).into(),
+        }
+    }
+}
+
 pub(super) struct Pane {
+    pub(super) purpose: Purpose,
     pub(super) active: bool,
     runtime: Handle,
     session: Option<Session>,
@@ -80,9 +96,11 @@ pub(super) struct Pane {
 
 pub(super) struct TabChanged;
 impl EventEmitter<TabChanged> for Pane {}
+impl EventEmitter<OpenSftp> for Pane {}
 
 impl Pane {
     pub fn new(
+        purpose: Purpose,
         runtime: Handle,
         saved: Entity<SavedConnections>,
         window: &mut Window,
@@ -92,6 +110,7 @@ impl Pane {
         let saved_list = SavedList::new(&saved, window, cx);
         Self {
             active: false,
+            purpose,
             runtime,
             session: None,
             file_split: split::FileSplit::new(cx),
@@ -146,30 +165,25 @@ impl Pane {
     pub(super) fn title(&self) -> Option<SharedString> {
         match &self.pending {
             Some(pending) => Some(pending.name.clone()),
-            None => self.session.as_ref().map(|s| s.title.clone()),
+            None => self
+                .session
+                .as_ref()
+                .map(|s| s.title.clone())
+                .or_else(|| (self.purpose == Purpose::Sftp).then(|| "SFTP 连接".into())),
         }
     }
 
-    pub(super) fn active_connection(&self) -> Option<(&Login, &Arc<Connection>)> {
+    pub(super) fn connection_for(&self, purpose: Purpose) -> Option<(&Login, &Arc<Connection>)> {
         let session = self.session.as_ref()?;
-        (!matches!(session.shell, ShellState::Ended { .. }) && !session.connection.is_closed())
+        // An exited shell can still have a live SFTP sidebar.
+        let available = match purpose {
+            Purpose::Sftp => true,
+            Purpose::Terminal => {
+                session.terminal().is_some() && !matches!(session.state, SessionState::Ended { .. })
+            }
+        };
+        (available && !session.connection.is_closed())
             .then_some((&session.login, &session.connection))
-    }
-
-    pub(super) fn open_terminal(
-        &mut self,
-        login: Login,
-        connection: Arc<Connection>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let initial = GridSize::new(80, 24);
-        let options = login.terminal;
-        let shared = connection.clone();
-        let open = async move { shared.shell(initial, options).await };
-        let terminal = cx
-            .new(|cx| Terminal::ssh(open, connection.clone(), &self.runtime, initial, window, cx));
-        self.install_session(login, connection, terminal, window, cx);
     }
 
     pub(super) fn awaiting_identity(&self) -> bool {
@@ -179,20 +193,20 @@ impl Pane {
     pub(super) fn transferring(&self, cx: &App) -> bool {
         self.session
             .as_ref()
-            .and_then(|session| session.files.as_ref())
+            .and_then(Session::files)
             .is_some_and(|files| files.read(cx).transferring())
     }
 
     pub(super) fn end_reason(&self) -> Option<&str> {
-        match &self.session.as_ref()?.shell {
-            ShellState::Ended { message, .. } => Some(message),
+        match &self.session.as_ref()?.state {
+            SessionState::Ended { message, .. } => Some(message),
             _ => None,
         }
     }
 
     fn retry_view(&self) -> Option<RetryView> {
-        match &self.session.as_ref()?.shell {
-            ShellState::Ended { view, .. } => Some(*view),
+        match &self.session.as_ref()?.state {
+            SessionState::Ended { view, .. } => Some(*view),
             _ => None,
         }
     }
@@ -214,10 +228,8 @@ impl Pane {
                 pending.identity = Some(identity::confirm(question, window, cx));
                 cx.emit(TabChanged);
             }
-        } else if let Some(session) = &self.session {
-            session
-                .terminal
-                .update(cx, |term, cx| term.cancel_image_paste(cx));
+        } else if let Some(terminal) = self.session.as_ref().and_then(Session::terminal) {
+            terminal.update(cx, |term, cx| term.cancel_image_paste(cx));
         }
     }
 
@@ -234,15 +246,22 @@ impl Pane {
         } else if let Some(session) = &self.session
             && !self.editing_connection()
         {
-            if self.file_split.open
-                && let Some(files) = &session.files
-                && (Self::narrow(window)
-                    || (files.read(cx).editing_field()
-                        && !session.terminal.read(cx).owns_focus(window, cx)))
-            {
-                files.update(cx, |files, cx| files.focus_content(window, cx));
-            } else {
-                window.focus(&session.terminal.focus_handle(cx), cx);
+            match &session.content {
+                Content::Sftp { files, .. } => {
+                    files.update(cx, |files, cx| files.resume_workspace(window, cx))
+                }
+                Content::Terminal { terminal, files } => {
+                    if self.file_split.open
+                        && let Some(files) = files
+                        && (Self::narrow(window)
+                            || (files.read(cx).editing_field()
+                                && !terminal.read(cx).owns_focus(window, cx)))
+                    {
+                        files.update(cx, |files, cx| files.focus_content(window, cx));
+                    } else {
+                        window.focus(&terminal.focus_handle(cx), cx);
+                    }
+                }
             }
         } else {
             window.focus(&self.form.host.focus_handle(cx), cx);
@@ -267,7 +286,7 @@ impl Pane {
             window.close_dialog_by_id(id, cx);
         }
         if let Some(Session {
-            shell: ShellState::Ended { view, .. },
+            state: SessionState::Ended { view, .. },
             ..
         }) = &mut self.session
         {
@@ -280,156 +299,5 @@ impl Pane {
         self.focus_content(window, cx);
         cx.emit(TabChanged);
         cx.notify();
-    }
-
-    pub(super) fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending.is_some() {
-            return;
-        }
-        self.activate_manual_form();
-        let secret: zeroize::Zeroizing<String> =
-            self.form.secret.read(cx).text().to_string().into();
-        let login = match (&self.saved_view, &self.session) {
-            (SavedView::Open(login), _) => Ok(login.clone()),
-            (_, Some(session)) if !self.editing_connection() => Ok(session.login.clone()),
-            _ => self.form.login(!secret.is_empty(), cx),
-        };
-        let (login, pins) = match login
-            .and_then(|login| Ok((login, self.saved.read(cx).directory()?.join("hosts"))))
-        {
-            Ok(fields) => fields,
-            Err(error) => {
-                self.error = Some(error.to_string());
-                cx.notify();
-                return;
-            }
-        };
-        self.error = None;
-        let credentials = login.credentials(secret);
-        self.reset_secret(window, cx);
-        let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
-        let initial = GridSize::new(80, 24);
-        let name = login.title().into();
-        let endpoint = login.endpoint.clone();
-        let options = login.terminal;
-        let mut worker = self.runtime.spawn(async move {
-            let connection = Connection::connect(&endpoint, credentials, pins, ask).await?;
-            let shell = connection.shell(initial, options).await?;
-            Ok::<_, anyhow::Error>((Arc::new(connection), shell))
-        });
-        let abort = worker.abort_handle();
-        let wait = cx.spawn_in(window, async move |view, cx| {
-            let result = loop {
-                tokio::select! {
-                    result = &mut worker => break result,
-                    Some(question) = questions.recv() => {
-                        if view.update_in(cx, |pane, window, cx| {
-                            if let Some(pending) = &mut pane.pending {
-                                if pane.active {
-                                    pending.identity = Some(identity::confirm(question, window, cx));
-                                } else {
-                                    pending.question = Some(question);
-                                    cx.emit(TabChanged);
-                                }
-                            }
-                        }).is_err() { return; }
-                    }
-                }
-            };
-            let _ = view.update_in(cx, |pane, window, cx| {
-                pane.pending = None;
-                match result.map_err(anyhow::Error::from).and_then(|r| r) {
-                    Ok((connection, shell)) => {
-                        let terminal = cx.new(|cx| Terminal::ssh(std::future::ready(Ok(shell)), connection.clone(), &pane.runtime, initial, window, cx));
-                        pane.install_session(login, connection, terminal, window, cx);
-                    }
-                    Err(error) => pane.error = Some(format!("{error:#}")),
-                }
-                if pane.active && !window.has_active_dialog(cx) {
-                    pane.focus_after_login(window, cx);
-                }
-                cx.emit(TabChanged);
-                cx.notify();
-            });
-        });
-        self.pending = Some(Pending {
-            name,
-            cancel: cx.focus_handle(),
-            question: None,
-            abort,
-            _wait: wait,
-            identity: None,
-        });
-        if self.active {
-            self.focus_content(window, cx);
-        }
-        cx.emit(TabChanged);
-        cx.notify();
-    }
-
-    fn install_session(
-        &mut self,
-        login: Login,
-        connection: Arc<Connection>,
-        terminal: Entity<Terminal>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(previous) = &self.session {
-            self.file_split.open = false;
-            let font_size = previous.terminal.read(cx).font_size;
-            terminal.update(cx, |term, _| term.font_size = font_size);
-        }
-        let files = self
-            .session
-            .take()
-            .filter(|session| session.login.same_account(&login))
-            .and_then(|session| session.files);
-        if let Some(files) = &files {
-            files.update(cx, |files, _| files.reconnect(connection.clone()));
-        }
-        cx.subscribe(&terminal, |_, _, _: &ImagePasteChanged, cx| cx.notify())
-            .detach();
-        cx.subscribe_in(
-            &terminal,
-            window,
-            |pane, _, path: &RevealPath, window, cx| {
-                pane.open_files(Some(&path.0), window, cx);
-            },
-        )
-        .detach();
-        cx.subscribe(&terminal, |pane, _, _: &ShellOpened, cx| {
-            if let Some(session) = &mut pane.session {
-                session.shell = ShellState::Connected;
-                cx.notify();
-            }
-        })
-        .detach();
-        cx.subscribe(&terminal, |pane, _, event: &Exited, cx| {
-            if let Some(session) = &mut pane.session {
-                session.shell = ShellState::Ended {
-                    message: event.0.clone(),
-                    view: RetryView::Screen,
-                };
-                if let Some(files) = &session.files {
-                    files.update(cx, |_, cx| cx.notify());
-                }
-                cx.emit(TabChanged);
-            }
-            cx.notify();
-        })
-        .detach();
-        self.saved_view = SavedView::List(None);
-        self.session = Some(Session {
-            title: login.title().into(),
-            login,
-            connection,
-            terminal,
-            files,
-            shell: ShellState::Opening,
-        });
-        if self.file_split.open {
-            self.reveal_files(None, window, cx);
-        }
     }
 }

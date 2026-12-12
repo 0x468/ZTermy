@@ -1,6 +1,6 @@
 use gpui_kit::{Along, Axis, Bounds, EntityId, Pixels, Point, Size, px, size};
 
-const GAP: Pixels = px(6.);
+pub(super) const GAP: Pixels = px(6.);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Edge {

@@ -1,7 +1,11 @@
-use gpui_kit::{component::button::Button, prelude::FluentBuilder, *};
+use gpui_kit::{
+    component::{ActiveTheme, button::Button},
+    prelude::FluentBuilder,
+    *,
+};
 
-use super::{Pane, ShellState, TabChanged};
-use crate::app::files::{DismissFiles, Files};
+use super::{Content, Pane, Purpose, Session, SessionState, TabChanged};
+use crate::app::files::{DismissFiles, Files, OpenSftp};
 use crate::app::terminal::Terminal;
 
 impl Pane {
@@ -15,11 +19,14 @@ impl Pane {
             .filter(|_| {
                 !(self.editing_connection() || Self::narrow(window) && self.file_split.open)
             })
-            .map(|s| s.terminal.clone())
+            .and_then(Session::terminal)
+            .cloned()
     }
 
-    pub(in crate::app) fn has_session(&self) -> bool {
-        self.session.is_some()
+    pub(in crate::app) fn has_terminal(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.terminal().is_some())
     }
 
     pub(in crate::app) fn layout(&self) -> (bool, Pixels) {
@@ -33,7 +40,7 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.layout() == (files, width) {
+        if self.purpose == Purpose::Sftp || self.layout() == (files, width) {
             return;
         }
         self.file_split.preferred = width;
@@ -55,11 +62,18 @@ impl Pane {
     ) -> Option<&Entity<Files>> {
         self.file_split.open = true;
         let session = self.session.as_mut()?;
-        let files = session.files.get_or_insert_with(|| {
+        let Content::Terminal { files, .. } = &mut session.content else {
+            return None;
+        };
+        let files = files.get_or_insert_with(|| {
             let files = cx
                 .new(|cx| Files::new(session.connection.clone(), self.runtime.clone(), window, cx));
             cx.subscribe_in(&files, window, |pane, _, _: &DismissFiles, window, cx| {
                 pane.close_files(window, cx)
+            })
+            .detach();
+            cx.subscribe(&files, |_, _, path: &OpenSftp, cx| {
+                cx.emit(OpenSftp(path.0.clone()))
             })
             .detach();
             files
@@ -89,7 +103,7 @@ impl Pane {
 
     fn hide_files(&mut self, cx: &mut App) {
         self.file_split.open = false;
-        if let Some(files) = self.session.as_ref().and_then(|s| s.files.as_ref()) {
+        if let Some(files) = self.session.as_ref().and_then(Session::files) {
             files.update(cx, |files, _| files.cancel_read());
         }
     }
@@ -113,6 +127,7 @@ impl Pane {
     pub(in crate::app) fn chrome(
         &self,
         body: Div,
+        multiple: bool,
         show_status: bool,
         default_width: Pixels,
         window: &mut Window,
@@ -121,18 +136,31 @@ impl Pane {
         let Some(session) = self.session.as_ref().filter(|_| !self.editing_connection()) else {
             return body;
         };
-        let files = session.files.as_ref().filter(|_| self.file_split.open);
+        let Content::Terminal { terminal, files } = &session.content else {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(body.flex_1().min_h_0())
+                .child(self.session_bar(session, window, cx));
+        };
+        let files = files.as_ref().filter(|_| self.file_split.open);
         let files_only = Self::narrow(window) && files.is_some();
         if files_only
-            && (session.terminal.read(cx).owns_focus(window, cx)
+            && (terminal.read(cx).owns_focus(window, cx)
                 || self.file_split.focus.is_focused(window))
         {
             self.focus_content(window, cx);
         }
         let status = show_status
-            || matches!(session.shell, ShellState::Ended { .. })
+            || matches!(session.state, SessionState::Ended { .. })
             || self.saved_error(cx).is_some()
-            || session.terminal.read(cx).image_paste_status().is_some();
+            || terminal.read(cx).image_paste_status().is_some();
+        let body = if !multiple && files.is_some() && !files_only {
+            crate::app::theme::panel(cx).child(body)
+        } else {
+            body
+        };
         div()
             .size_full()
             .flex()
@@ -142,6 +170,7 @@ impl Pane {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .bg(cx.theme().tokens.tab_bar)
                     .when(!files_only, |row| row.child(body.flex_1().min_w_0()))
                     .when_some(files, |row, files| {
                         row.child(self.file_panel(files.clone(), default_width, window, cx))
@@ -158,7 +187,10 @@ impl Render for Pane {
         if let Some(session) = &self.session
             && !(self.active && self.editing_connection())
         {
-            session.terminal.clone().into_any_element()
+            match &session.content {
+                Content::Terminal { terminal, .. } => terminal.clone().into_any_element(),
+                Content::Sftp { files, .. } => files.clone().into_any_element(),
+            }
         } else {
             self.render_form(window, cx).into_any_element()
         }

@@ -1,0 +1,194 @@
+use std::path::Path;
+
+use gpui_kit::{
+    component::{
+        ActiveTheme, Disableable, Icon, IconName, Sizable,
+        button::{Button, ButtonVariants},
+        input::Input,
+        label::Label,
+        live_region::LiveRegion,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+
+use super::{super::view::entry_button, LocalFiles};
+
+impl LocalFiles {
+    fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let toolbar = div()
+            .id("local-file-toolbar")
+            .role(Role::Toolbar)
+            .aria_label("本机文件")
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(super::super::view::side_label(
+                "本机",
+                self.panel.contains_focused(window, cx),
+                cx,
+            ))
+            .child(
+                Button::new("local-parent")
+                    .small()
+                    .ghost()
+                    .icon(IconName::ArrowUp)
+                    .accessibility_label("本机上一级")
+                    .tooltip("上一级 · Alt+↑")
+                    .disabled(self.directory().and_then(Path::parent).is_none())
+                    .on_click(cx.listener(|files, _, window, cx| files.parent(window, cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                Button::new("local-refresh")
+                    .small()
+                    .ghost()
+                    .icon(IconName::RefreshCw)
+                    .accessibility_label("刷新本机文件")
+                    .tooltip("刷新")
+                    .disabled(self.pending.is_some() || self.editing)
+                    .on_click(cx.listener(|files, _, window, cx| files.refresh(window, cx))),
+            )
+            .child(
+                Button::new("local-upload")
+                    .small()
+                    .label("上传")
+                    .disabled(!self.can_upload())
+                    .on_click(cx.listener(|files, _, window, cx| files.activate(window, cx))),
+            );
+        let header = div()
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(toolbar);
+        if self.editing {
+            return header.child(Input::new(&self.field).small().aria_label("本机路径"));
+        }
+        let path = self
+            .path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        header.child(
+            Button::new("local-location")
+                .small()
+                .ghost()
+                .px_1()
+                .w_full()
+                .min_w_0()
+                .accessibility_label(format!("本机目录 · {path}"))
+                .tooltip(format!("{path} · Ctrl+L"))
+                .disabled(self.pending.is_some())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .child(path),
+                )
+                .child(
+                    Icon::new(gpui_kit::assets::IconName::Pencil)
+                        .xsmall()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .on_click(cx.listener(|files, _, window, cx| files.edit(window, cx))),
+        )
+    }
+
+    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
+        range
+            .map(|index| {
+                let entry = &self.entries[index];
+                let icon = if entry.size.is_some() {
+                    IconName::File
+                } else {
+                    IconName::Folder
+                };
+                let button = entry_button(
+                    ("local-file", index),
+                    icon,
+                    entry.name.to_string_lossy().into_owned().into(),
+                    entry.size,
+                    (self.selected == Some(index)).then_some(&self.row),
+                    cx,
+                )
+                .disabled(self.directory().is_none())
+                .on_click(cx.listener(move |files, _, window, cx| {
+                    files.selected = Some(index);
+                    if files.entries[index].size.is_none() {
+                        files.activate(window, cx);
+                    } else {
+                        files.focus(window, cx);
+                        cx.notify();
+                    }
+                }));
+                div()
+                    .h(self.list.height)
+                    .w_full()
+                    .pl_2()
+                    .pr_4()
+                    .flex()
+                    .items_center()
+                    .capture_key_down(cx.listener(move |files, event, window, cx| {
+                        files.row_key(Some(index), event, window, cx);
+                    }))
+                    .child(button)
+            })
+            .collect()
+    }
+}
+
+impl Render for LocalFiles {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let selected = self.selected;
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .track_focus(&self.panel)
+            .capture_key_down(cx.listener(Self::key))
+            .bg(cx.theme().background)
+            .child(self.header(window, cx))
+            .when_some(self.error.clone(), |panel, text| {
+                panel.child(
+                    LiveRegion::new("local-path-error", text)
+                        .px_3()
+                        .py_1()
+                        .text_sm()
+                        .text_color(cx.theme().danger),
+                )
+            })
+            .when(
+                self.entries.is_empty() && self.pending.is_none() && self.error.is_none(),
+                |panel| {
+                    panel.child(
+                        LiveRegion::new("local-empty", "空目录")
+                            .m_3()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                },
+            )
+            .child(
+                self.list
+                    .view(
+                        uniform_list(
+                            "local-list",
+                            self.entries.len(),
+                            cx.processor(|files, range, _, cx| files.rows(range, cx)),
+                        ),
+                        &self.row,
+                        move |_| selected,
+                    )
+                    .flex_1()
+                    .min_h_0(),
+            )
+            .when(self.pending.is_some(), |panel| {
+                panel.child(Label::new("读取中…").m_2())
+            })
+    }
+}

@@ -1,0 +1,269 @@
+use std::path::{Path, PathBuf};
+
+use gpui_kit::*;
+use russh_sftp::protocol::SftpString;
+use tokio::sync::{oneshot, watch};
+use ztermy::ssh::transfer;
+
+use super::{
+    Files, TransferNotice, byte_size,
+    directory::{Target, split_parent},
+    progress::{ActiveTransfer, Direction, Transferred},
+};
+
+impl Files {
+    pub(super) fn upload(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("上传文件".into()),
+        });
+        let parent = self.path.clone();
+        cx.spawn_in(window, async move |view, cx| {
+            if let Ok(Ok(Some(paths))) = picker.await
+                && let Some(local) = paths.into_iter().next()
+            {
+                let _ = view.update_in(cx, |files, window, cx| {
+                    files.upload_file(&parent, local, window, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn upload_file(
+        &mut self,
+        parent: &SftpString,
+        local: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(name) = local.file_name().and_then(|name| name.to_str()) else {
+            self.transfer_message = Some(TransferNotice::Error("文件名无法转换为 UTF-8".into()));
+            cx.notify();
+            return;
+        };
+        self.start_transfer(parent.join(name), local, Direction::Upload, window, cx);
+    }
+
+    pub(super) fn local_directory<'a>(&'a self, cx: &'a App) -> Option<&'a Path> {
+        self.workspace.as_ref()?.local.read(cx).directory()
+    }
+
+    pub(super) fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigation.editing = false;
+        self.navigation.selected = Some(index);
+        let entry = &self.entries[index];
+        let remote = self.path.join(&entry.name);
+        if entry.kind.is_dir() {
+            self.open_target(Target::Directory(remote), window, cx);
+            return;
+        }
+        window.focus(&self.navigation.row, cx);
+        if entry.kind.is_symlink() {
+            self.open_target(Target::OpenLink(remote), window, cx);
+            return;
+        }
+        self.listing_error = None;
+        if let Some(directory) = self.local_directory(cx)
+            && let Some(name) = windows_file_name(&entry.name)
+        {
+            self.start_transfer(
+                remote,
+                directory.join(name),
+                Direction::Download(entry.size),
+                window,
+                cx,
+            );
+        } else {
+            self.choose_download(remote, &entry.name, entry.size, window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn choose_download(
+        &self,
+        remote: SftpString,
+        name: &SftpString,
+        size: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let directory = self
+            .local_directory(cx)
+            .map(Path::to_owned)
+            .or_else(std::env::home_dir)
+            .unwrap_or_default();
+        let picker = cx.prompt_for_new_path(&directory, windows_file_name(name));
+        cx.spawn_in(window, async move |view, cx| {
+            if let Ok(Ok(Some(local))) = picker.await {
+                let _ = view.update_in(cx, |files, window, cx| {
+                    files.start_transfer(remote, local, Direction::Download(size), window, cx)
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn start_transfer(
+        &mut self,
+        remote: SftpString,
+        local: PathBuf,
+        direction: Direction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(sftp) = self.sftp.clone().filter(|_| !self.busy()) else {
+            return;
+        };
+        let (stop, cancel) = oneshot::channel();
+        let initial = Transferred::new(0, direction.size_hint());
+        let (report, mut progress) = watch::channel(initial);
+        let name = local
+            .file_name()
+            .unwrap_or(local.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        let active = cx.new(|_| ActiveTransfer::new(&name, direction, initial, stop));
+        let active_view = active.downgrade();
+        self.transfer_message = None;
+        self.transfer = Some(active);
+        let upload_directory =
+            matches!(direction, Direction::Upload).then(|| split_parent(&remote).0);
+        // Verify a possible collision without adding a network round trip to every upload.
+        let listed = upload_directory.as_ref() == Some(&self.path)
+            && super::directory::file_index(&self.entries, name.as_bytes()).is_some();
+        let download_directory = local
+            .parent()
+            .filter(|_| matches!(direction, Direction::Download(_)))
+            .map(Path::to_owned);
+        let mut job = self.runtime.spawn(async move {
+            let update = |copied, size| {
+                report.send_replace(Transferred::new(copied, size));
+            };
+            match direction {
+                Direction::Upload => {
+                    if listed && sftp.symlink_metadata(&remote).await.is_ok() {
+                        anyhow::bail!("远端已有同名文件");
+                    }
+                    let size = tokio::fs::metadata(&local).await.ok().map(|m| m.len());
+                    update(0, size);
+                    transfer::upload(&sftp, &local, remote, cancel, |n| update(n, size)).await
+                }
+                Direction::Download(size) => {
+                    if tokio::fs::symlink_metadata(&local).await.is_ok() {
+                        anyhow::bail!("本机已有同名文件，请另存为");
+                    }
+                    transfer::download(&sftp, remote, &local, cancel, |n| update(n, size)).await
+                }
+            }
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = loop {
+                tokio::select! {
+                    result = &mut job => break result.map_err(anyhow::Error::from).and_then(|r| r),
+                    Ok(()) = progress.changed() => {
+                        let bytes = *progress.borrow_and_update();
+                        if active_view.update(cx, |active, cx| {
+                            active.bytes = bytes;
+                            cx.notify();
+                        }).is_err() { return; }
+                    }
+                }
+            };
+            let _ = view.update_in(cx, |files, window, cx| {
+                files.transfer = None;
+                if result.is_ok()
+                    && upload_directory.as_ref() == Some(&files.path)
+                    && files.sftp.is_some()
+                    && files.listing.is_none()
+                    && !files.navigation.editing
+                {
+                    files.open_target(Target::Directory(files.path.clone()), window, cx);
+                }
+                if result.is_ok()
+                    && let Some(downloaded) = download_directory
+                    && let Some(workspace) = &files.workspace
+                    && workspace.local.read(cx).directory() == Some(downloaded.as_path())
+                {
+                    workspace
+                        .local
+                        .update(cx, |local, cx| local.refresh(window, cx));
+                }
+                files.transfer_message = Some(match result {
+                    Ok(n) => TransferNotice::Completed(format!("{name} · {} 已完成", byte_size(n))),
+                    Err(error) => match error.downcast_ref::<transfer::UnconfirmedUpload>() {
+                        Some(staging) => TransferNotice::CheckStaging(staging.clone()),
+                        None => TransferNotice::Error(format!("{error:#}")),
+                    },
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+// A server-supplied name must describe exactly one ordinary Windows file.
+fn windows_file_name(remote: &SftpString) -> Option<&str> {
+    let name = remote.to_str().ok()?;
+    if name.is_empty()
+        || name.ends_with(['.', ' '])
+        || name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])
+        || name.contains(char::is_control)
+        || name.encode_utf16().count() > 255
+    {
+        return None;
+    }
+    let stem = name
+        .split('.')
+        .next()?
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    let device = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        });
+    (!device).then_some(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::windows_file_name;
+
+    #[test]
+    fn direct_download_never_interprets_remote_names_as_windows_paths_or_devices() {
+        for name in [
+            r"..\outside",
+            "/root",
+            r"C:\x",
+            "x:stream",
+            "name.",
+            "name ",
+            "..",
+            "report\n1",
+            "nUl.txt",
+            "aux .txt",
+            "cOm1",
+            "LPT².log",
+            "CONOUT$",
+        ] {
+            assert!(windows_file_name(&name.into()).is_none(), "{name}");
+        }
+        assert!(windows_file_name(&b"\xff".as_slice().into()).is_none());
+        assert!(windows_file_name(&"🌲".repeat(128).into()).is_none());
+        for name in ["普通文件.txt", ".env", "COM10.txt", "auxiliary"] {
+            assert_eq!(windows_file_name(&name.into()), Some(name));
+        }
+    }
+}

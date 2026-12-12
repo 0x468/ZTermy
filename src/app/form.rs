@@ -22,7 +22,11 @@ use ztermy::ssh::{
     profiles::{Authentication, Login},
 };
 
-use super::{landing::LoginLayout, pane::Pane, saved::SavedView};
+use super::{
+    landing::LoginLayout,
+    pane::{Pane, Purpose},
+    saved::SavedView,
+};
 
 pub(super) struct Form {
     pub host: Entity<InputState>,
@@ -182,6 +186,8 @@ impl Pane {
                 body.child(login_heading(
                     if editing {
                         "编辑已保存的连接"
+                    } else if self.purpose == Purpose::Sftp {
+                        "SFTP 连接"
                     } else {
                         "SSH 连接"
                     },
@@ -301,7 +307,11 @@ impl Pane {
                     .justify_end()
                     .child(
                         Button::new("back-to-terminal")
-                            .label("返回终端")
+                            .label(if self.purpose == Purpose::Sftp {
+                                "返回文件"
+                            } else {
+                                "返回终端"
+                            })
                             .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx))),
                     )
                     .child(connect),

@@ -131,7 +131,16 @@ impl Pane {
             .when(layout == LoginLayout::Compact, |tabs| tabs.small())
             .selected_index(usize::from(self.landing_section == LandingSection::Manual))
             .child(Tab::new().label("已保存的连接").flex_1().disabled(busy))
-            .child(Tab::new().label("新建 SSH").flex_1().disabled(busy))
+            .child(
+                Tab::new()
+                    .label(if self.purpose == crate::app::pane::Purpose::Sftp {
+                        "新建 SFTP"
+                    } else {
+                        "新建 SSH"
+                    })
+                    .flex_1()
+                    .disabled(busy),
+            )
             .on_click(cx.listener(|pane, index: &usize, window, cx| {
                 let section = if *index == 0 {
                     LandingSection::Saved

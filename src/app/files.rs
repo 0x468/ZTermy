@@ -4,28 +4,32 @@ mod directory;
 mod filter;
 mod header;
 mod history;
+mod local;
 mod menu;
 mod navigation;
 mod progress;
+mod transfers;
 mod view;
+mod workspace;
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use gpui_kit::*;
 use russh_sftp::{client::SftpSession, protocol::SftpString};
-use tokio::{
-    runtime::Handle,
-    sync::{oneshot, watch},
-};
+use tokio::runtime::Handle;
 use ztermy::ssh::{Connection, transfer};
 
 use create::NewFolder;
 use directory::{Entry, Resolved, Target, split_parent};
 use navigation::Navigation;
-use progress::{ActiveTransfer, Direction, Transferred};
+use progress::ActiveTransfer;
+use workspace::FileWorkspace;
 
 pub(super) struct DismissFiles;
 impl EventEmitter<DismissFiles> for Files {}
+
+pub(super) struct OpenSftp(pub SftpString);
+impl EventEmitter<OpenSftp> for Files {}
 
 struct Listing {
     worker: tokio::task::AbortHandle,
@@ -45,6 +49,7 @@ enum TransferNotice {
 
 pub(super) struct Files {
     connection: Arc<Connection>,
+    workspace: Option<FileWorkspace>,
     sftp: Option<Arc<SftpSession>>,
     runtime: Handle,
     path: SftpString,
@@ -66,6 +71,7 @@ impl Files {
     ) -> Self {
         Self {
             connection,
+            workspace: None,
             sftp: None,
             runtime,
             path: ".".into(),
@@ -162,7 +168,7 @@ impl Files {
                     }
                     Ok((_, Resolved::Download { path, name, size })) => {
                         if files.navigation.panel.contains_focused(window, cx) {
-                            Self::choose_download(path, &name, size, window, cx);
+                            files.choose_download(path, &name, size, window, cx);
                         }
                     }
                     Err(error) => {
@@ -182,151 +188,6 @@ impl Files {
             worker,
             _wait: wait,
         });
-        cx.notify();
-    }
-
-    fn upload(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("上传文件".into()),
-        });
-        let parent = self.path.clone();
-        cx.spawn_in(window, async move |view, cx| {
-            if let Ok(Ok(Some(paths))) = picker.await
-                && let Some(local) = paths.into_iter().next()
-            {
-                let _ = view.update_in(cx, |files, window, cx| {
-                    if let Some(name) = local.file_name().and_then(|s| s.to_str()) {
-                        files.start_transfer(
-                            parent.join(name),
-                            local,
-                            Direction::Upload,
-                            window,
-                            cx,
-                        );
-                    }
-                });
-            }
-        })
-        .detach();
-    }
-
-    fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.navigation.editing = false;
-        self.navigation.selected = Some(index);
-        let entry = &self.entries[index];
-        let remote = self.path.join(&entry.name);
-        if entry.kind.is_dir() {
-            self.open_target(Target::Directory(remote), window, cx);
-            return;
-        }
-        window.focus(&self.navigation.row, cx);
-        if entry.kind.is_symlink() {
-            self.open_target(Target::OpenLink(remote), window, cx);
-            return;
-        }
-        self.listing_error = None;
-        Self::choose_download(remote, &entry.name, entry.size, window, cx);
-        cx.notify();
-    }
-
-    fn choose_download(
-        remote: SftpString,
-        name: &SftpString,
-        size: Option<u64>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let name = directory::display_path(name);
-        let suggested = (!name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*']))
-            .then_some(name.as_ref());
-        let picker = cx.prompt_for_new_path(&std::env::home_dir().unwrap_or_default(), suggested);
-        cx.spawn_in(window, async move |view, cx| {
-            if let Ok(Ok(Some(local))) = picker.await {
-                let _ = view.update_in(cx, |files, window, cx| {
-                    files.start_transfer(remote, local, Direction::Download(size), window, cx)
-                });
-            }
-        })
-        .detach();
-    }
-
-    fn start_transfer(
-        &mut self,
-        remote: SftpString,
-        local: PathBuf,
-        direction: Direction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(sftp) = self.sftp.clone() else {
-            return;
-        };
-        let (stop, cancel) = oneshot::channel();
-        let initial = Transferred::new(0, direction.size_hint());
-        let (report, mut progress) = watch::channel(initial);
-        let name = local
-            .file_name()
-            .unwrap_or(local.as_os_str())
-            .to_string_lossy()
-            .into_owned();
-        let active = cx.new(|_| ActiveTransfer::new(&name, direction, initial, stop));
-        let active_view = active.downgrade();
-        self.transfer_message = None;
-        self.transfer = Some(active);
-        let upload_directory =
-            matches!(direction, Direction::Upload).then(|| split_parent(&remote).0);
-        let mut job = self.runtime.spawn(async move {
-            let update = |copied, size| {
-                report.send_replace(Transferred::new(copied, size));
-            };
-            match direction {
-                Direction::Upload => {
-                    let size = tokio::fs::metadata(&local).await.ok().map(|m| m.len());
-                    update(0, size);
-                    transfer::upload(&sftp, &local, remote, cancel, |n| update(n, size)).await
-                }
-                Direction::Download(size) => {
-                    transfer::download(&sftp, remote, &local, cancel, |n| update(n, size)).await
-                }
-            }
-        });
-        cx.spawn_in(window, async move |view, cx| {
-            let result = loop {
-                tokio::select! {
-                    result = &mut job => break result.map_err(anyhow::Error::from).and_then(|r| r),
-                    Ok(()) = progress.changed() => {
-                        let bytes = *progress.borrow_and_update();
-                        if active_view.update(cx, |active, cx| {
-                            active.bytes = bytes;
-                            cx.notify();
-                        }).is_err() { return; }
-                    }
-                }
-            };
-            let _ = view.update_in(cx, |files, window, cx| {
-                files.transfer = None;
-                if result.is_ok()
-                    && upload_directory.as_ref() == Some(&files.path)
-                    && files.sftp.is_some()
-                    && files.listing.is_none()
-                    && !files.navigation.editing
-                {
-                    files.open_target(Target::Directory(files.path.clone()), window, cx);
-                }
-                files.transfer_message = Some(match result {
-                    Ok(n) => TransferNotice::Completed(format!("{name} · {} 已完成", byte_size(n))),
-                    Err(error) => match error.downcast_ref::<transfer::UnconfirmedUpload>() {
-                        Some(staging) => TransferNotice::CheckStaging(staging.clone()),
-                        None => TransferNotice::Error(format!("{error:#}")),
-                    },
-                });
-                cx.notify();
-            });
-        })
-        .detach();
         cx.notify();
     }
 }

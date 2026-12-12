@@ -81,6 +81,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 登录前改选账号 | 宽窗可直接点击左栏其他账号，或按 Ctrl+F 回到筛选框。更换账号时清空口令。Escape 返回所选行。 |
 | 浏览长连接列表或远端目录 | 拖动滚动条定位。列表内用 Page Up / Page Down 翻页，Home / End 到首尾。滚动后按 ↑ 或 ↓ 从原选中项继续。 |
 | 调整远端文件面板宽度 | 拖动左边缘，双击复位。用 Tab 聚焦分隔线后，← / → 移动，Home / End 调到最窄或最宽，Enter 复位。 |
+| 独立 SFTP | Ctrl+Shift+S 或新建菜单的“SFTP 连接”直接登录。也可点击终端文件栏路径旁的“在独立 SFTP 中打开”，带入当前目录，随后可以关闭原终端。 |
+| 双栏传输 | F6 切换本机与远端，Ctrl+L 编辑当前栏路径。选中文件后按 Enter，或点击“上传”“下载”，传到另一栏当前目录。同名文件保留，右击远端文件可选“另存为…”。 |
 | 从 SSH 输出定位文件 | 按住 Ctrl，单击带下划线的绝对路径或 `~/` 路径。含空格的路径可选中后按 Ctrl+Shift+E。目录直接打开，文件定位到所在行，再按 Enter 选择下载位置。 |
 | 跳到上层目录 | 点击路径中的目录名，或从左侧“…”选择更远的上层目录。进入后会选中刚才经过的子目录。 |
 | 手动输入远端路径 | 点击最右侧的当前目录或在文件面板内按 Ctrl+L，输入路径后按 Enter。相对路径从面板当前目录开始。 |
@@ -88,7 +90,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 按名称找远端文件 | 在文件面板按 Ctrl+F，输入文件名的一部分。↓ 进入结果，Enter 打开目录或下载文件。在输入框按 Escape 清空，再按一次关闭筛选。 |
 | 复制远端路径 | 文件行上按 Ctrl+Shift+C 复制完整路径。右击或按 Shift+F10 还可复制名称。要粘贴到 Bash 命令中作为独立参数，选“复制为 Shell 参数”。 |
 | 新建远端文件夹 | 文件面板内按 Ctrl+Shift+N，输入名称后按 Enter 创建并打开。按 Escape 取消。 |
-| 文件传输 | 上下键选择文件，Enter 下载。点击“上传”选择本地文件。传输时可在文件名旁取消，也可按 Escape 收起面板回到 Shell，再打开查看进度。 |
+| 终端文件栏传输 | 上下键选择文件，Enter 下载。点击“上传”选择本地文件。传输时可在文件名旁取消，也可按 Escape 收起面板回到 Shell，再打开查看进度。 |
 | 打开远端符号链接 | 在文件列表点击带箭头的链接或选中后按 Enter。目录链接打开目标目录，文件链接按链接名另存到本机。 |
 
 同一主机、端口和账号重连后，再次打开“远端文件”会回到上次的目录。若上传中断且远端清理未得到确认，面板保留暂存路径，便于核对服务器上的文件。
@@ -121,3 +123,6 @@ Get-Content -Raw .\resources\ztermy-sixel.terminfo | ssh user@host 'tic -x -o ~/
 - [已归档的 Windows 安装方案](docs/adr/0004-windows-installer.md)
 - [常用 SSH 连接与存储](docs/adr/0005-saved-ssh-connections.md)
 - [SSH 图片粘贴与远端文件保留](docs/adr/0006-ssh-clipboard-images.md)
+- [终端图像与资源上限](docs/adr/0007-terminal-sixel.md)
+- [任务标签与原生分屏](docs/adr/0008-task-layout.md)
+- [独立 SFTP 工作区](docs/adr/0009-sftp-workspace.md)

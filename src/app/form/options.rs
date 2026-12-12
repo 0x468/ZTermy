@@ -45,6 +45,9 @@ impl Pane {
                     cx.notify();
                 }
             }));
+        if self.purpose == crate::app::pane::Purpose::Sftp {
+            return layout.field("认证方式", auth);
+        }
         let open = self.form.options_open;
         let trigger = Button::new("terminal-options")
             .ghost()

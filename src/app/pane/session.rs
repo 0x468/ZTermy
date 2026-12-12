@@ -1,0 +1,170 @@
+use std::sync::Arc;
+
+use gpui_kit::*;
+use russh_sftp::protocol::SftpString;
+use ztermy::{
+    ssh::{Connection, profiles::Login},
+    terminal::GridSize,
+};
+
+use super::{Files, Pane, RetryView, SavedView, Session, SessionState, TabChanged, Terminal};
+use crate::app::terminal::{Exited, ImagePasteChanged, RevealPath, ShellOpened};
+
+pub(super) enum Content {
+    Terminal {
+        terminal: Entity<Terminal>,
+        files: Option<Entity<Files>>,
+    },
+    Sftp {
+        files: Entity<Files>,
+        _disconnect: Task<()>,
+    },
+}
+
+impl Session {
+    pub(super) fn terminal(&self) -> Option<&Entity<Terminal>> {
+        match &self.content {
+            Content::Terminal { terminal, .. } => Some(terminal),
+            Content::Sftp { .. } => None,
+        }
+    }
+
+    pub(super) fn files(&self) -> Option<&Entity<Files>> {
+        match &self.content {
+            Content::Terminal { files, .. } => files.as_ref(),
+            Content::Sftp { files, .. } => Some(files),
+        }
+    }
+}
+
+impl Pane {
+    pub(in crate::app) fn open_terminal(
+        &mut self,
+        login: Login,
+        connection: Arc<Connection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let initial = GridSize::new(80, 24);
+        let options = login.terminal;
+        let shared = connection.clone();
+        let open = async move { shared.shell(initial, options).await };
+        let terminal = cx
+            .new(|cx| Terminal::ssh(open, connection.clone(), &self.runtime, initial, window, cx));
+        self.install_terminal(login, connection, terminal, window, cx);
+    }
+
+    pub(super) fn install_terminal(
+        &mut self,
+        login: Login,
+        connection: Arc<Connection>,
+        terminal: Entity<Terminal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(previous) = self.session.as_ref().and_then(Session::terminal) {
+            self.file_split.open = false;
+            let font_size = previous.read(cx).font_size;
+            terminal.update(cx, |term, _| term.font_size = font_size);
+        }
+        let files = self.restore_files(&login, &connection, cx);
+        cx.subscribe(&terminal, |_, _, _: &ImagePasteChanged, cx| cx.notify())
+            .detach();
+        cx.subscribe_in(
+            &terminal,
+            window,
+            |pane, _, path: &RevealPath, window, cx| {
+                pane.open_files(Some(&path.0), window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe(&terminal, |pane, _, _: &ShellOpened, cx| {
+            if let Some(session) = &mut pane.session {
+                session.state = SessionState::Connected;
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe(&terminal, |pane, _, event: &Exited, cx| {
+            pane.ended(event.0.clone(), cx);
+        })
+        .detach();
+        self.saved_view = SavedView::List(None);
+        self.session = Some(Session {
+            title: self.purpose.title(&login),
+            login,
+            connection,
+            content: Content::Terminal { terminal, files },
+            state: SessionState::Opening,
+        });
+        if self.file_split.open {
+            self.reveal_files(None, window, cx);
+        }
+    }
+
+    pub(in crate::app) fn open_sftp(
+        &mut self,
+        login: Login,
+        connection: Arc<Connection>,
+        path: SftpString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let files = self
+            .restore_files(&login, &connection, cx)
+            .unwrap_or_else(|| {
+                cx.new(|cx| {
+                    let mut files =
+                        Files::new(connection.clone(), self.runtime.clone(), window, cx);
+                    files.standalone(path, window, cx);
+                    files
+                })
+            });
+        files.update(cx, |files, cx| files.reveal(window, cx));
+        let driver = connection.clone();
+        let disconnect = cx.spawn(async move |view, cx| {
+            driver.closed().await;
+            let _ = view.update(cx, |pane, cx| pane.ended("连接已断开".into(), cx));
+        });
+        self.saved_view = SavedView::List(None);
+        self.session = Some(Session {
+            title: self.purpose.title(&login),
+            login,
+            connection,
+            content: Content::Sftp {
+                files,
+                _disconnect: disconnect,
+            },
+            state: SessionState::Connected,
+        });
+    }
+
+    fn restore_files(
+        &self,
+        login: &Login,
+        connection: &Arc<Connection>,
+        cx: &mut App,
+    ) -> Option<Entity<Files>> {
+        let previous = self
+            .session
+            .as_ref()
+            .filter(|s| s.login.same_account(login))?;
+        let files = previous.files()?.clone();
+        files.update(cx, |files, _| files.reconnect(connection.clone()));
+        Some(files)
+    }
+
+    fn ended(&mut self, message: String, cx: &mut Context<Self>) {
+        if let Some(session) = &mut self.session {
+            session.state = SessionState::Ended {
+                message,
+                view: RetryView::Screen,
+            };
+            if let Some(files) = session.files() {
+                files.update(cx, |_, cx| cx.notify());
+            }
+            cx.emit(TabChanged);
+            cx.notify();
+        }
+    }
+}
