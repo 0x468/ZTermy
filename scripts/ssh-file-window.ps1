@@ -32,6 +32,7 @@ function Complete-FilePicker([string]$LocalPath, [switch]$Save, [string]$Expecte
     $openId = [System.Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, '1')
     $confirm = $dialog.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($button, $openId))
     [TerminalWindowInput]::SelectFile([IntPtr]$field.Current.NativeWindowHandle, [IntPtr]$confirm.Current.NativeWindowHandle, $LocalPath, $ExpectedName)
+    $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'return from native file picker'
 }
 
 function Find-StagingNotice([string]$Directory) {

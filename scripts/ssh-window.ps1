@@ -27,6 +27,7 @@ $fingerprints = @(Get-LabFingerprints $fixture $knownHosts)
 $stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('ztermy-ssh-' + [guid]::NewGuid().ToString('N')))).FullName
 $directory = '.0-ztermy-ui-' + [guid]::NewGuid().ToString('N')
 $payload = Join-Path $stage 'payload.bin'
+$download = Join-Path $stage 'progress-download.bin'
 $created = $false
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $link = $null
@@ -64,7 +65,7 @@ try {
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
         Test-FileNavigation $keyHome $directory $stage $link
         Test-FileLinks $keyHome $directory $stage $link
-        Test-TransferProgress $directory $stage $payload $link
+        Test-TransferProgress $directory $stage $payload $download $link
         Focus-Terminal
         . (Join-Path $PSScriptRoot 'ssh-selection.ps1')
         Test-SshSelectionScroll
@@ -263,6 +264,7 @@ try {
         [IO.Directory]::Delete($pins)
     }
     [IO.File]::Delete($payload)
+    [IO.File]::Delete($download)
     [IO.Directory]::Delete($stage)
     if ($created) {
         Invoke-FixtureCommand "find $directory -maxdepth 1 -type f \( -name '.ztermy-*.part' -o -name 'payload.bin' \) -delete && rmdir -- $directory"

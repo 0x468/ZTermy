@@ -11,11 +11,10 @@
     } "measured progress for $Name"
 }
 
-function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$Payload, [SshTestLink]$Link) {
+function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$Payload, [string]$Saved, [SshTestLink]$Link) {
     $root = "$Directory/progress"
     $name = 'nightly-构建产物-windows-x86_64-debug-symbols.bin'
     $local = Join-Path $StagePath $name
-    $saved = Join-Path $StagePath 'progress-download.bin'
     $wide = $window.Current.BoundingRectangle
     [IO.File]::Copy($Payload, $local)
     try {
@@ -72,7 +71,6 @@ function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$
         $Link.PacketDelayMs = 0
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
         [IO.File]::Delete($local)
-        [IO.File]::Delete($saved)
         Invoke-FixtureCommand "find '$root' -depth -delete"
     }
 }

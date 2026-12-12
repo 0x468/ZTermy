@@ -192,7 +192,7 @@ try {
     }
     [TerminalWindowInput]::Enter($handle)
     $null = Wait-For {
-        Find-Control '身份验证失败，请检查用户名和凭据' ([System.Windows.Automation.ControlType]::Text)
+        $window.FindFirst($tree::Descendants, (Named '身份验证失败，请检查用户名和凭据'))
     } 'previously typed password cleared on account selection'
     [TerminalWindowInput]::PressKeys($handle, 27)
     $null = Wait-For {
