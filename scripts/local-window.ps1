@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [switch]$Measure,
     [switch]$MeasureIdle,
+    [ValidateSet('Paced', 'Saturated')][string]$MeasureTabs,
     [uint32]$ResourceCycles,
     [string]$Pager
 )
@@ -14,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'terminal-find.ps1')
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
+. (Join-Path $PSScriptRoot 'terminal-load.ps1')
 
 function Switch-Tab([string]$Name) {
     (Find-Tab $Name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -83,65 +85,6 @@ function Assert-OutputHistory([int]$LastLine) {
     Write-Output "PASS $LastLine consecutive lines in scrollback after cmd.exe exited"
 }
 
-function Wait-MeasuredText([Diagnostics.Stopwatch]$Clock, [string]$Pattern) {
-    do {
-        if ((Read-Terminal) -match $Pattern) { return [math]::Round($Clock.Elapsed.TotalMilliseconds, 2) }
-        if ($Clock.Elapsed.TotalSeconds -gt 5) { throw "Missing measured result $Pattern" }
-        [Threading.Thread]::Sleep(2)
-    } while ($true)
-}
-
-function Measure-Echo([string]$Scenario, [string]$Prefix) {
-    $typed = [Collections.Generic.List[double]]::new()
-    $submitted = [Collections.Generic.List[double]]::new()
-    foreach ($index in 1..50) {
-        $sequence = "$Prefix-" + $index.ToString('D2')
-        $marker = "$sequence-42"
-        $command = "'$sequence-{0}' -f 42"
-        $pending = $command.Substring(0, $command.Length - 1)
-        [TerminalWindowInput]::Text($handle, $pending)
-        $null = Wait-For {
-            $screen = [string](Read-Terminal)
-            $screen.Contains($pending) -and -not $screen.Contains($command)
-        } "prepared command $sequence"
-        $keyPattern = [regex]::Escape($command)
-        $resultPattern = "(?m)^$marker\s*$"
-        $key = $command.Substring($command.Length - 1)
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        [TerminalWindowInput]::Text($handle, $key)
-        $character = Wait-MeasuredText $clock $keyPattern
-        $clock.Restart()
-        [TerminalWindowInput]::Enter($handle)
-        $result = Wait-MeasuredText $clock $resultPattern
-        if ($index -gt 10) {
-            $typed.Add($character)
-            $submitted.Add($result)
-        }
-    }
-    Get-SampleStats $Scenario 'character' $typed.ToArray()
-    Get-SampleStats $Scenario 'command' $submitted.ToArray()
-}
-
-function Measure-Window {
-    $results = @(Measure-Echo 'idle' 'ZIDLE')
-    Select-Shell '命令提示符'
-    $null = Wait-Text '>\s*$'
-    Send-Line 'for /L %n in (1,1,1000000) do @echo LOAD-%n'
-    $first = Wait-Text '(?m)^LOAD-(\d+)\s*$'
-    Switch-Tab 'PowerShell'
-    $results += @(Measure-Echo 'other_tab_writing' 'ZBUSY')
-    Switch-Tab '命令提示符'
-    $last = Wait-Text '(?m)^LOAD-(\d+)\s*$'
-    if ([int]$last.Groups[1].Value -le [int]$first.Groups[1].Value -or (Read-Terminal) -match '>\s*$') {
-        throw 'The other tab did not sustain output throughout sampling'
-    }
-    Write-Output "Concurrent output advanced from $($first.Value.Trim()) to $($last.Value.Trim())"
-    Invoke-Button '关闭标签页'
-    Wait-Tab 'PowerShell'
-    foreach ($result in $results) { $result | ConvertTo-Json -Compress }
-    if ($results | Where-Object { $_.p95_ms -gt 50 }) { throw 'Input P95 exceeded the 50 ms budget on this machine' }
-}
-
 function Measure-ClosedTabs {
     for ($iteration = 1; $iteration -le $ResourceCycles + 5; $iteration++) {
         Select-Shell 'PowerShell'
@@ -173,7 +116,7 @@ $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $start.EnvironmentVariables['PROMPT'] = '$P$G'
 $start.EnvironmentVariables['TERM'] = 'dumb'
 $process = [Diagnostics.Process]::Start($start)
-$children = @()
+$children = [Collections.Generic.List[Diagnostics.Process]]::new()
 try {
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
@@ -191,6 +134,10 @@ try {
         throw 'Opening a local shell discarded the SSH draft'
     }
     Switch-Tab 'PowerShell'
+    if ($MeasureTabs) {
+        Measure-TabLoad
+        return
+    }
     if ($MeasureIdle) {
         Write-IdleSample 'shell'
         Test-MinimizedOutput
@@ -256,7 +203,7 @@ try {
     Send-Line '$p = Start-Process (Get-Process -Id $PID).Path -ArgumentList "-NoProfile -NonInteractive -Command Start-Sleep 90" -NoNewWindow -PassThru; "TREE-{0}-{1}" -f $PID,$p.Id'
     $ids = Wait-Text '(?m)^TREE-(\d+)-(\d+)\s*$'
     foreach ($group in $ids.Groups[1..2]) {
-        $children += [Diagnostics.Process]::GetProcessById([int]$group.Value)
+        $children.Add([Diagnostics.Process]::GetProcessById([int]$group.Value))
     }
 
     Switch-Tab '新建连接'

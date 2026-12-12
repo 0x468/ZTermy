@@ -5,6 +5,7 @@ mod image_paste;
 mod ime;
 mod input;
 mod local;
+mod output;
 mod paint;
 mod pointer;
 #[cfg(test)]
@@ -31,7 +32,7 @@ struct Remote {
 }
 
 pub(super) struct Terminal {
-    screen: Screen,
+    screen: output::SessionScreen,
     graphics: graphics::Graphics,
     input: mpsc::UnboundedSender<Command>,
     focus: FocusHandle,
@@ -91,49 +92,12 @@ impl Terminal {
 
     fn new(
         input: mpsc::UnboundedSender<Command>,
-        mut output: mpsc::Receiver<Output>,
+        output: mpsc::Receiver<Output>,
         initial: GridSize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let events = cx.spawn(async move |view, cx| {
-            while let Some(first) = output.recv().await {
-                let Ok(backlog) = view.update(cx, |terminal, cx| {
-                    let mut next = Some(first);
-                    let mut bytes = 0;
-                    while let Some(packet) = next {
-                        match packet {
-                            Output::Opened => cx.emit(ShellOpened),
-                            Output::Data(data) => {
-                                bytes += data.len();
-                                terminal.screen.feed(&data, |reply| {
-                                    let _ = terminal.input.send(Command::Input(reply.into_bytes()));
-                                });
-                            }
-                            Output::Closed(message) => {
-                                terminal.cancel_image_paste(cx);
-                                if terminal.screen.sync_deadline().is_some() {
-                                    terminal.finish_sync();
-                                }
-                                cx.emit(Exited(message));
-                            }
-                        }
-                        if bytes >= 256 * 1024 {
-                            break;
-                        }
-                        next = output.try_recv().ok();
-                    }
-                    terminal.schedule_sync_timeout(cx);
-                    terminal.present_output(cx);
-                    !output.is_empty()
-                }) else {
-                    break;
-                };
-                if backlog {
-                    tokio::task::yield_now().await;
-                }
-            }
-        });
+        let events = Self::read_output(output, cx);
         cx.on_release(|terminal, cx| terminal.graphics.release(cx))
             .detach();
         let focus = cx.focus_handle();
@@ -149,7 +113,7 @@ impl Terminal {
         ];
         let terminal = cx.weak_entity();
         Self {
-            screen: Screen::new(initial),
+            screen: output::SessionScreen::new(Screen::new(initial)),
             graphics: Default::default(),
             input,
             focus,

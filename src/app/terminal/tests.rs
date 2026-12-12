@@ -63,6 +63,31 @@ fn input_bytes(commands: &mut mpsc::UnboundedReceiver<Command>) -> Vec<u8> {
 }
 
 #[gpui_kit::test]
+fn background_exit_flushes_the_last_synchronized_frame_and_replies_in_order(
+    cx: &mut TestAppContext,
+) {
+    let (input, mut replies) = mpsc::unbounded_channel();
+    let (output, packets) = mpsc::channel(4);
+    let view = cx.add_empty_window().update(|window, cx| {
+        cx.new(|cx| Terminal::new(input, packets, GridSize::new(80, 24), window, cx))
+    });
+    view.update(cx, |term, _| term.report_focus(false));
+    let mut log = b"line\r\n".repeat(4096);
+    log.extend(b"\x1b[2J\x1b[H1\x1b[6n\x1b[?2026h\xe5");
+    output.try_send(Output::Data(log.into())).unwrap();
+    output
+        .try_send(Output::Data(Bytes::from_static(b"\xae\x8c\x1b[6n")))
+        .unwrap();
+    output.try_send(Output::Closed("done".into())).unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |term, _| term.screen.visible_text()),
+        "1完"
+    );
+    assert_eq!(input_bytes(&mut replies), b"\x1b[1;2R\x1b[1;4R");
+}
+
+#[gpui_kit::test]
 fn find_copies_the_current_match_without_leaving_the_query(cx: &mut TestAppContext) {
     use gpui_kit::{Context, Entity, IntoElement, ParentElement, Render, Window, base::Root, div};
 

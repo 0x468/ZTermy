@@ -2,7 +2,10 @@ pub mod palette;
 pub mod path;
 pub mod search;
 
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use alacritty_terminal::{
     Term,
@@ -69,7 +72,7 @@ impl Dimensions for GridSize {
 }
 
 #[derive(Clone, Default)]
-pub struct Replies(Rc<RefCell<Vec<Event>>>);
+pub struct Replies(Arc<Mutex<Vec<Event>>>);
 
 impl EventListener for Replies {
     fn send_event(&self, event: Event) {
@@ -80,7 +83,7 @@ impl EventListener for Replies {
                 | Event::ColorRequest(_, _)
                 | Event::ClipboardStore(ClipboardType::Clipboard, _)
         ) {
-            self.0.borrow_mut().push(event);
+            self.0.lock().unwrap().push(event);
         }
     }
 }
@@ -150,7 +153,7 @@ impl Screen {
     }
 
     fn send_replies(&mut self, mut reply: impl FnMut(String)) {
-        for event in self.replies.0.borrow_mut().drain(..) {
+        for event in self.replies.0.lock().unwrap().drain(..) {
             match event {
                 Event::PtyWrite(text) => reply(text),
                 Event::ClipboardStore(_, text) if self.term.is_focused => {
