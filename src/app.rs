@@ -54,7 +54,8 @@ struct Workspace {
     profile_menu: ProfileMenu,
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
-    tab_width: Pixels,
+    strip_width: Pixels,
+    held_tab_width: Option<Pixels>,
     hovered_tab: Option<usize>,
     editing_name: Option<EditingName>,
 }
@@ -76,7 +77,8 @@ impl Workspace {
             profile_menu: ProfileMenu::new(cx),
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
-            tab_width: tab_strip::MAX_TAB_WIDTH,
+            strip_width: window.viewport_size().width,
+            held_tab_width: None,
             hovered_tab: None,
             editing_name: None,
         };

@@ -22,6 +22,7 @@ impl EditingName {
         Tab::new().aria_label(label).child(
             div()
                 .w(px(154.))
+                .min_w_0()
                 .capture_key_down(cx.listener(move |this, key: &KeyDownEvent, window, cx| {
                     if key.keystroke.key == "escape" && !field.read(cx).is_composing() {
                         this.editing_name = None;

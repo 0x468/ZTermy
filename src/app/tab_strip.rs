@@ -11,14 +11,26 @@ use gpui_kit::{
 };
 
 use super::{
-    CloseTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Workspace,
-    tab_order::DraggedTab,
+    CloseTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Shell, Workspace,
+    profile_menu::Profile, tab_order::DraggedTab,
 };
 
 pub(super) const MAX_TAB_WIDTH: Pixels = px(210.);
+const MIN_TAB_WIDTH: Pixels = px(124.);
 type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
 impl Workspace {
+    fn tab_width(&self, window: &Window, cx: &App) -> Pixels {
+        // Kit's folder tabs leave room for a curve at each end and a gap between tabs.
+        let curve = cx.theme().radius_lg.min(cx.theme().font_size * (2. / 3.));
+        let gap = window.rem_size() * 0.25;
+        let span = self.strip_width - curve * 2. + gap;
+        let slots = (span / (MIN_TAB_WIDTH + gap))
+            .floor()
+            .clamp(1., self.tabs.len() as f32);
+        (span / slots - gap).floor().min(MAX_TAB_WIDTH)
+    }
+
     pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let terminal = self.tabs[self.active].visible_terminal(window, cx);
         if self.find_subscription.as_ref().map(|(id, _)| *id)
@@ -32,10 +44,12 @@ impl Workspace {
         let find = terminal
             .as_ref()
             .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
-        let width = window.viewport_size().width;
-        let find_width = (width * 0.48).min(px(410.));
-        let tabs = self.tab_strip(cx);
-        let measured = self.tab_width;
+        let find_width = (window.viewport_size().width * 0.48).min(px(410.));
+        let width = self
+            .held_tab_width
+            .unwrap_or_else(|| self.tab_width(window, cx));
+        let tabs = self.tab_strip(width, cx);
+        let measured = self.strip_width;
         let owner = cx.entity();
         div()
             .flex()
@@ -51,6 +65,7 @@ impl Workspace {
             })
             .child(
                 div()
+                    .id("session-strip")
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -58,11 +73,18 @@ impl Workspace {
                     .items_end()
                     .child(tabs)
                     .on_drop(cx.listener(Self::drop_tab))
+                    .on_hover(cx.listener(|this, inside: &bool, _, cx| {
+                        if !inside && this.held_tab_width.take().is_some() {
+                            this.tab_scroll.scroll_to_item(this.target_tab());
+                            cx.notify();
+                        }
+                    }))
                     .on_prepaint(move |bounds, _, cx| {
                         if measured != bounds.size.width {
                             owner.update(cx, |this, cx| {
-                                this.tab_width = bounds.size.width;
-                                this.tab_scroll.scroll_to_item(this.active);
+                                this.strip_width = bounds.size.width;
+                                this.held_tab_width = None;
+                                this.tab_scroll.scroll_to_item(this.target_tab());
                                 cx.notify();
                             });
                         }
@@ -96,41 +118,109 @@ impl Workspace {
             .child(self.profile_menu.render(&self.focus))
     }
 
-    fn close_button(&self, index: usize, title: &str, cx: &mut Context<Self>) -> impl IntoElement {
-        let active = index == self.active;
-        // Reserve Kit's xsmall icon slot without exposing an invisible button to UIA.
-        div()
-            .size_5()
-            .when(active || self.hovered_tab == Some(index), |slot| {
-                let tooltip = format!("关闭 {title}");
-                let (id, label) = if active {
-                    ("close-tab", "关闭标签页".to_owned())
-                } else {
-                    ("close-hovered-tab", tooltip.clone())
-                };
-                slot.child(
-                    Button::new(id)
-                        .ghost()
-                        .xsmall()
-                        .tab_stop(false)
-                        .icon(IconName::Close)
-                        .accessibility_label(label)
-                        .tooltip(tooltip)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.close(index, window, cx);
-                        })),
-                )
-            })
+    fn close_button(
+        &self,
+        index: usize,
+        title: &str,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let tooltip = format!("关闭 {title}");
+        let (id, label) = if index == self.active {
+            ("close-tab", "关闭标签页".to_owned())
+        } else {
+            ("close-hovered-tab", tooltip.clone())
+        };
+        Button::new(id)
+            .ghost()
+            .xsmall()
+            .tab_stop(false)
+            .icon(IconName::Close)
+            .accessibility_label(label)
+            .tooltip(tooltip)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                // Keep the next close target under a stationary pointer.
+                this.held_tab_width = (width < MAX_TAB_WIDTH
+                    && index + 1 < this.tabs.len()
+                    && matches!(event, ClickEvent::Mouse(_)))
+                .then_some(width);
+                cx.stop_propagation();
+                this.close(index, window, cx);
+            }))
     }
 
-    fn tab_strip(&self, cx: &mut Context<Self>) -> TabBar {
-        let limit = MAX_TAB_WIDTH;
+    fn session_tab(&self, index: usize, width: Pixels, cx: &mut Context<Self>) -> Tab {
+        let session = &self.tabs[index];
+        let label = session.caption(cx);
+        if let Some(edit) = self
+            .editing_name
+            .as_ref()
+            .filter(|edit| edit.index == index)
+        {
+            return edit.tab(label, cx);
+        }
+
+        let mut title = session.numbered(&label);
+        let tooltip = session.details(title.clone(), "\n", cx);
+        let profile = session.profile(cx);
+        let icon = if let Some(reason) = session.end_reason(cx) {
+            title = format!("{title} · {reason}").into();
+            Icon::new(IconName::Ban)
+                .small()
+                .text_color(cx.theme().muted_foreground)
+        } else {
+            profile.icon(cx)
+        };
+        let label = match profile {
+            Profile::Local(shell) if width < px(164.) && session.custom_name.is_none() => {
+                match shell {
+                    Shell::PowerShell => "PS".into(),
+                    Shell::Cmd => "CMD".into(),
+                }
+            }
+            _ => label,
+        };
+        let caption = div()
+            .flex()
+            .flex_auto()
+            .min_w_0()
+            .items_center()
+            .child(div().flex_shrink_0().mr_1p5().child(icon))
+            .child(div().min_w_0().truncate().child(label))
+            .when_some(session.number(), |row, number| {
+                row.child(div().flex_shrink_0().ml_1().child(format!("· {number}")))
+            });
+        let tab = Tab::new().child(caption);
+        let tab = if index == self.active || self.hovered_tab == Some(index) {
+            tab.suffix(self.close_button(index, &title, width, cx))
+        } else if width < MAX_TAB_WIDTH {
+            tab
+        } else {
+            // Natural-width tabs need a placeholder so hovering doesn't move neighbors.
+            tab.suffix(div().size_5())
+        };
+        tab.when(self.tabs.len() > 1, |tab| {
+            DraggedTab::attach(tab, session.id(), title.clone(), self.tab_scroll.clone())
+        })
+        // Defer activation to click so starting a drag keeps the current input focus.
+        .capture_any_mouse_down(|_, window, _| window.prevent_default())
+        .aria_label(title)
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+            this.select(index, window, cx);
+            if event.click_count() == 2 {
+                this.edit_tab_name(index, window, cx);
+            }
+        }))
+    }
+
+    fn tab_strip(&self, width: Pixels, cx: &mut Context<Self>) -> TabBar {
+        let fitted = width < MAX_TAB_WIDTH;
         let owner = cx.weak_entity();
         let mut bar = TabBar::new("sessions")
             .folder()
             .w_full()
-            .max_width(self.tab_width.min(limit))
+            .max_width(width)
             .track_scroll(&self.tab_scroll)
             .selected_index(self.active)
             .context_menu(move |index, menu, _, cx| {
@@ -176,51 +266,10 @@ impl Workspace {
                 .separator()
                 .item(item("关闭标签页", Box::new(CloseTab), Self::close))
             });
-        for (index, session) in self.tabs.iter().enumerate() {
-            let label = session.caption(cx);
-            let tab = if let Some(edit) = self
-                .editing_name
-                .as_ref()
-                .filter(|edit| edit.index == index)
-            {
-                edit.tab(label, cx)
-            } else {
-                let mut title = session.numbered(&label);
-                let tooltip = session.details(title.clone(), "\n", cx);
-                let icon = if let Some(reason) = session.end_reason(cx) {
-                    title = format!("{title} · {reason}").into();
-                    Icon::new(IconName::Ban)
-                        .small()
-                        .text_color(cx.theme().muted_foreground)
-                } else {
-                    session.profile(cx).icon(cx)
-                };
-                let mut tab = Tab::new().prefix(icon).label(label);
-                if let Some(number) = session.number() {
-                    tab = tab.child(div().flex_shrink_0().ml_1().child(format!("· {number}")));
-                }
-                tab.suffix(self.close_button(index, &title, cx))
-                    .when(self.tabs.len() > 1, |tab| {
-                        DraggedTab::attach(
-                            tab,
-                            session.id(),
-                            title.clone(),
-                            self.tab_scroll.clone(),
-                        )
-                    })
-                    // Defer activation to click so starting a drag keeps the current input focus.
-                    .capture_any_mouse_down(|_, window, _| window.prevent_default())
-                    .aria_label(title)
-                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        this.select(index, window, cx);
-                        if event.click_count() == 2 {
-                            this.edit_tab_name(index, window, cx);
-                        }
-                    }))
-            };
+        for index in 0..self.tabs.len() {
+            let tab = self.session_tab(index, width, cx);
             bar = bar.child(
-                tab.when(self.tab_width < limit, |tab| tab.w(self.tab_width))
+                tab.when(fitted, |tab| tab.w(width))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered || this.hovered_tab == Some(index) {
                             this.hovered_tab = hovered.then_some(index);

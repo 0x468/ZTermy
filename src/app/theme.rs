@@ -58,7 +58,7 @@ fn workspace_colors(config: &mut ThemeConfig) {
     c.foreground = tone("#192333", "#e7edf6");
     c.sidebar = tone("#f0f4f8", "#171c26");
     c.tab_bar = tone("#e8edf3", "#0e1118");
-    c.tab_active = c.background.clone();
+    c.tab_active = tone("#d0eee8", "#193a38");
     c.tab_active_foreground = c.foreground.clone();
     c.tab_foreground = tone("#526173", "#a9b5c7");
     c.border = tone("#d8e0ea", "#2b3442");

@@ -11,6 +11,81 @@ function Open-TabMenu([string]$Name) {
     $null = Wait-For { Find-Control '重命名标签页' ([System.Windows.Automation.ControlType]::MenuItem) } 'tab context menu'
 }
 
+function Wait-VisibleTabs([string[]]$Names) {
+    # UIA also returns tabs scrolled behind the toolbar buttons.
+    $null = Wait-For {
+        $left = (Find-Button '切换标签页').Current.BoundingRectangle.Right
+        $right = (Find-Button '查找终端内容').Current.BoundingRectangle.Left
+        foreach ($name in $Names) {
+            $r = (Find-Tab $name).Current.BoundingRectangle
+            if (!$r -or $r.Width -le 0 -or $r.Left -lt $left -or $r.Right -gt $right) { return }
+            $left = $r.Right
+        }
+        $true
+    } "fully visible tabs in order: $($Names -join ', ')"
+}
+
+function Test-TabLayout {
+    $frame = $window.Current.BoundingRectangle
+    foreach ($number in 4, 5) {
+        [TerminalWindowInput]::Chord($handle, @(17,16,68))
+        Wait-Tab "PowerShell · $number"
+        $null = Wait-Text '>\s*$'
+    }
+    $tabs = @('新建连接', 'PowerShell', 'PowerShell · 2', 'PowerShell · 3', 'PowerShell · 4', 'PowerShell · 5')
+    Wait-VisibleTabs $tabs
+
+    Open-TabMenu 'PowerShell'
+    [TerminalWindowInput]::PressKeys($handle, @(40,13))
+    Set-Field '标签页名称' '待撤销'
+    [TerminalWindowInput]::Resize($handle, 470, 510)
+    $null = Wait-For { $window.Current.BoundingRectangle.Width -lt $frame.Width } 'narrow tab strip'
+    Wait-VisibleTabs 'PowerShell'
+    $editor = Find-Control '标签页名称' ([System.Windows.Automation.ControlType]::Edit)
+    Assert-VisibleControl $editor
+    if (!$editor.Current.HasKeyboardFocus) { throw 'Resizing lost the background tab editor' }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    Wait-Tab 'PowerShell · 5'
+    Wait-VisibleTabs @('PowerShell · 4', 'PowerShell · 5')
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,114))
+    $field = Wait-FindField
+    Assert-VisibleControl $field
+    $null = Wait-For {
+        $close = (Find-Button '关闭标签页').Current.BoundingRectangle
+        $close.Left -gt (Find-Button '切换标签页').Current.BoundingRectangle.Right -and
+            $close.Right -le $field.Current.BoundingRectangle.Left
+    } 'active tab close button beside narrow search'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
+    Switch-Tab 'PowerShell · 3'
+    Wait-VisibleTabs $tabs
+
+    $r = (Find-Tab 'PowerShell · 4').Current.BoundingRectangle
+    [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
+    $button = Wait-For { Find-Button '关闭 PowerShell · 4' } 'fourth shell close button'
+    $pos = $button.Current.BoundingRectangle
+    $x = [int]($pos.Left + $pos.Width / 2)
+    $y = [int]($pos.Top + $pos.Height / 2)
+    Click-VisibleButton '关闭 PowerShell · 4'
+    $null = Wait-For {
+        $next = (Find-Button '关闭 PowerShell · 5').Current.BoundingRectangle
+        $next -and $next.Contains($x, $y)
+    } 'next close button under the stationary pointer'
+    [TerminalWindowInput]::MovePointer($handle, $x, $y)
+    [TerminalWindowInput]::LeftButton($true)
+    [TerminalWindowInput]::LeftButton($false)
+    $null = Wait-For { !(Find-Tab 'PowerShell · 5') -and !(Find-Tab 'PowerShell · 4') } 'both background shells closed'
+    Wait-Tab 'PowerShell · 3'
+    [TerminalWindowInput]::MovePointer($handle, $x, ($y + 100))
+    $null = Wait-For { (Find-Tab 'PowerShell · 3').Current.BoundingRectangle.Width -gt $r.Width } 'tab width restored on pointer exit'
+    Wait-VisibleTabs $tabs[0..3]
+    Focus-Terminal
+    Write-Output 'PASS six tabs, background rename across resize, narrow search and two background closes at the same point'
+}
+
 function Test-TabReorder {
     $background = (Find-Tab 'PowerShell · 2').Current.BoundingRectangle
     $active = (Find-Tab 'PowerShell · 3').Current.BoundingRectangle
@@ -49,6 +124,7 @@ function Test-LocalTabTargets([string]$Original) {
         [TerminalWindowInput]::Chord($handle, @(17,16,68))
         Wait-Tab 'PowerShell · 3'
         $null = Wait-Text '>\s*$'
+        Test-TabLayout
         [TerminalWindowInput]::Text($handle, '"DRAFT-')
         $null = Wait-Text 'DRAFT-\s*$'
         Test-TabReorder

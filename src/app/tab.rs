@@ -88,6 +88,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.commit_tab_name(window, cx);
+        self.held_tab_width = None;
         let index = after.map_or(self.tabs.len(), |i| i + 1);
         let opener = after.map(|i| self.tabs[i].id());
         let source = match &content {
