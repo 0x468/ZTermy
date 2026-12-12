@@ -22,6 +22,7 @@ pub(super) struct SplitPane(pub Edge);
 struct FocusPane(Edge);
 
 pub(super) struct TaskTab {
+    // Leaf order is shared by the switcher and the split view.
     pub sessions: Vec<SessionTab>,
     pub focused: usize,
     previous: Option<EntityId>,
@@ -71,12 +72,16 @@ impl TaskTab {
         }
     }
 
+    pub(super) fn full_layout(&self, bounds: Bounds<Pixels>) -> Layout {
+        self.tree.layout(bounds)
+    }
+
     // Rendering and drop hit tests see only the expanded pane. Navigation uses the full tree.
     fn visible_layout(&self, bounds: Bounds<Pixels>) -> Layout {
         if self.zoomed {
             Splits::new(self.current().id()).layout(bounds)
         } else {
-            self.tree.layout(bounds)
+            self.full_layout(bounds)
         }
     }
 
@@ -133,13 +138,12 @@ impl Workspace {
     ) {
         let task = &mut self.tabs[self.active];
         task.zoomed = !task.zoomed;
-        task.compact_tool = None;
         self.focus_pane(id, window, cx);
     }
 
     fn focus_neighbor(&mut self, action: &FocusPane, window: &mut Window, cx: &mut Context<Self>) {
         let task = &self.tabs[self.active];
-        let layout = task.tree.layout(self.surface);
+        let layout = task.full_layout(self.surface);
         if let Some(id) = layout.neighbor(task.current().id(), action.0, task.previous) {
             self.focus_pane(id, window, cx);
         }
@@ -160,8 +164,8 @@ impl Workspace {
             }
             task.previous = Some(task.current().id());
             task.focused = task.position(id);
-            task.compact_tool = None;
         }
+        task.compact_tool = None;
         self.select_pane(index, window, cx);
     }
 
@@ -232,8 +236,9 @@ impl Workspace {
         task.zoomed = false;
         task.tree.insert(target, moved.tree, edge);
         task.previous = Some(target);
-        task.focused = task.sessions.len() + moved.focused;
-        task.sessions.extend(moved.sessions);
+        let slot = task.position(target) + usize::from(edge.after_target());
+        task.focused = slot + moved.focused;
+        task.sessions.splice(slot..slot, moved.sessions);
         task.compact_tool = None;
         self.finish_move(window, cx);
     }

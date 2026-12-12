@@ -135,9 +135,22 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'status button reveals the already open file panel'
     Edit-RemoteAddress
     Set-Field '远端路径' 'unfinished-path'
-    Click-VisibleTab '终端面板'
-    Focus-Terminal
-    Click-VisibleTab '远端文件面板'
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $search = Wait-TabSwitcher
+    if ($search.Current.BoundingRectangle.Top -lt (Find-Tab '终端面板').Current.BoundingRectangle.Bottom) {
+        throw 'The search dialog covers the compact terminal tab during the transition'
+    }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-RemoteAddress
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-For {
+        $window.FindFirst($tree::Descendants, $documents).Current.HasKeyboardFocus
+    } 'confirming the current SSH session reveals its terminal over the file panel'
+    [TerminalWindowInput]::Text($handle, 'SWITCH-')
+    $null = Wait-Text 'NARROW-SWITCH-\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
     $edit = Wait-RemoteAddress
     if ($edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'unfinished-path') {
         throw 'Switching to the terminal lost the file address draft'
@@ -151,7 +164,7 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     Wait-Tab $Title
     Focus-Terminal
     Send-Line 'RETURN'
-    $null = Wait-Text '(?m)^NARROW-RETURN\s*$'
+    $null = Wait-Text '(?m)^NARROW-SWITCH-RETURN\s*$'
     [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
     Confirm-DockGeometry
     $null = Wait-For {

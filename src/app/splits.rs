@@ -10,6 +10,12 @@ pub(super) enum Edge {
     Bottom,
 }
 
+impl Edge {
+    pub fn after_target(self) -> bool {
+        matches!(self, Self::Right | Self::Bottom)
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Splits {
     first: EntityId,
@@ -94,9 +100,10 @@ impl Splits {
             Edge::Left | Edge::Right => Axis::Horizontal,
             Edge::Top | Edge::Bottom => Axis::Vertical,
         };
-        let children = match edge {
-            Edge::Left | Edge::Top => [incoming, Self::new(target)],
-            Edge::Right | Edge::Bottom => [Self::new(target), incoming],
+        let children = if edge.after_target() {
+            [Self::new(target), incoming]
+        } else {
+            [incoming, Self::new(target)]
         };
         leaf.fork = Some(Box::new(Fork {
             axis,

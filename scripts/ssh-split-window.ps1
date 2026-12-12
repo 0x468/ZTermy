@@ -112,6 +112,20 @@ function Test-SshPaneKeys {
             $lower.Current.HasKeyboardFocus -and $lower.Current.BoundingRectangle.Top -gt $upper.Current.BoundingRectangle.Bottom
         }
     } 'a new terminal below the key session'
+    # The lower left pane was created last, but precedes the right account in the list.
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    $null = Wait-For { Find-Button "还原窗格 $keyTitle · 2" } 'zoomed lower SSH pane'
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, @(40,13))
+    Wait-SessionStatus $passwordTitle
+    $null = Wait-For { Find-Button "还原窗格 $passwordTitle" } 'next pane on the right stays zoomed'
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, @(38,13))
+    $null = Wait-For { Find-Button "还原窗格 $keyTitle · 2" } 'previous pane returns to the lower SSH terminal'
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 3 } 'restored nested split'
     [TerminalWindowInput]::Chord($handle, @(17,16,87))
     $null = Wait-For { $pair = Get-SplitPanes; $pair -and $pair[0].Current.HasKeyboardFocus } 'focus after closing the third SSH pane'
     Send-Line 'echo RESUME-$USER'

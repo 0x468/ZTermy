@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use gpui_kit::{
     component::{
@@ -12,7 +12,31 @@ use gpui_kit::{
     *,
 };
 
-use super::{SessionTab, TabContent, Workspace, tab_strip::TAB_STRIP_HEIGHT};
+use super::{Pane, SessionTab, TabContent, Workspace, tab_strip::TAB_STRIP_HEIGHT};
+
+const MAP_WIDTH: Pixels = px(24.);
+const MAP_HEIGHT: Pixels = px(14.);
+type PaneMap = Rc<[(EntityId, Bounds<Pixels>)]>;
+
+fn pane_marker(layout: &PaneMap, id: EntityId, cx: &App) -> Div {
+    let active = cx.theme().primary;
+    let other = cx.theme().muted_foreground.opacity(0.35);
+    div()
+        .relative()
+        .flex_shrink_0()
+        .w(MAP_WIDTH)
+        .h(MAP_HEIGHT)
+        .children(layout.iter().map(|&(pane, area)| {
+            div()
+                .absolute()
+                .left(area.left())
+                .top(area.top())
+                .w(area.size.width)
+                .h(area.size.height)
+                .rounded(px(1.))
+                .bg(if pane == id { active } else { other })
+        }))
+}
 
 struct SearchLabel {
     text: SharedString,
@@ -46,7 +70,13 @@ impl SearchLabel {
 }
 
 impl SessionTab {
-    fn switch_item(&self, current: bool, words: &[SharedString], cx: &App) -> Option<CommandItem> {
+    fn switch_item(
+        &self,
+        current: bool,
+        layout: Option<PaneMap>,
+        words: &[SharedString],
+        cx: &App,
+    ) -> Option<CommandItem> {
         let title = self.caption(cx);
         let label = self.details(self.numbered(&title), " · ", cx);
         let profile = self.profile(cx);
@@ -76,6 +106,7 @@ impl SessionTab {
             0.46
         });
         let item = CommandItem::new().label(label).checked(current);
+        let id = self.id();
         Some(item.child(move |_, cx| {
             let muted = cx.theme().muted_foreground;
             div()
@@ -92,7 +123,13 @@ impl SessionTab {
                         .gap_1()
                         .flex_1()
                         .min_w_0()
-                        .child(title.label("title").min_w_0().truncate())
+                        .child(
+                            title
+                                .label("title")
+                                .min_w_0()
+                                .truncate()
+                                .text_ellipsis_middle(),
+                        )
                         .when_some(number.as_ref(), |row, number| {
                             row.child(number.label("number").flex_shrink_0())
                         }),
@@ -119,14 +156,47 @@ impl SessionTab {
                                 .truncate(),
                         )
                 })
+                .when_some(layout.as_ref(), |row, layout| {
+                    row.child(pane_marker(layout, id, cx))
+                        // Reserve the Kit checkmark slot so diagrams line up.
+                        .when(!current, |row| row.child(div().w_3().flex_shrink_0()))
+                })
         }))
     }
 }
 
 impl Workspace {
+    // Project once per split task. Filtering and zooming must not remove sibling panes.
+    fn pane_positions(&self, viewport: Size<Pixels>) -> HashMap<EntityId, PaneMap> {
+        let mut positions = HashMap::new();
+        let project = |start: Pixels, end: Pixels, span: Pixels, extent: Pixels| {
+            let gap = px(1.);
+            let scale = (extent + gap) / span;
+            let start = (start * scale).round().min(extent - gap);
+            let length = (end * scale).round() - start - gap;
+            (start, length.max(gap))
+        };
+        for task in self.tabs.iter().filter(|task| task.sessions.len() > 1) {
+            let mut panes = task
+                .full_layout(Bounds::new(Point::default(), viewport))
+                .panes;
+            for (_, rect) in &mut panes {
+                let (x, w) = project(rect.left(), rect.right(), viewport.width, MAP_WIDTH);
+                let (y, h) = project(rect.top(), rect.bottom(), viewport.height, MAP_HEIGHT);
+                *rect = Bounds::new(point(x, y), size(w, h));
+            }
+            let layout = PaneMap::from(panes);
+            for session in &task.sessions {
+                positions.insert(session.id(), layout.clone());
+            }
+        }
+        positions
+    }
+
     pub(super) fn switch_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.prepare_overlay(window, cx);
         let owner = cx.entity();
+        let positions = self.pane_positions(window.viewport_size());
         let connecting = match &self.tabs[self.active].current().content {
             TabContent::Ssh(pane) if pane.read(cx).pending.is_some() => Some(pane.clone()),
             _ => None,
@@ -152,6 +222,7 @@ impl Workspace {
                 });
             }
             let workspace = owner.read(cx);
+            let current = workspace.tabs[workspace.active].current().id();
             let query = state.read(cx).query(cx).to_lowercase();
             let words = query
                 .split_whitespace()
@@ -162,23 +233,22 @@ impl Workspace {
                 .iter()
                 .flat_map(|task| &task.sessions)
                 .filter_map(|tab| {
-                    tab.switch_item(
-                        tab.id() == workspace.tabs[workspace.active].current().id(),
-                        &words,
-                        cx,
-                    )
-                    .map(|item| (tab.id(), item))
+                    let id = tab.id();
+                    tab.switch_item(id == current, positions.get(&id).cloned(), &words, cx)
+                        .map(|item| (id, item))
                 })
                 .unzip();
             let owner = owner.clone();
-            // Keep the moving surface clear of the tab strip even on exit.
+            // The exiting dialog still catches clicks. A narrow destination can
+            // bring back a second row of tabs even if the source has none.
+            let rows = if Pane::narrow(window) { 2. } else { 1. };
             let height = window.viewport_size().height;
             let slide = cx
                 .theme()
                 .motion_tokens()
                 .distance_short
                 .to_pixels(window.rem_size());
-            let top = (height * 0.1).max(TITLE_BAR_HEIGHT + TAB_STRIP_HEIGHT + slide);
+            let top = (height * 0.1).max(TITLE_BAR_HEIGHT + TAB_STRIP_HEIGHT * rows + slide);
             let list = Command::new(&state)
                 .aria_label("切换标签页")
                 .placeholder("搜索标签页")

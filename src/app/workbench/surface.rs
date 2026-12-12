@@ -90,8 +90,12 @@ impl Workspace {
                 .on_action(cx.listener(Self::focus_neighbor))
                 .bg(cx.theme().tokens.tab_bar);
             let layout = task.visible_layout(self.surface);
-            for (id, rect) in layout.panes {
-                let session = &task.sessions[task.position(id)];
+            let visible = if task.zoomed {
+                std::slice::from_ref(task.current())
+            } else {
+                &task.sessions
+            };
+            for (session, (id, rect)) in visible.iter().zip(layout.panes) {
                 let origin = rect.origin - self.surface.origin;
                 let active = task.current().id() == id;
                 let theme = cx.theme();
