@@ -61,7 +61,7 @@ impl Workspace {
         let [left, right, bottom] = plan.regions.map(|region| {
             region.map(|region| {
                 let panel = self.panel(layout, region.tool, false, cx);
-                self.resizable_panel(panel, region, cx)
+                self.resizable_panel(panel, region, window, cx)
             })
         });
         let center = if multiple {

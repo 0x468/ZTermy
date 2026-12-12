@@ -20,12 +20,12 @@ impl Resize {
 }
 
 impl Workspace {
-    pub(super) fn divider(&self, d: Divider, cx: &mut Context<Self>) -> Div {
+    pub(super) fn divider(&self, d: Divider, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let drag = Resize {
             owner: cx.weak_entity(),
             divider: d,
         };
-        let divider = crate::app::grip::handle(("split", d.id), d.axis, false)
+        let divider = crate::app::grip::handle(("split", d.id), d.axis, false, window, cx)
             .on_double_click(cx.listener(move |this, _, _, cx| {
                 this.tabs[this.active].tree.resize(d.id, 0.5);
                 cx.notify();

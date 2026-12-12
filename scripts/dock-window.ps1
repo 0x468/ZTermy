@@ -44,13 +44,41 @@ function Test-HostDock([string]$Title) {
 }
 
 function Reset-DockSize([string]$Name, [double]$Default) {
-    $rect = (Find-Control $Name ([System.Windows.Automation.ControlType]::Slider)).Current.BoundingRectangle
-    [TerminalWindowInput]::MovePointer($handle, ($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2))
-    foreach ($click in 1..2) {
-        [TerminalWindowInput]::LeftButton($true)
-        [TerminalWindowInput]::LeftButton($false)
+    Add-Type -AssemblyName System.Drawing,System.Windows.Forms
+    $slider = Find-Control $Name ([System.Windows.Automation.ControlType]::Slider)
+    $pixel = [Drawing.Bitmap]::new(1, 1)
+    $capture = [Drawing.Graphics]::FromImage($pixel)
+    function Read-GripColor {
+        # Sample the band away from the three dots, following the handle after reset.
+        $r = $slider.Current.BoundingRectangle
+        $x = $r.Left + $r.Width / 2
+        $y = $r.Top + $r.Height / 2
+        if ($r.Width -gt $r.Height) { $x += 32 } else { $y += 32 }
+        $capture.CopyFromScreen([int]$x, [int]$y, 0, 0, $pixel.Size)
+        $pixel.GetPixel(0, 0).ToArgb()
     }
-    $null = Wait-For { (Get-DockRange $Name).Current.Value -eq $Default } "double click to restore $Name"
+    try {
+        $rect = $slider.Current.BoundingRectangle
+        $x = $rect.Left + $rect.Width / 2
+        $y = $rect.Top + $rect.Height / 2
+        $idle = Read-GripColor
+        [TerminalWindowInput]::MovePointer($handle, $x, $y)
+        $null = Wait-For { (Read-GripColor) -ne $idle } "hover highlight on $Name"
+        $frame = $window.Current.BoundingRectangle
+        [Windows.Forms.Cursor]::Position = [Drawing.Point]::new($frame.Left - 20, $y)
+        $null = Wait-For { (Read-GripColor) -eq $idle } "leaving the window clears $Name"
+
+        [TerminalWindowInput]::MovePointer($handle, $x, $y)
+        foreach ($click in 1..2) {
+            [TerminalWindowInput]::LeftButton($true)
+            [TerminalWindowInput]::LeftButton($false)
+        }
+        $null = Wait-For { (Get-DockRange $Name).Current.Value -eq $Default } "double click to restore $Name"
+        $null = Wait-For { (Read-GripColor) -eq $idle } "no stale highlight on the reset $Name"
+    } finally {
+        $capture.Dispose()
+        $pixel.Dispose()
+    }
 }
 
 function Test-DockResize([string]$Title, [double]$Scale) {

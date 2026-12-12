@@ -4,7 +4,7 @@ use std::{
 };
 
 use gpui_kit::{
-    base::{ResizeHandleState, Transition, transition},
+    base::{Transition, transition},
     component::{
         ActiveTheme,
         resizable::{self, ResizeHandle},
@@ -74,65 +74,76 @@ pub(super) fn handle<T: 'static, E: Render + 'static>(
     id: impl Into<ElementId>,
     axis: Axis,
     dots: bool,
+    window: &mut Window,
+    cx: &mut App,
 ) -> ResizeHandle<T, E> {
-    resizable::resize_handle(id, axis).with_appearance(Rc::new(move |handle, window, cx| {
-        let state = handle.state();
-        let motion = cx.theme().motion_tokens();
-        let fade = Transition::new(Duration::from_millis(100)).easing(motion.easing_move.clone());
-        let dot_fade = Transition::new(Duration::from_millis(if dots { 150 } else { 300 }))
-            .easing(motion.easing_move.clone());
-        let policy = match state {
-            ResizeHandleState::Hovered => fade.delay(DWELL),
-            ResizeHandleState::Idle => fade,
-            _ => Transition::new(Duration::ZERO),
-        };
-        let highlight = transition(
-            "grip-highlight",
-            f32::from(state != ResizeHandleState::Idle),
-            policy,
-            window,
-            cx,
-        )
-        .clamp(0., 1.);
-        let hint = transition("grip-hint", f32::from(dots), dot_fade, window, cx).clamp(0., 1.)
-            * (1. - highlight);
+    // GPUI rechecks hover after layout changes and on window exit. Kit owns the drag.
+    let id = id.into();
+    let hover = window.use_keyed_state(id.clone(), cx, |_, _| false);
+    let hovered = *hover.read(cx);
+    resizable::resize_handle(id, axis)
+        .on_hover(move |inside, _, cx| hover.write(cx, *inside))
+        .with_appearance(Rc::new(move |handle, window, cx| {
+            let motion = cx.theme().motion_tokens();
+            let fade =
+                Transition::new(Duration::from_millis(100)).easing(motion.easing_move.clone());
+            let dot_fade = Transition::new(Duration::from_millis(if dots { 150 } else { 300 }))
+                .easing(motion.easing_move.clone());
+            let policy = if handle.is_active() {
+                Transition::new(Duration::ZERO)
+            } else if hovered {
+                fade.delay(DWELL)
+            } else {
+                fade
+            };
+            let highlight = transition(
+                "grip-highlight",
+                f32::from(hovered || handle.is_active()),
+                policy,
+                window,
+                cx,
+            )
+            .clamp(0., 1.);
+            let hint = transition("grip-hint", f32::from(dots), dot_fade, window, cx).clamp(0., 1.)
+                * (1. - highlight);
 
-        let vertical = axis == Axis::Horizontal;
-        let mut track = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(cx.theme().primary.opacity(highlight))
-            .gap(px(3.))
-            .map(|el| {
-                if vertical {
-                    el.flex_col().h_full().w(px(4.))
-                } else {
-                    el.w_full().h(px(4.))
-                }
-            });
-        if hint > 0. {
-            let color = cx.theme().foreground.opacity(hint * 0.4);
-            track = track
-                .children((0..3).map(|_| div().flex_none().size(px(2.)).rounded_full().bg(color)));
-        }
-        Some(
-            div()
+            let vertical = axis == Axis::Horizontal;
+            let mut track = div()
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
+                .rounded_full()
+                .bg(cx.theme().primary.opacity(highlight))
+                .gap(px(3.))
                 .map(|el| {
                     if vertical {
-                        el.h_full().w(px(1.))
+                        el.flex_col().h_full().w(px(4.))
                     } else {
-                        el.w_full().h(px(1.))
+                        el.w_full().h(px(4.))
                     }
-                })
-                .child(track)
-                .into_any_element(),
-        )
-    }))
+                });
+            if hint > 0. {
+                let color = cx.theme().foreground.opacity(hint * 0.4);
+                track = track.children(
+                    (0..3).map(|_| div().flex_none().size(px(2.)).rounded_full().bg(color)),
+                );
+            }
+            Some(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .map(|el| {
+                        if vertical {
+                            el.h_full().w(px(1.))
+                        } else {
+                            el.w_full().h(px(1.))
+                        }
+                    })
+                    .child(track)
+                    .into_any_element(),
+            )
+        }))
 }

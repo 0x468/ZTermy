@@ -183,7 +183,7 @@ impl FileWorkspace {
         &self,
         remote: Div,
         can_upload: bool,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Files>,
     ) -> Div {
         self.local
@@ -194,7 +194,7 @@ impl FileWorkspace {
         let owner = cx.weak_entity();
         let slider = owner.clone();
         let ring = cx.theme().ring;
-        let divider = crate::app::grip::handle("sftp-divider", split.axis, false)
+        let divider = crate::app::grip::handle("sftp-divider", split.axis, false, window, cx)
             .track_focus(&self.divider)
             .focus_visible(move |style| style.bg(ring.opacity(0.35)))
             .role(Role::Slider)

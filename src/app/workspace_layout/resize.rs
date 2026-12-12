@@ -75,6 +75,7 @@ impl Workspace {
         &self,
         panel: Div,
         region: Region,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let dock = region.dock;
@@ -89,6 +90,8 @@ impl Workspace {
             ("dock-resize", dock as usize),
             axis,
             self.dock.activity.showing(),
+            window,
+            cx,
         )
         .track_focus(&self.dock.grips[dock as usize])
         .focus_visible(move |style| style.bg(ring.opacity(0.35)))

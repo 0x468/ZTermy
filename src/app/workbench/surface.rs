@@ -66,7 +66,7 @@ impl Workspace {
                 body = body.child(cell);
             }
             for divider in layout.dividers {
-                body = body.child(self.divider(divider, cx));
+                body = body.child(self.divider(divider, window, cx));
             }
         } else {
             body = body.child(task.current().view());
