@@ -88,6 +88,16 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     $null = Wait-For { $side.Current.Value -eq $baseWidth + 24 } 'wider host panel'
     $bottom = Get-DockRange '文件传输面板高度'
     $baseHeight = $bottom.Current.Value
+    $wide = $window.Current.BoundingRectangle
+    $maximum = $bottom.Current.Maximum
+    $bottom.SetValue($maximum)
+    $null = Wait-For { $bottom.Current.Value -eq $maximum } 'fully expanded transfer panel'
+    [TerminalWindowInput]::Resize($handle, $wide.Width, [int](440 * $Scale))
+    $null = Wait-For {
+        $bottom.Current.Value -lt $maximum -and $bottom.Current.Value -eq $bottom.Current.Maximum
+    } 'shorter window still reserves terminal height'
+    [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
+    $null = Wait-For { $bottom.Current.Value -eq $maximum } 'preferred transfer height restored'
     $bottom.SetValue($baseHeight - 24)
     $null = Wait-For { $bottom.Current.Value -eq $baseHeight - 24 } 'shorter transfer panel'
 
@@ -101,15 +111,42 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     Wait-SessionStatus $Title
     Confirm-DockGeometry
 
-    $wide = $window.Current.BoundingRectangle
+    Focus-Terminal
+    [TerminalWindowInput]::Text($handle, 'echo NARROW-')
+    $null = Wait-Text 'NARROW-\s*$'
     [TerminalWindowInput]::Resize($handle, [int](540 * $Scale), $wide.Height)
     $null = Wait-For {
-        (Find-Button '主机目录面板') -and (Find-Button '远端文件面板') -and (Find-Button '文件传输面板') -and
+        (Find-Button '终端面板') -and (Find-Button '主机目录面板') -and
+            (Find-Button '远端文件面板') -and (Find-Button '文件传输面板') -and
             !(Get-DockRange '主机目录面板宽度') -and !(Get-DockRange '远端文件面板宽度') -and
-            !(Get-DockRange '文件传输面板高度') -and !(Find-Button $Title)
+            !(Get-DockRange '文件传输面板高度') -and $window.FindFirst($tree::Descendants, $documents).Current.HasKeyboardFocus
     } 'narrow workspace groups tools without dividers'
     Click-VisibleButton '主机目录面板'
-    $null = Wait-For { Find-Button $Title } 'hosts remain usable at narrow widths'
+    $null = Wait-For { (Find-Button $Title) -and !$window.FindFirst($tree::Descendants, $documents) } 'hosts replace the terminal'
+    $header = (Find-Button '主机目录面板').Current.BoundingRectangle
+    [TerminalWindowInput]::Pointer($handle, 0x020A, ($header.Left + $header.Width / 2), ($header.Top + $header.Height / 2), (120 -shl 16))
+    Focus-Terminal
+    Click-VisibleButton '远端文件'
+    $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'status button reveals the already open file panel'
+    Edit-RemoteAddress
+    Set-Field '远端路径' 'unfinished-path'
+    Click-VisibleButton '终端面板'
+    Focus-Terminal
+    Click-VisibleButton '远端文件面板'
+    $edit = Wait-RemoteAddress
+    if ($edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'unfinished-path') {
+        throw 'Switching to the terminal lost the file address draft'
+    }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Click-VisibleButton '终端面板'
+    Focus-Terminal
+    Invoke-Button '新建标签页'
+    Wait-Tab '新建连接'
+    Invoke-Button '关闭标签页'
+    Wait-Tab $Title
+    Focus-Terminal
+    Send-Line 'RETURN'
+    $null = Wait-Text '(?m)^NARROW-RETURN\s*$'
     [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
     Confirm-DockGeometry
     $null = Wait-For {
@@ -182,7 +219,7 @@ function Test-SshDocks([string]$Title) {
     } 'original SSH layout'
     [TerminalWindowInput]::Resize($handle, $startSize.Width, $startSize.Height)
     Wait-SessionStatus $Title
-    Write-Output 'PASS saved hosts open SSH and SFTP, three docks, terminal-only, narrow layout, double-click reset, group and detach'
+    Write-Output 'PASS saved hosts open SSH and SFTP, three docks, terminal-only, narrow host and file switches, draft across tabs, double-click reset, group and detach'
 }
 
 function Stop-DockedUpload([string]$Title, [string]$Name) {

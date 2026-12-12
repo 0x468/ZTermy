@@ -153,6 +153,23 @@ try {
         }
         return
     }
+    # Wait for the new shell to settle. Only resize vertically, without moving the
+    # pointer or typing into either shell to trigger an unrelated workspace redraw.
+    $null = Wait-For {
+        $bottom.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -match '>\s*$'
+    } 'lower shell prompt'
+    $frame = $window.Current.BoundingRectangle
+    $middle = $top.Current.BoundingRectangle.Bottom
+    $edge = $bottom.Current.BoundingRectangle.Bottom
+    foreach ($change in -100, 0) {
+        [TerminalWindowInput]::Resize($handle, $frame.Width, ($frame.Height + $change))
+        $null = Wait-For {
+            $a, $b = Get-SplitPanes
+            [Math]::Abs($a.Current.BoundingRectangle.Bottom - $middle - $change / 2) -le 2 -and
+                [Math]::Abs($b.Current.BoundingRectangle.Bottom - $edge - $change) -le 2
+        } "split divider and lower pane following the height change ($change px)"
+    }
+    Write-Output 'PASS stacked panes followed height-only shrink and restore without input'
     [TerminalWindowInput]::Chord($handle, @(17,18,16,84))
     $null = Wait-For {
         (Find-Tab 'PowerShell') -and $window.FindAll($tree::Descendants, $documents).Count -eq 1

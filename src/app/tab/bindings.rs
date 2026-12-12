@@ -33,7 +33,7 @@ impl TabContent {
                     pane,
                     window,
                     |this, pane, _: &TabChanged, window, cx| {
-                        this.pane_changed(pane, cx);
+                        this.pane_changed(pane, window, cx);
                         if pane.read(cx).active {
                             this.set_session_title(window);
                         }

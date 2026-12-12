@@ -38,16 +38,19 @@ impl Workspace {
             return body;
         }
         if Pane::narrow(window) {
-            let active = layout.compact().unwrap();
-            let session = self.tabs[self.active].current();
-            let hidden_focus = Tool::ALL.iter().any(|&t| {
-                t != active && self.dock.content[t as usize].contains_focused(window, cx)
-            });
-            if hidden_focus
-                || self.dock.grips.iter().any(|grip| grip.is_focused(window))
-                || session
-                    .terminal_view(cx)
-                    .is_some_and(|t| t.read(cx).owns_focus(window, cx))
+            let task = &self.tabs[self.active];
+            let Some(active) = self.shown_tool() else {
+                return theme::panel(cx)
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(self.panel_header(layout, None, true, cx))
+                    .child(body.flex_1().min_h_0());
+            };
+            if task
+                .current()
+                .terminal_view(cx)
+                .is_some_and(|t| t.read(cx).owns_focus(window, cx))
             {
                 self.focus_tool(active, window, cx);
             }
@@ -55,7 +58,8 @@ impl Workspace {
         }
 
         let owner = cx.weak_entity();
-        let mut area = self.dock.bounds.size;
+        let previous = self.dock.bounds;
+        let mut area = previous.size;
         area.width = window.viewport_size().width;
         let plan = Plan::new(layout, area);
         let [left, right, bottom] = plan.regions.map(|region| {
@@ -64,6 +68,7 @@ impl Workspace {
                 self.resizable_panel(panel, region, window, cx)
             })
         });
+        let has_bottom = bottom.is_some();
         let center = if multiple {
             body
         } else {
@@ -74,13 +79,15 @@ impl Workspace {
             .flex()
             .bg(cx.theme().tokens.tab_bar)
             .on_mouse_move(cx.listener(Self::pointer_activity))
-            .on_prepaint(move |bounds, _, cx| {
-                let _ = owner.update(cx, |this, cx| {
-                    let previous = std::mem::replace(&mut this.dock.bounds, bounds);
-                    if previous.size.height != bounds.size.height {
-                        cx.notify();
-                    }
-                });
+            .on_prepaint(move |bounds, window, cx| {
+                if previous != bounds {
+                    let _ = owner.update(cx, |this, _| this.dock.bounds = bounds);
+                }
+                if area.height != bounds.size.height && has_bottom {
+                    window.on_next_frame(move |_, cx| {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
+                    });
+                }
             })
             .on_drag_move(|event: &DragMoveEvent<Resize>, _, cx| {
                 event.drag(cx).clone().move_to(event.event.position, cx);
@@ -99,7 +106,7 @@ impl Workspace {
             .children(right)
     }
 
-    fn focus_tool(&self, tool: Tool, window: &mut Window, cx: &mut App) {
+    pub(super) fn focus_tool(&self, tool: Tool, window: &mut Window, cx: &mut App) {
         match tool {
             Tool::Hosts => window.focus(&self.hosts.focus_handle(cx), cx),
             Tool::Files => self.tabs[self.active]
@@ -111,29 +118,41 @@ impl Workspace {
         }
     }
 
-    fn select_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self.tabs[self.active].panels;
-        self.set_layout(current.place(tool, current.position(tool)), window, cx);
-        if Pane::narrow(window) || tool == Tool::Hosts {
-            self.focus_tool(tool, window, cx);
+    fn select_tool(&mut self, page: Option<Tool>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tool) = page
+            && !self.dock.narrow
+        {
+            let current = self.tabs[self.active].panels;
+            self.set_layout(current.place(tool, current.position(tool)), window, cx);
+            if tool == Tool::Hosts {
+                self.focus_tool(tool, window, cx);
+            }
+        } else {
+            self.show_compact(page, window, cx);
         }
     }
 
-    fn panel(
+    fn panel_header(
         &self,
         layout: PanelLayout,
-        active: Tool,
+        active: Option<Tool>,
         compact: bool,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let tools = Tool::ALL.into_iter().filter(move |&t| {
-            layout.visible(t) && (compact || layout.position(t) == layout.position(active))
-        });
-        let count = tools.clone().count();
-        let wheel = tools.clone().cycle();
+    ) -> Stateful<Div> {
+        let dock = active.filter(|_| !compact).map(|t| layout.position(t));
+        let tools = Tool::ALL
+            .into_iter()
+            .filter(move |&t| layout.visible(t) && dock.is_none_or(|d| layout.position(t) == d));
+        // The terminal is the first page of the compact group only.
+        let pages = compact.then_some(None).into_iter().chain(tools.map(Some));
+        let count = pages.clone().count();
+        let wheel = pages.clone().cycle();
         let hover = cx.theme().secondary;
         let mut header = div()
-            .id(("panel-header", active as usize))
+            .id((
+                "panel-header",
+                active.map_or(Tool::ALL.len(), |t| t as usize),
+            ))
             .h(px(30.))
             .flex_shrink_0()
             .flex()
@@ -159,13 +178,18 @@ impl Workspace {
                     }
                 }))
             });
-        for tool in tools {
-            let selected = tool == active;
-            let title = tool.title();
+        for page in pages {
+            let selected = page == active;
+            let title = page.map_or("终端", Tool::title);
             let tab = div()
-                .id(("panel-tab", tool as usize))
+                .id(("panel-tab", page.map_or(Tool::ALL.len(), |t| t as usize)))
                 .role(Role::Button)
                 .aria_label(format!("{title}面板"))
+                .aria_toggled(if selected {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
                 .h_full()
                 .px_2()
                 .flex()
@@ -176,21 +200,39 @@ impl Workspace {
                 .text_color(cx.theme().muted_foreground)
                 .when(!selected, |tab| tab.hover(move |style| style.bg(hover)))
                 .tooltip(text_tooltip(title.into()))
-                .when(count < 3 || compact, |tab| tab.child(tool.icon().small()))
+                .when(count < 3 || compact, |tab| {
+                    let icon = page.map_or_else(|| Icon::new(IconName::SquareTerminal), Tool::icon);
+                    tab.child(icon.small())
+                })
                 .child(title)
                 .when(selected, |tab| {
                     tab.bg(cx.theme().background)
                         .text_color(cx.theme().foreground)
                 })
                 .on_click(
-                    cx.listener(move |this, _, window, cx| this.select_tool(tool, window, cx)),
+                    cx.listener(move |this, _, window, cx| this.select_tool(page, window, cx)),
                 );
-            header = header.child(if compact {
-                tab.cursor_pointer()
-            } else {
-                DragTool::attach(tool, tab.cursor_grab(), cx)
-            });
+            header = header.child(
+                if let Some(tool) = page
+                    && !compact
+                {
+                    DragTool::attach(tool, tab.cursor_grab(), cx)
+                } else {
+                    tab.cursor_pointer()
+                },
+            );
         }
+        header
+    }
+
+    fn panel(
+        &self,
+        layout: PanelLayout,
+        active: Tool,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let header = self.panel_header(layout, Some(active), compact, cx);
         let close = Button::new(("close-tool", active as usize))
             .ghost()
             .xsmall()

@@ -9,7 +9,7 @@ use super::{
     SessionTab, Workspace,
     splits::{Edge, Splits},
     tab_order::DraggedTab,
-    workspace_layout::PanelLayout,
+    workspace_layout::{PanelLayout, Tool},
 };
 pub(super) use drop_target::Destination;
 
@@ -18,6 +18,7 @@ pub(super) struct TaskTab {
     pub focused: usize,
     tree: Splits,
     pub(super) panels: PanelLayout,
+    pub(super) compact_tool: Option<Tool>,
     pub restore: Option<PanelLayout>,
 }
 
@@ -28,6 +29,7 @@ impl TaskTab {
             sessions: vec![session],
             focused: 0,
             panels,
+            compact_tool: None,
             restore: None,
         }
     }
@@ -47,12 +49,6 @@ impl TaskTab {
 
     pub fn position(&self, id: EntityId) -> usize {
         self.sessions.iter().position(|s| s.id() == id).unwrap()
-    }
-
-    pub fn sync_panel(&self, window: &mut Window, cx: &mut App) {
-        if let Some(pane) = self.current().ssh() {
-            self.panels.apply(pane, window, cx);
-        }
     }
 
     fn take(&mut self, id: EntityId) -> SessionTab {
@@ -83,7 +79,7 @@ impl Workspace {
                 task.current().deactivate(window, cx);
             }
             task.focused = task.position(id);
-            task.sync_panel(window, cx);
+            task.compact_tool = None;
         }
         self.select(index, window, cx);
     }
@@ -143,7 +139,7 @@ impl Workspace {
         task.tree.insert(target, moved.tree, edge);
         task.focused = task.sessions.len() + moved.focused;
         task.sessions.extend(moved.sessions);
-        task.sync_panel(window, cx);
+        task.compact_tool = None;
         self.finish_move(window, cx);
     }
 
@@ -178,7 +174,6 @@ impl Workspace {
         let leaf = src.take(id);
         src.sync_panel(window, cx);
         let new = TaskTab::new(leaf, self.shared.defaults.get());
-        new.sync_panel(window, cx);
         self.tabs.insert(slot, new);
         self.active = slot;
         self.finish_move(window, cx);

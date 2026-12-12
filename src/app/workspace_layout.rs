@@ -1,12 +1,13 @@
 mod arrangement;
+mod compact;
 mod drag;
 mod resize;
 #[cfg(test)]
 mod tests;
 mod view;
 
-pub(super) use arrangement::PanelLayout;
-use arrangement::{Dock, Plan, Region, Tool};
+use arrangement::{Dock, Plan, Region};
+pub(super) use arrangement::{PanelLayout, Tool};
 
 use std::{fs, io::ErrorKind, path::Path};
 
@@ -27,6 +28,7 @@ pub(super) struct DockState {
     bounds: Bounds<Pixels>,
     grips: [FocusHandle; 3],
     content: [FocusHandle; 3],
+    narrow: bool,
     anchor: Pixels,
 }
 
@@ -36,6 +38,7 @@ impl DockState {
             activity: super::grip::Activity::default(),
             bounds: Bounds::default(),
             content: Tool::ALL.map(|_| cx.focus_handle()),
+            narrow: false,
             grips: Dock::ALL.map(|_| cx.focus_handle().tab_stop(true)),
             anchor: px(0.),
         }
@@ -43,12 +46,6 @@ impl DockState {
 }
 
 impl PanelLayout {
-    pub fn apply(self, pane: &Entity<Pane>, window: &mut Window, cx: &mut App) {
-        pane.update(cx, |pane, cx| {
-            pane.apply_layout(self.files_selected(), window, cx)
-        });
-    }
-
     fn load(directory: &Path) -> anyhow::Result<Self> {
         let bytes = match fs::read(directory.join("layout.json")) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
@@ -116,6 +113,13 @@ impl Workspace {
 
     fn set_layout(&mut self, prefs: PanelLayout, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[self.active];
+        if Pane::narrow(window) {
+            let next = prefs.available(tab.current().ssh().is_some());
+            tab.compact_tool = next
+                .compact()
+                .filter(|&tool| !tab.panels.visible(tool))
+                .or_else(|| tab.compact_tool.filter(|&tool| next.visible(tool)));
+        }
         tab.panels = prefs;
         tab.sync_panel(window, cx);
         tab.current().activate(window, cx);

@@ -76,7 +76,8 @@ impl Workspace {
         }
         let dest = self.active;
         let task = &self.tabs[dest];
-        if !self.surface.contains(&mouse)
+        if self.shown_tool().is_some()
+            || !self.surface.contains(&mouse)
             || (source == Some(dest) && !drag.single)
             || !task.current().ready(cx)
         {

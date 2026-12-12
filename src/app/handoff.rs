@@ -180,7 +180,6 @@ impl Workspace {
         }
         match landing {
             Landing::Tab(index) => {
-                task.sync_panel(window, cx);
                 self.tabs.insert(index, task);
                 self.active = index;
                 self.finish_move(window, cx);

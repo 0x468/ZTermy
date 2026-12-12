@@ -67,21 +67,50 @@ function Wait-DetachedShell {
     $null = Wait-For { (Find-Button '自定义布局') -and (Find-Button '新建标签页') } 'full workspace in detached window'
 }
 
-function Select-WorkspaceTerminal([IntPtr]$Target) {
+function Select-WorkspaceContent([IntPtr]$Target, $Region) {
     if (![WorkspaceWindows]::Owned($Target, $process.Id)) { throw 'Test window closed before activation' }
     $script:window = $element::FromHandle($Target)
     $script:handle = $Target
-    $body = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
-    [WorkspaceWindows]::Move(($body.Left + $body.Width / 2), ($body.Top + $body.Height / 2), $Target)
+    $rect = if ($Region) { $Region } else { $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle }
+    [WorkspaceWindows]::Move(($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2), $Target)
     [TerminalWindowInput]::LeftButton($true)
     [TerminalWindowInput]::LeftButton($false)
     $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $Target } 'the other workspace activated'
+    if (!$Region) { Focus-Terminal }
+}
+
+function Test-CompactDrop([IntPtr]$Detached, $Original) {
+    $frame = $window.Current.BoundingRectangle
+    $width = [int](520 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96)
+    [TerminalWindowInput]::Resize($handle, $width, $frame.Height)
+    $target = Wait-For {
+        $r = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
+        if ($r.Width -gt 0 -and $r.Width -le $width) { $r }
+    } 'narrow CMD target'
+    Invoke-LayoutItem '文件传输'
+    $null = Wait-For {
+        (Find-Button '关闭文件传输面板') -and !$window.FindFirst($tree::Descendants, $documents)
+    } 'transfers cover the former split target'
+    Select-WorkspaceContent $Detached
+    $tab = (Find-Tab 'PowerShell').Current.BoundingRectangle
+    Move-Session ($tab.Left + $tab.Width / 2) ($tab.Top + $tab.Height / 2) ($target.Left + $target.Width / 2) ($target.Top + $target.Height / 2) $homeHandle
+    Select-WorkspaceContent $homeHandle $target
+    if (![WorkspaceWindows]::Owned($Detached, $process.Id) -or (Find-Tab 'PowerShell') -or (Find-Button '关闭窗格 PowerShell')) {
+        throw 'Dropping on transfers moved PowerShell into the hidden CMD terminal'
+    }
+    Click-VisibleButton '关闭文件传输面板'
+    [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
+    $null = Wait-For {
+        $r = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
+        $r -and [Math]::Abs($r.Width - $Original.Width) -lt 2
+    } 'original CMD viewport restored'
     Focus-Terminal
+    Write-Output 'PASS cross-window drop ignored the hidden terminal under the transfers page'
 }
 
 function Test-OverflowDrop {
     $detached = $handle
-    Select-WorkspaceTerminal $homeHandle
+    Select-WorkspaceContent $homeHandle
     $first = (Find-Tab '新建连接').Current.BoundingRectangle
     foreach ($number in 2..10) {
         Invoke-Button '新建标签页'
@@ -94,7 +123,7 @@ function Test-OverflowDrop {
             $tail.Right -le (Find-Button '新建标签页').Current.BoundingRectangle.Left) { $tail }
     } 'command prompt scrolled out of the destination strip'
 
-    Select-WorkspaceTerminal $detached
+    Select-WorkspaceContent $detached
     $edge = $first.Left + 4
     $row = $first.Top + $first.Height / 2
     $reveal = {
@@ -193,12 +222,13 @@ try {
     $body = $homeWindow.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
     Wait-DetachedShell
     $detached = $handle
-    Select-WorkspaceTerminal $homeHandle
+    Select-WorkspaceContent $homeHandle
     Send-Line '%ZT_MOVE%'
     $null = Wait-Text '(?m)^CMD-kept\s*$'
     [TerminalWindowInput]::Text($handle, 'echo JOINED-')
     $null = Wait-Text 'JOINED-\s*$'
-    Select-WorkspaceTerminal $detached
+    Test-CompactDrop $detached $body
+    Select-WorkspaceContent $detached
     Send-Line '$PID"'
     $null = Wait-Text "(?m)^DRAFT-$childId\s*$"
     Write-Output 'PASS Escape cancelled a tear-off, then both windows completed their own drafts in the original shells'

@@ -248,8 +248,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Send-Line 'printf "NAV-FOCUS-%s\n" SHELL'
         $null = Wait-Text '(?m)^NAV-FOCUS-SHELL\s*$'
         Test-FilePanelResize $wide 'nightly'
-        [TerminalWindowInput]::Resize($handle, 540, 510)
-        Wait-FileRow 'nightly'
+        Open-NarrowFilePanel 'nightly'
         [TerminalWindowInput]::Chord($handle, @(18,37))
         Wait-FileRow 'build outputs'
         [TerminalWindowInput]::PressKeys($handle, 27)

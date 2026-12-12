@@ -56,7 +56,7 @@ impl Workspace {
 
     pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs[self.active].current();
-        let terminal = if tab.ready(cx) && (!super::Pane::narrow(window) || self.tools().empty()) {
+        let terminal = if tab.ready(cx) && self.shown_tool().is_none() {
             tab.terminal_view(cx)
         } else {
             None

@@ -171,6 +171,17 @@ try {
     $filter.SetFocus()
     [TerminalWindowInput]::PressKeys($handle, 27)
     (Get-SplitPanes)[1].SetFocus()
+    $wide = $window.Current.BoundingRectangle
+    [TerminalWindowInput]::Resize($handle, 540, $wide.Height)
+    $null = Wait-For { Find-Button '终端面板' } 'narrow split tool tabs'
+    Click-VisibleButton '远端文件面板'
+    Confirm-RemoteDirectory $passwordHome
+    Click-VisibleButton '终端面板'
+    $null = Wait-For {
+        $panes = Get-SplitPanes
+        $panes -and $panes[1].Current.HasKeyboardFocus
+    } 'return from narrow files to the second SSH pane'
+    [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
     Confirm-SplitPane 1 $passwordTitle $passwordHome
     [TerminalWindowInput]::Chord($handle, @(17,16,66))
     $null = Wait-For {

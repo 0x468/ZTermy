@@ -13,8 +13,10 @@ impl Workspace {
     pub(in crate::app) fn workbench(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let task = &self.tabs[self.active];
         // The connection editor uses the full window's breakpoints.
-        let multiple = task.sessions.len() > 1 && task.current().ready(cx);
+        let ready = task.current().ready(cx);
+        let multiple = task.sessions.len() > 1 && ready && self.shown_tool().is_none();
         let owner = cx.weak_entity();
+        let surface = self.surface;
         let mut body = div()
             .relative()
             .size_full()
@@ -22,13 +24,15 @@ impl Workspace {
             .on_drag_move(|ev: &DragMoveEvent<Resize>, _, cx| {
                 ev.drag(cx).clone().drag_to(ev.event.position, cx);
             })
-            .on_prepaint(move |bounds, _, cx| {
-                let _ = owner.update(cx, |this, cx| {
-                    let previous = std::mem::replace(&mut this.surface, bounds);
-                    if multiple && previous != bounds {
-                        cx.notify();
+            .on_prepaint(move |bounds, window, cx| {
+                if surface != bounds {
+                    let _ = owner.update(cx, |this, _| this.surface = bounds);
+                    if multiple {
+                        window.on_next_frame(move |_, cx| {
+                            let _ = owner.update(cx, |_, cx| cx.notify());
+                        });
                     }
-                });
+                }
             })
             .on_drop(cx.listener(Self::drop_on_surface));
         if multiple {
@@ -71,7 +75,7 @@ impl Workspace {
         } else {
             body = body.child(task.current().view());
         }
-        if task.current().ready(cx) {
+        if ready {
             body = self.docked(body, multiple, window, cx);
         }
         if let Some(pane) = task.current().ssh() {

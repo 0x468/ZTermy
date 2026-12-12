@@ -26,14 +26,17 @@ impl Pane {
     pub(in crate::app) fn apply_layout(
         &mut self,
         files: bool,
+        keep_open: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.purpose == Purpose::Sftp || files == self.files_open {
+        if self.purpose == Purpose::Sftp {
             return;
         }
         if files {
             self.reveal_files(None, window, cx);
+        } else if keep_open {
+            self.files_open = false;
         } else {
             self.hide_files(cx);
         }

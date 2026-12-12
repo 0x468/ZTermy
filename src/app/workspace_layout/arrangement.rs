@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::splits::GAP;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub(super) enum Tool {
+pub(in crate::app) enum Tool {
     Hosts,
     Files,
     Transfers,
@@ -139,7 +139,11 @@ impl PanelLayout {
     }
 
     pub(super) fn files_selected(self) -> bool {
-        self.selected(Some(self.position(Tool::Files))) == Some(Tool::Files)
+        self.selected_in_dock(Tool::Files)
+    }
+
+    pub(super) fn selected_in_dock(self, tool: Tool) -> bool {
+        self.selected(Some(self.position(tool))) == Some(tool)
     }
 
     // The SSH status button, Escape and terminal paths can also change the file view.

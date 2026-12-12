@@ -26,6 +26,14 @@ function Test-WidthControl($Wide, [double]$Scale) {
     Focus-Terminal
 }
 
+function Open-NarrowFilePanel([string]$Selected) {
+    [TerminalWindowInput]::Resize($handle, 540, 510)
+    $null = Wait-For { Find-Button '终端面板' } 'narrow terminal and file tabs'
+    Focus-Terminal
+    Click-VisibleButton '远端文件面板'
+    Wait-FileRow $Selected
+}
+
 function Test-FilePanelResize($Wide, [string]$Selected) {
     $role = [System.Windows.Automation.ControlType]::Document
     $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
@@ -50,8 +58,7 @@ function Test-FilePanelResize($Wide, [string]$Selected) {
     $reduced = Read-RemoteColumns 'SPLIT-REDUCED'
     if ($reduced -ge $original) { throw "Remote PTY did not shrink after dragging ($original to $reduced)" }
 
-    [TerminalWindowInput]::Resize($handle, 540, 510)
-    Wait-FileRow $Selected
+    Open-NarrowFilePanel $Selected
     [TerminalWindowInput]::Resize($handle, $Wide.Width, $Wide.Height)
     $restored = Wait-For {
         $rect = (Find-Control '终端' $role).Current.BoundingRectangle

@@ -150,6 +150,7 @@ impl Workspace {
             self.tabs[self.active].current().deactivate(window, cx);
         }
         self.active = index;
+        self.tabs[index].sync_panel(window, cx);
         self.tabs[index].current().activate(window, cx);
         self.set_session_title(window);
         cx.notify();
@@ -164,6 +165,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_compact(window, cx);
         div()
             .size_full()
             .flex()

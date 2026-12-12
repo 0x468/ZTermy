@@ -108,15 +108,17 @@ impl Workspace {
         TabIdentity { source, number }
     }
 
-    pub(super) fn pane_changed(&mut self, pane: &Entity<Pane>, cx: &App) {
+    pub(super) fn pane_changed(&mut self, pane: &Entity<Pane>, window: &Window, cx: &App) {
         let source = pane.read(cx).title();
         let Some(index) = self.task_index(pane.entity_id()) else {
             return;
         };
         let group = &mut self.tabs[index];
         let pos = group.position(pane.entity_id());
-        if pos == group.focused && pane.read(cx).has_terminal() {
-            group.panels.sync_files(pane.read(cx).files_open);
+        // A background connection can finish after the window crossed a breakpoint.
+        // Its last rendered file visibility is not a change to the task's layout.
+        if index == self.active && pos == group.focused && pane.read(cx).has_terminal() {
+            group.sync_files(pane.read(cx).files_open, window);
         }
         let session = &mut group.sessions[pos];
         if session.identity.source == source {
@@ -147,9 +149,6 @@ impl Workspace {
         let index = after.map_or(self.tabs.len(), |i| i + 1);
         let opener = after.map(|i| self.tabs[i].current().id());
         let session = self.session(content, opener, window, cx);
-        if let Some(pane) = session.ssh() {
-            self.shared.defaults.get().apply(pane, window, cx);
-        }
         self.tabs
             .insert(index, TaskTab::new(session, self.shared.defaults.get()));
         if after.is_some_and(|source| source < self.active) {

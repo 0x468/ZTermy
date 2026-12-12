@@ -131,7 +131,6 @@ impl Workspace {
         let was_active = task.current().id() == id;
         let removed = task.take(id);
         if was_active {
-            task.sync_panel(window, cx);
             self.select(self.active, window, cx);
         }
         cx.notify();

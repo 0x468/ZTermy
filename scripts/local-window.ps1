@@ -97,10 +97,21 @@ function Test-IdleOutput {
     }
 }
 
-function Wait-PromptRows([int]$Rows, [switch]$Fewer) {
+function Measure-SmallerGrid([string]$Name, [int]$Rows, [scriptblock]$Resize) {
+    # Let PSReadLine start editing on the old grid before the prompt moves.
+    [TerminalWindowInput]::Text($handle, "'$Name-")
+    $prompt = "> '$Name-"
+    $null = Wait-Text $prompt
+    & $Resize
+    Wait-PromptRows $Rows -Fewer -Prompt $prompt
+    Send-Line "{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
+    Wait-Text "(?m)^$Name-(\d+)x(\d+)\s*$"
+}
+
+function Wait-PromptRows([int]$Rows, [switch]$Fewer, [string]$Prompt = '>\s*$') {
     $null = Wait-For {
         $screen = Read-Terminal
-        if ($screen -notmatch '>\s*$') { return }
+        if ($screen -notmatch $Prompt) { return }
         $count = ($screen -split "\n").Length
         if ($Fewer) { $count -lt $Rows } else { $count -eq $Rows }
     } "resized terminal with the prompt on the last row (reference $Rows)"
@@ -224,21 +235,19 @@ try {
     # Fill the viewport so its last prompt exposes the row count before typing into a resized PTY.
     Send-Line '1..[Console]::WindowHeight; ''SIZE-{0}x{1} TERM={2}'' -f [Console]::WindowWidth,[Console]::WindowHeight,$env:TERM'
     $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+) TERM=xterm-256color\s*$'
-    $rect = $window.Current.BoundingRectangle
-    [TerminalWindowInput]::Resize($handle, [int]($rect.Width - 180), [int]($rect.Height - 110))
-    Wait-PromptRows $initial.Groups[2].Value -Fewer
-    Send-Line "'RESIZED-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
-    $resized = Wait-Text '(?m)^RESIZED-(\d+)x(\d+)\s*$'
+    $resized = Measure-SmallerGrid 'RESIZED' $initial.Groups[2].Value {
+        $rect = $window.Current.BoundingRectangle
+        [TerminalWindowInput]::Resize($handle, [int]($rect.Width - 180), [int]($rect.Height - 110))
+    }
     if ((Read-Terminal) -notmatch ('(?m)^' + [regex]::Escape($initial.Value.Trim()) + '\r?$')) {
         throw 'Resizing and typing overwrote the previous command output'
     }
     if ([int]$resized.Groups[1].Value -ge [int]$initial.Groups[1].Value -or
         [int]$resized.Groups[2].Value -ge [int]$initial.Groups[2].Value) { throw 'Native PTY dimensions did not follow the window' }
 
-    [TerminalWindowInput]::Chord($handle, [int[]](17,187))
-    Wait-PromptRows $resized.Groups[2].Value -Fewer
-    Send-Line "'FONT-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
-    $zoomed = Wait-Text '(?m)^FONT-(\d+)x(\d+)\s*$'
+    $zoomed = Measure-SmallerGrid 'FONT' $resized.Groups[2].Value {
+        [TerminalWindowInput]::Chord($handle, [int[]](17,187))
+    }
     if ([int]$zoomed.Groups[1].Value -ge [int]$resized.Groups[1].Value -or
         [int]$zoomed.Groups[2].Value -ge [int]$resized.Groups[2].Value) { throw 'Ctrl+= did not enlarge the active ConPTY text grid' }
     [TerminalWindowInput]::Chord($handle, [int[]](17,48))
