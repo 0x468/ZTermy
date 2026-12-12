@@ -24,7 +24,11 @@ pub(super) enum Target {
 
 pub(super) enum Resolved {
     Directory(Directory),
-    Download { path: SftpString, name: SftpString },
+    Download {
+        path: SftpString,
+        name: SftpString,
+        size: Option<u64>,
+    },
 }
 
 pub(super) fn input_path(directory: &SftpString, input: &str) -> SftpString {
@@ -95,7 +99,8 @@ impl Target {
             Self::Directory(path) => (sftp.canonicalize(path).await?, None),
             Self::Address(requested) | Self::OpenLink(requested) => {
                 let path = sftp.canonicalize(&requested).await?;
-                let kind = sftp.metadata(&path).await?.file_type();
+                let metadata = sftp.metadata(&path).await?;
+                let kind = metadata.file_type();
                 if kind.is_dir() {
                     (path, None)
                 } else {
@@ -105,6 +110,7 @@ impl Target {
                         return Ok(Resolved::Download {
                             path,
                             name: name.into(),
+                            size: metadata.size,
                         });
                     }
                     let (parent, file) = split_parent(&path);

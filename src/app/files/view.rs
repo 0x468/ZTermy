@@ -250,18 +250,6 @@ impl Render for Files {
                     }
                 })
             })
-            .when_some(self.transfer.as_ref(), |panel, active| {
-                panel.child(
-                    Button::new("cancel-transfer")
-                        .label("取消传输")
-                        .disabled(active.stop.is_none())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(stop) = this.transfer.as_mut().and_then(|t| t.stop.take()) {
-                                let _ = stop.send(());
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
+            .children(self.transfer.clone())
     }
 }

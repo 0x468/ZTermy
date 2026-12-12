@@ -1,5 +1,6 @@
 mod directory;
 mod navigation;
+mod progress;
 mod view;
 
 use std::{path::PathBuf, sync::Arc};
@@ -14,6 +15,7 @@ use ztermy::ssh::{Connection, transfer};
 
 use directory::{Entry, Resolved, Target, split_parent};
 use navigation::Navigation;
+use progress::{ActiveTransfer, Direction, Transferred};
 
 pub(super) struct DismissFiles;
 impl EventEmitter<DismissFiles> for Files {}
@@ -26,10 +28,6 @@ impl Drop for Listing {
     fn drop(&mut self) {
         self.worker.abort();
     }
-}
-
-struct ActiveTransfer {
-    stop: Option<oneshot::Sender<()>>,
 }
 
 enum TransferNotice {
@@ -45,7 +43,7 @@ pub(super) struct Files {
     entries: Vec<Entry>,
     navigation: Navigation,
     listing: Option<Listing>,
-    transfer: Option<ActiveTransfer>,
+    transfer: Option<Entity<ActiveTransfer>>,
     listing_error: Option<String>,
     transfer_message: Option<TransferNotice>,
 }
@@ -130,9 +128,9 @@ impl Files {
                             Resolved::Directory(directory) => {
                                 files.show_directory(directory, window, cx)
                             }
-                            Resolved::Download { path, name } => {
+                            Resolved::Download { path, name, size } => {
                                 if files.navigation.panel.contains_focused(window, cx) {
-                                    Self::choose_download(path, &name, window, cx);
+                                    Self::choose_download(path, &name, size, window, cx);
                                 }
                             }
                         }
@@ -165,7 +163,13 @@ impl Files {
             {
                 let _ = view.update_in(cx, |files, window, cx| {
                     if let Some(name) = local.file_name().and_then(|s| s.to_str()) {
-                        files.start_transfer(parent.join(name), local, true, window, cx);
+                        files.start_transfer(
+                            parent.join(name),
+                            local,
+                            Direction::Upload,
+                            window,
+                            cx,
+                        );
                     }
                 });
             }
@@ -188,13 +192,14 @@ impl Files {
             return;
         }
         self.listing_error = None;
-        Self::choose_download(remote, &entry.name, window, cx);
+        Self::choose_download(remote, &entry.name, entry.size, window, cx);
         cx.notify();
     }
 
     fn choose_download(
         remote: SftpString,
         name: &SftpString,
+        size: Option<u64>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -205,7 +210,7 @@ impl Files {
         cx.spawn_in(window, async move |view, cx| {
             if let Ok(Ok(Some(local))) = picker.await {
                 let _ = view.update_in(cx, |files, window, cx| {
-                    files.start_transfer(remote, local, false, window, cx)
+                    files.start_transfer(remote, local, Direction::Download(size), window, cx)
                 });
             }
         })
@@ -216,7 +221,7 @@ impl Files {
         &mut self,
         remote: SftpString,
         local: PathBuf,
-        upload: bool,
+        direction: Direction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -224,23 +229,32 @@ impl Files {
             return;
         };
         let (stop, cancel) = oneshot::channel();
-        let (report, mut progress) = watch::channel(0u64);
+        let initial = Transferred::new(0, direction.size_hint());
+        let (report, mut progress) = watch::channel(initial);
         let name = local
             .file_name()
             .unwrap_or(local.as_os_str())
             .to_string_lossy()
             .into_owned();
-        self.transfer_message = Some(TransferNotice::Text(format!("{name} · 0 B")));
-        self.transfer = Some(ActiveTransfer { stop: Some(stop) });
-        let upload_directory = upload.then(|| split_parent(&remote).0);
+        let active = cx.new(|_| ActiveTransfer::new(&name, direction, initial, stop));
+        let active_view = active.downgrade();
+        self.transfer_message = None;
+        self.transfer = Some(active);
+        let upload_directory =
+            matches!(direction, Direction::Upload).then(|| split_parent(&remote).0);
         let mut job = self.runtime.spawn(async move {
-            let update = |n| {
-                report.send_replace(n);
+            let update = |copied, size| {
+                report.send_replace(Transferred::new(copied, size));
             };
-            if upload {
-                transfer::upload(&sftp, &local, remote, cancel, update).await
-            } else {
-                transfer::download(&sftp, remote, &local, cancel, update).await
+            match direction {
+                Direction::Upload => {
+                    let size = tokio::fs::metadata(&local).await.ok().map(|m| m.len());
+                    update(0, size);
+                    transfer::upload(&sftp, &local, remote, cancel, |n| update(n, size)).await
+                }
+                Direction::Download(size) => {
+                    transfer::download(&sftp, remote, &local, cancel, |n| update(n, size)).await
+                }
             }
         });
         cx.spawn_in(window, async move |view, cx| {
@@ -249,8 +263,8 @@ impl Files {
                     result = &mut job => break result.map_err(anyhow::Error::from).and_then(|r| r),
                     Ok(()) = progress.changed() => {
                         let bytes = *progress.borrow_and_update();
-                        if view.update_in(cx, |files, _, cx| {
-                            files.transfer_message = Some(TransferNotice::Text(format!("{name} · {}", byte_size(bytes))));
+                        if active_view.update(cx, |active, cx| {
+                            active.bytes = bytes;
                             cx.notify();
                         }).is_err() { return; }
                     }
@@ -258,8 +272,11 @@ impl Files {
             };
             let _ = view.update_in(cx, |files, window, cx| {
                 files.transfer = None;
-                if result.is_ok() && upload_directory.as_ref() == Some(&files.path)
-                    && files.sftp.is_some() && files.listing.is_none() && !files.navigation.editing
+                if result.is_ok()
+                    && upload_directory.as_ref() == Some(&files.path)
+                    && files.sftp.is_some()
+                    && files.listing.is_none()
+                    && !files.navigation.editing
                 {
                     files.open_target(Target::Directory(files.path.clone()), window, cx);
                 }

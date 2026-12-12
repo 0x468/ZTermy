@@ -22,6 +22,7 @@ public sealed class SshTestLink : IDisposable {
 
     public Task Completion { get; private set; }
     public long DiscardedBytes { get { return Interlocked.Read(ref discardedBytes); } }
+    public volatile int PacketDelayMs;
     public void CutUploadAfter(int bytes) { Interlocked.Exchange(ref uploadBytesLeft, bytes); }
     public void StopForwarding() { silent = true; }
     public bool HoldingReply { get { return holdingReply; } }
@@ -48,6 +49,8 @@ public sealed class SshTestLink : IDisposable {
                     holdingReply = true;
                     await gate.Task.ConfigureAwait(false);
                 }
+                var delay = PacketDelayMs;
+                if (delay > 0) await Task.Delay(delay).ConfigureAwait(false);
                 await output.WriteAsync(buffer, 0, count).ConfigureAwait(false);
                 if (upload && Volatile.Read(ref uploadBytesLeft) > 0 &&
                     Interlocked.Add(ref uploadBytesLeft, -count) <= 0) break;

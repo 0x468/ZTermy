@@ -18,6 +18,7 @@ trap {
 . (Join-Path $PSScriptRoot 'ssh-test-link.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-navigation.ps1')
+. (Join-Path $PSScriptRoot 'ssh-transfer-progress.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $knownHosts = (Resolve-Path (Join-Path $Lab 'known_hosts')).Path
@@ -63,6 +64,7 @@ try {
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
         Test-FileNavigation $keyHome $directory $stage $link
         Test-FileLinks $keyHome $directory $stage $link
+        Test-TransferProgress $directory $stage $payload $link
         Focus-Terminal
         . (Join-Path $PSScriptRoot 'ssh-selection.ps1')
         Test-SshSelectionScroll

@@ -247,6 +247,7 @@ impl Render for Pane {
                         body.when_some(session.files.clone(), |body, files| {
                             body.child(
                                 div()
+                                    .min_w_0()
                                     .when(narrow, |panel| panel.flex_1())
                                     .when(!narrow, |panel| panel.w(px(310.)))
                                     .border_l_1()
