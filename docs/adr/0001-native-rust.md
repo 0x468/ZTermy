@@ -19,6 +19,8 @@
 
 固定版本的 [Kit 字体检查](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/component/src/theme/mono_font.rs#L89-L96) 会解析一个不存在的字体作对照。GPUI 0.3.0 的 Windows 后端遇到缺失字体会要求 [DirectWrite 检查字体集合更新](https://learn.microsoft.com/en-us/windows/win32/api/dwrite_3/nf-dwrite_3-idwritefactory3-getsystemfontcollection)。升级 Kit 或 GPUI 时复测首窗与明暗切换，负探测开销消失后恢复 Kit 默认初始化和外观同步。
 
+输入框沿用 Kit 的闪烁节奏，静置 5 秒后保持插入点可见。复用 [Kit 的空闲计时](https://github.com/longbridge/gpui-kit/blob/38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f/crates/base/src/input/base/blink_cursor.rs)，避免各页面自行管理计时器。终端光标继续由会话控制。
+
 ## 复核与退出条件
 
 1. 查 crates.io、上游发布记录、变更和维护公告。用 `cargo update --dry-run --verbose` 预览兼容更新，用 `cargo tree --locked --target x86_64-pc-windows-msvc` 复核目标依赖。

@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
     [switch]$Measure,
+    [switch]$MeasureIdle,
     [uint32]$ResourceCycles,
     [string]$Pager
 )
@@ -15,6 +16,12 @@ $ErrorActionPreference = 'Stop'
 function Switch-Tab([string]$Name) {
     (Find-Tab $Name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Wait-Tab $Name
+}
+
+function Write-IdleSample([string]$Scenario) {
+    $metrics = Measure-IdleProcess $process -Steady
+    $metrics['scenario'] = $Scenario
+    $metrics | ConvertTo-Json -Compress
 }
 
 function Assert-OutputHistory([int]$LastLine) {
@@ -135,6 +142,10 @@ $children = @()
 try {
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
+    if ($MeasureIdle) {
+        $null = Wait-For { (Find-Control '主机' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus } 'focused host field'
+        Write-IdleSample 'connection'
+    }
     Set-Field '主机' 'draft.example.invalid'
     Invoke-Button 'PowerShell'
     Wait-Tab 'PowerShell'
@@ -145,6 +156,15 @@ try {
         throw 'Opening a local shell discarded the SSH draft'
     }
     Switch-Tab 'PowerShell'
+    if ($MeasureIdle) {
+        Write-IdleSample 'shell'
+        $native = $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
+        $null = Wait-For { $native.Current.WindowVisualState -eq 'Minimized' } 'minimized shell'
+        Write-IdleSample 'minimized'
+        $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal)
+        $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'restored shell'
+    }
     Send-Line '"ORIGIN-$PID"'
     $origin = (Wait-Text '(?m)^ORIGIN-(\d+)\s*$').Groups[1].Value
     [TerminalWindowInput]::Text($handle, '"RESUME-')

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui_kit::{
     App, Window,
     component::{Theme, ThemeMode, ThemeRegistry},
@@ -20,7 +22,9 @@ pub(super) fn init(cx: &mut App) {
     cx.default_global::<Theme>().mono_font_family = ".SystemUIFont".into();
     gpui_kit::init(cx);
     let family = monospace(&cx.text_system().all_font_names());
-    Theme::global_mut(cx).mono_font_family = family.into();
+    let theme = Theme::global_mut(cx);
+    theme.mono_font_family = family.into();
+    theme.cursor_blink = theme.cursor_blink.with_idle_timeout(Duration::from_secs(5));
 }
 
 pub(super) fn sync_appearance(window: &mut Window, cx: &mut App) {

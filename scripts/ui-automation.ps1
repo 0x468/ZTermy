@@ -74,19 +74,43 @@ function Invoke-Button([string]$Name) {
     $invoke.Invoke()
 }
 
-function Measure-IdleProcess([Diagnostics.Process]$TargetProcess) {
-    Start-Sleep -Milliseconds 900
+function Measure-IdleProcess([Diagnostics.Process]$TargetProcess, [switch]$Steady) {
+    if ($Steady -and -not ('IdleCycles' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class IdleCycles {
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+    public static ulong Read(IntPtr process) {
+        ulong cycles;
+        if (!QueryProcessCycleTime(process, out cycles)) throw new Win32Exception();
+        return cycles;
+    }
+}
+'@
+    }
+    # Let the focused input reach its steady caret before the long sample.
+    Start-Sleep -Milliseconds $(if ($Steady) { 6000 } else { 900 })
     $TargetProcess.Refresh()
+    if ($Steady) { $cycles = [IdleCycles]::Read($TargetProcess.Handle) }
     $cpu = $TargetProcess.TotalProcessorTime
     $idle = [Diagnostics.Stopwatch]::StartNew()
-    Start-Sleep -Milliseconds 3000
+    Start-Sleep -Seconds $(if ($Steady) { 16 } else { 3 })
     $TargetProcess.Refresh()
-    [ordered]@{
+    $idle.Stop()
+    $metrics = [ordered]@{
         private_mib = [math]::Round($TargetProcess.PrivateMemorySize64 / 1MB, 2)
         working_set_mib = [math]::Round($TargetProcess.WorkingSet64 / 1MB, 2)
         handles = $TargetProcess.HandleCount
         idle_cpu_one_core_pct = [math]::Round(100 * ($TargetProcess.TotalProcessorTime - $cpu).TotalSeconds / $idle.Elapsed.TotalSeconds, 2)
     }
+    if ($Steady) {
+        $delta = [IdleCycles]::Read($TargetProcess.Handle) - $cycles
+        $metrics['million_cycles_per_second'] = [math]::Round($delta / 1e6 / $idle.Elapsed.TotalSeconds, 2)
+    }
+    $metrics
 }
 
 function Get-SampleStats([string]$Scenario, [string]$Action, [double[]]$Samples) {

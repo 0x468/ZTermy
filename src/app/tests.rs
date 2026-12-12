@@ -1,12 +1,19 @@
+use std::time::Duration;
+
 use gpui_kit::{
-    AppContext, TestAppContext, VisualTestContext, base::Root, px, size, test::TestWindowExt,
+    AppContext, TestAppContext, VisualTestContext, base::Root, component::ActiveTheme, px, size,
+    test::TestWindowExt,
 };
 use tokio::{runtime::Runtime, sync::oneshot};
 use ztermy::ssh::HostQuestion;
 
 use super::{Workspace, bind_keys, identity};
 
-fn workspace<'a>(cx: &'a mut TestAppContext, runtime: &Runtime) -> &'a mut VisualTestContext {
+fn workspace(cx: &mut TestAppContext) -> (Runtime, &mut VisualTestContext) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     cx.update(|cx| {
         super::theme::init(cx);
         bind_keys(cx);
@@ -21,16 +28,40 @@ fn workspace<'a>(cx: &'a mut TestAppContext, runtime: &Runtime) -> &'a mut Visua
     });
     ui.simulate_resize(size(px(940.), px(640.)));
     ui.update(|window, cx| window.render_frame(cx));
-    ui
+    (runtime, ui)
+}
+
+#[gpui_kit::test]
+fn idle_host_caret_stays_visible_and_resumes_blinking_after_edit(cx: &mut TestAppContext) {
+    fn caret_after(ui: &mut VisualTestContext, ms: u64) -> Option<f32> {
+        ui.background_executor
+            .advance_clock(Duration::from_millis(ms));
+        ui.run_until_parked();
+        ui.update(|window, cx| {
+            window.render_frame(cx);
+            window
+                .painted_quads()
+                .into_iter()
+                .find(|quad| {
+                    quad.bounds.size.width.0 == window.scale_factor()
+                        && quad.background.as_solid() == Some(cx.theme().caret)
+                })
+                .map(|quad| quad.bounds.origin.x.0)
+        })
+    }
+
+    let (_runtime, ui) = workspace(cx);
+    ui.update(|window, _| window.activate_window());
+    let position = caret_after(ui, 5100).unwrap();
+    assert_eq!(caret_after(ui, 500), Some(position));
+    ui.simulate_input("node");
+    assert!(caret_after(ui, 0).unwrap() > position);
+    assert_eq!(caret_after(ui, 500), None);
 }
 
 #[gpui_kit::test]
 fn a_new_tab_does_not_inherit_or_erase_the_previous_connection_error(cx: &mut TestAppContext) {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let ui = workspace(cx, &rt);
+    let (_runtime, ui) = workspace(cx);
     ui.update(|window, cx| {
         window.click("connect", cx);
         window.render_frame(cx);
@@ -46,11 +77,7 @@ fn a_new_tab_does_not_inherit_or_erase_the_previous_connection_error(cx: &mut Te
 
 #[gpui_kit::test]
 fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContext) {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let ui = workspace(cx, &rt);
+    let (_runtime, ui) = workspace(cx);
     let original = ui.update(|window, cx| {
         let original = window.focused(cx).unwrap();
         window.press("ctrl-shift-space", cx);
@@ -94,11 +121,7 @@ fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn closing_a_first_use_prompt_cannot_trust_the_host(cx: &mut TestAppContext) {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let ui = workspace(cx, &rt);
+    let (_runtime, ui) = workspace(cx);
     let (answer, mut decision) = oneshot::channel();
     ui.update(|window, cx| {
         identity::confirm(
