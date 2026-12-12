@@ -1,22 +1,20 @@
-use gpui_kit::{
-    component::{ActiveTheme, button::Button, label::Label},
-    prelude::FluentBuilder,
-    *,
-};
-use tokio::runtime::Handle;
-use ztermy::terminal::GridSize;
+mod local;
+use gpui_kit::*;
+use local::LocalTab;
 
 use super::{
-    Workspace,
+    TaskTab, Workspace,
     pane::Pane,
     profile_menu::Profile,
-    terminal::{Exited, Shell, Terminal},
+    terminal::{Shell, Terminal},
 };
 
 pub(super) struct SessionTab {
     pub content: TabContent,
     pub custom_name: Option<SharedString>,
     pub opener: Option<EntityId>,
+    pub focus: FocusHandle,
+    _enter: Subscription,
     identity: TabIdentity,
     connecting: Option<TabIdentity>,
 }
@@ -47,6 +45,7 @@ impl Workspace {
         let number = self
             .tabs
             .iter()
+            .flat_map(|tab| &tab.sessions)
             .flat_map(|tab| std::iter::once(&tab.identity).chain(&tab.connecting))
             .filter(|id| id.source == source)
             .map(|id| id.number)
@@ -58,25 +57,25 @@ impl Workspace {
 
     pub(super) fn update_source(&mut self, pane: &Entity<Pane>, cx: &App) {
         let source = pane.read(cx).title();
-        let Some(index) = self
-            .tabs
-            .iter()
-            .position(|tab| matches!(&tab.content, TabContent::Ssh(view) if view == pane))
-        else {
+        let Some(index) = self.task_index(pane.entity_id()) else {
             return;
         };
-        if self.tabs[index].identity.source == source {
-            self.tabs[index].connecting = None;
+        let group = &mut self.tabs[index];
+        let pos = group.position(pane.entity_id());
+        let session = &mut group.sessions[pos];
+        if session.identity.source == source {
+            session.connecting = None;
             return;
         }
-        let identity = self.tabs[index]
+        let identity = session
             .connecting
             .take()
             .unwrap_or_else(|| self.next_identity(source));
+        let session = &mut self.tabs[index].sessions[pos];
         if pane.read(cx).pending.is_some() {
-            self.tabs[index].connecting = Some(identity);
+            session.connecting = Some(identity);
         } else {
-            self.tabs[index].identity = identity;
+            session.identity = identity;
         }
     }
 
@@ -90,26 +89,45 @@ impl Workspace {
         self.commit_tab_name(window, cx);
         self.held_tab_width = None;
         let index = after.map_or(self.tabs.len(), |i| i + 1);
-        let opener = after.map(|i| self.tabs[i].id());
-        let source = match &content {
-            TabContent::Ssh(pane) => pane.read(cx).title(),
-            TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
-        };
-        let identity = self.next_identity(source);
-        self.tabs.insert(
-            index,
-            SessionTab {
-                content,
-                identity,
-                connecting: None,
-                opener,
-                custom_name: None,
-            },
-        );
+        let opener = after.map(|i| self.tabs[i].current().id());
+        let session = self.session(content, opener, window, cx);
+        if let Some(pane) = session.ssh() {
+            self.defaults.apply(pane, window, cx);
+        }
+        self.tabs
+            .insert(index, TaskTab::new(session, self.defaults));
         if after.is_some_and(|source| source < self.active) {
             self.active += 1;
         }
         self.select(index, window, cx);
+    }
+
+    pub(super) fn session(
+        &self,
+        content: TabContent,
+        opener: Option<EntityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> SessionTab {
+        let (source, id) = match &content {
+            TabContent::Ssh(pane) => (pane.read(cx).title(), pane.entity_id()),
+            TabContent::Local(tab) => (Some(tab.read(cx).shell.name().into()), tab.entity_id()),
+        };
+        let focus = cx.focus_handle();
+        let enter = cx.on_focus_in(&focus, window, move |this, window, cx| {
+            if this.tabs[this.active].current().id() != id {
+                this.focus_pane(id, window, cx);
+            }
+        });
+        SessionTab {
+            content,
+            focus,
+            _enter: enter,
+            identity: self.next_identity(source),
+            connecting: None,
+            opener,
+            custom_name: None,
+        }
     }
 
     fn local_tab(&self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) -> TabContent {
@@ -123,12 +141,21 @@ impl Workspace {
     }
 
     pub(super) fn duplicate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let content = match &self.tabs[index].content {
+        if let Some(content) = self.another_terminal(index, window, cx) {
+            self.insert_tab(content, Some(index), window, cx);
+        }
+    }
+
+    pub(super) fn another_terminal(
+        &self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<TabContent> {
+        Some(match &self.tabs[index].current().content {
             TabContent::Local(tab) => self.local_tab(tab.read(cx).shell, window, cx),
             TabContent::Ssh(source) => {
-                let Some((login, connection)) = source.read(cx).active_connection() else {
-                    return;
-                };
+                let (login, connection) = source.read(cx).active_connection()?;
                 let (login, connection) = (login.clone(), connection.clone());
                 let pane = self.new_pane(window, cx);
                 pane.update(cx, |pane, cx| {
@@ -136,12 +163,34 @@ impl Workspace {
                 });
                 TabContent::Ssh(pane)
             }
-        };
-        self.insert_tab(content, Some(index), window, cx);
+        })
     }
 }
 
 impl SessionTab {
+    pub fn ssh(&self) -> Option<&Entity<Pane>> {
+        match &self.content {
+            TabContent::Ssh(pane) => Some(pane),
+            TabContent::Local(_) => None,
+        }
+    }
+
+    pub fn ready(&self, cx: &App) -> bool {
+        self.ssh()
+            .is_none_or(|pane| pane.read(cx).has_session() && !pane.read(cx).editing_connection())
+    }
+
+    pub fn transferring(&self, cx: &App) -> bool {
+        self.ssh()
+            .is_some_and(|pane| pane.read(cx).transferring(cx))
+    }
+
+    pub fn deactivate(&self, window: &mut Window, cx: &mut App) {
+        if let Some(pane) = self.ssh() {
+            pane.update(cx, |pane, cx| pane.select(false, window, cx));
+        }
+    }
+
     pub fn profile(&self, cx: &App) -> Profile {
         match &self.content {
             TabContent::Ssh(_) if self.source().is_none() => Profile::Connect,
@@ -243,80 +292,5 @@ impl SessionTab {
             TabContent::Local(tab) => Some(tab.read(cx).terminal.clone()),
             TabContent::Ssh(pane) => pane.read(cx).visible_terminal(window),
         }
-    }
-}
-
-pub(super) struct LocalTab {
-    pub(super) shell: Shell,
-    runtime: Handle,
-    terminal: Entity<Terminal>,
-    ended: Option<String>,
-}
-
-impl LocalTab {
-    pub fn new(shell: Shell, runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let terminal =
-            cx.new(|cx| Terminal::local(shell, &runtime, GridSize::new(80, 24), window, cx));
-        cx.subscribe(&terminal, |tab, _, event: &Exited, cx| {
-            tab.ended = Some(event.0.clone());
-            cx.notify();
-        })
-        .detach();
-        Self {
-            shell,
-            runtime,
-            terminal,
-            ended: None,
-        }
-    }
-
-    fn reopen(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let font_size = self.terminal.read(cx).font_size;
-        *self = Self::new(self.shell, self.runtime.clone(), window, cx);
-        self.terminal
-            .update(cx, |term, _| term.font_size = font_size);
-        window.focus(&self.focus_handle(cx), cx);
-        cx.notify();
-    }
-}
-
-impl Focusable for LocalTab {
-    fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.terminal.focus_handle(cx)
-    }
-}
-
-impl Render for LocalTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(div().flex_1().min_h_0().child(self.terminal.clone()))
-            .when_some(self.ended.clone(), |body, reason| {
-                body.child(
-                    div()
-                        .flex()
-                        .min_h(px(38.))
-                        .py_1()
-                        .px_3()
-                        .gap_2()
-                        .items_center()
-                        .justify_between()
-                        .border_t_1()
-                        .border_color(cx.theme().border)
-                        .child(
-                            Label::new(reason)
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(
-                            Button::new("restart-shell")
-                                .label("重新打开")
-                                .on_click(cx.listener(Self::reopen)),
-                        ),
-                )
-            })
     }
 }

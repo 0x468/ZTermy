@@ -9,16 +9,18 @@ use gpui_kit::{
 
 use super::{Files, Pane};
 
-const DEFAULT: Pixels = px(310.);
-const MIN: Pixels = px(260.);
+pub(in crate::app) const DEFAULT: Pixels = px(310.);
+pub(in crate::app) const MIN: Pixels = px(260.);
+pub(in crate::app) const MAX: Pixels = px(640.);
 const STEP: Pixels = px(20.);
 
 fn maximum(window: &Window) -> Pixels {
-    (window.viewport_size().width * 0.45).floor().min(px(640.))
+    (window.viewport_size().width * 0.45).floor().min(MAX)
 }
 
 pub(super) struct FileSplit {
-    preferred: Pixels,
+    pub open: bool,
+    pub preferred: Pixels,
     anchor: Pixels,
     pub focus: FocusHandle,
 }
@@ -26,6 +28,7 @@ pub(super) struct FileSplit {
 impl FileSplit {
     pub fn new(cx: &App) -> Self {
         Self {
+            open: false,
             preferred: DEFAULT,
             anchor: px(0.),
             focus: cx.focus_handle().tab_stop(true),
@@ -59,7 +62,18 @@ impl Pane {
         }
     }
 
-    fn divider_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn reset_width(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        self.file_split.preferred = width;
+        cx.notify();
+    }
+
+    fn divider_key(
+        &mut self,
+        event: &KeyDownEvent,
+        default_width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = &event.keystroke;
         if key.modifiers != Modifiers::default() {
             return;
@@ -70,7 +84,7 @@ impl Pane {
             "right" => self.resize_files(width - STEP, window, cx),
             "home" => self.resize_files(MIN, window, cx),
             "end" => self.resize_files(maximum(window), window, cx),
-            "enter" => self.resize_files(DEFAULT, window, cx),
+            "enter" => self.reset_width(default_width, cx),
             "escape" => self.focus_content(window, cx),
             _ => return,
         }
@@ -81,6 +95,7 @@ impl Pane {
     pub(super) fn file_panel(
         &self,
         files: Entity<Files>,
+        default_width: Pixels,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -109,10 +124,10 @@ impl Pane {
                     });
                 }
             })
-            .on_key_down(cx.listener(Self::divider_key))
-            .on_double_click(
-                cx.listener(|pane, _, window, cx| pane.resize_files(DEFAULT, window, cx)),
-            )
+            .on_key_down(cx.listener(move |pane, event, window, cx| {
+                pane.divider_key(event, default_width, window, cx)
+            }))
+            .on_double_click(cx.listener(move |pane, _, _, cx| pane.reset_width(default_width, cx)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |pane, event: &MouseDownEvent, _, _| {

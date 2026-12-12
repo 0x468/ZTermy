@@ -37,6 +37,10 @@ function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$
         if (!$cancel -or !$window.Current.BoundingRectangle.Contains($cancel.Current.BoundingRectangle)) {
             throw 'Cancel button is outside the narrow panel'
         }
+        Invoke-Button '关闭标签页'
+        $null = Wait-For { Find-Button '中断并关闭' } 'closing a transfer requires a decision'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For { !(Find-Button '中断并关闭') } 'keep uploading after dismissing close'
         Invoke-Button '收起文件'
         Focus-Terminal
         Send-Line "printf 'TRANSFER-%s\n' SHELL"
@@ -47,6 +51,11 @@ function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$
         Invoke-Button 'latest.bin · 符号链接'
         Complete-FilePicker $saved -Save -ExpectedName 'latest.bin'
         $downloadPercent = Wait-TransferPercent '下载 progress-download.bin'
+        $process.Refresh()
+        if (!$process.CloseMainWindow()) { throw 'Window did not receive the close request' }
+        $null = Wait-For { Find-Button '中断并关闭' } 'closing the window with an active download'
+        Invoke-Button '取消'
+        $null = Wait-For { !(Find-Button '中断并关闭') } 'window stayed open with the download'
         Invoke-Button '取消传输'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '传输已取消')) } 'cancelled download'
         if ([IO.File]::Exists($saved)) { throw 'Cancelling installed a partial download' }

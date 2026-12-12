@@ -16,7 +16,7 @@ use super::{
 };
 
 pub(super) const MAX_TAB_WIDTH: Pixels = px(210.);
-const MIN_TAB_WIDTH: Pixels = px(124.);
+const MIN_TAB_WIDTH: Pixels = px(118.);
 type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
 impl Workspace {
@@ -32,7 +32,9 @@ impl Workspace {
     }
 
     pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let terminal = self.tabs[self.active].visible_terminal(window, cx);
+        let terminal = self.tabs[self.active]
+            .current()
+            .visible_terminal(window, cx);
         if self.find_subscription.as_ref().map(|(id, _)| *id)
             != terminal.as_ref().map(Entity::entity_id)
         {
@@ -58,8 +60,6 @@ impl Workspace {
             .bg(cx.theme().tokens.tab_bar)
             .gap_1()
             .px_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
             .when(self.tabs.len() > 1, |bar| {
                 bar.child(Self::switch_button(cx))
             })
@@ -71,6 +71,7 @@ impl Workspace {
                     .h_full()
                     .flex()
                     .items_end()
+                    .child(Self::wheel_switch(cx))
                     .child(tabs)
                     .on_drop(cx.listener(Self::drop_tab))
                     .on_hover(cx.listener(|this, inside: &bool, _, cx| {
@@ -105,6 +106,9 @@ impl Workspace {
                             terminal.update(cx, |view, cx| view.open_find(window, cx))
                         }),
                 )
+            })
+            .when(self.tabs[self.active].current().ready(cx), |bar| {
+                bar.child(self.layout_button(cx))
             })
             .child(
                 Button::new("new-tab")
@@ -150,7 +154,8 @@ impl Workspace {
     }
 
     fn session_tab(&self, index: usize, width: Pixels, cx: &mut Context<Self>) -> Tab {
-        let session = &self.tabs[index];
+        let task = &self.tabs[index];
+        let session = task.current();
         let label = session.caption(cx);
         if let Some(edit) = self
             .editing_name
@@ -168,6 +173,8 @@ impl Workspace {
             Icon::new(IconName::Ban)
                 .small()
                 .text_color(cx.theme().muted_foreground)
+        } else if task.sessions.len() > 1 {
+            Icon::new(IconName::PanelRight).small()
         } else {
             profile.icon(cx)
         };
@@ -200,7 +207,11 @@ impl Workspace {
             tab.suffix(div().size_5())
         };
         tab.when(self.tabs.len() > 1, |tab| {
-            DraggedTab::attach(tab, session.id(), title.clone(), self.tab_scroll.clone())
+            DraggedTab::new(session.id(), false, cx).attach(
+                tab,
+                title.clone(),
+                self.tab_scroll.clone(),
+            )
         })
         // Defer activation to click so starting a drag keeps the current input focus.
         .capture_any_mouse_down(|_, window, _| window.prevent_default())
@@ -241,7 +252,7 @@ impl Workspace {
                     Box::new(RenameTab),
                     Self::edit_tab_name,
                 ))
-                .when(tabs[index].can_duplicate(cx), |menu| {
+                .when(tabs[index].current().can_duplicate(cx), |menu| {
                     menu.item(item(
                         "再开一个终端",
                         Box::new(DuplicateTab),

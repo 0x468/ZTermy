@@ -27,7 +27,7 @@ impl EditingName {
                     if key.keystroke.key == "escape" && !field.read(cx).is_composing() {
                         this.editing_name = None;
                         this.tab_scroll.scroll_to_item(this.active);
-                        this.tabs[this.active].activate(window, cx);
+                        this.tabs[this.active].current().activate(window, cx);
                         cx.notify();
                         window.prevent_default();
                         cx.stop_propagation();
@@ -40,7 +40,7 @@ impl EditingName {
 
 impl Workspace {
     pub(super) fn set_session_title(&self, window: &mut Window) {
-        let tab = &self.tabs[self.active];
+        let tab = self.tabs[self.active].current();
         let title = match (tab.custom_name.as_ref(), tab.source()) {
             (Some(name), Some(source)) => format!("{source} · {name} — {NAME}"),
             (None, _) if let Some(number) = tab.number() => {
@@ -60,12 +60,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.commit_tab_name(window, cx);
-        let name = self.tabs[index].name();
+        let name = self.tabs[index].current().name();
         let field = cx.new(|cx| InputState::new(window, cx).default_value(name));
         let events = cx.subscribe_in(&field, window, |this, _, event, window, cx| match event {
             InputEvent::PressEnter { .. } => {
                 this.commit_tab_name(window, cx);
-                this.tabs[this.active].activate(window, cx);
+                this.tabs[this.active].current().activate(window, cx);
             }
             InputEvent::Blur => this.commit_tab_name(window, cx),
             _ => {}
@@ -89,7 +89,7 @@ impl Workspace {
         };
         let value = edit.field.read(cx).value();
         let name = value.trim();
-        let tab = &mut self.tabs[edit.index];
+        let tab = self.tabs[edit.index].current_mut();
         tab.custom_name = (!name.is_empty() && name != tab.default_name().as_ref())
             .then(|| SharedString::from(name.to_owned()));
         self.set_session_title(window);

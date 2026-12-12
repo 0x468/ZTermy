@@ -1,4 +1,4 @@
-mod split;
+pub(super) mod split;
 mod status;
 mod view;
 
@@ -47,7 +47,6 @@ struct Session {
     connection: Arc<Connection>,
     terminal: Entity<Terminal>,
     files: Option<Entity<Files>>,
-    show_files: bool,
     shell: ShellState,
 }
 
@@ -177,6 +176,13 @@ impl Pane {
         self.pending.as_ref().is_some_and(|p| p.question.is_some())
     }
 
+    pub(super) fn transferring(&self, cx: &App) -> bool {
+        self.session
+            .as_ref()
+            .and_then(|session| session.files.as_ref())
+            .is_some_and(|files| files.read(cx).transferring())
+    }
+
     pub(super) fn end_reason(&self) -> Option<&str> {
         match &self.session.as_ref()?.shell {
             ShellState::Ended { message, .. } => Some(message),
@@ -228,9 +234,11 @@ impl Pane {
         } else if let Some(session) = &self.session
             && !self.editing_connection()
         {
-            if session.show_files
+            if self.file_split.open
                 && let Some(files) = &session.files
-                && (Self::narrow(window) || files.read(cx).editing_field())
+                && (Self::narrow(window)
+                    || (files.read(cx).editing_field()
+                        && !session.terminal.read(cx).owns_focus(window, cx)))
             {
                 files.update(cx, |files, cx| files.focus_content(window, cx));
             } else {
@@ -368,6 +376,7 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         if let Some(previous) = &self.session {
+            self.file_split.open = false;
             let font_size = previous.terminal.read(cx).font_size;
             terminal.update(cx, |term, _| term.font_size = font_size);
         }
@@ -417,8 +426,10 @@ impl Pane {
             connection,
             terminal,
             files,
-            show_files: false,
             shell: ShellState::Opening,
         });
+        if self.file_split.open {
+            self.reveal_files(None, window, cx);
+        }
     }
 }

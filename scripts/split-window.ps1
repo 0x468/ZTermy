@@ -1,0 +1,181 @@
+﻿#Requires -Version 5.1
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Executable, [switch]$Measure)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ui-automation.ps1')
+. (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'split-input.ps1')
+
+function Measure-SplitInput {
+    . (Join-Path $PSScriptRoot 'terminal-load.ps1')
+    # Measure-Echo reads the first document. Keep its sibling visible and busy.
+    $panes = $window.FindAll($tree::Descendants, $documents)
+    $writer = $panes[1]
+    $writer.SetFocus()
+    $null = Wait-For { $writer.Current.HasKeyboardFocus } 'writer focused'
+    Send-Line '$block=("01234567"*8+[Environment]::NewLine)*7; $i=0; while(1){$i++; [Console]::Write(($block+"LOG-$i-Z"+[Environment]::NewLine)*8)}'
+    $readBatch = {
+        $text = $writer.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
+        if ($text -match '(?m)^LOG-(\d+)-Z\r?$') { [int]$Matches[1] }
+    }
+    $null = Wait-For $readBatch 'continuous output in the second pane'
+    $panes[0].SetFocus()
+    Focus-Terminal
+    $usage = Measure-IdleProcess $process
+    $before = & $readBatch
+    $duration = [Diagnostics.Stopwatch]::StartNew()
+    $results = @(Measure-Echo 'split_writing' 'PANE')
+    $after = & $readBatch
+    if (!$before -or $after -le $before) { throw 'Output stalled in the visible pane' }
+    $usage['lines_per_second'] = [math]::Round(64 * ($after - $before) / $duration.Elapsed.TotalSeconds)
+    $usage | ConvertTo-Json -Compress
+    foreach ($result in $results) { $result | ConvertTo-Json -Compress }
+    if ($results | Where-Object { $_.p95_ms -gt 50 }) { throw 'Input P95 exceeded 50 ms' }
+}
+
+function Wait-SplitFocus([int]$Side, [string]$Title) {
+    $null = Wait-For {
+        $panes = Get-SplitPanes
+        $panes -and $panes[$Side].Current.HasKeyboardFocus -and $window.Current.Name -ceq "$Title — ztermy"
+    } "keyboard focus and window title for $Title"
+}
+
+function Start-ShellDraft([string]$Mark) {
+    $null = Wait-Text '>\s*$'
+    Send-Line ('$task="' + $Mark + '"; "READY-$task-$PID"')
+    $id = (Wait-Text "(?m)^READY-$Mark-(\d+)\s*$").Groups[1].Value
+    [TerminalWindowInput]::Text($handle, ('"DRAFT-' + $Mark + '-'))
+    $null = Wait-Text "DRAFT-$Mark-\s*$"
+    $shell = [Diagnostics.Process]::GetProcessById([int]$id)
+    $null = $shell.Handle
+    $shell
+}
+
+function Complete-ShellDraft([int]$Side, [string]$Mark, [int]$ExpectedPid) {
+    Send-Line '$task-$PID"'
+    $null = Wait-For {
+        $pane = (Get-SplitPanes)[$Side]
+        $text = $pane.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
+        $text -match "(?m)^DRAFT-$Mark-$Mark-$ExpectedPid\s*$"
+    } "original draft, variable and process in pane $Mark"
+}
+
+function Test-SplitResize {
+    $left, $right = Get-SplitPanes
+    $l = $left.Current.BoundingRectangle
+    $r = $right.Current.BoundingRectangle
+    if ($l.Right -gt $r.Left -or [Math]::Abs($l.Width - $r.Width) -gt 2) {
+        throw "Expected equal, non-overlapping panes ($l and $r)"
+    }
+    $x = [int](($l.Right + $r.Left) / 2)
+    $y = [int]($l.Top + $l.Height / 2)
+    $delta = [int]($l.Width / 5)
+    Move-SplitItem $x $y ($x + $delta) $y
+    $grip = Wait-For {
+        $a, $b = Get-SplitPanes
+        $first = $a.Current.BoundingRectangle
+        $second = $b.Current.BoundingRectangle
+        if ($first.Width -gt $l.Width + $delta / 2 -and $second.Width -lt $r.Width - $delta / 2) {
+            [int](($first.Right + $second.Left) / 2)
+        }
+    } 'left pane wider and right pane narrower after dragging the divider'
+    [TerminalWindowInput]::MovePointer($handle, $grip, $y)
+    foreach ($click in 1..2) {
+        [TerminalWindowInput]::LeftButton($true)
+        [TerminalWindowInput]::LeftButton($false)
+    }
+    $null = Wait-For {
+        $a, $b = Get-SplitPanes
+        $a.Current.BoundingRectangle.Width -eq $l.Width -and $b.Current.BoundingRectangle.Width -eq $r.Width
+    } 'double click restored both default pane widths'
+}
+
+$start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
+$start.UseShellExecute = $false
+$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
+$process = [Diagnostics.Process]::Start($start)
+try {
+    $window = Wait-ForSshWindow
+    $handle = [IntPtr]$window.Current.NativeWindowHandle
+    [TerminalWindowInput]::Resize($handle, 1100, 650)
+    Select-Shell 'PowerShell'
+    $firstShell = Start-ShellDraft 'A'
+    [TerminalWindowInput]::Chord($handle, @(17,16,68))
+    Wait-Tab 'PowerShell · 2'
+    $secondShell = Start-ShellDraft 'B'
+
+    $source = (Find-Tab 'PowerShell').Current.BoundingRectangle
+    $target = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
+    $drop = @{
+        X = $source.Left + $source.Width / 2
+        Y = $source.Top + $source.Height / 2
+        ToX = $target.Left + $target.Width * 0.85
+        ToY = $target.Top + $target.Height / 2
+    }
+    Move-SplitItem @drop -Cancel
+    Wait-Tab 'PowerShell · 2'
+    Focus-Terminal
+    $null = Wait-Text 'DRAFT-B-\s*$'
+    Move-SplitItem @drop
+    Wait-SplitFocus 1 'PowerShell'
+    Complete-ShellDraft 1 'A' $firstShell.Id
+    Test-SplitResize
+
+    $left = (Get-SplitPanes)[0].Current.BoundingRectangle
+    [TerminalWindowInput]::MovePointer($handle, $left.Left + $left.Width / 2, $left.Top + $left.Height / 2)
+    [TerminalWindowInput]::LeftButton($true)
+    [TerminalWindowInput]::LeftButton($false)
+    Wait-SplitFocus 0 'PowerShell · 2'
+    Complete-ShellDraft 0 'B' $secondShell.Id
+    [TerminalWindowInput]::Chord($handle, @(17,16,87))
+    Wait-Tab 'PowerShell'
+    if (!$secondShell.WaitForExit(5000)) { throw 'Closing the left pane left its shell running' }
+    $null = Wait-For {
+        $panes = $window.FindAll($tree::Descendants, $documents)
+        $panes.Count -eq 1 -and $panes[0].Current.BoundingRectangle.Width -eq $target.Width
+    } 'surviving shell fills the workspace'
+    Focus-Terminal
+    Send-Line '"SURVIVED-$task-$PID"'
+    $null = Wait-Text "(?m)^SURVIVED-A-$($firstShell.Id)\s*$"
+
+    Invoke-LayoutItem '向下拆分'
+    Wait-SplitFocus 1 'PowerShell · 2'
+    $top, $bottom = Get-SplitPanes
+    if ($top.Current.BoundingRectangle.Bottom -ge $bottom.Current.BoundingRectangle.Top) {
+        throw 'New shell was not placed below the existing shell'
+    }
+    if ($Measure) {
+        Measure-SplitInput
+        if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+            throw 'Application did not close normally under load'
+        }
+        return
+    }
+    [TerminalWindowInput]::Chord($handle, @(17,18,16,84))
+    $null = Wait-For {
+        (Find-Tab 'PowerShell') -and $window.FindAll($tree::Descendants, $documents).Count -eq 1
+    } 'separated the lower pane into a second shell tab'
+    Wait-Tab 'PowerShell · 2'
+    Invoke-Button '关闭标签页'
+    Wait-Tab 'PowerShell'
+
+    $tab = (Find-Tab 'PowerShell').Current.BoundingRectangle
+    $x = [int]($tab.Left + $tab.Width / 2)
+    $y = [int]($tab.Top + $tab.Height / 2)
+    [TerminalWindowInput]::MovePointer($handle, $x, $y)
+    [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (120 -shl 16))
+    Wait-Tab '新建连接'
+    $process.Refresh()
+    if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+        throw 'Application did not close normally'
+    }
+    if (!$firstShell.WaitForExit(5000)) { throw 'Window close left the surviving shell running' }
+    Write-Output 'PASS cancel, split two running shells, focus, drafts, resize, reset, close one pane and wheel to the previous tab'
+} finally {
+    if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+    $process.Dispose()
+    if ($firstShell) { $firstShell.Dispose() }
+    if ($secondShell) { $secondShell.Dispose() }
+}

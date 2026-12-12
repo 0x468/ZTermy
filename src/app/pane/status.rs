@@ -202,7 +202,7 @@ impl Pane {
         if !pending && !secret && (session.files.is_some() || !session.connection.is_closed()) {
             actions = actions
                 .child(self.bookmark_button(&session.login, cx))
-                .child(Self::file_toggle(session.show_files, cx));
+                .child(Self::file_toggle(self.file_split.open, cx));
         }
         let stack = ended && !pending && Self::narrow(window);
         let row = div()

@@ -98,6 +98,10 @@ impl Files {
         self.listing = None;
     }
 
+    pub(super) fn transferring(&self) -> bool {
+        self.transfer.is_some()
+    }
+
     fn busy(&self) -> bool {
         self.listing.is_some()
             || self.new_folder.is_some()

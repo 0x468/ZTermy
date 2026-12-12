@@ -1,16 +1,18 @@
 use std::time::Instant;
 
-use gpui_kit::{
-    component::{ActiveTheme, tab::Tab},
-    prelude::FluentBuilder,
-    *,
-};
+use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 
 use super::{Workspace, tab_strip::MAX_TAB_WIDTH};
 
-pub(super) struct DraggedTab(EntityId);
+#[derive(Clone)]
+pub(super) struct DraggedTab {
+    pub id: EntityId,
+    pub single: bool,
+    owner: WeakEntity<Workspace>,
+}
 
 struct Preview {
+    drag: DraggedTab,
     title: SharedString,
     offset: Point<Pixels>,
     scroll: ScrollHandle,
@@ -20,9 +22,23 @@ struct Preview {
 }
 
 impl DraggedTab {
-    pub(super) fn attach(tab: Tab, id: EntityId, title: SharedString, scroll: ScrollHandle) -> Tab {
-        tab.on_drag(Self(id), move |_, offset, _, cx| {
+    pub(super) fn new(id: EntityId, single: bool, cx: &Context<Workspace>) -> Self {
+        Self {
+            id,
+            single,
+            owner: cx.weak_entity(),
+        }
+    }
+
+    pub(super) fn attach<T: StatefulInteractiveElement>(
+        self,
+        tab: T,
+        title: SharedString,
+        scroll: ScrollHandle,
+    ) -> T {
+        tab.on_drag(self, move |drag, offset, _, cx| {
             cx.new(|cx| Preview {
+                drag: drag.clone(),
                 title: title.clone(),
                 offset,
                 start: scroll.offset(),
@@ -96,21 +112,44 @@ impl Render for Preview {
         self.scroll_at_edge(mouse, window);
         let origin = mouse - self.offset;
         let area = self.scroll.bounds();
+        let preview = self
+            .drag
+            .owner
+            .upgrade()
+            .and_then(|owner| owner.read(cx).destination(&self.drag, mouse, cx))
+            .map(|d| d.preview);
         let theme = cx.theme();
         div()
             .relative()
-            .when_some(drop_slot(&self.scroll, mouse), |layer, (_, edge)| {
+            .when_some(preview, |layer, rect| {
                 layer.child(
                     div()
                         .absolute()
-                        .left(edge - origin.x - px(1.))
-                        .top(area.top() - origin.y + px(5.))
-                        .w(px(2.))
-                        .h(area.size.height - px(10.))
-                        .rounded_full()
-                        .bg(theme.drag_border),
+                        .left(rect.left() - origin.x)
+                        .top(rect.top() - origin.y)
+                        .w(rect.size.width)
+                        .h(rect.size.height)
+                        .rounded(theme.radius)
+                        .bg(theme.primary.opacity(0.18))
+                        .border_2()
+                        .border_color(theme.primary),
                 )
             })
+            .when_some(
+                drop_slot(&self.scroll, mouse).filter(|_| preview.is_none()),
+                |layer, (_, edge)| {
+                    layer.child(
+                        div()
+                            .absolute()
+                            .left(edge - origin.x - px(1.))
+                            .top(area.top() - origin.y + px(5.))
+                            .w(px(2.))
+                            .h(area.size.height - px(10.))
+                            .rounded_full()
+                            .bg(theme.drag_border),
+                    )
+                },
+            )
             .child(
                 div()
                     .relative()
@@ -119,7 +158,10 @@ impl Render for Preview {
                             .x
                             .min(window.viewport_size().width - origin.x - MAX_TAB_WIDTH),
                     )
-                    .top(self.offset.y + px(12.))
+                    .top(
+                        (self.offset.y + px(12.))
+                            .min(window.viewport_size().height - origin.y - px(38.)),
+                    )
                     .max_w(MAX_TAB_WIDTH)
                     .px_3()
                     .py_1()
@@ -135,17 +177,58 @@ impl Render for Preview {
 }
 
 impl Workspace {
+    // Register before Kit's horizontal scroll mask. Precise swipes still pan the tab strip.
+    pub(super) fn wheel_switch(cx: &Context<Self>) -> impl IntoElement {
+        let owner = cx.weak_entity();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                    if !phase.capture()
+                        || !hitbox.should_handle_scroll(window)
+                        || event.modifiers != Modifiers::default()
+                        || cx.has_active_drag()
+                    {
+                        return;
+                    }
+                    let ScrollDelta::Lines(delta) = event.delta else {
+                        return;
+                    };
+                    if delta.y == 0. {
+                        return;
+                    }
+                    let _ = owner.update(cx, |this, cx| {
+                        let len = this.tabs.len();
+                        let next = (this.active + if delta.y > 0. { len - 1 } else { 1 }) % len;
+                        if next != this.active {
+                            this.select(next, window, cx);
+                            cx.stop_propagation();
+                        }
+                    });
+                });
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
     pub(super) fn drop_tab(
         &mut self,
         drag: &DraggedTab,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((slot, _)) = drop_slot(&self.tab_scroll, window.mouse_position())
-            && let Some(from) = self.tabs.iter().position(|tab| tab.id() == drag.0)
+        if let Some(dest) = self.destination(drag, window.mouse_position(), cx) {
+            self.merge(drag, dest, window, cx);
+        } else if let Some((slot, _)) = drop_slot(&self.tab_scroll, window.mouse_position())
+            && let Some(from) = self.task_index(drag.id)
         {
-            let to = slot - usize::from(slot > from);
-            self.move_tab(from, to, cx);
+            if drag.single {
+                self.separate(drag.id, slot, window, cx);
+            } else {
+                let to = slot - usize::from(slot > from);
+                self.move_tab(from, to, cx);
+            }
         }
     }
 

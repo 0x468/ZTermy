@@ -139,10 +139,10 @@ impl Workspace {
     pub(super) fn switch_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing_name.is_some() {
             self.commit_tab_name(window, cx);
-            self.tabs[self.active].activate(window, cx);
+            self.tabs[self.active].current().activate(window, cx);
         }
         let owner = cx.entity();
-        let connecting = match &self.tabs[self.active].content {
+        let connecting = match &self.tabs[self.active].current().content {
             TabContent::Ssh(pane) if pane.read(cx).pending.is_some() => Some(pane.clone()),
             _ => None,
         };
@@ -150,7 +150,14 @@ impl Workspace {
         let opening = Cell::new(true);
         window.open_dialog(cx, move |dialog, window, cx| {
             if opening.replace(false) {
-                let selected = IndexPath::new(owner.read(cx).active);
+                let workspace = owner.read(cx);
+                let selected = IndexPath::new(
+                    workspace.tabs[..workspace.active]
+                        .iter()
+                        .map(|task| task.sessions.len())
+                        .sum::<usize>()
+                        + workspace.tabs[workspace.active].focused,
+                );
                 window.focus(&state.focus_handle(cx), cx);
                 let state = state.clone();
                 window.defer(cx, move |window, cx| {
@@ -168,10 +175,14 @@ impl Workspace {
             let (indices, items): (Vec<_>, Vec<_>) = workspace
                 .tabs
                 .iter()
-                .enumerate()
-                .filter_map(|(index, tab)| {
-                    tab.switch_item(index == workspace.active, &words, cx)
-                        .map(|item| (index, item))
+                .flat_map(|task| &task.sessions)
+                .filter_map(|tab| {
+                    tab.switch_item(
+                        tab.id() == workspace.tabs[workspace.active].current().id(),
+                        &words,
+                        cx,
+                    )
+                    .map(|item| (tab.id(), item))
                 })
                 .unzip();
             let owner = owner.clone();
@@ -194,7 +205,9 @@ impl Workspace {
                 })
                 .on_confirm(move |path, window, cx| {
                     window.close_dialog(cx);
-                    owner.update(cx, |this, cx| this.select(indices[path.row], window, cx));
+                    owner.update(cx, |this, cx| {
+                        this.focus_pane(indices[path.row], window, cx)
+                    });
                 });
             dialog
                 .close_button(false)

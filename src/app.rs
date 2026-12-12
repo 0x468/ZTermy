@@ -6,6 +6,7 @@ mod pane;
 mod profile_menu;
 mod row_list;
 mod saved;
+mod splits;
 mod tab;
 mod tab_names;
 mod tab_order;
@@ -13,6 +14,8 @@ mod tab_strip;
 mod tab_switcher;
 mod terminal;
 mod theme;
+mod workbench;
+mod workspace_layout;
 
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
@@ -25,6 +28,8 @@ use tab::{SessionTab, TabContent};
 use tab_names::EditingName;
 use terminal::{FindChanged, Shell};
 use tokio::runtime::{Builder, Handle};
+use workbench::TaskTab;
+use workspace_layout::PanelLayout;
 
 actions!(
     workspace,
@@ -38,6 +43,8 @@ actions!(
         CloseTab,
         RenameTab,
         SwitchTab,
+        TogglePanels,
+        SeparatePane,
         MoveTabLeft,
         MoveTabRight,
         NextTab,
@@ -46,18 +53,21 @@ actions!(
 );
 
 struct Workspace {
-    tabs: Vec<SessionTab>,
+    tabs: Vec<TaskTab>,
     active: usize,
     runtime: Handle,
     saved: Entity<SavedConnections>,
     focus: FocusHandle,
     profile_menu: ProfileMenu,
+    layout_trigger: FocusHandle,
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
     strip_width: Pixels,
     held_tab_width: Option<Pixels>,
     hovered_tab: Option<usize>,
     editing_name: Option<EditingName>,
+    defaults: PanelLayout,
+    surface: Bounds<Pixels>,
 }
 
 impl Workspace {
@@ -75,19 +85,30 @@ impl Workspace {
             saved,
             focus: cx.focus_handle(),
             profile_menu: ProfileMenu::new(cx),
+            layout_trigger: cx.focus_handle(),
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
             strip_width: window.viewport_size().width,
             held_tab_width: None,
             hovered_tab: None,
             editing_name: None,
+            defaults: PanelLayout::default(),
+            surface: Bounds::default(),
         };
         workspace.add(window, cx);
+        workspace.load_defaults(window, cx);
+        Self::watch_window_close(window, cx);
         workspace
     }
 
     fn new_pane(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Pane> {
         let pane = cx.new(|cx| Pane::new(self.runtime.clone(), self.saved.clone(), window, cx));
+        cx.observe(&pane, |_, pane, cx| {
+            if pane.read(cx).active {
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe_in(&pane, window, |this, pane, _: &TabChanged, window, cx| {
             this.update_source(pane, cx);
             if pane.read(cx).active {
@@ -100,14 +121,13 @@ impl Workspace {
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_active_drag(window);
         self.commit_tab_name(window, cx);
-        if self.active != index
-            && let TabContent::Ssh(previous) = &self.tabs[self.active].content
-        {
-            previous.update(cx, |pane, cx| pane.select(false, window, cx));
+        if self.active != index {
+            self.tabs[self.active].current().deactivate(window, cx);
         }
         self.active = index;
-        self.tabs[index].activate(window, cx);
+        self.tabs[index].current().activate(window, cx);
         self.set_session_title(window);
         cx.notify();
     }
@@ -116,32 +136,6 @@ impl Workspace {
         self.editing_name
             .as_ref()
             .map_or(self.active, |edit| edit.index)
-    }
-
-    fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() == 1 {
-            window.remove_window();
-            return;
-        }
-        let editing = self.editing_name.is_some();
-        self.commit_tab_name(window, cx);
-        let closed = self.tabs.remove(index);
-        if index != self.active {
-            if index < self.active {
-                self.active -= 1;
-            }
-            if editing {
-                self.tabs[self.active].activate(window, cx);
-            }
-            self.tab_scroll.scroll_to_item(self.active);
-            cx.notify();
-            return;
-        }
-        self.active = closed
-            .opener
-            .and_then(|id| self.tabs.iter().position(|t| t.id() == id))
-            .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
-        self.select(self.active, window, cx);
     }
 }
 
@@ -169,7 +163,18 @@ impl Render for Workspace {
                 cx.listener(|this, _: &NewCmd, window, cx| this.add_local(Shell::Cmd, window, cx)),
             )
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                this.close(this.target_tab(), window, cx);
+                let index = this.target_tab();
+                if this.editing_name.is_none() && this.tabs[index].sessions.len() > 1 {
+                    this.close_pane(this.tabs[index].current().id(), window, cx);
+                } else {
+                    this.close(index, window, cx);
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &TogglePanels, window, cx| this.toggle_panels(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &SeparatePane, window, cx| {
+                this.separate_current(window, cx);
             }))
             .on_action(cx.listener(|this, _: &RenameTab, window, cx| {
                 this.edit_tab_name(this.active, window, cx)
@@ -196,12 +201,7 @@ impl Render for Workspace {
                 )
             }))
             .child(self.toolbar(window, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.tabs[self.active].view()),
-            )
+            .child(div().flex_1().min_h_0().child(self.workbench(window, cx)))
     }
 }
 
@@ -216,6 +216,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-r", RenameTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-p", SwitchTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-b", TogglePanels, Some("Workspace")),
+        KeyBinding::new("ctrl-alt-shift-t", SeparatePane, Some("Workspace")),
         KeyBinding::new("ctrl-alt-shift-left", MoveTabLeft, Some("Workspace")),
         KeyBinding::new("ctrl-alt-shift-right", MoveTabRight, Some("Workspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
