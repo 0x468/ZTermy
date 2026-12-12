@@ -61,7 +61,7 @@ impl FindBar {
             .flex()
             .items_center()
             .justify_end()
-            .gap_1()
+            .gap_0p5()
             .w_full()
             .pr_1()
             .border_r_1()
@@ -78,7 +78,7 @@ impl FindBar {
                 bar.child(
                     LiveRegion::new("find-count", status)
                         .text_xs()
-                        .px_1()
+                        .px_0p5()
                         .text_color(cx.theme().muted_foreground),
                 )
             })

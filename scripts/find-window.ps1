@@ -75,6 +75,33 @@ function Test-HistoryReview {
     "PASS scrollbar drag reached TRACE-$($line.Groups[1]), keyboard paged to TRACE-$($page.Groups[1]) and resumed the CMD draft"
 }
 
+function Test-NarrowFind {
+    $frame = $window.Current.BoundingRectangle
+    $terminal = $window.FindFirst($tree::Descendants, (Named '终端'))
+    $original = $terminal.Current.BoundingRectangle
+    $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    [TerminalWindowInput]::Resize($handle, [int](470 * $scale), $frame.Height)
+    $null = Wait-For { $terminal.Current.BoundingRectangle.Width -lt $original.Width } 'narrow terminal'
+    Click-VisibleButton '查找终端内容'
+    $field = Wait-FindField
+    [TerminalWindowInput]::Text($handle, 'TRACE-')
+    Wait-FindCount '8000 / 8000'
+    # The query needs room beside a four-digit counter and the navigation buttons.
+    $inputBox = $field.Current.BoundingRectangle
+    if ($inputBox.Width -lt 72 * $scale -or $inputBox.Left -lt (Find-Button '关闭标签页').Current.BoundingRectangle.Right) {
+        throw "Narrow search clipped the query or covered the tab close button ($inputBox)"
+    }
+    Click-VisibleButton '上一个匹配'
+    Wait-FindCount '7999 / 8000'
+    Click-VisibleButton '下一个匹配'
+    Wait-FindCount '8000 / 8000'
+    Click-VisibleButton '关闭查找'
+    Focus-Terminal
+    [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
+    $null = Wait-For { $terminal.Current.BoundingRectangle -eq $original } 'terminal restored before the next search'
+    'PASS narrow search field, four-digit counter, navigation and return to terminal'
+}
+
 function Test-TabSwitcher {
     [TerminalWindowInput]::Chord($handle, @(17,16,80))
     $null = Wait-TabSwitcher
@@ -220,6 +247,7 @@ try {
         $null = Wait-Text '(?m)^FIND-READY\s*$'
         if ($Measure) { Measure-HistoryFind }
         Test-HistoryReview
+        Test-NarrowFind
         Test-TerminalFindNavigation
         Send-Line 'echo BACK-%PROCESSOR_ARCHITECTURE%'
         $null = Wait-Text '(?m)^BACK-AMD64\s*$'

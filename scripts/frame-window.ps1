@@ -48,12 +48,16 @@ public static class FrameProbe {
         if (!PostMessageW(hwnd, WM_SYSKEYDOWN, VK_SPACE, altSpace)) throw new Win32Exception();
     }
 
-    // Kit uses square 34 DIP caption buttons aligned with the client area's right edge.
-    public static Point ButtonPoint(IntPtr hwnd, double scale, int fromRight) {
+    public static int ClientWidth(IntPtr hwnd) {
         Rect rect;
         if (!GetClientRect(hwnd, out rect)) throw new Win32Exception();
+        return rect.right;
+    }
+
+    // Kit uses square 34 DIP caption buttons aligned with the client area's right edge.
+    public static Point ButtonPoint(IntPtr hwnd, double scale, int fromRight) {
         var p = new Point {
-            x = rect.right - (int)Math.Round(fromRight * scale),
+            x = ClientWidth(hwnd) - (int)Math.Round(fromRight * scale),
             y = (int)Math.Round(17 * scale)
         };
         if (!ClientToScreen(hwnd, ref p)) throw new Win32Exception();
@@ -169,6 +173,37 @@ function Click-FrameMenuItem([string]$Name) {
     [TerminalWindowInput]::LeftButton($false)
 }
 
+function Test-FrameSwitcher {
+    $frame = $window.Current.BoundingRectangle
+    $border = $frame.Width - [FrameProbe]::ClientWidth($handle)
+    $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    $previous = $null
+    # Straddle each breakpoint far enough for the centered UIA bounds to distinguish consecutive frames.
+    foreach ($width in 764, 756, 536, 528, 455) {
+        $target = [int]($width * $scale + $border)
+        [TerminalWindowInput]::Resize($handle, $target, $frame.Height)
+        $null = Wait-For { $window.Current.BoundingRectangle.Width -eq $target } "client width $width DIP"
+        $null = Move-ToFrameArea 0 2 "HTCAPTION at $width DIP"
+        $switcher = (Find-Button '切换标签页').Current.BoundingRectangle
+        if ($previous) {
+            $shrink = $previous.Width - $switcher.Width
+            if ($shrink -lt -2 -or $shrink -gt ($previousTarget - $target + 2)) {
+                throw "Switcher jumped from $($previous.Width) to $($switcher.Width) px at $width DIP"
+            }
+        }
+        $previous = $switcher
+        $previousTarget = $target
+    }
+    $layout = (Find-Button '自定义布局').Current.BoundingRectangle
+    if ($switcher.Width -lt (Find-Button '标签页菜单').Current.BoundingRectangle.Width -or $switcher.Right -gt $layout.Left) {
+        throw "Narrow switcher lost title space or overlapped layout controls ($switcher, $layout)"
+    }
+    Click-VisibleButton '切换标签页'
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+}
+
 function Test-FrameMenu {
     Click-VisibleButton '会话菜单'
     Click-FrameMenuItem 'PowerShell'
@@ -198,6 +233,7 @@ function Test-FrameMenu {
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
     if (Find-Control 'PowerShell' ([System.Windows.Automation.ControlType]::MenuItem)) { throw 'A stale menu remained over the terminal' }
+    Test-FrameSwitcher
     Send-Line '$PID"'
     $childId = (Wait-Text '(?m)^FRAME-SHELL=(\d+)\s*$').Groups[1].Value
     Get-Process -Id $childId
@@ -216,7 +252,7 @@ try {
     Test-SystemMenu
     Test-FrameMovement
     $shell = Test-FrameMenu
-    Write-Output 'PASS PowerShell from the session menu, targeted Alt+Space message and keyboard menu navigation kept the draft and focus'
+    Write-Output 'PASS session menu, targeted Alt+Space, keyboard menus and the resizable caption switcher kept the PowerShell draft and focus'
     Click-FrameArea 17 20 'HTCLOSE'
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Caption button did not close the application normally' }
     if (!$shell.WaitForExit(5000)) { throw 'Caption close left the shell running' }

@@ -44,29 +44,54 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let layout = self.tools();
-        if layout.empty() {
+        if layout.empty() && !multiple {
             return body;
         }
-        if Pane::narrow(window) {
-            let task = &self.tabs[self.active];
-            let Some(active) = self.shown_tool() else {
-                return theme::panel(cx)
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .child(self.panel_header(layout, None, true, cx))
-                    .child(body.flex_1().min_h_0());
-            };
-            if task
-                .current()
-                .terminal_view(cx)
-                .is_some_and(|t| t.read(cx).owns_focus(window, cx))
-            {
-                self.focus_tool(active, window, cx);
-            }
-            return self.panel(layout, active, true, cx);
-        }
+        // Let the selected task tab meet its background before any nested borders.
+        let content = if layout.empty() {
+            body
+        } else if Pane::narrow(window) {
+            self.compact_panel(body, layout, window, cx)
+        } else {
+            self.wide_panels(body, multiple, layout, window, cx)
+        };
+        div().size_full().pt_1().child(content)
+    }
 
+    fn compact_panel(
+        &self,
+        body: Div,
+        layout: PanelLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let task = &self.tabs[self.active];
+        let Some(active) = self.shown_tool() else {
+            return theme::panel(cx)
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(self.panel_header(layout, None, true, cx))
+                .child(body.flex_1().min_h_0());
+        };
+        if task
+            .current()
+            .terminal_view(cx)
+            .is_some_and(|t| t.read(cx).owns_focus(window, cx))
+        {
+            self.focus_tool(active, window, cx);
+        }
+        self.panel(layout, active, true, cx)
+    }
+
+    fn wide_panels(
+        &self,
+        body: Div,
+        multiple: bool,
+        layout: PanelLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let owner = cx.weak_entity();
         let previous = self.dock.bounds;
         let mut area = previous.size;

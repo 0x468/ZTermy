@@ -56,7 +56,8 @@ function Test-TabLayout {
     Open-TabMenu 'PowerShell'
     [TerminalWindowInput]::PressKeys($handle, @(40,13))
     Set-Field '标签页名称' '待撤销'
-    [TerminalWindowInput]::Resize($handle, 470, 510)
+    $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    [TerminalWindowInput]::Resize($handle, [int](470 * $scale), [int](510 * $scale))
     $null = Wait-For { $window.Current.BoundingRectangle.Width -lt $frame.Width } 'narrow tab strip'
     Wait-VisibleTabs 'PowerShell'
     $editor = Find-Control '标签页名称' ([System.Windows.Automation.ControlType]::Edit)
@@ -77,8 +78,18 @@ function Test-TabLayout {
     } 'active tab close button beside narrow search'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
+
+    # Resize with the current task away from either end of the scroll range.
+    foreach ($number in 4, 3, 2) {
+        [TerminalWindowInput]::Chord($handle, @(17,16,9))
+        Wait-Tab "PowerShell · $number"
+    }
+    [TerminalWindowInput]::Chord($handle, @(17,9))
+    Wait-Tab 'PowerShell · 3'
+    Wait-VisibleTabs $tabs[2..3]
+    [TerminalWindowInput]::Resize($handle, [int](566 * $scale), $frame.Height)
+    Wait-VisibleTabs $tabs[2..4]
     [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
-    Switch-Tab 'PowerShell · 3'
     Wait-VisibleTabs $tabs
 
     $r = (Find-Tab 'PowerShell · 4').Current.BoundingRectangle

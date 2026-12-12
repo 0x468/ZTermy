@@ -33,12 +33,17 @@ impl Workspace {
         let current = self.tabs[self.active].current();
         let ready = current.ready(cx);
         let wide = width >= px(760.);
-        // Reserve symmetric caption space for the menus on the left and
-        // the layout controls and Windows caption buttons on the right.
-        let side = if ready && wide { px(265.) } else { px(190.) };
-        let search_width = (width - side * 2.).min(px(410.));
-        let compact = search_width < px(152.);
-        let search_width = if compact { px(30.) } else { search_width };
+        // Size independently of task controls. Keep 160 px per side for menus, dragging and window buttons.
+        let search_width = (width * 0.35).min(width - px(320.)).min(px(410.)).floor();
+        let caption = if !wide && let Some(name) = &current.custom_name {
+            // Keep the remote identity visible even when its tab has a custom label.
+            match (current.ssh(), current.source()) {
+                (Some(_), Some(host)) => host.clone(),
+                _ => name.clone(),
+            }
+        } else {
+            self.window_caption().unwrap_or_else(|| super::NAME.into())
+        };
         let theme = cx.theme();
         let search = Button::new("switch-tab")
             .small()
@@ -47,26 +52,19 @@ impl Workspace {
             .accessibility_label("切换标签页")
             .tooltip("切换标签页 · Ctrl+Shift+P")
             .w(search_width)
-            .icon(if compact {
-                gpui_kit::assets::IconName::ListFilter
-            } else {
-                gpui_kit::assets::IconName::Search
-            })
-            .when(!compact, |button| {
-                button
-                    .bg(theme.background)
-                    .border_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_ellipsis_middle()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(self.window_caption().unwrap_or_else(|| super::NAME.into())),
-                    )
-            })
+            .icon(gpui_kit::assets::IconName::Search)
+            .bg(theme.background)
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_ellipsis_middle()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(caption),
+            )
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
             .on_click(cx.listener(|this, _, window, cx| this.switch_tabs(window, cx)));
         let menus = div()

@@ -1,3 +1,7 @@
+mod sizing;
+
+pub(super) use sizing::TabSizing;
+
 use gpui_kit::{
     component::{
         ActiveTheme, ElementExt, Icon, IconName, Sizable,
@@ -15,45 +19,11 @@ use super::{
     Workspace, profile_menu::Profile, tab_order::DraggedTab,
 };
 
-pub(super) const MAX_TAB_WIDTH: Pixels = px(320.);
 const FIT_TAB_WIDTH: Pixels = px(164.);
 pub(super) const TAB_STRIP_HEIGHT: Pixels = px(34.);
-const MIN_TAB_WIDTH: Pixels = px(118.);
 type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
 impl Workspace {
-    fn tab_width(&self, strip: Pixels, window: &Window, cx: &App) -> Pixels {
-        // Kit's folder tabs leave room for a curve at each end and a gap between tabs.
-        let curve = cx.theme().radius_lg.min(cx.theme().font_size * (2. / 3.));
-        let gap = window.rem_size() * 0.25;
-        let span = strip - curve * 2. + gap;
-        let slots = (span / (MIN_TAB_WIDTH + gap))
-            .floor()
-            .clamp(1., self.tabs.len() as f32);
-        let share = (span / slots - gap).floor().min(MAX_TAB_WIDTH);
-        if share < FIT_TAB_WIDTH || share >= MAX_TAB_WIDTH || slots < self.tabs.len() as f32 {
-            return share;
-        }
-
-        // Only tabs narrower than their share can donate space. Use Kit's actual
-        // layout so icons, numbers and font metrics are counted without shaping twice.
-        let mut spare = px(0.);
-        let mut recipients = self.tabs.len();
-        let items = (0..self.tabs.len()).map_while(|i| self.tab_scroll.bounds_for_item(i));
-        for item in items {
-            // A fractional display scale can round a capped tab down by a pixel.
-            let actual = item.size.width + px(1.);
-            if actual < share.min(self.tab_limit) {
-                spare += share - actual;
-                recipients -= 1;
-            }
-        }
-        if recipients == 0 {
-            return share;
-        }
-        (share + (spare / recipients as f32).floor()).min(MAX_TAB_WIDTH)
-    }
-
     pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs[self.active].current();
         let terminal = if tab.ready(cx) && self.shown_tool().is_none() {
@@ -72,8 +42,9 @@ impl Workspace {
         let find = terminal
             .as_ref()
             .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
-        let find_width = (window.viewport_size().width * 0.48).min(px(410.));
-        let tabs = self.tab_strip(self.tab_limit, cx);
+        // Leave room for the query beside the result count and three actions.
+        let find_width = (window.viewport_size().width * 0.48).clamp(px(250.), px(410.));
+        let tabs = self.tab_strip(cx);
         let owner = cx.entity();
         div()
             .flex()
@@ -105,22 +76,7 @@ impl Workspace {
                         }
                     }))
                     .on_prepaint(move |bounds, window, cx| {
-                        let this = owner.read(cx);
-                        let resized = this.strip_width != bounds.size.width;
-                        if this.hold_tab_slots && !resized {
-                            return;
-                        }
-                        let limit = this.tab_width(bounds.size.width, window, cx);
-                        if resized || this.tab_limit != limit {
-                            owner.update(cx, |this, _| {
-                                this.strip_width = bounds.size.width;
-                                this.tab_limit = limit;
-                                this.hold_tab_slots = false;
-                                this.tab_scroll.scroll_to_item(this.target_tab());
-                            });
-                            window
-                                .on_next_frame(move |_, cx| owner.update(cx, |_, cx| cx.notify()));
-                        }
+                        Self::size_tab_strip(&owner, bounds.size.width, window, cx);
                     }),
             )
             .when_some(terminal, |bar, terminal| {
@@ -257,7 +213,8 @@ impl Workspace {
         }))
     }
 
-    fn tab_strip(&self, width: Pixels, cx: &mut Context<Self>) -> TabBar {
+    fn tab_strip(&self, cx: &mut Context<Self>) -> TabBar {
+        let width = self.tab_sizing.limit;
         let owner = cx.weak_entity();
         let mut bar = TabBar::new("sessions")
             .folder()
@@ -314,7 +271,7 @@ impl Workspace {
         for index in 0..self.tabs.len() {
             let tab = self.session_tab(index, width, cx);
             // A natural-width successor inherits the closed slot until the pointer leaves.
-            let slot = if width < FIT_TAB_WIDTH {
+            let slot = if self.tab_sizing.fixed_slots.is_some() {
                 Some(width)
             } else if self.hold_tab_slots {
                 self.tab_scroll.bounds_for_item(index).map(|b| b.size.width)
