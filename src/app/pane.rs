@@ -127,6 +127,21 @@ impl Pane {
         }
     }
 
+    pub(super) fn movable(&self, cx: &App) -> bool {
+        self.pending.is_none()
+            && !(matches!(self.saved_view, SavedView::Edit(_)) && self.saved_busy(cx))
+    }
+
+    pub(super) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.form.move_to_window(window, cx);
+        if self.session.is_none() {
+            self.saved_list.move_to_window(window, cx);
+        }
+        if let SavedView::Edit(edit) = &self.saved_view {
+            edit.draft.move_to_window(window, cx);
+        }
+    }
+
     pub(super) fn new_form(window: &mut Window, cx: &mut Context<Self>) -> Form {
         let form = Form::new(window, cx);
         for field in [&form.host, &form.port, &form.user, &form.secret, &form.key] {

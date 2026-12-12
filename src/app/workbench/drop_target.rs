@@ -1,14 +1,13 @@
 use gpui_kit::*;
 
 use crate::app::{
-    Workspace,
+    TaskTab, Workspace,
     splits::{Edge, Splits},
     tab_order::DraggedTab,
 };
 
 #[derive(Clone, Copy)]
 pub(in crate::app) struct Destination {
-    pub source: usize,
     pub dest: usize,
     pub target: EntityId,
     pub edge: Edge,
@@ -48,17 +47,26 @@ impl Workspace {
         cx: &App,
     ) -> Option<Destination> {
         let source = self.task_index(drag.id)?;
-        let src = &self.tabs[source];
+        self.incoming(drag, &self.tabs[source], Some(source), mouse, cx)
+    }
+
+    pub(in crate::app) fn incoming(
+        &self,
+        drag: &DraggedTab,
+        src: &TaskTab,
+        source: Option<usize>,
+        mouse: Point<Pixels>,
+        cx: &App,
+    ) -> Option<Destination> {
         if !src.sessions.iter().all(|s| s.ready(cx)) {
             return None;
         }
         if let Some((dest, preview)) = self.tab_center(mouse) {
             let task = &self.tabs[dest];
-            if source == dest || !task.current().ready(cx) {
+            if source == Some(dest) || !task.current().ready(cx) {
                 return None;
             }
             return Some(Destination {
-                source,
                 dest,
                 target: task.current().id(),
                 edge: Edge::Right,
@@ -68,7 +76,7 @@ impl Workspace {
         let dest = self.active;
         let task = &self.tabs[dest];
         if !self.surface.contains(&mouse)
-            || (source == dest && !drag.single)
+            || (source == Some(dest) && !drag.single)
             || !task.current().ready(cx)
         {
             return None;
@@ -84,7 +92,7 @@ impl Workspace {
         }
         let edge = nearest_edge(bounds, mouse);
         let mut tree = task.tree.clone();
-        if source == dest {
+        if source == Some(dest) {
             tree.remove(drag.id);
         }
         let incoming = if drag.single {
@@ -108,7 +116,6 @@ impl Workspace {
         let first = moved.next()?;
         let preview = moved.fold(first, |rect, b| rect.union(&b));
         Some(Destination {
-            source,
             dest,
             target,
             edge,

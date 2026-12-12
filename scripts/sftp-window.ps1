@@ -96,7 +96,21 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
             $null = Wait-For { !(Find-Button '中断并关闭') -and (Find-Button '取消传输') } 'transfer survived cancelling close'
             Stop-DockedUpload $Title $name
         } finally { $TransferLink.ResumeReplies() }
-        Restart-DockedUpload $Title $name
+        Return-ToCancelledUpload $Title $name
+        $TransferLink.HoldReplies()
+        try {
+            Invoke-Button '上传'
+            $null = Wait-For { $TransferLink.HoldingReply -and (Find-Button '取消传输') } 'retry waiting for an SFTP reply'
+            $original = $handle
+            [TerminalWindowInput]::Chord($handle, @(17,18,16,78))
+            Wait-Workspace $original
+            Wait-Tab "SFTP · $Title"
+            $null = Wait-For { Find-Button '取消传输' } 'upload followed the SFTP window'
+            [WorkspaceWindows]::Close($handle, $process.Id)
+            $null = Wait-For { Find-Button '中断并关闭' } 'detached window protects its upload'
+            Invoke-Button '取消'
+            $null = Wait-For { !(Find-Button '中断并关闭') -and (Find-Button '取消传输') } 'upload still active after cancelling window close'
+        } finally { $TransferLink.ResumeReplies() }
 
         $null = Wait-For {
             $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2 -and (Find-Button '上传').Current.IsEnabled
@@ -181,6 +195,7 @@ function Test-SftpWorkspace {
         Invoke-Button '关闭标签页'
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"
+        $terminalWindow = $handle
         Test-SftpRoundTrip $origin $keyTitle
 
         $origin.Dispose()
@@ -188,10 +203,13 @@ function Test-SftpWorkspace {
         $origin = Accept-TestLink
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"
+        $moved = $handle
         Invoke-Button '关闭标签页'
+        Wait-Workspace $moved
+        if ($handle -ne $terminalWindow) { throw 'Closing SFTP did not return to the original SSH window' }
         Wait-Tab $keyTitle
         Focus-Terminal
-        Write-Output 'PASS standalone password SFTP, private-key sidebar isolation, cross-tab cancellation and retry, no overwrite, byte equality and reconnect'
+        Write-Output 'PASS standalone SFTP, private-key sidebar isolation, cancellation, moving a pending upload, window close confirmation, no overwrite, byte equality and reconnect'
     } finally {
         $origin.Dispose()
         Invoke-FixtureCommand "find '$remote' -depth -delete"

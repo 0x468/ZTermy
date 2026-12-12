@@ -90,9 +90,11 @@ impl Graphics {
         }
     }
 
-    pub fn release(&mut self, cx: &mut App) {
-        for (_, raster) in std::mem::take(&mut self.frames) {
-            cx.drop_image(raster.image, None);
+    // Changing windows retires the source atlas tiles. The new atlas can
+    // upload visible images from the same decoded frames on its first paint.
+    pub fn drop_tiles(&self, cx: &mut App) {
+        for raster in self.frames.values() {
+            cx.drop_image(raster.image.clone(), None);
         }
     }
 

@@ -98,19 +98,9 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> Self {
         let events = Self::read_output(output, cx);
-        cx.on_release(|terminal, cx| terminal.graphics.release(cx))
+        cx.on_release(|terminal, cx| terminal.graphics.drop_tiles(cx))
             .detach();
-        let focus = cx.focus_handle();
-        let focus_events = [
-            cx.on_focus(&focus, window, |terminal, _, _| terminal.report_focus(true)),
-            cx.on_blur(&focus, window, |terminal, _, _| {
-                terminal.report_focus(false)
-            }),
-            // A minimized window may not draw the frame that dispatches blur until it is restored.
-            cx.observe_window_activation(window, |terminal, window, _| {
-                terminal.report_focus(terminal.has_input_focus(window));
-            }),
-        ];
+        let (focus, focus_events) = Self::window_focus(window, cx);
         let terminal = cx.weak_entity();
         Self {
             screen: output::SessionScreen::new(Screen::new(initial)),
@@ -128,6 +118,40 @@ impl Terminal {
             sync_timer: None,
             _focus_events: focus_events,
             _events: events,
+        }
+    }
+
+    fn window_focus(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (FocusHandle, [Subscription; 3]) {
+        let focus = cx.focus_handle();
+        let events = [
+            cx.on_focus(&focus, window, |terminal, _, _| terminal.report_focus(true)),
+            cx.on_blur(&focus, window, |terminal, _, _| {
+                terminal.report_focus(false)
+            }),
+            // A minimized window may not draw the frame that dispatches blur until it is restored.
+            cx.observe_window_activation(window, |terminal, window, _| {
+                terminal.report_focus(terminal.has_input_focus(window));
+            }),
+        ];
+        // GPUI can draw a new window before its focus listeners become active.
+        cx.defer_in(window, |terminal, window, _| {
+            terminal.report_focus(terminal.has_input_focus(window));
+        });
+        (focus, events)
+    }
+
+    pub(super) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The source can close before its next blur or IME cancellation.
+        self.report_focus(false);
+        (self.focus, self._focus_events) = Self::window_focus(window, cx);
+        self.ime = ime::Composition::default();
+        self.pointer = pointer::Pointer::default();
+        self.graphics.drop_tiles(cx);
+        if let Some(find) = &self.find {
+            crate::app::input::rebind_input(&find.field, window, cx);
         }
     }
 

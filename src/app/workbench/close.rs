@@ -1,4 +1,4 @@
-use crate::app::Workspace;
+use crate::app::{SessionTab, TaskTab, Workspace};
 use gpui_kit::{
     component::{
         WindowExt,
@@ -59,22 +59,25 @@ impl Workspace {
                 _ => format!("关闭标签页中的 {count} 个会话？"),
             };
             self.confirm_close(title, transferring, window, cx, move |this, window, cx| {
-                this.close_group(index, window, cx)
+                this.take_group(index, window, cx);
             });
         } else {
-            self.close_group(index, window, cx);
+            self.take_group(index, window, cx);
         }
     }
 
-    fn close_group(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() == 1 {
-            window.remove_window();
-            return;
-        }
+    pub(in crate::app) fn take_group(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> TaskTab {
         let editing = self.editing_name.is_some();
         self.commit_tab_name(window, cx);
-        let closed = self.tabs.remove(index);
-        if index != self.active {
+        let removed = self.tabs.remove(index);
+        if self.tabs.is_empty() {
+            window.remove_window();
+        } else if index != self.active {
             if index < self.active {
                 self.active -= 1;
             }
@@ -83,14 +86,15 @@ impl Workspace {
             }
             self.tab_scroll.scroll_to_item(self.active);
             cx.notify();
-            return;
+        } else {
+            self.active = removed
+                .current()
+                .opener
+                .and_then(|id| self.task_index(id))
+                .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
+            self.select(self.active, window, cx);
         }
-        self.active = closed
-            .current()
-            .opener
-            .and_then(|id| self.task_index(id))
-            .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
-        self.select(self.active, window, cx);
+        removed
     }
 
     pub(in crate::app) fn close_pane(
@@ -106,24 +110,32 @@ impl Workspace {
                 true,
                 window,
                 cx,
-                move |this, window, cx| this.remove_pane(id, window, cx),
+                move |this, window, cx| {
+                    this.take_pane(id, window, cx);
+                },
             );
         } else {
-            self.remove_pane(id, window, cx);
+            self.take_pane(id, window, cx);
         }
     }
 
-    fn remove_pane(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::app) fn take_pane(
+        &mut self,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> SessionTab {
         cx.stop_active_drag(window);
         self.commit_tab_name(window, cx);
         let task = &mut self.tabs[self.active];
         let was_active = task.current().id() == id;
-        task.take(id);
+        let removed = task.take(id);
         if was_active {
             task.sync_panel(window, cx);
             self.select(self.active, window, cx);
         }
         cx.notify();
+        removed
     }
 
     fn confirm_close(

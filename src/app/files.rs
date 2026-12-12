@@ -13,7 +13,7 @@ mod transfers;
 mod view;
 mod workspace;
 
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::*;
 use russh_sftp::{client::SftpSession, protocol::SftpString};
@@ -33,6 +33,28 @@ impl EventEmitter<DismissFiles> for Files {}
 pub(super) struct OpenSftp(pub SftpString);
 impl EventEmitter<OpenSftp> for Files {}
 
+// A hidden side panel can move and lose its old window before GPUI paints
+// it again. Route pending work to the owner, independent of the last paint.
+#[derive(Clone)]
+struct FileWindow(Rc<Cell<AnyWindowHandle>>);
+
+impl FileWindow {
+    fn new(window: &Window) -> Self {
+        Self(Rc::new(Cell::new(window.window_handle())))
+    }
+
+    fn update<T: 'static>(
+        &self,
+        view: WeakEntity<T>,
+        cx: &mut AsyncWindowContext,
+        apply: impl FnOnce(&mut T, &mut Window, &mut Context<T>),
+    ) {
+        let _ = cx.update_window(self.0.get(), |_, window, cx| {
+            let _ = view.update(cx, |files, cx| apply(files, window, cx));
+        });
+    }
+}
+
 struct Listing {
     worker: tokio::task::AbortHandle,
     _wait: Task<()>,
@@ -51,6 +73,7 @@ enum TransferNotice {
 }
 
 pub(super) struct Files {
+    owner: FileWindow,
     connection: Arc<Connection>,
     workspace: Option<FileWorkspace>,
     sftp: Option<Arc<SftpSession>>,
@@ -73,6 +96,7 @@ impl Files {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
+            owner: FileWindow::new(window),
             connection,
             workspace: None,
             sftp: None,
@@ -159,9 +183,10 @@ impl Files {
             Ok::<_, anyhow::Error>((sftp, resolved))
         });
         let worker = job.abort_handle();
+        let owner = self.owner.clone();
         let wait = cx.spawn_in(window, async move |view, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
-            let _ = view.update_in(cx, |files, window, cx| {
+            owner.update(view, cx, |files, window, cx| {
                 files.listing = None;
                 match result {
                     Ok((sftp, Resolved::Directory(directory))) => {

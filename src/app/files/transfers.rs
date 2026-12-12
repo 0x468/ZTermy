@@ -21,11 +21,12 @@ impl Files {
             prompt: Some("上传文件".into()),
         });
         let parent = self.path.clone();
+        let owner = self.owner.clone();
         cx.spawn_in(window, async move |view, cx| {
             if let Ok(Ok(Some(paths))) = picker.await
                 && let Some(local) = paths.into_iter().next()
             {
-                let _ = view.update_in(cx, |files, window, cx| {
+                owner.update(view, cx, |files, window, cx| {
                     files.upload_file(&parent, local, window, cx);
                 });
             }
@@ -97,9 +98,10 @@ impl Files {
             .or_else(std::env::home_dir)
             .unwrap_or_default();
         let picker = cx.prompt_for_new_path(&directory, windows_file_name(name));
+        let owner = self.owner.clone();
         cx.spawn_in(window, async move |view, cx| {
             if let Ok(Ok(Some(local))) = picker.await {
-                let _ = view.update_in(cx, |files, window, cx| {
+                owner.update(view, cx, |files, window, cx| {
                     files.start_transfer(remote, local, Direction::Download(size), window, cx)
                 });
             }
@@ -161,6 +163,7 @@ impl Files {
                 }
             }
         });
+        let owner = self.owner.clone();
         cx.spawn_in(window, async move |view, cx| {
             let result = loop {
                 tokio::select! {
@@ -174,7 +177,7 @@ impl Files {
                     }
                 }
             };
-            let _ = view.update_in(cx, |files, window, cx| {
+            owner.update(view, cx, |files, window, cx| {
                 files.transfer = None;
                 if result.is_ok()
                     && upload_directory.as_ref() == Some(&files.path)

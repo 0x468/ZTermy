@@ -63,7 +63,7 @@ impl Workspace {
             "down" if dock.vertical() => self.resize(region.size - STEP, region, cx),
             "home" => self.resize(dock.min_size(), region, cx),
             "end" => self.resize(region.max, region, cx),
-            "enter" => self.set_extent(dock, self.defaults.size(dock), cx),
+            "enter" => self.set_extent(dock, self.shared.defaults.get().size(dock), cx),
             "escape" => self.tabs[self.active].current().activate(window, cx),
             _ => return,
         }
@@ -107,9 +107,9 @@ impl Workspace {
         .on_key_down(
             cx.listener(move |this, event, window, cx| this.divider_key(event, region, window, cx)),
         )
-        .on_double_click(
-            cx.listener(move |this, _, _, cx| this.set_extent(dock, this.defaults.size(dock), cx)),
-        )
+        .on_double_click(cx.listener(move |this, _, _, cx| {
+            this.set_extent(dock, this.shared.defaults.get().size(dock), cx)
+        }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, event: &MouseDownEvent, _, _| {

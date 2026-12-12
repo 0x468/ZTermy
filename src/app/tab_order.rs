@@ -8,11 +8,19 @@ use super::{Workspace, tab_strip::MAX_TAB_WIDTH};
 pub(super) struct DraggedTab {
     pub id: EntityId,
     pub single: bool,
-    owner: WeakEntity<Workspace>,
+    pub(super) owner: WeakEntity<Workspace>,
 }
 
-struct Preview {
-    drag: DraggedTab,
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Marker {
+    Insert(Bounds<Pixels>),
+    Merge(Bounds<Pixels>),
+}
+
+pub(super) struct Preview {
+    pub(super) drag: DraggedTab,
+    source: AnyWindowHandle,
+    pub(super) peer: Option<(AnyWindowHandle, Point<Pixels>, Marker)>,
     title: SharedString,
     offset: Point<Pixels>,
     scroll: ScrollHandle,
@@ -36,22 +44,36 @@ impl DraggedTab {
         title: SharedString,
         scroll: ScrollHandle,
     ) -> T {
-        tab.on_drag(self, move |drag, offset, _, cx| {
-            cx.new(|cx| Preview {
-                drag: drag.clone(),
-                title: title.clone(),
-                offset,
-                start: scroll.offset(),
-                scroll: scroll.clone(),
-                last_frame: Instant::now(),
-                _cancel: cx.intercept_keystrokes(|event, window, cx| {
-                    if event.keystroke.key == "escape" {
-                        cx.stop_active_drag(window);
-                        window.prevent_default();
-                        cx.stop_propagation();
+        tab.on_drag(self, move |drag, offset, window, cx| {
+            let preview = cx.new(|cx| {
+                cx.on_release(|preview: &mut Preview, cx| {
+                    if let Some((handle, ..)) = preview.peer {
+                        let _ = handle.update(cx, |_, window, _| window.refresh());
                     }
-                }),
-            })
+                })
+                .detach();
+                Preview {
+                    source: window.window_handle(),
+                    peer: None,
+                    drag: drag.clone(),
+                    title: title.clone(),
+                    offset,
+                    start: scroll.offset(),
+                    scroll: scroll.clone(),
+                    last_frame: Instant::now(),
+                    _cancel: cx.intercept_keystrokes(|event, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            cx.stop_active_drag(window);
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    }),
+                }
+            });
+            let _ = drag
+                .owner
+                .update(cx, |owner, _| owner.outgoing = Some(preview.downgrade()));
+            preview
         })
     }
 }
@@ -86,7 +108,7 @@ impl Drop for Preview {
 
 // Kit lays out the tabs before applying the scroll offset. Use the same
 // insertion boundary for the preview and the final mouse-up.
-fn drop_slot(scroll: &ScrollHandle, mouse: Point<Pixels>) -> Option<(usize, Pixels)> {
+pub(super) fn drop_slot(scroll: &ScrollHandle, mouse: Point<Pixels>) -> Option<(usize, Marker)> {
     let viewport = scroll.bounds();
     if !viewport.contains(&mouse) {
         return None;
@@ -103,63 +125,72 @@ fn drop_slot(scroll: &ScrollHandle, mouse: Point<Pixels>) -> Option<(usize, Pixe
         slot += 1;
     }
     let marker = (edge + scroll.offset().x).clamp(viewport.left(), viewport.right());
-    Some((slot, marker))
+    let rect = Bounds::new(
+        point(marker - px(1.), viewport.top() + px(5.)),
+        size(px(2.), viewport.size.height - px(10.)),
+    );
+    Some((slot, Marker::Insert(rect)))
 }
 
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mouse = window.mouse_position();
-        self.scroll_at_edge(mouse, window);
-        let origin = mouse - self.offset;
-        let area = self.scroll.bounds();
-        let preview = self
-            .drag
-            .owner
-            .upgrade()
-            .and_then(|owner| owner.read(cx).destination(&self.drag, mouse, cx))
-            .map(|d| d.preview);
+        // GPUI places the same drag view in every window, relative to that
+        // window's last local pointer position. Only the source has capture.
+        let origin = window.mouse_position() - self.offset;
+        let handle = window.window_handle();
+        let (mouse, preview) = if self.source == handle {
+            let mouse = window.mouse_position();
+            self.scroll_at_edge(mouse, window);
+            if !Bounds::new(Point::default(), window.viewport_size()).contains(&mouse) {
+                return div().into_any_element();
+            }
+            let preview = self
+                .drag
+                .owner
+                .upgrade()
+                .and_then(|owner| owner.read(cx).destination(&self.drag, mouse, cx))
+                .map(|d| Marker::Merge(d.preview))
+                .or_else(|| drop_slot(&self.scroll, mouse).map(|(_, marker)| marker));
+            (mouse, preview)
+        } else if let Some((_, mouse, marker)) = self.peer.filter(|(peer, ..)| *peer == handle) {
+            (mouse, Some(marker))
+        } else {
+            return div().into_any_element();
+        };
+        let offset = mouse - origin;
         let theme = cx.theme();
         div()
             .relative()
-            .when_some(preview, |layer, rect| {
+            .when_some(preview, |layer, marker| {
+                let (rect, fill) = match marker {
+                    Marker::Insert(rect) => (rect, div().rounded_full().bg(theme.drag_border)),
+                    Marker::Merge(rect) => (
+                        rect,
+                        div()
+                            .rounded(theme.radius)
+                            .bg(theme.primary.opacity(0.18))
+                            .border_2()
+                            .border_color(theme.primary),
+                    ),
+                };
                 layer.child(
-                    div()
-                        .absolute()
+                    fill.absolute()
                         .left(rect.left() - origin.x)
                         .top(rect.top() - origin.y)
                         .w(rect.size.width)
-                        .h(rect.size.height)
-                        .rounded(theme.radius)
-                        .bg(theme.primary.opacity(0.18))
-                        .border_2()
-                        .border_color(theme.primary),
+                        .h(rect.size.height),
                 )
             })
-            .when_some(
-                drop_slot(&self.scroll, mouse).filter(|_| preview.is_none()),
-                |layer, (_, edge)| {
-                    layer.child(
-                        div()
-                            .absolute()
-                            .left(edge - origin.x - px(1.))
-                            .top(area.top() - origin.y + px(5.))
-                            .w(px(2.))
-                            .h(area.size.height - px(10.))
-                            .rounded_full()
-                            .bg(theme.drag_border),
-                    )
-                },
-            )
             .child(
                 div()
                     .relative()
                     .left(
-                        self.offset
+                        offset
                             .x
                             .min(window.viewport_size().width - origin.x - MAX_TAB_WIDTH),
                     )
                     .top(
-                        (self.offset.y + px(12.))
+                        (offset.y + px(12.))
                             .min(window.viewport_size().height - origin.y - px(38.)),
                     )
                     .max_w(MAX_TAB_WIDTH)
@@ -173,6 +204,7 @@ impl Render for Preview {
                     .shadow_md()
                     .child(div().truncate().child(self.title.clone())),
             )
+            .into_any_element()
     }
 }
 

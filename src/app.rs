@@ -3,7 +3,9 @@ mod files;
 mod form;
 mod frame;
 mod grip;
+mod handoff;
 mod identity;
+mod input;
 mod landing;
 mod pane;
 mod profile_menu;
@@ -23,11 +25,8 @@ mod workspace_layout;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::NAME;
-use gpui_kit::{
-    component::{ActiveTheme, TitleBar},
-    *,
-};
-use pane::{Pane, Purpose, TabChanged};
+use gpui_kit::{component::ActiveTheme, *};
+use pane::Pane;
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
 use tab::{SessionTab, TabContent};
@@ -53,6 +52,7 @@ actions!(
         SwitchTab,
         TogglePanels,
         SeparatePane,
+        DetachTab,
         MoveTabLeft,
         MoveTabRight,
         NextTab,
@@ -60,16 +60,24 @@ actions!(
     ]
 );
 
-struct Workspace {
-    tabs: Vec<TaskTab>,
-    active: usize,
+#[derive(Clone)]
+struct Shared {
     runtime: Handle,
     saved: Entity<SavedConnections>,
+    defaults: Rc<Cell<PanelLayout>>,
+    transfers: Entity<files::TransferCenter>,
+}
+
+struct Workspace {
+    shared: Shared,
+    tabs: Vec<TaskTab>,
+    active: usize,
     focus: FocusHandle,
     profile_menu: ProfileMenu,
     window_menu: Option<frame::WindowMenu>,
     hosts: Entity<saved::Hosts>,
-    transfers: Entity<files::TransferCenter>,
+    outgoing: Option<WeakEntity<tab_order::Preview>>,
+    native: Option<isize>,
     dock: workspace_layout::DockState,
     layout_trigger: FocusHandle,
     find_subscription: Option<(EntityId, Subscription)>,
@@ -78,7 +86,6 @@ struct Workspace {
     held_tab_width: Option<Pixels>,
     hovered_tab: Option<usize>,
     editing_name: Option<EditingName>,
-    defaults: PanelLayout,
     surface: Bounds<Pixels>,
 }
 
@@ -89,8 +96,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let saved = cx.new(|_| SavedConnections::new(directory));
-        let hosts = cx.new(|cx| saved::Hosts::new(saved.clone(), window, cx));
+        let shared = Shared {
+            runtime,
+            saved: cx.new(|_| SavedConnections::new(directory)),
+            transfers: cx.new(|_| files::TransferCenter::new()),
+            defaults: Rc::default(),
+        };
+        let mut workspace = Self::shell(shared, window, cx);
+        workspace.add(window, cx);
+        workspace.load_defaults(window, cx);
+        workspace
+    }
+
+    fn shell(shared: Shared, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let hosts = cx.new(|cx| saved::Hosts::new(shared.saved.clone(), window, cx));
         cx.subscribe_in(
             &hosts,
             window,
@@ -99,13 +118,14 @@ impl Workspace {
             },
         )
         .detach();
-        let mut workspace = Self {
+        Self::watch_window_close(window, cx);
+        Self {
             tabs: vec![],
             active: 0,
-            runtime,
-            saved,
+            shared,
             hosts,
-            transfers: cx.new(|_| files::TransferCenter::new()),
+            native: handoff::native_id(window),
+            outgoing: None,
             dock: workspace_layout::DockState::new(cx),
             focus: cx.focus_handle(),
             profile_menu: ProfileMenu::new(cx),
@@ -117,56 +137,8 @@ impl Workspace {
             held_tab_width: None,
             hovered_tab: None,
             editing_name: None,
-            defaults: PanelLayout::default(),
             surface: Bounds::default(),
-        };
-        workspace.add(window, cx);
-        workspace.load_defaults(window, cx);
-        Self::watch_window_close(window, cx);
-        workspace
-    }
-
-    fn new_pane(
-        &self,
-        purpose: Purpose,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<Pane> {
-        let pane = cx.new(|cx| {
-            Pane::new(
-                purpose,
-                self.runtime.clone(),
-                self.saved.clone(),
-                self.transfers.clone(),
-                window,
-                cx,
-            )
-        });
-        cx.observe(&pane, |_, pane, cx| {
-            if pane.read(cx).active {
-                cx.notify();
-            }
-        })
-        .detach();
-        cx.subscribe_in(&pane, window, |this, pane, _: &TabChanged, window, cx| {
-            this.pane_changed(pane, cx);
-            if pane.read(cx).active {
-                this.set_session_title(window);
-            }
-            cx.notify();
-        })
-        .detach();
-        if purpose == Purpose::Terminal {
-            cx.subscribe_in(
-                &pane,
-                window,
-                |this, source, path: &files::OpenSftp, window, cx| {
-                    this.open_sftp(source, path.0.clone(), window, cx);
-                },
-            )
-            .detach();
         }
-        pane
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -198,7 +170,12 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
+            .on_drag_move(cx.listener(Self::drag_across))
             .on_action(cx.listener(Self::open_menu))
+            .on_action(cx.listener(|this, _: &DetachTab, window, cx| {
+                this.detach_tab(this.target_tab(), window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
             .on_action(cx.listener(|this, _: &NewSftp, window, cx| this.add_sftp(window, cx)))
             .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
@@ -262,6 +239,7 @@ fn bind_keys(cx: &mut App) {
     ProfileMenu::bind_keys(cx);
     files::Files::bind_keys(cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-alt-shift-n", DetachTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-m", OpenMenu, Some("Workspace")),
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-s", NewSftp, Some("Workspace")),
@@ -306,18 +284,10 @@ pub fn run() -> ExitCode {
                 }
             })
             .detach();
-            let options = WindowOptions {
-                show: false,
-                window_bounds: Some(WindowBounds::centered(None, size(px(940.), px(640.)), cx)),
-                window_min_size: Some(size(px(455.), px(420.))),
-                ..TitleBar::window_options()
-            };
+            let options =
+                handoff::window_options(WindowBounds::centered(None, size(px(940.), px(640.)), cx));
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-                theme::sync_appearance(window, cx);
-                window
-                    .observe_window_appearance(theme::sync_appearance)
-                    .detach();
-                window.activate_window();
+                handoff::prepare_window(window, cx);
                 cx.new(|cx| Workspace::new(handle, saved::data_directory(), window, cx))
             });
             cx.spawn(async move |cx| {

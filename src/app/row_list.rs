@@ -10,26 +10,36 @@ pub(super) struct RowList {
     scroll: UniformListScrollHandle,
     pub focus: FocusHandle,
     pub height: Pixels,
-    _restore: Subscription,
+    restore: Subscription,
 }
 
 impl RowList {
     pub fn new<V: 'static>(height: Pixels, window: &mut Window, cx: &mut Context<V>) -> Self {
         let focus = cx.focus_handle();
-        let list = focus.clone();
+        Self {
+            scroll: UniformListScrollHandle::new(),
+            restore: Self::watch_focus(focus.clone(), window, cx),
+            focus,
+            height,
+        }
+    }
+
+    pub fn move_to_window<V: 'static>(&mut self, window: &mut Window, cx: &mut Context<V>) {
+        self.restore = Self::watch_focus(self.focus.clone(), window, cx);
+    }
+
+    fn watch_focus<V: 'static>(
+        list: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) -> Subscription {
         // A virtual row can disappear while its button owns keyboard focus.
-        let restore = cx.on_focus_lost(window, move |_, window, cx| {
+        cx.on_focus_lost(window, move |_, window, cx| {
             if window.focus_lost_restore_target(cx).as_ref() == Some(&list) {
                 window.focus(&list, cx);
                 window.defer(cx, |window, _| window.refresh());
             }
-        });
-        Self {
-            scroll: UniformListScrollHandle::new(),
-            focus,
-            height,
-            _restore: restore,
-        }
+        })
     }
 
     pub fn view(

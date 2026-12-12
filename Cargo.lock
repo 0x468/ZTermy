@@ -10706,6 +10706,7 @@ dependencies = [
  "gpui-kit",
  "hex",
  "image",
+ "raw-window-handle",
  "regex",
  "russh",
  "russh-sftp",

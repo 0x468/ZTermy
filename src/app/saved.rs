@@ -91,7 +91,7 @@ impl SavedConnections {
 
 pub(super) struct SavedEdit {
     original: Login,
-    draft: Form,
+    pub(super) draft: Form,
     pub ask_passphrase: bool,
 }
 

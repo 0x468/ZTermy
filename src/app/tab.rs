@@ -1,3 +1,4 @@
+mod bindings;
 mod local;
 use gpui_kit::*;
 use local::LocalTab;
@@ -14,7 +15,7 @@ pub(super) struct SessionTab {
     pub custom_name: Option<SharedString>,
     pub opener: Option<EntityId>,
     pub focus: FocusHandle,
-    _enter: Subscription,
+    _bindings: Vec<Subscription>,
     identity: TabIdentity,
     connecting: Option<TabIdentity>,
 }
@@ -30,6 +31,24 @@ pub(super) enum TabContent {
 }
 
 impl Workspace {
+    fn new_pane(
+        &self,
+        purpose: Purpose,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Pane> {
+        cx.new(|cx| {
+            Pane::new(
+                purpose,
+                self.shared.runtime.clone(),
+                self.shared.saved.clone(),
+                self.shared.transfers.clone(),
+                window,
+                cx,
+            )
+        })
+    }
+
     pub(super) fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.new_pane(Purpose::Terminal, window, cx);
         self.insert_tab(TabContent::Ssh(pane), None, window, cx);
@@ -129,10 +148,10 @@ impl Workspace {
         let opener = after.map(|i| self.tabs[i].current().id());
         let session = self.session(content, opener, window, cx);
         if let Some(pane) = session.ssh() {
-            self.defaults.apply(pane, window, cx);
+            self.shared.defaults.get().apply(pane, window, cx);
         }
         self.tabs
-            .insert(index, TaskTab::new(session, self.defaults));
+            .insert(index, TaskTab::new(session, self.shared.defaults.get()));
         if after.is_some_and(|source| source < self.active) {
             self.active += 1;
         }
@@ -146,20 +165,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> SessionTab {
-        let (source, id) = match &content {
-            TabContent::Ssh(pane) => (pane.read(cx).title(), pane.entity_id()),
-            TabContent::Local(tab) => (Some(tab.read(cx).shell.name().into()), tab.entity_id()),
+        let source = match &content {
+            TabContent::Ssh(pane) => pane.read(cx).title(),
+            TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
         };
         let focus = cx.focus_handle();
-        let enter = cx.on_focus_in(&focus, window, move |this, window, cx| {
-            if this.tabs[this.active].current().id() != id {
-                this.focus_pane(id, window, cx);
-            }
-        });
+        let bindings = content.bind(&focus, window, cx);
         SessionTab {
             content,
             focus,
-            _enter: enter,
+            _bindings: bindings,
             identity: self.next_identity(source),
             connecting: None,
             opener,
@@ -168,13 +183,9 @@ impl Workspace {
     }
 
     fn local_tab(&self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) -> TabContent {
-        let tab = cx.new(|cx| LocalTab::new(shell, self.runtime.clone(), window, cx));
-        cx.observe(&tab, |this, _, cx| {
-            this.tab_scroll.scroll_to_item(this.active);
-            cx.notify();
-        })
-        .detach();
-        TabContent::Local(tab)
+        TabContent::Local(
+            cx.new(|cx| LocalTab::new(shell, self.shared.runtime.clone(), window, cx)),
+        )
     }
 
     pub(super) fn duplicate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {

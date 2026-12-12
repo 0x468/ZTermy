@@ -64,6 +64,13 @@ impl Form {
         }
     }
 
+    pub(super) fn move_to_window(&self, window: &mut Window, cx: &mut App) {
+        for field in [&self.host, &self.port, &self.user, &self.key] {
+            super::input::rebind_input(field, window, cx);
+        }
+        super::input::rebind_input_with(&self.secret, window, cx, |input| input.masked(true));
+    }
+
     pub fn new_secret(window: &mut Window, cx: &mut Context<Pane>) -> Entity<InputState> {
         cx.new(|cx| InputState::new(window, cx).masked(true))
     }

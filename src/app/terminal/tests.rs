@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gpui_kit::{
-    AppContext, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, point, px,
-    test::TestWindowExt,
+    AppContext, Entity, FocusHandle, Modifiers, MouseButton, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, point, px, test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 use ztermy::terminal::GridSize;
@@ -15,11 +15,23 @@ fn terminal_window(
     cx: &mut TestAppContext,
     input: mpsc::UnboundedSender<Command>,
     packets: mpsc::Receiver<Output>,
-) -> (gpui_kit::Entity<Terminal>, &mut gpui_kit::VisualTestContext) {
+) -> (Entity<Terminal>, &mut VisualTestContext) {
     cx.update(theme::init);
     cx.add_window_view(|window, cx| {
         Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
     })
+}
+
+fn focus_terminal(view: &Entity<Terminal>, ui: &mut VisualTestContext) -> FocusHandle {
+    let focus = ui.update(|window, cx| {
+        window.activate_window();
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        focus
+    });
+    ui.run_until_parked();
+    ui.update(|window, cx| window.render_frame(cx));
+    focus
 }
 
 #[gpui_kit::test]
@@ -89,7 +101,7 @@ fn background_exit_flushes_the_last_synchronized_frame_and_replies_in_order(
 
 #[gpui_kit::test]
 fn find_copies_the_current_match_without_leaving_the_query(cx: &mut TestAppContext) {
-    use gpui_kit::{Context, Entity, IntoElement, ParentElement, Render, Window, base::Root, div};
+    use gpui_kit::{Context, IntoElement, ParentElement, Render, Window, base::Root, div};
 
     struct SearchView(Entity<Terminal>);
     impl Render for SearchView {
@@ -133,11 +145,7 @@ fn osc52_writes_only_from_the_focused_terminal_and_never_answers_reads(cx: &mut 
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
     let (view, ui) = terminal_window(cx, input, packets);
-    ui.update(|window, cx| {
-        window.activate_window();
-        window.focus(&view.read(cx).focus.clone(), cx);
-        window.render_frame(cx);
-    });
+    focus_terminal(&view, ui);
     let send = |bytes| {
         output
             .try_send(Output::Data(Bytes::from_static(bytes)))
@@ -167,15 +175,8 @@ fn focus_reports_follow_the_programs_mode_and_keep_the_scrollback_position(
     let (input, mut commands) = mpsc::unbounded_channel();
     let (_output, packets) = mpsc::channel(1);
     let (view, ui) = terminal_window(cx, input, packets);
-    let focus = ui.update(|window, cx| {
-        window.activate_window();
-        let focus = view.read(cx).focus.clone();
-        window.focus(&focus, cx);
-        focus
-    });
-    ui.run_until_parked();
+    let focus = focus_terminal(&view, ui);
     ui.update(|window, cx| {
-        window.render_frame(cx);
         view.update(cx, |terminal, _| {
             terminal.screen.feed(&b"line\r\n".repeat(200), |_| {});
             terminal.screen.feed(b"\x1b[?1004h", |_| {});
@@ -194,6 +195,37 @@ fn focus_reports_follow_the_programs_mode_and_keep_the_scrollback_position(
         assert_eq!(view.read(cx).screen.term.grid().display_offset(), 6);
     });
     assert_eq!(input_bytes(&mut commands), b"\x1b[O\x1b[I");
+}
+
+#[gpui_kit::test]
+fn focus_reports_follow_a_detached_terminal(cx: &mut TestAppContext) {
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (_output, packets) = mpsc::channel(1);
+    let (view, source) = terminal_window(cx, input, packets);
+    focus_terminal(&view, source);
+    source.update(|window, cx| {
+        view.update(cx, |term, _| term.screen.feed(b"\x1b[?1004h", |_| {}));
+        window.replace_root(cx, |_, _| gpui_kit::Empty);
+    });
+
+    let target = cx.add_empty_window();
+    target.update(|window, _| window.activate_window());
+    target.run_until_parked();
+    target.update(|window, cx| {
+        view.update(cx, |term, cx| term.move_to_window(window, cx));
+        window.replace_root(cx, |window, cx| {
+            gpui_kit::base::Root::new(view.clone(), window, cx)
+        });
+        window.focus(&view.read(cx).focus.clone(), cx);
+        // Windows may draw the focused terminal before GPUI flushes subscriptions.
+        window.render_frame(cx);
+    });
+    assert_eq!(input_bytes(&mut commands), b"\x1b[O\x1b[I");
+    target.update(|window, cx| {
+        window.blur(cx);
+        window.render_frame(cx);
+    });
+    assert_eq!(input_bytes(&mut commands), b"\x1b[O");
 }
 
 #[gpui_kit::test]

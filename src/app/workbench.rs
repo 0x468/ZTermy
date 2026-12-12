@@ -11,7 +11,7 @@ use super::{
     tab_order::DraggedTab,
     workspace_layout::PanelLayout,
 };
-use drop_target::Destination;
+pub(super) use drop_target::Destination;
 
 pub(super) struct TaskTab {
     pub sessions: Vec<SessionTab>,
@@ -30,6 +30,12 @@ impl TaskTab {
             panels,
             restore: None,
         }
+    }
+
+    pub(super) fn movable(&self, cx: &App) -> bool {
+        self.sessions
+            .iter()
+            .all(|s| s.ssh().is_none_or(|pane| pane.read(cx).movable(cx)))
     }
 
     pub fn current(&self) -> &SessionTab {
@@ -89,12 +95,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let source = self.task_index(drag.id).unwrap();
         let Destination {
-            source,
-            dest,
-            target,
-            edge,
-            ..
+            dest, target, edge, ..
         } = destination;
         self.commit_tab_name(window, cx);
         self.tabs[self.active].current().deactivate(window, cx);
@@ -128,7 +131,7 @@ impl Workspace {
         self.attach(TaskTab::new(session, layout), target, edge, window, cx);
     }
 
-    fn attach(
+    pub(super) fn attach(
         &mut self,
         moved: TaskTab,
         target: EntityId,
@@ -144,7 +147,7 @@ impl Workspace {
         self.finish_move(window, cx);
     }
 
-    fn finish_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hovered_tab = None;
         self.held_tab_width = None;
         self.select(self.active, window, cx);
@@ -174,7 +177,7 @@ impl Workspace {
         let src = &mut self.tabs[index];
         let leaf = src.take(id);
         src.sync_panel(window, cx);
-        let new = TaskTab::new(leaf, self.defaults);
+        let new = TaskTab::new(leaf, self.shared.defaults.get());
         new.sync_panel(window, cx);
         self.tabs.insert(slot, new);
         self.active = slot;

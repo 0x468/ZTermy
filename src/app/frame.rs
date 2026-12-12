@@ -10,8 +10,8 @@ use gpui_kit::{
 };
 
 use super::{
-    CloseTab, DuplicateTab, MoveTabLeft, MoveTabRight, NewCmd, NewPowerShell, NewSftp, NewTab,
-    NextTab, OpenMenu, PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
+    CloseTab, DetachTab, DuplicateTab, MoveTabLeft, MoveTabRight, NewCmd, NewPowerShell, NewSftp,
+    NewTab, NextTab, OpenMenu, PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -264,6 +264,9 @@ impl Workspace {
                     })
                     .when(multiple, |menu| {
                         menu.menu("移至独立标签", Box::new(SeparatePane))
+                    })
+                    .when(self.tabs.len() > 1 && task.movable(cx), |menu| {
+                        menu.menu("移至新窗口", Box::new(DetachTab))
                     })
                     .separator()
                     .menu(

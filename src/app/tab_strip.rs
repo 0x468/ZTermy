@@ -11,8 +11,8 @@ use gpui_kit::{
 };
 
 use super::{
-    CloseTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Shell, Workspace,
-    profile_menu::Profile, tab_order::DraggedTab,
+    CloseTab, DetachTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Shell,
+    Workspace, profile_menu::Profile, tab_order::DraggedTab,
 };
 
 pub(super) const MAX_TAB_WIDTH: Pixels = px(210.);
@@ -204,7 +204,7 @@ impl Workspace {
             // Natural-width tabs need a placeholder so hovering doesn't move neighbors.
             tab.suffix(div().size_5())
         };
-        tab.when(self.tabs.len() > 1, |tab| {
+        tab.when(self.tabs.len() > 1 || task.movable(cx), |tab| {
             DraggedTab::new(session.id(), false, cx).attach(
                 tab,
                 title.clone(),
@@ -271,6 +271,9 @@ impl Workspace {
                             })
                             .disabled(index + 1 == tabs.len()),
                         )
+                })
+                .when(tabs.len() > 1 && tabs[index].movable(cx), |menu| {
+                    menu.item(item("移至新窗口", Box::new(DetachTab), Self::detach_tab))
                 })
                 .separator()
                 .item(item("关闭标签页", Box::new(CloseTab), Self::close))

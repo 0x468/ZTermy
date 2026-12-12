@@ -82,6 +82,13 @@ impl SavedList {
         list
     }
 
+    pub(in crate::app) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Pane>) {
+        self.rows.move_to_window(window, cx);
+        crate::app::input::rebind_input_with(&self.field, window, cx, |input| {
+            input.clean_on_escape()
+        });
+    }
+
     pub(super) fn search(&mut self, cx: &App) {
         self.filter(cx);
         self.rows.reset();

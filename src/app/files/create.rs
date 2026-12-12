@@ -150,9 +150,10 @@ impl Files {
         window.focus(&self.navigation.panel, cx);
         let job = self.runtime.spawn(async move { create(&sftp, path).await });
         // Hiding the panel cancels directory reads, never a submitted write.
+        let owner = self.owner.clone();
         folder.pending = Some(cx.spawn_in(window, async move |view, cx| {
             let result = job.await.unwrap_or(Creation::Unconfirmed);
-            let _ = view.update_in(cx, |files, window, cx| {
+            owner.update(view, cx, |files, window, cx| {
                 let mut draft = files.new_folder.take().expect("the draft owns this task");
                 cx.notify();
                 let message = match result {

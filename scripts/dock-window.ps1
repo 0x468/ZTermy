@@ -174,7 +174,7 @@ function Stop-DockedUpload([string]$Title, [string]$Name) {
     $null = Wait-For { !(Find-Button $cancel).Current.IsEnabled } 'cancellation accepted before releasing the SFTP reply'
 }
 
-function Restart-DockedUpload([string]$Title, [string]$Name) {
+function Return-ToCancelledUpload([string]$Title, [string]$Name) {
     $cancelled = Named "传输已取消 · $Title · 上传 $Name"
     $null = Wait-For { $window.FindFirst($tree::Descendants, $cancelled) } 'cross-tab upload cancellation'
     Invoke-Button '清除记录'
@@ -183,5 +183,4 @@ function Restart-DockedUpload([string]$Title, [string]$Name) {
     $null = Wait-For { !(Find-Button '文件传输面板') } 'transfer panel closed'
     Select-TabItem "SFTP · $Title"
     Wait-SftpWorkspace $Title
-    Invoke-Button '上传'
 }

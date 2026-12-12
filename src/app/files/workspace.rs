@@ -1,4 +1,4 @@
-use crate::app::{splits::GAP, theme::panel};
+use crate::app::{input::rebind_input, splits::GAP, theme::panel};
 use gpui_kit::{
     base::InteractiveElementExt,
     component::{ActiveTheme, ElementExt},
@@ -23,16 +23,58 @@ pub(super) struct FileWorkspace {
     preferred: Size<f32>,
     divider: FocusHandle,
     local_active: bool,
+    focus_events: [Subscription; 2],
+}
+
+impl FileWorkspace {
+    fn watch_focus(
+        local: &Entity<LocalFiles>,
+        remote: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Files>,
+    ) -> [Subscription; 2] {
+        let local_panel = local.read(cx).panel.clone();
+        [(&local_panel, true), (remote, false)].map(|(panel, local_active)| {
+            cx.on_focus_in(panel, window, move |files, _, cx| {
+                files.workspace.as_mut().unwrap().local_active = local_active;
+                cx.notify();
+            })
+        })
+    }
 }
 
 impl Files {
+    pub(in crate::app) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.owner.0.set(window.window_handle());
+        self.navigation.list.move_to_window(window, cx);
+        rebind_input(&self.navigation.field, window, cx);
+        if let Some(filter) = &self.navigation.filter {
+            rebind_input(&filter.field, window, cx);
+        }
+        if let Some(folder) = &self.new_folder {
+            rebind_input(&folder.field, window, cx);
+        }
+        if let Some(workspace) = &mut self.workspace {
+            workspace
+                .local
+                .update(cx, |files, cx| files.move_to_window(window, cx));
+            workspace.focus_events =
+                FileWorkspace::watch_focus(&workspace.local, &self.navigation.panel, window, cx);
+        }
+        cx.notify();
+    }
+
     pub(in crate::app) fn standalone(
         &mut self,
         path: SftpString,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let local = cx.new(|cx| LocalFiles::new(window, cx));
+        let local = cx.new(|cx| {
+            let mut files = LocalFiles::new(self.owner.clone(), window, cx);
+            files.refresh(window, cx);
+            files
+        });
         cx.subscribe_in(&local, window, |files, _, upload: &Upload, window, cx| {
             if files.can_write() {
                 files.upload_file(&files.path.clone(), upload.0.clone(), window, cx);
@@ -40,15 +82,8 @@ impl Files {
         })
         .detach();
         cx.observe(&local, |_, _, cx| cx.notify()).detach();
-        let local_panel = local.read(cx).panel.clone();
-        for (panel, local_active) in [(&local_panel, true), (&self.navigation.panel, false)] {
-            cx.on_focus_in(panel, window, move |files, _, cx| {
-                files.workspace.as_mut().unwrap().local_active = local_active;
-                cx.notify();
-            })
-            .detach();
-        }
         self.workspace = Some(FileWorkspace {
+            focus_events: FileWorkspace::watch_focus(&local, &self.navigation.panel, window, cx),
             local,
             local_active: false,
             bounds: Bounds::new(Point::default(), window.viewport_size()),

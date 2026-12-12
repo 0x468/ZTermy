@@ -204,7 +204,7 @@ impl Workspace {
             }));
         let view: AnyView = match active {
             Tool::Hosts => self.hosts.clone().into(),
-            Tool::Transfers => self.transfers.clone().into(),
+            Tool::Transfers => self.shared.transfers.clone().into(),
             Tool::Files => self.tabs[self.active]
                 .current()
                 .ssh()

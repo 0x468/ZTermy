@@ -12,14 +12,17 @@ trap {
 }
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'workspace-window.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'dock-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
+. (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-navigation.ps1')
 . (Join-Path $PSScriptRoot 'sftp-window.ps1')
 
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
-$fingerprints = @(Get-LabFingerprints $fixture (Join-Path $Lab 'known_hosts'))
+$knownHosts = Join-Path $Lab 'known_hosts'
+$fingerprints = @(Get-LabFingerprints $fixture $knownHosts)
 $credential = Import-Clixml -LiteralPath (Join-Path $Lab 'password.clixml')
 $authority = if ([int]$fixture.port -eq 22) { $fixture.host } else { "$($fixture.host):$($fixture.port)" }
 $keyTitle = "$($fixture.key_user)@$authority"
@@ -66,6 +69,50 @@ function Confirm-SplitPane([int]$Index, [string]$Title, [string]$Directory) {
     } 'target file width retained with a usable file list'
     Confirm-RemoteDirectory $Directory
     Wait-SessionStatus $Title
+}
+
+function Test-SshWindowTransfer {
+    (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
+    Focus-Terminal
+    Send-Line 'printf "WINDOW-BEFORE-%s\n" "$$"'
+    $before = (Wait-Text '(?m)^WINDOW-BEFORE-(\d+)\s*$').Groups[1].Value
+    Invoke-FixtureCommand ("umask 077 && mkdir -- '{0}' && mkdir -- '{0}/read'" -f $stageName)
+    try {
+        Invoke-Button '编辑远端路径'
+        $null = Wait-RemoteAddress
+        Submit-RemoteAddress "~/$stageName"
+        Wait-FileRow 'read'
+        Invoke-Button '新建标签页'
+        $null = Wait-For { Find-Button '连接' } 'blank tab to keep the original window open'
+        Select-TabItem $keyTitle
+        Wait-Tab $keyTitle
+        (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
+        Focus-Terminal
+        $original = $handle
+        [TerminalWindowInput]::Chord($handle, @(17,18,16,78))
+        $null = Wait-For { (Find-Button '连接') -and !(Find-Tab $keyTitle) } 'only the blank tab left behind'
+        Wait-Workspace $original
+        Wait-Tab $keyTitle
+        Close-OriginalWorkspace $original
+        Wait-SessionStatus $keyTitle
+        Focus-Terminal
+
+        # The download must contain data written after the source window was destroyed.
+        Send-Line ('printf "%s" "$$" > ~/{0}/read/shell.txt && printf "WINDOW-AFTER-%s\n" "$$"' -f $stageName)
+        $after = (Wait-Text '(?m)^WINDOW-AFTER-(\d+)\s*$').Groups[1].Value
+        if ($after -cne $before) { throw 'Moving the tab replaced the remote shell' }
+        $null = Wait-For {
+            (Get-FileWidthControl).Current.Value -eq $width -and (Find-Button 'read') -and (Find-Button '后退').Current.IsEnabled
+        } 'SFTP directory, navigation history and width retained in the new window'
+        Invoke-Button 'read'
+        Wait-FileRow 'shell.txt'
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        $local = Join-Path $stage 'shell.txt'
+        Complete-FilePicker $local -Save
+        $null = Wait-For { [IO.File]::Exists($local) -and [IO.File]::ReadAllText($local) -ceq $before } 'original shell marker over SFTP'
+    } finally {
+        Invoke-FixtureCommand ("rm -f -- '{0}/read/shell.txt' && rmdir -- '{0}/read' '{0}'" -f $stageName)
+    }
 }
 
 try {
@@ -164,10 +211,13 @@ try {
     $null = Wait-For { $grip.Current.HasKeyboardFocus } 'keyboard focus on the file divider'
     [TerminalWindowInput]::Enter($handle)
     $null = Wait-For { (Get-FileWidthControl).Current.Value -eq $width } 'divider reset to user default'
-    if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+    Write-Output 'PASS terminal-only mode, new SSH tab defaults, restart and reset to the saved width'
+    Test-SshWindowTransfer
+    [WorkspaceWindows]::Close($handle, $process.Id)
+    if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'The restored SSH window did not close cleanly'
     }
-    Write-Output 'PASS terminal-only mode, new SSH tab defaults, restart and reset to the saved width'
+    Write-Output 'PASS Ctrl+Alt+Shift+N retained the live SSH shell and verified a fresh SFTP download after closing the original window'
 } finally {
     if ($process) {
         if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }

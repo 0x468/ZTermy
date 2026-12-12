@@ -70,7 +70,7 @@ impl PanelLayout {
 
 impl Workspace {
     pub(super) fn load_defaults(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Ok(directory) = self.saved.read(cx).directory().map(Path::to_owned) else {
+        let Ok(directory) = self.shared.saved.read(cx).directory().map(Path::to_owned) else {
             return;
         };
         let worker = cx
@@ -79,14 +79,14 @@ impl Workspace {
         cx.spawn_in(window, async move |owner, cx| {
             let result = worker.await;
             let _ = owner.update_in(cx, |this, window, cx| match result {
-                Ok(prefs) if prefs != this.defaults => {
+                Ok(prefs) if prefs != this.shared.defaults.get() => {
                     for tab in &mut this.tabs {
-                        if tab.panels == this.defaults {
+                        if tab.panels == this.shared.defaults.get() {
                             tab.panels = prefs;
                             tab.sync_panel(window, cx);
                         }
                     }
-                    this.defaults = prefs;
+                    this.shared.defaults.set(prefs);
                     cx.notify();
                 }
                 Ok(_) => {}
@@ -98,19 +98,18 @@ impl Workspace {
 
     fn save_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prefs = self.tabs[self.active].panels;
-        let directory = self.saved.read(cx).directory().map(Path::to_owned);
+        let directory = self.shared.saved.read(cx).directory().map(Path::to_owned);
         let worker = cx
             .background_executor()
             .spawn(async move { prefs.save(&directory?) });
-        cx.spawn_in(window, async move |owner, cx| {
-            let result = worker.await;
-            let _ = owner.update_in(cx, |this, window, cx| match result {
-                Ok(()) => {
-                    this.defaults = prefs;
-                    cx.notify();
-                }
-                Err(err) => window.push_notification(format!("保存默认布局失败 · {err}"), cx),
-            });
+        let defaults = self.shared.defaults.clone();
+        cx.spawn_in(window, async move |_, cx| match worker.await {
+            Ok(()) => defaults.set(prefs),
+            Err(err) => {
+                let _ = cx.update(|window, cx| {
+                    window.push_notification(format!("保存默认布局失败 · {err}"), cx)
+                });
+            }
         })
         .detach();
     }
@@ -261,10 +260,10 @@ impl Workspace {
                     pure && !ssh && task.restore.is_none(),
                 )
                 .separator()
-                .item(item("恢复默认布局", workspace.defaults))
+                .item(item("恢复默认布局", workspace.shared.defaults.get()))
                 .item(
                     PopupMenuItem::new("设为新标签默认布局")
-                        .disabled(layout == workspace.defaults)
+                        .disabled(layout == workspace.shared.defaults.get())
                         .on_click(move |_, window, cx| {
                             let _ = save.update(cx, |this, cx| this.save_defaults(window, cx));
                         }),

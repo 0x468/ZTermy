@@ -11,7 +11,8 @@ use gpui_kit::{
     *,
 };
 
-use crate::app::row_list::RowList;
+use super::FileWindow;
+use crate::app::{input::rebind_input, row_list::RowList};
 
 pub(super) struct Upload(pub PathBuf);
 impl EventEmitter<Upload> for LocalFiles {}
@@ -42,6 +43,7 @@ fn read_directory(path: Option<PathBuf>) -> io::Result<(PathBuf, Vec<Entry>)> {
 }
 
 pub(super) struct LocalFiles {
+    owner: FileWindow,
     path: Option<PathBuf>,
     entries: Vec<Entry>,
     selected: Option<usize>,
@@ -56,7 +58,7 @@ pub(super) struct LocalFiles {
 }
 
 impl LocalFiles {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(owner: FileWindow, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = cx.new(|cx| InputState::new(window, cx).placeholder("本机路径"));
         cx.subscribe_in(&field, window, |files, field, event, window, cx| {
             if !files.editing {
@@ -81,7 +83,8 @@ impl LocalFiles {
             }
         })
         .detach();
-        let mut files = Self {
+        Self {
+            owner,
             path: None,
             entries: Vec::new(),
             selected: None,
@@ -93,9 +96,13 @@ impl LocalFiles {
             pending: None,
             error: None,
             upload_enabled: false,
-        };
-        files.refresh(window, cx);
-        files
+        }
+    }
+
+    pub(super) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.list.move_to_window(window, cx);
+        rebind_input(&self.field, window, cx);
+        cx.notify();
     }
 
     pub(super) fn directory(&self) -> Option<&Path> {
@@ -120,9 +127,10 @@ impl LocalFiles {
         let job = cx
             .background_executor()
             .spawn(async move { read_directory(path) });
+        let owner = self.owner.clone();
         self.pending = Some(cx.spawn_in(window, async move |view, cx| {
             let result = job.await;
-            let _ = view.update_in(cx, |files, window, cx| {
+            owner.update(view, cx, |files, window, cx| {
                 files.pending = None;
                 match result {
                     Ok((path, entries)) => {
@@ -277,5 +285,43 @@ impl LocalFiles {
         }
         window.prevent_default();
         cx.stop_propagation();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FileWindow, LocalFiles, fs};
+    use gpui_kit::{AppContext, TestAppContext};
+
+    #[gpui_kit::test]
+    fn pending_directory_load_finishes_before_the_moved_panel_is_shown(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("report"), b"data").unwrap();
+        cx.update(crate::app::theme::init);
+        let target = cx
+            .add_empty_window()
+            .update(|window, _| window.window_handle());
+        let source = cx.add_empty_window();
+        let (owner, files) = source.update(|window, cx| {
+            let owner = FileWindow::new(window);
+            let files = cx.new(|cx| {
+                let mut files = LocalFiles::new(owner.clone(), window, cx);
+                files.load(Some(dir.path().to_owned()), window, cx);
+                files
+            });
+            (owner, files)
+        });
+        target
+            .update(source, |_, window, cx| {
+                owner.0.set(window.window_handle());
+                files.update(cx, |files, cx| files.move_to_window(window, cx));
+            })
+            .unwrap();
+        source.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+        files.read_with(cx, |files, _| {
+            assert_eq!(files.directory(), Some(dir.path()));
+            assert_eq!(files.entries[0].name, "report");
+        });
     }
 }
