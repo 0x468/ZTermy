@@ -187,14 +187,15 @@ impl Workspace {
             } else {
                 let mut title = session.numbered(&label);
                 let tooltip = session.details(title.clone(), "\n", cx);
-                let mut tab = if let Some(reason) = session.end_reason(cx) {
+                let icon = if let Some(reason) = session.end_reason(cx) {
                     title = format!("{title} · {reason}").into();
-                    Tab::new()
-                        .child(Icon::new(IconName::Ban).small().mr_1p5())
-                        .child(div().min_w_0().truncate().child(label))
+                    Icon::new(IconName::Ban)
+                        .small()
+                        .text_color(cx.theme().muted_foreground)
                 } else {
-                    Tab::new().label(label)
+                    session.profile(cx).icon(cx)
                 };
+                let mut tab = Tab::new().prefix(icon).label(label);
                 if let Some(number) = session.number() {
                     tab = tab.child(div().flex_shrink_0().ml_1().child(format!("· {number}")));
                 }

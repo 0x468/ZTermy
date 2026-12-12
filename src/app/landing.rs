@@ -1,5 +1,4 @@
 use gpui_kit::{
-    assets::IconName,
     component::{
         ActiveTheme, Sizable,
         button::Button,
@@ -10,7 +9,10 @@ use gpui_kit::{
     *,
 };
 
-use super::{FilterConnections, NewCmd, NewPowerShell, Shell, pane::Pane, saved::SavedView};
+use super::{
+    FilterConnections, NewCmd, NewPowerShell, Shell, pane::Pane, profile_menu::Profile,
+    saved::SavedView,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum LandingSection {
@@ -78,24 +80,24 @@ impl Pane {
     }
 
     fn local_launchers(compact: bool, cx: &App) -> Div {
-        let choices: [(Shell, &str, IconName, &dyn Action); 2] = [
-            (
-                Shell::PowerShell,
-                "start-powershell",
-                IconName::Terminal,
-                &NewPowerShell,
-            ),
-            (Shell::Cmd, "start-cmd", IconName::SquareTerminal, &NewCmd),
+        let choices: [(Shell, &str, &dyn Action); 2] = [
+            (Shell::PowerShell, "start-powershell", &NewPowerShell),
+            (Shell::Cmd, "start-cmd", &NewCmd),
         ];
-        let buttons = div().flex().items_center().gap_2().children(choices.map(
-            |(shell, id, icon, action)| {
-                Button::new(id)
-                    .when_else(compact, |button| button.small(), |button| button.flex_1())
-                    .icon(icon)
-                    .label(shell.name())
-                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-            },
-        ));
+        let buttons =
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .children(choices.map(|(shell, id, action)| {
+                    Button::new(id)
+                        .when_else(compact, |button| button.small(), |button| button.flex_1())
+                        .icon(Profile::Local(shell).icon(cx))
+                        .label(shell.name())
+                        .on_click(move |_, window, cx| {
+                            window.dispatch_action(action.boxed_clone(), cx)
+                        })
+                }));
         div()
             .flex()
             .gap_2()

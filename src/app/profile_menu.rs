@@ -1,8 +1,9 @@
 use gpui_kit::{
     component::{
-        ActiveTheme, IconName, Sizable,
+        ActiveTheme, Icon, IconName, Sizable, blue,
         button::{Button, ButtonVariants},
         popover::Popover,
+        teal,
     },
     *,
 };
@@ -10,6 +11,35 @@ use gpui_kit::{
 use super::{ChooseProfile, NewCmd, NewPowerShell, NewTab, Shell};
 
 const CONTEXT: &str = "ProfileMenu";
+
+#[derive(Clone, Copy)]
+pub(super) enum Profile {
+    Connect,
+    Ssh,
+    Local(Shell),
+}
+
+impl Profile {
+    pub fn icon(self, cx: &App) -> Icon {
+        use gpui_kit::assets::IconName;
+        let shade = if cx.theme().is_dark() { 400 } else { 700 };
+        let (icon, color) = match self {
+            Self::Connect => (IconName::ServerPlus, cx.theme().muted_foreground),
+            Self::Ssh => (IconName::Server, teal(shade)),
+            Self::Local(Shell::PowerShell) => (IconName::Terminal, blue(shade)),
+            Self::Local(Shell::Cmd) => (IconName::SquareTerminal, cx.theme().muted_foreground),
+        };
+        Icon::new(icon).small().text_color(color)
+    }
+
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Self::Connect | Self::Ssh => "ssh",
+            Self::Local(Shell::Cmd) => "cmd.exe",
+            Self::Local(Shell::PowerShell) => "pwsh",
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = ztermy, no_json)]
@@ -110,15 +140,19 @@ impl ProfileMenu {
                         window.prevent_default();
                         cx.stop_propagation();
                     });
-                let choices: [(&str, Box<dyn Action>); 3] = [
-                    (Shell::PowerShell.name(), Box::new(NewPowerShell)),
-                    (Shell::Cmd.name(), Box::new(NewCmd)),
-                    ("SSH 连接", Box::new(NewTab)),
+                let choices: [(Profile, Box<dyn Action>); 3] = [
+                    (Profile::Local(Shell::PowerShell), Box::new(NewPowerShell)),
+                    (Profile::Local(Shell::Cmd), Box::new(NewCmd)),
+                    (Profile::Connect, Box::new(NewTab)),
                 ];
-                for (index, (label, action)) in choices.into_iter().enumerate() {
-                    if index == 2 {
-                        menu = menu.child(div().h(px(1.)).my_1().bg(cx.theme().border));
-                    }
+                for (index, (profile, action)) in choices.into_iter().enumerate() {
+                    let label = match profile {
+                        Profile::Local(shell) => shell.name(),
+                        Profile::Connect | Profile::Ssh => {
+                            menu = menu.child(div().h(px(1.)).my_1().bg(cx.theme().border));
+                            "SSH 连接"
+                        }
+                    };
                     let owner = owner.clone();
                     menu = menu.child(
                         Button::new(("profile-choice", index))
@@ -127,7 +161,15 @@ impl ProfileMenu {
                             .w_full()
                             .role(Role::MenuItem)
                             .accessibility_label(label)
-                            .child(div().w_full().child(label))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(profile.icon(cx))
+                                    .child(label),
+                            )
                             .track_focus(&items[index])
                             .on_click(cx.listener(move |popover, _, window, cx| {
                                 popover.dismiss(window, cx);

@@ -13,75 +13,113 @@ use gpui_kit::{
     *,
 };
 
-use super::{SessionTab, Shell, TabContent, Workspace};
+use super::{SessionTab, TabContent, Workspace};
 
-impl SessionTab {
-    fn switch_item(&self, current: bool, query: &SharedString, cx: &App) -> CommandItem {
-        let title = self.caption(cx);
-        let number = self.number();
-        let (icon, alias) = match &self.content {
-            TabContent::Ssh(_) => (IconName::Globe, "ssh"),
-            TabContent::Local(tab) => {
-                let alias = match tab.read(cx).shell {
-                    Shell::Cmd => "cmd.exe",
-                    Shell::PowerShell => "pwsh",
-                };
-                (IconName::SquareTerminal, alias)
+struct SearchLabel {
+    text: SharedString,
+    highlight: SharedString,
+}
+
+impl SearchLabel {
+    fn new(text: SharedString, words: &[SharedString]) -> Self {
+        // Kit highlights one substring per label. Prefer the longest visible match.
+        let highlight = match words {
+            [] => SharedString::default(),
+            [word] => word.clone(),
+            _ => {
+                let lower = text.to_lowercase();
+                words
+                    .iter()
+                    .filter(|word| lower.contains(word.as_str()))
+                    .max_by_key(|word| word.len())
+                    .cloned()
+                    .unwrap_or_default()
             }
         };
-        let (icon, detail) = if let Some(reason) = self.end_reason(cx) {
-            (IconName::Ban, Some(SharedString::from(reason.to_owned())))
+        Self { text, highlight }
+    }
+
+    fn label(&self, id: &'static str) -> Label {
+        Label::new(self.text.clone())
+            .id(id)
+            .highlights(self.highlight.clone())
+    }
+}
+
+impl SessionTab {
+    fn switch_item(&self, current: bool, words: &[SharedString], cx: &App) -> Option<CommandItem> {
+        let title = self.caption(cx);
+        let label = self.details(self.numbered(&title), " · ", cx);
+        let profile = self.profile(cx);
+        if !words.is_empty() {
+            let lower = label.to_lowercase();
+            if !words.iter().all(|word| {
+                lower.contains(word.as_str()) || profile.keyword().contains(word.as_str())
+            }) {
+                return None;
+            }
+        }
+        let title = SearchLabel::new(title, words);
+        let number = self
+            .number()
+            .map(|n| SearchLabel::new(format!("· {n}").into(), words));
+        let source = self
+            .custom_name
+            .as_ref()
+            .and(self.source())
+            .map(|text| SearchLabel::new(text.clone(), words));
+        let reason = self
+            .end_reason(cx)
+            .map(|text| SearchLabel::new(text.to_owned().into(), words));
+        let detail_width = relative(if source.is_some() && reason.is_some() {
+            0.32
         } else {
-            (icon, self.custom_name.as_ref().and(self.source()).cloned())
-        };
-        let query = query.clone();
-        CommandItem::new()
-            .label(self.details(self.numbered(&title), " · ", cx))
-            .keywords([alias])
-            .checked(current)
-            .child(move |_, cx| {
-                let muted = cx.theme().muted_foreground;
-                div()
-                    .flex()
-                    .items_center()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .child(Icon::new(icon.clone()).small().text_color(muted))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                Label::new(title.clone())
-                                    .highlights(query.clone())
-                                    .min_w_0()
-                                    .truncate(),
-                            )
-                            .when_some(number, |row, n| {
-                                row.child(
-                                    Label::new(format!("· {n}"))
-                                        .id("number")
-                                        .highlights(query.clone())
-                                        .flex_shrink_0(),
-                                )
-                            }),
+            0.46
+        });
+        let item = CommandItem::new().label(label).checked(current);
+        Some(item.child(move |_, cx| {
+            let muted = cx.theme().muted_foreground;
+            div()
+                .flex()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(profile.icon(cx))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .flex_1()
+                        .min_w_0()
+                        .child(title.label("title").min_w_0().truncate())
+                        .when_some(number.as_ref(), |row, number| {
+                            row.child(number.label("number").flex_shrink_0())
+                        }),
+                )
+                .when_some(source.as_ref(), |row, source| {
+                    row.child(
+                        source
+                            .label("source")
+                            .text_xs()
+                            .text_color(muted)
+                            .max_w(detail_width)
+                            .truncate(),
                     )
-                    .when_some(detail.clone(), |row, detail| {
-                        row.child(
-                            Label::new(detail)
-                                .id("detail")
-                                .highlights(query.clone())
+                })
+                .when_some(reason.as_ref(), |row, reason| {
+                    row.child(Icon::new(IconName::Ban).small().text_color(muted))
+                        .child(
+                            reason
+                                .label("reason")
                                 .text_xs()
                                 .text_color(muted)
-                                .max_w(relative(0.46))
+                                .max_w(detail_width)
                                 .truncate(),
                         )
-                    })
-            })
+                })
+        }))
     }
 }
 
@@ -122,16 +160,25 @@ impl Workspace {
                 });
             }
             let workspace = owner.read(cx);
-            let query = state.read(cx).query(cx);
-            let items = workspace
+            let query = state.read(cx).query(cx).to_lowercase();
+            let words = query
+                .split_whitespace()
+                .map(|word| SharedString::from(word.to_owned()))
+                .collect::<Vec<_>>();
+            let (indices, items): (Vec<_>, Vec<_>) = workspace
                 .tabs
                 .iter()
                 .enumerate()
-                .map(|(index, tab)| tab.switch_item(index == workspace.active, &query, cx));
+                .filter_map(|(index, tab)| {
+                    tab.switch_item(index == workspace.active, &words, cx)
+                        .map(|item| (index, item))
+                })
+                .unzip();
             let owner = owner.clone();
             let list = Command::new(&state)
                 .aria_label("切换标签页")
                 .placeholder("搜索标签页")
+                .filterable(false)
                 .large()
                 .bordered(false)
                 .rounded(cx.theme().radius_lg)
@@ -147,7 +194,7 @@ impl Workspace {
                 })
                 .on_confirm(move |path, window, cx| {
                     window.close_dialog(cx);
-                    owner.update(cx, |this, cx| this.select(path.row, window, cx));
+                    owner.update(cx, |this, cx| this.select(indices[path.row], window, cx));
                 });
             dialog
                 .close_button(false)

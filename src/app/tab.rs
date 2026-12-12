@@ -9,6 +9,7 @@ use ztermy::terminal::GridSize;
 use super::{
     Workspace,
     pane::Pane,
+    profile_menu::Profile,
     terminal::{Exited, Shell, Terminal},
 };
 
@@ -140,6 +141,14 @@ impl Workspace {
 }
 
 impl SessionTab {
+    pub fn profile(&self, cx: &App) -> Profile {
+        match &self.content {
+            TabContent::Ssh(_) if self.source().is_none() => Profile::Connect,
+            TabContent::Ssh(_) => Profile::Ssh,
+            TabContent::Local(tab) => Profile::Local(tab.read(cx).shell),
+        }
+    }
+
     pub fn id(&self) -> EntityId {
         match &self.content {
             TabContent::Ssh(pane) => pane.entity_id(),

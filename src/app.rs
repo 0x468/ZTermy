@@ -223,7 +223,15 @@ fn bind_keys(cx: &mut App) {
 
 gpui_kit::assets::icon_assets!(
     AppIcons,
-    [LockKeyhole, KeyRound, Pencil, Terminal, Server, FolderPlus]
+    [
+        LockKeyhole,
+        KeyRound,
+        Pencil,
+        Terminal,
+        Server,
+        ServerPlus,
+        FolderPlus
+    ]
 );
 
 struct AppAssets;

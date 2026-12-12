@@ -59,7 +59,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 打开本机 Shell | 在新建页点击 PowerShell 或命令提示符。会话中也可从标签栏的下拉按钮或 Ctrl+Shift+Space 打开菜单，用上下键选取，Enter 打开，Escape 返回。 |
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab |
 | 排列标签页 | 拖动标签，停在栏边可滚动，按 Escape 取消。用右键菜单或 Ctrl+Alt+Shift+← / → 移动一位。 |
-| 查找打开的标签页 | Ctrl+Shift+P 或点击标签栏左侧的四格按钮。可搜任务名、账号、主机，也可输入 cmd、pwsh 或 ssh。↑↓ 选择，Enter 切换。Escape 先清空搜索，再返回原处。 |
+| 查找打开的标签页 | Ctrl+Shift+P 或点击标签栏左侧的四格按钮。用空格组合类型、任务名、账号、主机和退出码，例如 `ssh 日志`、`pwsh 构建` 或 `cmd 23`。↑↓ 选择，Enter 切换。Escape 先清空搜索，再返回原处。 |
 | 区分同一主机上的任务 | 同一账号或 Shell 从第二个标签起显示编号。双击标签、从右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑当前标签。Enter 保存，Escape 撤销，清空名称恢复默认名称和编号。 |
 | 核对 SSH 登录目标 | 底栏显示登录账号、主机和非默认端口，悬停可看全名。绿色对勾表示服务器已接受这个标签的 Shell 请求。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |

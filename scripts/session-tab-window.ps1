@@ -214,8 +214,34 @@ function Test-SessionNames([string]$SourceTitle) {
     Select-TabItem '构建产物'
     Wait-Tab '构建产物'
     Focus-Terminal
+
+    $account = $SourceTitle.Split('@')[0]
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::Text($handle, "日志 CMD $account")
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的标签页')) } 'no CMD tab for the SSH task'
+    $null = Wait-TabSwitcher
+    if ($window.Current.Name -cne "$SourceTitle · 构建产物 — ztermy") { throw 'Enter switched tabs on an empty result' }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { !$window.FindFirst($tree::Descendants, (Named '没有匹配的标签页')) } 'results restored after clearing'
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::Text($handle, "  日志 SSH   $account  ")
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Tab $long
+    Focus-Terminal
+    Send-Line 'printf "FILTERED-%s\n" "$ZTERMY_TASK"'
+    $null = Wait-Text '(?m)^FILTERED-logs\s*$'
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::Text($handle, "$account 产物")
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Tab '构建产物'
+    Focus-Terminal
     Send-Line 'printf "ACTIVE-%s\n" "$ZTERMY_TASK"'
     $null = Wait-Text '(?m)^ACTIVE-build\s*$'
+    Write-Output 'PASS narrow tab search by task, shell and account, empty result and immediate Enter into both SSH shells'
 
     Select-Shell 'PowerShell'
     $null = Wait-Text '>\s*$'
