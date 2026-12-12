@@ -108,6 +108,36 @@ function Test-CompactDrop([IntPtr]$Detached, $Original) {
     Write-Output 'PASS cross-window drop ignored the hidden terminal under the transfers page'
 }
 
+function Test-ZoomDrop([IntPtr]$Detached, $Original) {
+    Select-WorkspaceContent $homeHandle
+    Invoke-LayoutItem '向右拆分'
+    $null = Wait-For { Get-SplitPanes } 'two CMD panes'
+    Click-VisibleButton '放大窗格 命令提示符'
+    $null = Wait-For {
+        (Find-Button '还原窗格 命令提示符') -and $window.FindAll($tree::Descendants, $documents).Count -eq 1
+    } 'zooming the inactive left CMD'
+    $null = Wait-Text 'JOINED-\s*$'
+    Select-WorkspaceContent $Detached
+    $x = $Original.Left + $Original.Width * 0.85
+    $y = $Original.Top + $Original.Height / 2
+    Move-TabHome $x $y -Cancel
+    if ($homeWindow.FindAll($tree::Descendants, $documents).Count -ne 1) {
+        throw 'Cancelling the drag restored the hidden pane'
+    }
+    # The drop point used to belong to the hidden second CMD. PowerShell must
+    # split the visible first CMD, leaving the new pane in the middle.
+    Move-TabHome $x $y
+    $null = Wait-For {
+        $visible = $window.FindAll($tree::Descendants, $documents)
+        if ($visible.Count -eq 3) {
+            $a, $b, $c = $visible | Sort-Object { $_.Current.BoundingRectangle.Left }
+            $b.Current.HasKeyboardFocus -and $a.Current.BoundingRectangle.Right -lt $b.Current.BoundingRectangle.Left -and
+                $b.Current.BoundingRectangle.Right -lt $c.Current.BoundingRectangle.Left
+        }
+    } 'PowerShell split the expanded CMD and restored its sibling on the right'
+    Invoke-Button '关闭窗格 命令提示符 · 2'
+}
+
 function Test-OverflowDrop {
     $detached = $handle
     Select-WorkspaceContent $homeHandle
@@ -233,7 +263,7 @@ try {
     $null = Wait-Text "(?m)^DRAFT-$childId\s*$"
     Write-Output 'PASS Escape cancelled a tear-off, then both windows completed their own drafts in the original shells'
 
-    Move-TabHome ($body.Left + $body.Width * 0.85) ($body.Top + $body.Height / 2)
+    Test-ZoomDrop $detached $body
     $null = Wait-For {
         $panes = Get-SplitPanes
         $panes -and $panes[1].Current.HasKeyboardFocus -and (Find-Button '关闭窗格 PowerShell')

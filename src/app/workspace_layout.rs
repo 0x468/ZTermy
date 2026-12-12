@@ -21,7 +21,9 @@ use gpui_kit::{
     *,
 };
 
-use super::{Pane, SeparatePane, TogglePanels, Workspace, splits::Edge, workbench::SplitPane};
+use super::{
+    Pane, SeparatePane, TogglePaneZoom, TogglePanels, Workspace, splits::Edge, workbench::SplitPane,
+};
 
 pub(super) struct DockState {
     pub(super) activity: super::grip::Activity,
@@ -234,7 +236,8 @@ impl Workspace {
                         .menu("向下拆分", Box::new(SplitPane(Edge::Bottom)))
                 })
                 .when(task.sessions.len() > 1, |menu| {
-                    menu.menu("移至独立标签", Box::new(SeparatePane))
+                    menu.menu(task.zoom_label(), Box::new(TogglePaneZoom))
+                        .menu("移至独立标签", Box::new(SeparatePane))
                 })
                 .separator()
                 .item(

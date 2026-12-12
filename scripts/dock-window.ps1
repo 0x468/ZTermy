@@ -48,12 +48,14 @@ function Reset-DockSize([string]$Name, [double]$Default) {
     $slider = Find-Control $Name ([System.Windows.Automation.ControlType]::Slider)
     $pixel = [Drawing.Bitmap]::new(1, 1)
     $capture = [Drawing.Graphics]::FromImage($pixel)
-    function Read-GripColor {
+    function Read-GripColor([int]$Offset = 0) {
         # Sample the band away from the three dots, following the handle after reset.
         $r = $slider.Current.BoundingRectangle
-        $x = $r.Left + $r.Width / 2
-        $y = $r.Top + $r.Height / 2
-        if ($r.Width -gt $r.Height) { $x += 32 } else { $y += 32 }
+        # Kit's 9px hit target can be centered on a half pixel. Rounding up samples the border.
+        $x = [Math]::Floor($r.Left + $r.Width / 2)
+        $y = [Math]::Floor($r.Top + $r.Height / 2)
+        if ($r.Width -gt $r.Height) { $x += 32; $y += $Offset }
+        else { $y += 32; $x += $Offset }
         $capture.CopyFromScreen([int]$x, [int]$y, 0, 0, $pixel.Size)
         $pixel.GetPixel(0, 0).ToArgb()
     }
@@ -62,6 +64,9 @@ function Reset-DockSize([string]$Name, [double]$Default) {
         $x = $rect.Left + $rect.Width / 2
         $y = $rect.Top + $rect.Height / 2
         $idle = Read-GripColor
+        if ((Read-GripColor -2) -ne $idle -or (Read-GripColor 2) -ne $idle) {
+            throw "Unexpected line between idle panels at $Name"
+        }
         [TerminalWindowInput]::MovePointer($handle, $x, $y)
         $null = Wait-For { (Read-GripColor) -ne $idle } "hover highlight on $Name"
         $frame = $window.Current.BoundingRectangle

@@ -7,7 +7,9 @@ use gpui_kit::{
 };
 
 use super::divider::Resize;
-use crate::app::{SessionTab, Workspace, tab_order::DraggedTab, theme::text_tooltip};
+use crate::app::{
+    SessionTab, TogglePaneZoom, Workspace, tab_order::DraggedTab, theme::text_tooltip,
+};
 
 impl Workspace {
     pub(in crate::app) fn workbench(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -40,7 +42,7 @@ impl Workspace {
                 .key_context("SplitPanes")
                 .on_action(cx.listener(Self::focus_neighbor))
                 .bg(cx.theme().tokens.tab_bar);
-            let layout = task.tree.layout(self.surface);
+            let layout = task.visible_layout(self.surface);
             for (id, rect) in layout.panes {
                 let session = &task.sessions[task.position(id)];
                 let origin = rect.origin - self.surface.origin;
@@ -61,7 +63,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .border_color(outline)
-                    .child(self.pane_title(session, active, cx))
+                    .child(self.pane_title(session, active, window, cx))
                     .child(
                         div()
                             .flex_1()
@@ -90,10 +92,27 @@ impl Workspace {
         }
     }
 
-    fn pane_title(&self, session: &SessionTab, active: bool, cx: &mut Context<Self>) -> Div {
+    fn pane_title(
+        &self,
+        session: &SessionTab,
+        active: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let id = session.id();
+        let close = window
+            .use_keyed_state(("close-pane", id), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
         let label = session.numbered(&session.caption(cx));
         let title = session.details(label.clone(), " · ", cx);
+        let task = &self.tabs[self.active];
+        let zoom = task.zoom_label();
+        let icon = if task.zoomed {
+            IconName::Minimize
+        } else {
+            IconName::Maximize
+        };
         let drag = DraggedTab::new(id, true, cx);
         let handle = div()
             .id(("move-pane", id))
@@ -107,7 +126,13 @@ impl Workspace {
             .cursor_grab()
             .text_xs()
             .tooltip(text_tooltip(title.clone()))
-            .on_click(cx.listener(move |this, _, window, cx| this.focus_pane(id, window, cx)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if event.click_count() == 2 {
+                    this.toggle_pane_zoom(id, window, cx);
+                } else {
+                    this.focus_pane(id, window, cx);
+                }
+            }))
             .child(session.profile(cx).icon(cx))
             .child(div().min_w_0().truncate().child(title));
         let theme = cx.theme();
@@ -129,16 +154,33 @@ impl Workspace {
             })
             .child(drag.attach(handle, label.clone(), self.tab_scroll.clone()))
             .child(
+                Button::new(("zoom-pane", id))
+                    .ghost()
+                    .xsmall()
+                    .tab_stop(false)
+                    .icon(icon)
+                    .accessibility_label(format!("{zoom} {label}"))
+                    .tooltip_with_action(zoom, &TogglePaneZoom, Some("LayoutControls"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_pane_zoom(id, window, cx)
+                    })),
+            )
+            .child(
                 Button::new(("close-pane", id))
+                    .track_focus(&close)
                     .ghost()
                     .xsmall()
                     .tab_stop(false)
                     .icon(IconName::Close)
                     .accessibility_label(format!("关闭窗格 {label}"))
                     .tooltip("关闭窗格")
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.close_pane(id, window, cx)),
-                    ),
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        // A UI Automation invocation can focus the button being removed.
+                        if !active && close.is_focused(window) {
+                            this.tabs[this.active].current().activate(window, cx);
+                        }
+                        this.close_pane(id, window, cx)
+                    })),
             )
     }
 }

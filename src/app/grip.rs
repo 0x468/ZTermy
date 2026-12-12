@@ -130,13 +130,15 @@ pub(super) fn handle<T: 'static, E: Render + 'static>(
                 * (1. - highlight);
 
             let vertical = axis == Axis::Horizontal;
+            // A full-height accent needs less contrast than a small control.
+            let opacity = if cx.theme().is_dark() { 0.5 } else { 0.75 };
             let mut track = div()
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .bg(cx.theme().primary.opacity(highlight))
+                .bg(cx.theme().primary.opacity(opacity * highlight))
                 .gap(px(3.))
                 .map(|el| {
                     if vertical {

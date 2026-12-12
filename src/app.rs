@@ -51,6 +51,7 @@ actions!(
         RenameTab,
         SwitchTab,
         TogglePanels,
+        TogglePaneZoom,
         SeparatePane,
         DetachTab,
         MoveTabLeft,
@@ -206,6 +207,12 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &TogglePanels, window, cx| this.toggle_panels(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &TogglePaneZoom, window, cx| {
+                let task = &this.tabs[this.active];
+                if task.sessions.len() > 1 {
+                    this.toggle_pane_zoom(task.current().id(), window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SeparatePane, window, cx| {
                 this.separate_current(window, cx);
             }))

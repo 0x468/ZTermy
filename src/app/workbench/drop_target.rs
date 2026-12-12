@@ -84,8 +84,7 @@ impl Workspace {
             return None;
         }
         let (target, bounds) = task
-            .tree
-            .layout(self.surface)
+            .visible_layout(self.surface)
             .panes
             .into_iter()
             .find(|(_, rect)| rect.contains(&mouse))?;

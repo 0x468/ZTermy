@@ -109,6 +109,56 @@ function Test-KeyboardSplits([int]$ExpectedPid) {
     Write-Output 'PASS keyboard splits, four directions, edge input and original shell draft'
 }
 
+function Invoke-SplitDoubleClick([int]$X, [int]$Y) {
+    [TerminalWindowInput]::MovePointer($handle, $X, $Y)
+    foreach ($click in 1..2) {
+        [TerminalWindowInput]::LeftButton($true)
+        [TerminalWindowInput]::LeftButton($false)
+    }
+}
+
+function Test-SplitZoom {
+    $a, $b = Get-SplitPanes
+    $left = $a.Current.BoundingRectangle
+    $right = $b.Current.BoundingRectangle
+    $full = [System.Windows.Rect]::Union($left, $right)
+    function Wait-ZoomedPane([string]$Title = 'PowerShell') {
+        $null = Wait-For {
+            $panes = $window.FindAll($tree::Descendants, $documents)
+            $panes.Count -eq 1 -and $panes[0].Current.HasKeyboardFocus -and
+                $panes[0].Current.BoundingRectangle -eq $full -and
+                $window.Current.Name -ceq "$Title — ztermy" -and (Find-Button "还原窗格 $Title")
+        } "only $Title fills the split area and has keyboard focus"
+    }
+    $restored = {
+        $a, $b = Get-SplitPanes
+        $b -and $b.Current.HasKeyboardFocus -and $a.Current.BoundingRectangle -eq $left -and
+            $b.Current.BoundingRectangle -eq $right
+    }
+
+    Click-VisibleButton '放大窗格 PowerShell'
+    Wait-ZoomedPane
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    Wait-ZoomedPane 'PowerShell · 2'
+    $null = Wait-Text 'DRAFT-B-\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
+    Wait-ZoomedPane
+    Click-VisibleButton '还原窗格 PowerShell'
+    $null = Wait-For $restored 'restore button retained the unequal split and right focus'
+
+    $button = (Find-Button '放大窗格 PowerShell').Current.BoundingRectangle
+    $y = $button.Top + $button.Height / 2
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    Wait-ZoomedPane
+    Invoke-SplitDoubleClick ($full.Left + $full.Width / 2) $y
+    $null = Wait-For $restored 'double-click on the title restored both pane rectangles'
+    Invoke-SplitDoubleClick ($right.Left + $right.Width / 2) $y
+    Wait-ZoomedPane
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    $null = Wait-For $restored 'Ctrl+Shift+Enter restored both pane rectangles'
+    Write-Output 'PASS pane zoom by button, title and keyboard, directional switching and exact restoration'
+}
+
 function Test-SplitResize {
     if (Get-GridHints) { throw 'Dropping a tab should not show grid dimensions' }
     $left, $right = Get-SplitPanes
@@ -135,11 +185,8 @@ function Test-SplitResize {
             $a.Columns -gt $b.Columns -and $a.Rows -eq $b.Rows
     } 'separate terminal dimensions in both resized panes' 2
     $null = Wait-For { !(Get-GridHints) } 'both grid hints dismissed without input' 2
-    [TerminalWindowInput]::MovePointer($handle, $grip, $y)
-    foreach ($click in 1..2) {
-        [TerminalWindowInput]::LeftButton($true)
-        [TerminalWindowInput]::LeftButton($false)
-    }
+    Test-SplitZoom
+    Invoke-SplitDoubleClick $grip $y
     $null = Wait-For {
         $a, $b = Get-SplitPanes
         $a.Current.BoundingRectangle.Width -eq $l.Width -and $b.Current.BoundingRectangle.Width -eq $r.Width

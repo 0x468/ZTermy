@@ -6,8 +6,8 @@ mod surface;
 use gpui_kit::*;
 
 use super::{
-    SessionTab, Workspace,
-    splits::{Edge, Splits},
+    SessionTab, TogglePaneZoom, Workspace,
+    splits::{Edge, Layout, Splits},
     tab_order::DraggedTab,
     workspace_layout::{PanelLayout, Tool},
 };
@@ -26,6 +26,7 @@ pub(super) struct TaskTab {
     pub focused: usize,
     previous: Option<EntityId>,
     tree: Splits,
+    zoomed: bool,
     pub(super) panels: PanelLayout,
     pub(super) compact_tool: Option<Tool>,
     pub restore: Option<PanelLayout>,
@@ -35,6 +36,7 @@ impl TaskTab {
     pub fn new(session: SessionTab, panels: PanelLayout) -> Self {
         Self {
             tree: Splits::new(session.id()),
+            zoomed: false,
             sessions: vec![session],
             focused: 0,
             previous: None,
@@ -61,7 +63,25 @@ impl TaskTab {
         self.sessions.iter().position(|s| s.id() == id).unwrap()
     }
 
+    pub(super) fn zoom_label(&self) -> &'static str {
+        if self.zoomed {
+            "还原窗格"
+        } else {
+            "放大窗格"
+        }
+    }
+
+    // Rendering and drop hit tests see only the expanded pane. Navigation uses the full tree.
+    fn visible_layout(&self, bounds: Bounds<Pixels>) -> Layout {
+        if self.zoomed {
+            Splits::new(self.current().id()).layout(bounds)
+        } else {
+            self.tree.layout(bounds)
+        }
+    }
+
     fn take(&mut self, id: EntityId) -> SessionTab {
+        self.zoomed = false;
         let successor = self.tree.remove(id, self.previous);
         let index = self.position(id);
         let removed = self.sessions.remove(index);
@@ -93,11 +113,28 @@ impl Workspace {
         cx.bind_keys([
             split("alt-shift-=", Edge::Right),
             split("alt-shift--", Edge::Bottom),
+            KeyBinding::new(
+                "ctrl-shift-enter",
+                TogglePaneZoom,
+                Some("(SplitPanes > Terminal) || LayoutControls"),
+            ),
             KeyBinding::new("ctrl-alt-left", FocusPane(Edge::Left), panes),
             KeyBinding::new("ctrl-alt-right", FocusPane(Edge::Right), panes),
             KeyBinding::new("ctrl-alt-up", FocusPane(Edge::Top), panes),
             KeyBinding::new("ctrl-alt-down", FocusPane(Edge::Bottom), panes),
         ]);
+    }
+
+    pub(super) fn toggle_pane_zoom(
+        &mut self,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let task = &mut self.tabs[self.active];
+        task.zoomed = !task.zoomed;
+        task.compact_tool = None;
+        self.focus_pane(id, window, cx);
     }
 
     fn focus_neighbor(&mut self, action: &FocusPane, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,6 +229,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let task = &mut self.tabs[self.active];
+        task.zoomed = false;
         task.tree.insert(target, moved.tree, edge);
         task.previous = Some(target);
         task.focused = task.sessions.len() + moved.focused;

@@ -76,9 +76,33 @@ function Confirm-SplitPane([int]$Index, [string]$Title, [string]$Directory, [swi
     }
 }
 
+function Test-SshPaneZoom {
+    $before = Read-RemoteColumns 'SIDE'
+    Invoke-LayoutItem '放大窗格'
+    $null = Wait-For {
+        (Find-Button "还原窗格 $keyTitle") -and $window.FindAll($tree::Descendants, $documents).Count -eq 1
+    } 'expanded key session'
+    $expanded = Read-RemoteColumns 'FULL'
+    if ($expanded -le $before) { throw "Zoom left the remote PTY at $expanded columns" }
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
+    Wait-SessionStatus $passwordTitle
+    $null = Wait-For {
+        (Find-Button "还原窗格 $passwordTitle") -and (Get-FileWidthControl).Current.Value -eq $width
+    } 'zoom follows the other account without changing the file width'
+    Confirm-RemoteDirectory $passwordHome
+    Invoke-LayoutItem '还原窗格'
+    $null = Wait-For { Get-SplitPanes } 'split restored from the file list'
+    (Get-SplitPanes)[0].SetFocus()
+    Confirm-SplitPane 0 $keyTitle '/' -Resume
+    $after = Read-RemoteColumns 'BACK'
+    if ($after -ne $before) { throw "Restored PTY has $after columns instead of $before" }
+    Write-Output "PASS SSH zoom switched accounts, restored both directories and PTY columns $before -> $expanded -> $after"
+}
+
 function Test-SshPaneKeys {
     [TerminalWindowInput]::Chord($handle, @(17,18,37))
     Confirm-SplitPane 0 $keyTitle '/' -Resume
+    Test-SshPaneZoom
     [TerminalWindowInput]::Chord($handle, @(18,16,189))
     $null = Wait-For {
         $panes = $window.FindAll($tree::Descendants, $documents)
@@ -215,6 +239,14 @@ try {
     $null = Wait-For { Find-Tab '终端面板' } 'narrow split tool tabs'
     Click-VisibleTab '远端文件面板'
     Confirm-RemoteDirectory $passwordHome
+    Invoke-LayoutItem '放大窗格'
+    $null = Wait-For {
+        (Find-Button "还原窗格 $passwordTitle") -and $window.FindAll($tree::Descendants, $documents).Count -eq 1
+    } 'zoom from the narrow file list returns to the current terminal'
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    $null = Wait-For { Get-SplitPanes } 'both panes after restoring in the narrow window'
+    Click-VisibleTab '远端文件面板'
     Click-VisibleTab '终端面板'
     $null = Wait-For {
         $panes = Get-SplitPanes
