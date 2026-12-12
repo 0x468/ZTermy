@@ -14,11 +14,12 @@ use gpui_kit::{
 use ztermy::ssh::profiles::Login;
 
 use super::{SavedConnections, SavedView};
-use crate::app::{landing::LandingSection, pane::Pane};
+use crate::app::{landing::LandingSection, pane::Pane, row_list::RowList};
 
 const ROW_HEIGHT: Pixels = px(48.);
 
 pub(in crate::app) struct SavedList {
+    pub(super) rows: RowList,
     field: Entity<InputState>,
     entries: Rc<[Login]>,
     matches: Option<Vec<usize>>,
@@ -48,7 +49,7 @@ impl SavedList {
             InputEvent::Focus => pane.landing_section = LandingSection::Saved,
             InputEvent::Change => {
                 pane.saved_list.filter(cx);
-                pane.saved_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                pane.saved_list.rows.reset();
                 cx.notify();
             }
             InputEvent::PressEnter { .. } if pane.pending.is_none() && !pane.saved_busy(cx) => {
@@ -60,6 +61,7 @@ impl SavedList {
         })
         .detach();
         Self {
+            rows: RowList::new(ROW_HEIGHT, window, cx),
             field,
             entries: saved.read(cx).entries.clone(),
             matches: None,
@@ -116,6 +118,13 @@ impl SavedList {
 }
 
 impl Pane {
+    fn selected_saved_row(&self) -> Option<usize> {
+        let SavedView::List(Some(selected)) = &self.saved_view else {
+            return None;
+        };
+        self.saved_list.position(selected)
+    }
+
     fn filter_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if key.key != "down"
@@ -195,7 +204,8 @@ impl Pane {
                 div()
                     .h(ROW_HEIGHT)
                     .w_full()
-                    .px_1()
+                    .pl_1()
+                    .pr_4()
                     .min_w_0()
                     .flex()
                     .items_center()
@@ -262,25 +272,28 @@ impl Pane {
         } else {
             let visible = (window.viewport_size().height * 0.5 / ROW_HEIGHT).floor();
             let height = ROW_HEIGHT * visible.min(count.min(6) as f32);
-            // Keep the focused button mounted when the virtual list loses rows.
-            let previous = self.saved_scroll.0.borrow().base_handle.bounds();
-            if height < previous.size.height
-                && self.saved_row_focus.is_focused(window)
-                && let SavedView::List(Some(selected)) = &self.saved_view
-                && let Some(index) = self.saved_list.position(selected)
-            {
-                self.saved_scroll
-                    .scroll_to_item(index, ScrollStrategy::Nearest);
-            }
+            let pane = cx.entity();
             list = list.child(
-                uniform_list(
-                    "saved-connections",
-                    count,
-                    cx.processor(|pane, range, _, cx| pane.saved_rows(range, cx)),
-                )
-                .track_scroll(&self.saved_scroll)
-                .w_full()
-                .h(height),
+                self.saved_list
+                    .rows
+                    .view(
+                        uniform_list(
+                            "saved-connections",
+                            count,
+                            cx.processor(|pane, range, _, cx| pane.saved_rows(range, cx)),
+                        ),
+                        &self.saved_row_focus,
+                        move |cx| pane.read(cx).selected_saved_row(),
+                    )
+                    .on_key_down(cx.listener(|pane, event, window, cx| {
+                        if pane.saved_list.rows.focus.is_focused(window)
+                            && let Some(index) = pane.selected_saved_row()
+                        {
+                            pane.navigate_saved(index, event, window, cx);
+                        }
+                    }))
+                    .w_full()
+                    .h(height),
             );
         }
         list

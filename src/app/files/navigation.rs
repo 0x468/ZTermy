@@ -8,12 +8,13 @@ use super::{
     directory::{Directory, Entry, Target, file_index, input_path, split_parent},
     filter::NameFilter,
 };
+use crate::app::row_list::RowList;
 
 pub(super) struct Navigation {
     pub panel: FocusHandle,
     pub location: FocusHandle,
     pub row: FocusHandle,
-    pub scroll: UniformListScrollHandle,
+    pub list: RowList,
     pub field: Entity<InputState>,
     pub editing: bool,
     pub filter: Option<NameFilter>,
@@ -47,7 +48,7 @@ impl Navigation {
             panel: cx.focus_handle(),
             location: cx.focus_handle(),
             row: cx.focus_handle(),
-            scroll: UniformListScrollHandle::new(),
+            list: RowList::new(px(34.), window, cx),
             field,
             editing: false,
             filter: None,
@@ -63,9 +64,7 @@ impl Files {
 
     pub(super) fn reveal_selection(&self) {
         if let Some(row) = self.selected_row() {
-            self.navigation
-                .scroll
-                .scroll_to_item(row, ScrollStrategy::Nearest);
+            self.navigation.list.reveal(row);
         }
     }
 
@@ -136,9 +135,7 @@ impl Files {
 
     fn focus_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.navigation.selected = Some(self.entry_index(row));
-        self.navigation
-            .scroll
-            .scroll_to_item(row, ScrollStrategy::Center);
+        self.navigation.list.reveal(row);
         window.focus(&self.navigation.row, cx);
         cx.notify();
     }
@@ -244,27 +241,19 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.keystroke.modifiers != Modifiers::default() || self.busy() {
+        if self.busy() {
             return;
         }
-        let len = self.row_count();
-        let (mut rows, reverse) = match event.keystroke.key.as_str() {
-            "up" => (0..index, true),
-            "down" => (index + 1..len, false),
-            "home" => (0..len, false),
-            "end" => (0..len, true),
-            _ => return,
-        };
-        let available = |i: &usize| self.entries[self.entry_index(*i)].can_open();
-        let next = if reverse {
-            rows.rfind(available)
-        } else {
-            rows.find(available)
-        };
-        if let Some(i) = next {
-            self.focus_row(i, window, cx);
+        if let Some(row) =
+            self.navigation
+                .list
+                .target(&event.keystroke, index, self.row_count(), |i| {
+                    self.entries[self.entry_index(i)].can_open()
+                })
+        {
+            self.focus_row(row, window, cx);
+            window.prevent_default();
+            cx.stop_propagation();
         }
-        window.prevent_default();
-        cx.stop_propagation();
     }
 }

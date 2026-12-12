@@ -61,6 +61,21 @@ try {
     (Find-Control '主机' $editRole).SetFocus()
     [TerminalWindowInput]::Chord($handle, [int[]](17,70))
     Wait-Focused $filter
+    $top = 'reader@node-01.example.invalid'
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-Focused $top
+    [TerminalWindowInput]::PressKeys($handle, 34)
+    Wait-Focused 'reader@node-07.example.invalid'
+    [TerminalWindowInput]::PressKeys($handle, 33)
+    Wait-Focused $top
+    Scroll-PastRow $top -ReturnToStart
+    Wait-Focused $top
+    Scroll-PastRow $top
+    [TerminalWindowInput]::PressKeys($handle, @(13,40))
+    Wait-Focused 'reader@node-02.example.invalid'
+    [TerminalWindowInput]::Chord($handle, [int[]](17,70))
+    Wait-Focused $filter
+    Write-Output 'PASS paging by six rows, Enter ignores an off-screen account and Down resumes from it'
     [TerminalWindowInput]::Text($handle, $query)
     $null = Wait-For { (Find-Button $first) -and (Find-Button $last) -and
         !(Find-Button 'reader@node-01.example.invalid') } 'two filtered identities including non-default port'

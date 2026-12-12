@@ -171,6 +171,17 @@ function Invoke-ControlRightClick($Control) {
     [TerminalWindowInput]::Pointer($handle, 0x0205, $x, $y, 0)
 }
 
+function Scroll-PastRow([string]$Name, [switch]$ReturnToStart) {
+    $row = (Find-Button $Name).Current.BoundingRectangle
+    $x = [int]($row.Left + $row.Width / 2)
+    $y = [int]($row.Top + $row.Height / 2)
+    [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (-120 * 20 -shl 16))
+    $null = Wait-For { !(Find-Button $Name) } "scrolling $Name out of the virtual list"
+    if ($ReturnToStart) {
+        [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (120 * 20 -shl 16))
+    }
+}
+
 function Focus-Terminal {
     $null = Wait-For {
         $terminal = $window.FindFirst($tree::Descendants,(Named '终端'))

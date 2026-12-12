@@ -58,6 +58,18 @@ function Open-FileMenu([string]$Name) {
 }
 
 function Test-FileFilter([string]$LocalPath, [string]$Report, [string]$Sample) {
+    [TerminalWindowInput]::PressKeys($handle, 36)
+    Wait-FileRow 'part-00.log'
+    Scroll-PastRow 'part-00.log'
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-FileFilter
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-FileRow 'part-00.log'
+    [TerminalWindowInput]::PressKeys($handle, 35)
+    Wait-FileRow 'z-last.log'
+    [TerminalWindowInput]::PressKeys($handle, 38)
+    Wait-FileRow $Report
     [TerminalWindowInput]::Chord($handle, @(17,70))
     Wait-FileFilter
     [TerminalWindowInput]::Text($handle, 'no-such-file')
@@ -72,6 +84,12 @@ function Test-FileFilter([string]$LocalPath, [string]$Report, [string]$Sample) {
     [TerminalWindowInput]::Text($handle, 'PART-1')
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '10 / 38')) } 'ten of thirty-eight entries'
     [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-FileRow 'part-10.log'
+    [TerminalWindowInput]::PressKeys($handle, 34)
+    $null = Wait-For {
+        $element::FocusedElement.Current.Name -match '^part-1[2-9]\.log$'
+    } 'Page Down moves several rows within the filtered files'
+    [TerminalWindowInput]::PressKeys($handle, 33)
     Wait-FileRow 'part-10.log'
     [TerminalWindowInput]::PressKeys($handle, 40)
     Wait-FileRow 'part-11.log'

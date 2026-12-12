@@ -42,8 +42,7 @@ impl Pane {
     }
 
     pub(super) fn focus_saved_row(&self, index: usize, window: &mut Window, cx: &mut App) {
-        self.saved_scroll
-            .scroll_to_item(index, ScrollStrategy::Center);
+        self.saved_list.rows.reveal(index);
         window.focus(&self.saved_row_focus, cx);
     }
 
@@ -54,19 +53,12 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let key = &event.keystroke;
-        if key.modifiers != Modifiers::default() {
+        let Some(next) =
+            self.saved_list
+                .rows
+                .target(&event.keystroke, index, self.saved_list.len(), |_| true)
+        else {
             return;
-        }
-        let Some(last) = self.saved_list.len().checked_sub(1) else {
-            return;
-        };
-        let next = match key.key.as_str() {
-            "home" => 0,
-            "end" => last,
-            "up" => index.saturating_sub(1).min(last),
-            "down" => (index + 1).min(last),
-            _ => return,
         };
         self.saved_view = SavedView::List(Some(self.saved_list.row(next).clone()));
         self.focus_saved_row(next, window, cx);

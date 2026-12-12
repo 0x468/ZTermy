@@ -1,7 +1,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, ElementExt, Icon, IconName, Selectable, Sizable,
+        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
         clipboard::Clipboard,
         input::Input,
@@ -54,9 +54,10 @@ impl Files {
                         })
                     });
                 let line = div()
-                    .h(px(34.))
+                    .h(self.navigation.list.height)
                     .w_full()
-                    .px_2()
+                    .pl_2()
+                    .pr_4()
                     .flex()
                     .items_center()
                     .on_key_down(cx.listener(move |files, event, window, cx| {
@@ -233,29 +234,27 @@ impl Files {
     }
 
     fn file_list(&self, cx: &mut Context<Self>) -> Div {
-        let scroll = self.navigation.scroll.clone();
-        let focus = self.navigation.row.clone();
-        div()
-            .flex_1()
-            .min_h_0()
-            .when_some(self.selected_row(), |list, row| {
-                // Run before the virtual list decides which buttons to mount.
-                list.on_prepaint(move |bounds, window, _| {
-                    let previous = scroll.0.borrow().base_handle.bounds();
-                    if bounds.size.height < previous.size.height && focus.is_focused(window) {
-                        scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-                    }
-                })
-            })
-            .child(
+        let selected = self.selected_row();
+        self.navigation
+            .list
+            .view(
                 uniform_list(
                     "files-list",
                     self.row_count(),
                     cx.processor(|this, range, _, cx| this.rows(range, cx)),
-                )
-                .track_scroll(&self.navigation.scroll)
-                .size_full(),
+                ),
+                &self.navigation.row,
+                move |_| selected,
             )
+            .flex_1()
+            .min_h_0()
+            .on_key_down(cx.listener(|files, event, window, cx| {
+                if files.navigation.list.focus.is_focused(window)
+                    && let Some(row) = files.selected_row()
+                {
+                    files.row_key(row, event, window, cx);
+                }
+            }))
     }
 }
 

@@ -1,0 +1,111 @@
+use gpui_kit::{
+    component::{
+        ElementExt,
+        scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
+    },
+    *,
+};
+
+pub(super) struct RowList {
+    scroll: UniformListScrollHandle,
+    pub focus: FocusHandle,
+    pub height: Pixels,
+    _restore: Subscription,
+}
+
+impl RowList {
+    pub fn new<V: 'static>(height: Pixels, window: &mut Window, cx: &mut Context<V>) -> Self {
+        let focus = cx.focus_handle();
+        let list = focus.clone();
+        // A virtual row can disappear while its button owns keyboard focus.
+        let restore = cx.on_focus_lost(window, move |_, window, cx| {
+            if window.focus_lost_restore_target(cx).as_ref() == Some(&list) {
+                window.focus(&list, cx);
+                window.defer(cx, |window, _| window.refresh());
+            }
+        });
+        Self {
+            scroll: UniformListScrollHandle::new(),
+            focus,
+            height,
+            _restore: restore,
+        }
+    }
+
+    pub fn view(
+        &self,
+        list: UniformList,
+        row: &FocusHandle,
+        selected: impl FnOnce(&App) -> Option<usize> + 'static,
+    ) -> Div {
+        let scroll = self.scroll.clone();
+        let row = row.clone();
+        let focus = self.focus.clone();
+        div()
+            .relative()
+            .track_focus(&self.focus)
+            // Kit inserts this callback as a child. Resize before the list picks its rows.
+            .on_prepaint(move |bounds, window, cx| {
+                if focus.is_focused(window) {
+                    // After scrolling back, return Enter and the focus ring to the mounted button.
+                    window.defer(cx, move |window, cx| {
+                        if focus.is_focused(window) && focus.contains(&row, window) {
+                            window.focus(&row, cx);
+                        }
+                    });
+                } else if row.is_focused(window)
+                    && bounds.size.height < scroll.viewport_bounds().size.height
+                    && let Some(index) = selected(cx)
+                {
+                    scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+                }
+            })
+            .child(list.track_scroll(&self.scroll).size_full())
+            .child(Scrollbar::vertical(&self.scroll).mode(ScrollbarMode::Always))
+    }
+
+    pub fn reveal(&self, row: usize) {
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+    }
+
+    pub fn reset(&self) {
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    }
+
+    pub fn target(
+        &self,
+        key: &Keystroke,
+        index: usize,
+        count: usize,
+        enabled: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        if key.modifiers != Modifiers::default() {
+            return None;
+        }
+        let last = count - 1;
+        let page = || {
+            (self.scroll.viewport_bounds().size.height / self.height)
+                .floor()
+                .max(1.) as usize
+        };
+        let (target, forward) = match key.key.as_str() {
+            "home" => (0, true),
+            "end" => (last, false),
+            "up" => (index.saturating_sub(1), false),
+            "down" => ((index + 1).min(last), true),
+            "pageup" => (index.saturating_sub(page()), false),
+            "pagedown" => ((index + page()).min(last), true),
+            _ => return None,
+        };
+        // Skip unavailable entries, including a disabled run at either end of a page.
+        if forward {
+            (target..count)
+                .find(|&i| enabled(i))
+                .or_else(|| (index..target).rfind(|&i| enabled(i)))
+        } else {
+            (0..=target)
+                .rfind(|&i| enabled(i))
+                .or_else(|| (target + 1..=index).find(|&i| enabled(i)))
+        }
+    }
+}

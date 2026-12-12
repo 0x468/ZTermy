@@ -4,6 +4,7 @@ mod identity;
 mod landing;
 mod pane;
 mod profile_menu;
+mod row_list;
 mod saved;
 mod tab;
 mod tab_names;

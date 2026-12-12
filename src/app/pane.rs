@@ -69,7 +69,6 @@ pub(super) struct Pane {
     pub(super) landing_section: LandingSection,
     pub(super) saved_view: SavedView,
     pub(super) saved_row_focus: FocusHandle,
-    pub(super) saved_scroll: UniformListScrollHandle,
     pub pending: Option<Pending>,
     pub error: Option<String>,
 }
@@ -98,7 +97,6 @@ impl Pane {
             landing_section: LandingSection::Saved,
             saved_view: SavedView::List(None),
             saved_row_focus: cx.focus_handle(),
-            saved_scroll: UniformListScrollHandle::new(),
         }
     }
 
