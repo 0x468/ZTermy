@@ -22,6 +22,7 @@
 ## 交互验收
 
 - 新建页顶部并排放置本机启动按钮。空目录直接填写主机。有常用主机时，宽窗在 SSH 表单左侧显示目录，窄窗用分段控件切换目录与手填表单。筛选框的位置不随结果数变化，焦点随当前内容移动。目录行分两行展示主机与账号，非默认端口紧随主机。打开本机 Shell 或返回当前标签时保留草稿。
+- 登录页按客户区高度安排标签和输入框。最小窗口展开终端选项后，私钥口令、错误和连接操作仍须完整可见。错误最多显示两行，悬停可读全文，编辑后清除。缩窄时保留进行中的手动连接与取消按钮，列表变矮时保持键盘选中的账号可见。[Arke 的连接表单](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/net_dialog.rs#L885-L904) · [Motty 的错误与操作区](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L3884-L3903)
 - 键盘可以通过 Tab 导航并激活主要动作。Escape 关闭最上层模态框，焦点返回触发控件。点击、键盘和辅助技术触发同一应用操作。
 - 程序开启终端焦点报告后，键盘移出或返回终端时各通知一次。切换标签、进入查找框和切换 Windows 窗口遵循同一规则。终端失焦时，可见的光标显示为空心。焦点通知本身保留滚动位置和选区。[xterm 焦点协议](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-FocusIn_FocusOut) · [Vim 焦点事件](https://vimhelp.org/term.txt.html#xterm-focus-event)
 - 终端类型菜单打开时聚焦第一项。上下键循环移动，Home、End 到达首末项，各项均可由读屏器单独激活。Escape 恢复打开前的焦点，Tab 和 Shift+Tab 关闭菜单并从菜单按钮继续前后导航。

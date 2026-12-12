@@ -1,8 +1,5 @@
 use gpui_kit::{
-    AppContext, TestAppContext, VisualTestContext,
-    base::Root,
-    px, size,
-    test::{TestQueryExt, TestWindowExt},
+    AppContext, TestAppContext, VisualTestContext, base::Root, px, size, test::TestWindowExt,
 };
 use tokio::{runtime::Runtime, sync::oneshot};
 use ztermy::ssh::HostQuestion;
@@ -36,19 +33,13 @@ fn a_new_tab_does_not_inherit_or_erase_the_previous_connection_error(cx: &mut Te
     ui.update(|window, cx| {
         window.click("connect", cx);
         window.render_frame(cx);
-        let has_error = |window: &gpui_kit::Window| {
-            window
-                .elements()
-                .iter()
-                .any(|item| item.visible() && item.value() == Some("请输入主机地址"))
-        };
-        assert!(has_error(window));
+        assert!(window.find("login-error").visible());
         window.click("new-tab", cx);
         window.render_frame(cx);
-        assert!(!has_error(window));
+        assert!(window.try_find("login-error").is_none());
         window.click("close-tab", cx);
         window.render_frame(cx);
-        assert!(has_error(window));
+        assert!(window.find("login-error").visible());
     });
 }
 

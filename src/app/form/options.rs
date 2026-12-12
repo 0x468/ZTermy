@@ -4,18 +4,18 @@ use gpui_kit::{
         ActiveTheme, Disableable, IconName, Sizable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
-        label::Label,
         tab::{Tab, TabBar},
     },
     prelude::FluentBuilder,
     *,
 };
 
-use super::{Pane, field};
+use super::{LoginLayout, Pane};
 
 impl Pane {
     pub(super) fn authentication_fields(
         &self,
+        layout: LoginLayout,
         busy: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -29,6 +29,7 @@ impl Pane {
             .on_click(cx.listener(|pane, index: &usize, window, cx| {
                 let key = *index == 1;
                 if pane.form.key_auth != key {
+                    pane.activate_manual_form();
                     pane.form.key_auth = key;
                     pane.reset_secret(window, cx);
                     pane.error = None;
@@ -48,6 +49,7 @@ impl Pane {
             .toggled(open)
             .disabled(busy)
             .on_click(cx.listener(|pane, _, _, cx| {
+                pane.activate_manual_form();
                 pane.form.options_open = !pane.form.options_open;
                 cx.notify();
             }));
@@ -62,20 +64,26 @@ impl Pane {
             .flex()
             .flex_col()
             .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .child(field(Label::new("认证方式"), auth))
-                    .child(trigger),
+                layout.field(
+                    "认证方式",
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(auth)
+                        .child(trigger),
+                ),
             )
             .when(open || progress > 0., |body| {
                 let disabled = busy || !open || progress < 1.;
                 let options = div()
-                    .pt_3()
                     .flex()
                     .flex_wrap()
-                    .gap_x_4()
+                    .when_else(
+                        layout == LoginLayout::Compact,
+                        |row| row.pt_2().gap_x_2(),
+                        |row| row.pt_3().gap_x_4(),
+                    )
                     .gap_y_2()
                     .child(
                         Checkbox::new("utf8-locale")
@@ -84,6 +92,7 @@ impl Pane {
                             .checked(self.form.terminal.utf8_locale)
                             .disabled(disabled)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
+                                pane.activate_manual_form();
                                 pane.form.terminal.utf8_locale = *checked;
                                 cx.notify();
                             })),
@@ -95,6 +104,7 @@ impl Pane {
                             .checked(self.form.terminal.sixel_terminfo)
                             .disabled(disabled)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
+                                pane.activate_manual_form();
                                 pane.form.terminal.sixel_terminfo = *checked;
                                 cx.notify();
                             })),

@@ -19,6 +19,9 @@ public static class TerminalWindowInput {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [StructLayout(LayoutKind.Sequential)]
     struct Position { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int left, top, right, bottom; }
+    [DllImport("user32.dll", SetLastError=true)] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll", SetLastError=true)] static extern bool ScreenToClient(IntPtr hwnd, ref Position point);
     [DllImport("user32.dll", SetLastError=true)] static extern bool SetCursorPos(int x, int y);
@@ -136,8 +139,31 @@ public static class TerminalWindowInput {
         if (!SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height, 0x0016))
             throw new Win32Exception();
     }
+    public static bool Contains(IntPtr hwnd, int x, int y, int width, int height) {
+        var origin = new Position { x = x, y = y };
+        Rect rect;
+        if (!GetClientRect(hwnd, out rect) || !ScreenToClient(hwnd, ref origin)) throw new Win32Exception();
+        return origin.x >= 0 && origin.y >= 0 && width > 0 && height > 0 &&
+            origin.x + width <= rect.right && origin.y + height <= rect.bottom;
+    }
 }
 '@
+
+function Assert-VisibleControl($Item) {
+    $r = $Item.Current.BoundingRectangle
+    if ($Item.Current.IsOffscreen -or ![TerminalWindowInput]::Contains($handle, $r.X, $r.Y, $r.Width, $r.Height)) {
+        throw "'$($Item.Current.Name)' outside the client area ($r)"
+    }
+}
+
+function Click-VisibleButton([string]$Name) {
+    $button = Wait-For { Find-Button $Name } "button $Name"
+    Assert-VisibleControl $button
+    $r = $button.Current.BoundingRectangle
+    [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
+    [TerminalWindowInput]::LeftButton($true)
+    [TerminalWindowInput]::LeftButton($false)
+}
 
 function Focus-Terminal {
     $null = Wait-For {

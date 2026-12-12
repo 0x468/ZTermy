@@ -2,12 +2,15 @@ mod options;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::{
+    base::TestSupportExt as _,
     component::{
-        ActiveTheme, Disableable, IconName,
+        ActiveTheme, Disableable, IconName, Sizable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         input::{Input, InputContentType, InputState},
         label::Label,
+        live_region::LiveRegion,
+        tooltip::Tooltip,
     },
     prelude::FluentBuilder,
     *,
@@ -17,7 +20,7 @@ use ztermy::ssh::{
     profiles::{Authentication, Login},
 };
 
-use super::{pane::Pane, saved::SavedView};
+use super::{landing::LoginLayout, pane::Pane, saved::SavedView};
 
 pub(super) struct Form {
     pub host: Entity<InputState>,
@@ -103,18 +106,25 @@ impl Form {
     }
 }
 
-fn field(label: impl IntoElement, control: impl IntoElement) -> Div {
+pub(super) fn login_error(message: &str, cx: &App) -> impl IntoElement {
+    let text = SharedString::from(message.to_owned());
     div()
-        .flex()
-        .flex_col()
-        .gap_1p5()
-        .child(label)
-        .child(control)
+        .id("login-error")
+        .test_support()
+        .child(
+            LiveRegion::new("login-alert", text.clone())
+                .assertive()
+                .text_sm()
+                .text_color(cx.theme().danger)
+                .line_clamp(2),
+        )
+        .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
 }
 
 impl Pane {
     pub(super) fn form_fields(
         &self,
+        layout: LoginLayout,
         show_heading: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -122,21 +132,23 @@ impl Pane {
         let form = &self.form;
         let editing = matches!(self.saved_view, SavedView::Edit(_));
         let busy = self.pending.is_some() || editing && self.saved_busy(cx);
-        let input =
-            |state: &Entity<InputState>, label| Input::new(state).aria_label(label).disabled(busy);
-        let theme = cx.theme();
-        let heading = theme.typography_tokens().xl;
-        let secret_label = if form.key_auth {
-            "私钥口令（可选）"
-        } else {
-            "密码"
+        let compact = layout == LoginLayout::Compact;
+        let stacked = layout == LoginLayout::Stacked;
+        let input = |state: &Entity<InputState>, label| {
+            Input::new(state)
+                .aria_label(label)
+                .disabled(busy)
+                .when(compact, |i| i.small())
         };
+        let heading = cx.theme().typography_tokens().xl;
+        let port = div().w(px(72.)).child(input(&form.port, "端口"));
         let mut body = div()
             .w_full()
             .max_w(px(448.))
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
+            .when(compact, |body| body.gap_2())
             .when(show_heading, |body| {
                 body.child(
                     Label::new(if editing {
@@ -152,34 +164,60 @@ impl Pane {
             .child(
                 div()
                     .flex()
+                    .items_end()
                     .gap_3()
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(field(Label::new("主机"), input(&form.host, "主机"))),
+                            .child(layout.field("主机", input(&form.host, "主机"))),
                     )
-                    .child(
+                    .child(if stacked {
+                        layout.field("端口", port)
+                    } else {
                         div()
-                            .w(px(84.))
-                            .child(field(Label::new("端口"), input(&form.port, "端口"))),
-                    ),
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(Label::new("端口").text_sm())
+                            .child(port)
+                    }),
             )
-            .child(field(
-                Label::new("用户名"),
+            .child(layout.field(
+                "用户名",
                 input(&form.user, "用户名").content_type(InputContentType::Username),
             ))
-            .child(self.authentication_fields(busy, window, cx));
+            .child(self.authentication_fields(layout, busy, window, cx));
         if form.key_auth {
-            let mut label = div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_x_3()
-                .child(Label::new("私钥文件"));
+            let key = form.key.clone();
+            body = body.child(
+                layout.field(
+                    "私钥文件",
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("key-path")
+                                .flex_1()
+                                .min_w_0()
+                                .child(input(&form.key, "私钥文件"))
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(key.read(cx).value()).build(window, cx)
+                                }),
+                        )
+                        .child(
+                            Button::new("choose-key")
+                                .label("浏览")
+                                .when(compact, |button| button.small())
+                                .disabled(busy)
+                                .on_click(cx.listener(Self::browse_key)),
+                        ),
+                ),
+            );
             if let SavedView::Edit(edit) = &self.saved_view {
-                label = label.child(
+                body = body.child(
                     Checkbox::new("prompt-for-passphrase")
                         .label("连接时询问私钥口令")
                         .checked(edit.ask_passphrase)
@@ -192,68 +230,59 @@ impl Pane {
                         })),
                 );
             }
-            body = body.child(field(
-                label,
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(input(&form.key, "私钥文件")))
-                    .child(
-                        Button::new("choose-key")
-                            .label("浏览")
-                            .disabled(busy)
-                            .on_click(cx.listener(Self::browse_key)),
-                    ),
-            ));
         }
         if !editing {
-            body = body.child(field(
-                Label::new(secret_label),
-                input(&form.secret, secret_label).content_type(InputContentType::Password),
+            let secret = if form.key_auth {
+                "私钥口令（可选）"
+            } else {
+                "密码"
+            };
+            body = body.child(layout.field(
+                secret,
+                input(&form.secret, secret).content_type(InputContentType::Password),
             ));
         }
         if let Some(error) = &self.error {
-            body = body.child(Label::new(error.clone()).text_color(cx.theme().danger));
+            body = body.child(login_error(error, cx));
         }
-        body =
-            if editing {
-                body.child(self.saved_edit_actions(cx))
-            } else if busy {
-                body.child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .items_center()
-                        .child(Label::new("正在连接…"))
-                        .child(
-                            Button::new("cancel-connect").label("取消").on_click(
-                                cx.listener(|this, _, window, cx| this.cancel(window, cx)),
-                            ),
-                        ),
-                )
-            } else {
-                let connect = Button::new("connect")
-                    .primary()
-                    .icon(IconName::ArrowRight)
-                    .label("连接")
-                    .on_click(cx.listener(|pane, _, window, cx| pane.connect(window, cx)));
-                if self.editing_connection() {
-                    body.child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .justify_end()
-                            .child(Button::new("back-to-terminal").label("返回终端").on_click(
-                                cx.listener(|pane, _, window, cx| pane.cancel(window, cx)),
-                            ))
-                            .child(connect),
+        if editing {
+            return body.child(self.saved_edit_actions(cx));
+        }
+        if busy {
+            return body.child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(Label::new("正在连接…"))
+                    .child(
+                        Button::new("cancel-connect")
+                            .label("取消")
+                            .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx))),
+                    ),
+            );
+        }
+        let connect = Button::new("connect")
+            .primary()
+            .icon(IconName::ArrowRight)
+            .label("连接")
+            .on_click(cx.listener(|pane, _, window, cx| pane.connect(window, cx)));
+        if self.editing_connection() {
+            body.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("back-to-terminal")
+                            .label("返回终端")
+                            .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx))),
                     )
-                } else {
-                    body.child(connect)
-                }
-            };
-        body
+                    .child(connect),
+            )
+        } else {
+            body.child(connect)
+        }
     }
 
     pub(super) fn render_form(
@@ -261,8 +290,9 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let layout = LoginLayout::for_window(window);
         let content = self
-            .landing_content(window, cx)
+            .landing_content(layout, window, cx)
             .when_some(self.saved_error(cx), |body, error| {
                 body.child(self.catalog_error(error, cx))
             });
@@ -290,7 +320,12 @@ impl Pane {
                         !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection(),
                         |page| page.justify_center(),
                     )
-                    .p_6()
+                    .px_6()
+                    .when_else(
+                        layout == LoginLayout::Stacked,
+                        |page| page.py_5(),
+                        |page| page.py_3(),
+                    )
                     .child(content),
             )
     }

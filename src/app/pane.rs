@@ -110,17 +110,24 @@ impl Pane {
         form
     }
 
+    pub(super) fn activate_manual_form(&mut self) {
+        if self.session.is_none() && matches!(self.saved_view, SavedView::List(_)) {
+            self.landing_section = LandingSection::Manual;
+            self.saved_view = SavedView::List(None);
+        }
+    }
+
     fn listen_enter(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(field, window, |this, _, event, window, cx| match event {
             InputEvent::PressEnter { .. } if matches!(this.saved_view, SavedView::Edit(_)) => {
                 this.save_edited(window, cx);
             }
             InputEvent::PressEnter { .. } => this.connect(window, cx),
-            InputEvent::Change
-                if this.session.is_none() && matches!(this.saved_view, SavedView::List(_)) =>
-            {
-                this.landing_section = LandingSection::Manual;
-                this.saved_view = SavedView::List(None);
+            InputEvent::Change => {
+                this.activate_manual_form();
+                if this.error.take().is_some() {
+                    cx.notify();
+                }
             }
             _ => {}
         })
@@ -254,6 +261,7 @@ impl Pane {
         if self.pending.is_some() {
             return;
         }
+        self.activate_manual_form();
         let secret: zeroize::Zeroizing<String> =
             self.form.secret.read(cx).text().to_string().into();
         let login = match (&self.saved_view, &self.session) {

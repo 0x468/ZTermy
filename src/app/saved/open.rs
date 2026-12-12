@@ -11,7 +11,7 @@ use gpui_kit::{
 use ztermy::ssh::profiles::Login;
 
 use super::SavedView;
-use crate::app::{landing::LandingSection, pane::Pane};
+use crate::app::{form::login_error, landing::LandingSection, pane::Pane};
 
 impl Pane {
     pub(in crate::app) fn focus_saved(&self, window: &mut Window, cx: &mut App) -> bool {
@@ -111,7 +111,7 @@ impl Pane {
             );
         }
         if let Some(error) = &self.error {
-            body = body.child(Label::new(error.clone()).text_color(cx.theme().danger));
+            body = body.child(login_error(error, cx));
         }
         let mut actions = div().flex().justify_end().gap_2().child(
             Button::new("back-to-saved")

@@ -17,6 +17,41 @@ pub(super) enum LandingSection {
     Manual,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LoginLayout {
+    Stacked,
+    Inline,
+    Compact,
+}
+
+impl LoginLayout {
+    pub(super) fn for_window(window: &Window) -> Self {
+        // Reserve space for a key, expanded terminal options and a failed attempt.
+        let height = window.viewport_size().height;
+        if height < px(500.) {
+            Self::Compact
+        } else if height < px(640.) {
+            Self::Inline
+        } else {
+            Self::Stacked
+        }
+    }
+
+    pub(super) fn field(self, name: &'static str, control: impl IntoElement) -> Div {
+        let label = Label::new(name).id(name);
+        if self == Self::Stacked {
+            div().flex().flex_col().gap_1().child(label).child(control)
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().w(rems(7.)).child(label.text_sm()))
+                .child(div().flex_1().min_w_0().child(control))
+        }
+    }
+}
+
 impl Pane {
     pub(super) fn sectioned_landing(&self, window: &Window) -> bool {
         Self::narrow(window) && self.saved_list.has_entries()
@@ -41,7 +76,7 @@ impl Pane {
         cx.notify();
     }
 
-    fn local_launchers(&self, cx: &App) -> Div {
+    fn local_launchers(&self, layout: LoginLayout, cx: &App) -> Div {
         let choices: [(Shell, &str, &dyn Action); 2] = [
             (Shell::PowerShell, "start-powershell", &NewPowerShell),
             (Shell::Cmd, "start-cmd", &NewCmd),
@@ -51,7 +86,11 @@ impl Pane {
             .items_center()
             .flex_wrap()
             .gap_2()
-            .pb_4()
+            .when_else(
+                layout == LoginLayout::Stacked,
+                |bar| bar.pb_4(),
+                |bar| bar.pb_2(),
+            )
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
@@ -69,9 +108,14 @@ impl Pane {
             }))
     }
 
-    pub(super) fn landing_content(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn landing_content(
+        &self,
+        layout: LoginLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         if !matches!(self.saved_view, SavedView::List(_)) || self.editing_connection() {
-            return self.form_fields(true, window, cx);
+            return self.form_fields(layout, true, window, cx);
         }
         let has_saved = self.saved_list.has_entries();
         let sectioned = self.sectioned_landing(window);
@@ -98,7 +142,7 @@ impl Pane {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(self.form_fields(!sectioned, window, cx)),
+                    .child(self.form_fields(layout, !sectioned, window, cx)),
             );
         }
 
@@ -114,13 +158,18 @@ impl Pane {
             })
             .flex()
             .flex_col()
-            .gap_5()
-            .child(self.local_launchers(cx))
+            .when_else(
+                layout == LoginLayout::Stacked,
+                |page| page.gap_4(),
+                |page| page.gap_2(),
+            )
+            .child(self.local_launchers(layout, cx))
             .when(sectioned, |page| {
                 let busy = self.pending.is_some();
                 page.child(
                     TabBar::new("landing-sections")
                         .segmented()
+                        .when(layout == LoginLayout::Compact, |tabs| tabs.small())
                         .selected_index(usize::from(manual))
                         .child(Tab::new().label("已保存的连接").flex_1().disabled(busy))
                         .child(Tab::new().label("新建 SSH").flex_1().disabled(busy))

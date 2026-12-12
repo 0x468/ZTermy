@@ -16,6 +16,8 @@ use ztermy::ssh::profiles::Login;
 use super::{SavedConnections, SavedView};
 use crate::app::{landing::LandingSection, pane::Pane};
 
+const ROW_HEIGHT: Pixels = px(48.);
+
 pub(in crate::app) struct SavedList {
     field: Entity<InputState>,
     entries: Rc<[Login]>,
@@ -170,7 +172,7 @@ impl Pane {
                 let open = Button::new(("open-saved", index))
                     .ghost()
                     .w_full()
-                    .h(px(46.))
+                    .h(ROW_HEIGHT - px(6.))
                     .when(selected, |button| button.track_focus(&self.saved_row_focus))
                     .accessibility_label(title.clone())
                     .tooltip(title)
@@ -191,8 +193,9 @@ impl Pane {
                         pane.choose_saved(&edit, true, window, cx)
                     }));
                 div()
-                    .h(px(48.))
+                    .h(ROW_HEIGHT)
                     .w_full()
+                    .px_1()
                     .min_w_0()
                     .flex()
                     .items_center()
@@ -257,7 +260,18 @@ impl Pane {
                     .text_color(muted),
             );
         } else {
-            let height = px(48. * count.min(6) as f32);
+            let visible = (window.viewport_size().height * 0.5 / ROW_HEIGHT).floor();
+            let height = ROW_HEIGHT * visible.min(count.min(6) as f32);
+            // Keep the focused button mounted when the virtual list loses rows.
+            let previous = self.saved_scroll.0.borrow().base_handle.bounds();
+            if height < previous.size.height
+                && self.saved_row_focus.is_focused(window)
+                && let SavedView::List(Some(selected)) = &self.saved_view
+                && let Some(index) = self.saved_list.position(selected)
+            {
+                self.saved_scroll
+                    .scroll_to_item(index, ScrollStrategy::Nearest);
+            }
             list = list.child(
                 uniform_list(
                     "saved-connections",
@@ -266,11 +280,7 @@ impl Pane {
                 )
                 .track_scroll(&self.saved_scroll)
                 .w_full()
-                .h(if wide {
-                    height
-                } else {
-                    height.min(window.viewport_size().height * 0.5)
-                }),
+                .h(height),
             );
         }
         list

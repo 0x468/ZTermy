@@ -114,6 +114,7 @@ function Test-TabSwitcherDuringLogin {
     $server.Start()
     try {
         $port = $server.LocalEndpoint.Port
+        [TerminalWindowInput]::Resize($handle, 455, 420)
         Invoke-Button '新建标签页'
         Set-Field '主机' '127.0.0.1'
         Set-Field '端口' "$port"
@@ -122,7 +123,7 @@ function Test-TabSwitcherDuringLogin {
         $field.SetFocus()
         $null = Wait-For { $field.Current.HasKeyboardFocus } 'test login input'
         [TerminalWindowInput]::Text($handle, 'unused')
-        [TerminalWindowInput]::Enter($handle)
+        Click-VisibleButton '连接'
         $null = Wait-For { $server.Pending() } 'loopback connection'
         Invoke-Button '切换标签页'
         $null = Wait-TabSwitcher
@@ -137,7 +138,11 @@ function Test-TabSwitcherDuringLogin {
         $null = Wait-For {
             (Find-Control '密码' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
         } 'login retry input after dismissal'
-        'PASS a failed SSH handshake does not take keystrokes from the tab search'
+        Click-VisibleButton '连接'
+        $null = Wait-For { $server.Pending() } 'retry after a failed handshake'
+        Click-VisibleButton '取消'
+        $null = Wait-For { Find-Button '连接' } 'return to login after cancellation'
+        'PASS tab search keeps focus on failed login, retry and cancel fit the minimum window'
     } finally { $server.Stop() }
 }
 

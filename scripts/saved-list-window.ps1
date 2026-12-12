@@ -92,7 +92,8 @@ try {
     Wait-Draft
     Write-Output 'PASS 48 hosts, multi-word filter, filtered keyboard navigation, login and edit cancellation preserve the manual draft'
 
-    [TerminalWindowInput]::Resize($handle,455,545)
+    $wide = $window.Current.BoundingRectangle
+    [TerminalWindowInput]::Resize($handle,455,420)
     Select-TabItem '新建 SSH'
     Wait-Focused '主机'
     Wait-Draft
@@ -114,12 +115,12 @@ try {
     [TerminalWindowInput]::Enter($handle)
     Wait-Focused '密码'
     if (!$window.FindFirst($tree::Descendants, (Named $last))) { throw 'Filtered Enter opened another host' }
-    Invoke-Button '返回'
+    Click-VisibleButton '返回'
     Wait-Focused $last
-    Invoke-Button "编辑 $last"
+    Click-VisibleButton "编辑 $last"
     $null = Wait-For { Find-Button '保存更改' } 'editing the filtered connection'
     Set-Field '主机' 'renamed.example.invalid'
-    Invoke-Button '保存更改'
+    Click-VisibleButton '保存更改'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的连接')) } 'edited row leaving the filter'
     Wait-Focused $filter
     Select-TabItem '新建 SSH'
@@ -129,6 +130,45 @@ try {
     Set-Field $filter 'renamed'
     $null = Wait-For {Find-Button 'ops@renamed.example.invalid:2222'} 'updated address available in the catalog'
     Write-Output 'PASS narrow window, no-match Enter, Escape, direct match, persisted rename, draft and filter focus'
+
+    Select-TabItem '新建 SSH'
+    Wait-Focused '主机'
+    Set-Field '主机' ''
+    Select-TabItem '私钥登录'
+    $null = Wait-For { (Find-Button '浏览') -and (Read-Field '主机') -ceq '' } 'key login with no host'
+    (Find-Button '终端选项').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $null = Wait-For {
+        $item = Find-Control '请求 UTF-8 字符环境' ([System.Windows.Automation.ControlType]::CheckBox)
+        $item -and $item.Current.IsEnabled
+    } 'expanded terminal options'
+    Click-VisibleButton '连接'
+    $message = Wait-For { $window.FindFirst($tree::Descendants, (Named '请输入主机地址')) } 'missing host prompt'
+    Assert-VisibleControl $message
+    Assert-VisibleControl (Find-Control '主机' $editRole)
+    Assert-VisibleControl (Find-Control '私钥口令（可选）' $editRole)
+    Assert-VisibleControl (Find-Button '浏览')
+    Assert-VisibleControl (Find-Button '连接')
+    Set-Field '主机' '127.0.0.1'
+    $null = Wait-For { !$window.FindFirst($tree::Descendants, (Named '请输入主机地址')) } 'error clearing on edit'
+    Write-Output 'PASS key login, expanded options and error recovery fit the minimum window'
+
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    try {
+        [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
+        $null = Wait-For { Find-Control $filter $editRole } 'list next to manual login'
+        Set-Field '端口' "$($listener.LocalEndpoint.Port)"
+        (Find-Control $filter $editRole).SetFocus()
+        Wait-Focused $filter
+        Click-VisibleButton '连接'
+        $null = Wait-For { $listener.Pending() } 'manual login from the wide view'
+        [TerminalWindowInput]::Resize($handle, 455, 420)
+        $null = Wait-For { Find-Tab '新建 SSH' } 'narrow view during handshake'
+        Click-VisibleButton '取消'
+        Wait-Focused '主机'
+        if ((Read-Field '主机') -ne '127.0.0.1') { throw 'Lost the host on cancel' }
+        Write-Output 'PASS manual login stays cancellable when resizing after filtering'
+    } finally { $listener.Stop() }
 } finally {
     if ($process) {
         if (!$process.HasExited -and (!$process.CloseMainWindow() -or !$process.WaitForExit(5000))) {
