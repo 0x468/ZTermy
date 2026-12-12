@@ -23,22 +23,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self
-            .tabs
-            .iter()
-            .flat_map(|task| &task.sessions)
-            .any(|session| session.transferring(cx))
-        {
-            return true;
+        let mut running = 0;
+        let mut transferring = false;
+        for session in self.tabs.iter().flat_map(|task| &task.sessions) {
+            if session.ready(cx) && session.end_reason(cx).is_none() {
+                running += 1;
+            }
+            transferring |= session.transferring(cx);
         }
+        let title = match (transferring, running) {
+            (false, 0 | 1) => return true,
+            (false, _) => format!("关闭窗口中的 {running} 个终端？"),
+            (true, 0 | 1) => "中断文件传输并关闭窗口？".to_owned(),
+            (true, _) => format!("中断传输并关闭窗口中的 {running} 个终端？"),
+        };
         if !window.has_active_dialog(cx) {
-            self.confirm_close(
-                "中断文件传输并关闭窗口？".into(),
-                true,
-                window,
-                cx,
-                |_, window, _| window.remove_window(),
-            );
+            self.confirm_close(title, transferring, window, cx, |_, window, _| {
+                window.remove_window()
+            });
         }
         false
     }
@@ -89,7 +91,7 @@ impl Workspace {
         } else {
             self.active = removed
                 .current()
-                .opener
+                .opener(cx)
                 .and_then(|id| self.task_index(id))
                 .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
             self.select(self.active, window, cx);
@@ -146,37 +148,39 @@ impl Workspace {
         close: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + Copy + 'static,
     ) {
         let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let owner = owner.clone();
-            dialog
-                .title(title.clone())
-                .entrance(DialogEntrance::FadeSlide)
-                .w(px(360.))
-                .close_button(false)
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            Button::new("cancel-close")
-                                .label("取消")
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(
-                            Button::new("close-all")
-                                .danger()
-                                .label(if transferring {
-                                    "中断并关闭"
-                                } else {
-                                    "全部关闭"
-                                })
-                                .on_click(move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    let _ = owner.update(cx, |this, cx| close(this, window, cx));
-                                }),
-                        ),
-                )
+        // A menu restores its previous focus after running the action. Let the
+        // dialog remember that input target instead of the disappearing menu.
+        window.defer(cx, move |window, cx| {
+            window.open_dialog(cx, move |dialog, _, _| {
+                let owner = owner.clone();
+                let cancel = Button::new("cancel-close")
+                    .label("取消")
+                    .on_click(|_, window, cx| window.close_dialog(cx));
+                let confirm = Button::new("close-all")
+                    .danger()
+                    .label(if transferring {
+                        "中断并关闭"
+                    } else {
+                        "全部关闭"
+                    })
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        let _ = owner.update(cx, |this, cx| close(this, window, cx));
+                    });
+                dialog
+                    .title(title.clone())
+                    .entrance(DialogEntrance::FadeSlide)
+                    .w(px(360.))
+                    .close_button(false)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(cancel)
+                            .child(confirm),
+                    )
+            });
         });
     }
 }

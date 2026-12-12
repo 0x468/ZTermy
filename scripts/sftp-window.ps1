@@ -101,6 +101,17 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         try {
             Invoke-Button '上传'
             $null = Wait-For { $TransferLink.HoldingReply -and (Find-Button '取消传输') } 'retry waiting for an SFTP reply'
+            Select-Shell '命令提示符'
+            $null = Wait-Text '>\s*$'
+            [TerminalWindowInput]::Chord($handle, @(18,115))
+            $null = Wait-For {
+                (Find-Button '中断并关闭') -and $window.FindFirst($tree::Descendants, (Named '中断传输并关闭窗口中的 2 个终端？'))
+            } 'one warning for both terminals and the background SFTP upload'
+            [TerminalWindowInput]::PressKeys($handle, 27)
+            Focus-Terminal
+            [TerminalWindowInput]::Chord($handle, @(17,16,87))
+            Wait-Tab "SFTP · $Title"
+            $null = Wait-For { !(Find-Button '中断并关闭') -and (Find-Button '取消传输') } 'upload survived closing the local shell'
             $original = $handle
             [TerminalWindowInput]::Chord($handle, @(17,18,16,78))
             Wait-Workspace $original

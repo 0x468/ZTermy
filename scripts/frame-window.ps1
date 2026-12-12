@@ -253,15 +253,35 @@ try {
     Test-FrameMovement
     $shell = Test-FrameMenu
     Write-Output 'PASS session menu, targeted Alt+Space, keyboard menus and the resizable caption switcher kept the PowerShell draft and focus'
+    Select-Shell '命令提示符'
+    $null = Wait-Text '>\s*$'
+    $null = Move-ToFrameArea 0 2 'HTCAPTION'
+    [TerminalWindowInput]::RightClick()
+    Click-FrameMenuItem '关闭窗口'
+    Wait-WindowClosePrompt 2
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    $null = Wait-For { !(Find-Button '全部关闭') } 'first confirmation dismissed'
+    Click-FrameArea 17 20 'HTCLOSE'
+    Wait-WindowClosePrompt 2
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    Send-Line 'exit /b 17'
+    Wait-Tab '命令提示符 · Shell 已退出 · 17'
     Click-FrameArea 17 20 'HTCLOSE'
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Caption button did not close the application normally' }
-    if (!$shell.WaitForExit(5000)) { throw 'Caption close left the shell running' }
-    Write-Output 'PASS native close button released the child shell'
 } finally {
     if ($process) {
-        if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+        if (!$process.HasExited) {
+            $process.Kill()
+            $process.WaitForExit()
+        }
         $process.Dispose()
     }
-    if ($shell) { $shell.Dispose() }
+    if ($shell) {
+        if (!$shell.WaitForExit(5000)) { throw 'Caption close left the shell running' }
+        $shell.Dispose()
+    }
     [IO.Directory]::Delete($stage)
 }
+Write-Output 'PASS caption close protected both live terminals, then ignored the exited shell and empty form'

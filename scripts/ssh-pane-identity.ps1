@@ -7,6 +7,46 @@ function Set-PaneName([string]$Title) {
     Wait-Tab $Title
 }
 
+function Invoke-TemporaryTab {
+    [TerminalWindowInput]::Chord($handle, @(17,16,84))
+    Wait-Tab '新建连接'
+    [TerminalWindowInput]::Chord($handle, @(17,16,87))
+}
+
+function Test-FileDraftReturn {
+    $null = Wait-RemoteAddress
+    Set-Field '远端路径' 'unfinished-path'
+    Invoke-TemporaryTab
+    Wait-SessionStatus $keyTitle
+    $null = Wait-RemoteAddress
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    [TerminalWindowInput]::Text($handle, 'echo DRAFT-')
+    $null = Wait-Text 'echo DRAFT-\s*$'
+    (Get-FileWidthControl).SetValue($width)
+    $null = Wait-For { (Get-FileWidthControl).Current.Value -eq $width } 'custom file width'
+    Invoke-Button '新建标签页'
+    Wait-Tab '新建连接'
+    [TerminalWindowInput]::Chord($handle, @(17,16,87))
+    Wait-SessionStatus $keyTitle
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, @(40,13))
+    Wait-SessionStatus $passwordTitle
+    [TerminalWindowInput]::Chord($handle, @(17,16,9))
+    Wait-SessionStatus $keyTitle
+    Focus-Terminal
+    Send-Line 'RESUMED'
+    $null = Wait-Text '(?m)^DRAFT-RESUMED\s*$'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    $field = Wait-RemoteAddress
+    if ($field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'unfinished-path') {
+        throw 'Returning to the SSH terminal changed the remote path draft'
+    }
+    Write-Output 'PASS returning from a temporary tab and another SSH account kept the input target and both drafts'
+}
+
 function Test-SshPaneIdentity {
     $task = '线上订单服务 · 发布与访问日志'
     $keyPane = "$task · $keyTitle"

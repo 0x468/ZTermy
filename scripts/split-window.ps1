@@ -140,6 +140,16 @@ function Test-SplitZoom {
     Wait-ZoomedPane
     [TerminalWindowInput]::Chord($handle, @(17,18,37))
     Wait-ZoomedPane 'PowerShell · 2'
+    Click-VisibleButton '关闭标签页'
+    $null = Wait-For { Find-Button '全部关闭' } 'closing the entire split tab'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-ZoomedPane 'PowerShell · 2'
+    [TerminalWindowInput]::Chord($handle, @(18,115))
+    Wait-WindowClosePrompt 2
+    # During rapid reopen the previous dialog can still expose a second Cancel button.
+    $null = Wait-For { $element::FocusedElement.Current.Name -eq '取消' } 'cancel is the safe default'
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Wait-ZoomedPane 'PowerShell · 2'
     $null = Wait-Text 'DRAFT-B-\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,18,39))
     Wait-ZoomedPane
@@ -257,7 +267,10 @@ try {
     }
     if ($Measure) {
         Measure-SplitInput
-        if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+        if (!$process.CloseMainWindow()) { throw 'The busy window rejected the close request' }
+        Wait-WindowClosePrompt 2
+        Invoke-Button '全部关闭'
+        if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
             throw 'Application did not close normally under load'
         }
         return

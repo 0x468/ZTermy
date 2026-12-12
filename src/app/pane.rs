@@ -80,6 +80,7 @@ impl Purpose {
 pub(super) struct Pane {
     pub(super) purpose: Purpose,
     pub(super) active: bool,
+    pub(super) resume_terminal: bool,
     runtime: Handle,
     session: Option<Session>,
     pub(super) files_open: bool,
@@ -111,6 +112,7 @@ impl Pane {
         let saved_list = SavedList::new(&saved, window, cx);
         Self {
             active: false,
+            resume_terminal: false,
             purpose,
             runtime,
             session: None,
@@ -228,6 +230,10 @@ impl Pane {
         }
     }
 
+    pub(super) fn is_login_form(&self) -> bool {
+        self.session.is_none()
+    }
+
     pub(super) fn editing_connection(&self) -> bool {
         self.retry_view() == Some(RetryView::Settings)
     }
@@ -271,7 +277,8 @@ impl Pane {
                     if self.files_open
                         && let Some(files) = files
                         && (Self::narrow(window)
-                            || (files.read(cx).editing_field()
+                            || (!self.resume_terminal
+                                && files.read(cx).editing_field()
                                 && !terminal.read(cx).owns_focus(window, cx)))
                     {
                         files.update(cx, |files, cx| files.focus_content(window, cx));

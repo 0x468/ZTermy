@@ -14,11 +14,17 @@ use super::{
 pub(super) struct SessionTab {
     pub content: TabContent,
     pub custom_name: Option<SharedString>,
-    pub opener: Option<EntityId>,
+    opener: Option<Opener>,
     pub focus: FocusHandle,
     _bindings: Vec<Subscription>,
     identity: TabIdentity,
     connecting: Option<TabIdentity>,
+}
+
+#[derive(Clone, Copy)]
+enum Opener {
+    Session(EntityId),
+    LoginForm(EntityId),
 }
 
 struct TabIdentity {
@@ -150,6 +156,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> SessionTab {
+        let opener = match (opener, &content) {
+            (Some(id), _) => Some(Opener::Session(id)),
+            (None, TabContent::Ssh(_)) => self
+                .tabs
+                .get(self.active)
+                .map(|task| Opener::LoginForm(task.current().id())),
+            (None, TabContent::Local(_)) => None,
+        };
         let source = match &content {
             TabContent::Ssh(pane) => pane.read(cx).title(),
             TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
@@ -201,6 +215,13 @@ impl Workspace {
 }
 
 impl SessionTab {
+    pub fn opener(&self, cx: &App) -> Option<EntityId> {
+        match self.opener? {
+            Opener::Session(id) => Some(id),
+            Opener::LoginForm(id) => self.ssh()?.read(cx).is_login_form().then_some(id),
+        }
+    }
+
     pub fn ssh(&self) -> Option<&Entity<Pane>> {
         match &self.content {
             TabContent::Ssh(pane) => Some(pane),

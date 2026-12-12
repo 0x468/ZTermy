@@ -200,11 +200,7 @@ try {
     Invoke-Button '远端文件'
     $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'initial SFTP directory'
     Edit-RemoteAddress
-    Submit-RemoteAddress '/'
-    $null = Wait-For { (Find-Button '后退').Current.IsEnabled } 'key session at the filesystem root'
     $width = 368
-    (Get-FileWidthControl).SetValue($width)
-    $null = Wait-For { (Get-FileWidthControl).Current.Value -eq $width } 'custom file width'
 
     Invoke-Button '新建标签页'
     Set-SplitAccount $fixture.password_user
@@ -218,6 +214,9 @@ try {
 
     Select-TabItem $keyTitle
     Wait-SessionStatus $keyTitle
+    Test-FileDraftReturn
+    Submit-RemoteAddress '/'
+    $null = Wait-For { (Find-Button '后退').Current.IsEnabled } 'key session at the filesystem root'
     $tab = (Find-Tab $passwordTitle).Current.BoundingRectangle
     $target = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
     Move-SplitItem ($tab.Left + $tab.Width / 2) ($tab.Top + $tab.Height / 2) ($target.Left + $target.Width * 0.75) ($target.Top + $target.Height / 2)
@@ -256,6 +255,11 @@ try {
     [TerminalWindowInput]::Chord($handle, @(17,18,39))
     Wait-SessionStatus $passwordTitle
     $null = Wait-For { (Get-SplitPanes)[1].Current.HasKeyboardFocus } 'keyboard navigation bypasses the open file filter'
+    Invoke-TemporaryTab
+    $null = Wait-For {
+        $panes = Get-SplitPanes
+        $panes -and $panes[1].Current.HasKeyboardFocus
+    } 'return to the right terminal over its filter draft'
     $filter = Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)
     if ($filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne $value) {
         throw 'Keyboard navigation changed the file filter'

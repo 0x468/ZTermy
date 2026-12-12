@@ -38,8 +38,13 @@ function Open-TestWindow {
     $script:handle = [IntPtr]$window.Current.NativeWindowHandle
 }
 
-function Close-TestWindow {
-    if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+function Close-TestWindow([int]$Terminals) {
+    if (!$process.CloseMainWindow()) { throw 'The saved-connection window rejected the close request' }
+    if ($Terminals -gt 1) {
+        Wait-WindowClosePrompt $Terminals
+        Invoke-Button '全部关闭'
+    }
+    if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'The saved-connection test window did not close cleanly'
     }
     $process.Dispose()
@@ -118,9 +123,21 @@ try {
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
     $passwordCharmap = Read-RemoteCharmap
+    Send-Line 'echo BEFORE-CLOSE-$$'
+    $remotePid = (Wait-Text '(?m)^BEFORE-CLOSE-(\d+)\s*$').Groups[1].Value
+    [TerminalWindowInput]::Text($handle, 'echo RESUME-')
+    $null = Wait-Text 'echo RESUME-\s*$'
+    [TerminalWindowInput]::Chord($handle, @(18,115))
+    Wait-WindowClosePrompt 2
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    Send-Line '$$'
+    $null = Wait-Text "(?m)^RESUME-$remotePid\s*$"
+    Write-Output 'PASS cancelling Alt+F4 kept the draft in the original SSH shell with another account open'
+    $null = Wait-For { !(Find-Button '全部关闭') } 'previous close dialog dismissed before closing again'
     Invoke-Button '保存连接'
     $null = Wait-For { Find-Button '取消保存连接' } 'password login saved'
-    Close-TestWindow
+    Close-TestWindow -Terminals 2
 
     $document = [IO.File]::ReadAllText($catalog) | ConvertFrom-Json
     if ($document.version -ne 1 -or ($document.psobject.Properties.Name | Sort-Object) -join ',' -ne 'connections,version') {
@@ -220,6 +237,7 @@ try {
     $null = Wait-For { Find-Button $keyTitle } 'original key location restored'
     Write-Output 'PASS missing unencrypted key offers retry without requesting a passphrase'
 
+    $running = 2
     if ($ProtectedKey) {
         Fill-Login $fixture.key_user $ProtectedKey
         Enter-Secret ($protected.GetNetworkCredential().Password) '私钥口令（可选）'
@@ -227,7 +245,7 @@ try {
         Confirm-Account $fixture.key_user
         Invoke-Button '更新保存的连接'
         $null = Wait-For { Find-Button '取消保存连接' } 'protected key settings saved'
-        Close-TestWindow
+        Close-TestWindow -Terminals 3
         if ([IO.File]::ReadAllText($catalog).Contains($protected.GetNetworkCredential().Password)) {
             throw 'Passphrase found in the catalog'
         }
@@ -237,6 +255,7 @@ try {
         Enter-Secret ($protected.GetNetworkCredential().Password) '私钥口令'
         [TerminalWindowInput]::Enter($handle)
         Confirm-Account $fixture.key_user
+        $running = 1
         Write-Output 'PASS protected key saved, restarted, prompted for a fresh passphrase and authenticated'
         Invoke-Button '新建标签页'
     }
@@ -251,7 +270,7 @@ try {
     Invoke-Button '保存更改'
     $offlineTitle = "$($fixture.password_user)@saved-edit.invalid:2222"
     $null = Wait-For { Find-Button $offlineTitle } 'offline edit without contacting the host'
-    Close-TestWindow
+    Close-TestWindow -Terminals $running
     Open-TestWindow
     Open-Editor $offlineTitle
     Invoke-Button '移除连接'

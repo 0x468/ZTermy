@@ -44,6 +44,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let layout = self.tools();
+        let body = body.track_focus(&self.dock.terminals);
         if layout.empty() && !multiple {
             return body;
         }

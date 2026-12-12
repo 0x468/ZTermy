@@ -28,7 +28,7 @@ pub(super) struct WindowMenu {
 }
 
 impl Workspace {
-    pub(super) fn title_bar(&self, window: &Window, cx: &mut Context<Self>) -> TitleBar {
+    pub(super) fn title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let width = window.viewport_size().width;
         let current = self.tabs[self.active].current();
         let ready = current.ready(cx);
@@ -78,7 +78,7 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &SelectRight, window, cx| this.cycle_menu(window, cx)))
             .child(self.menu_trigger(Section::Session, "会话", cx))
             .child(self.menu_trigger(Section::Tabs, "标签页", cx));
-        TitleBar::new()
+        let bar = TitleBar::new()
             .pl_0()
             .border_b_0()
             .bg(cx.theme().tokens.tab_bar)
@@ -103,7 +103,13 @@ impl Workspace {
                     .when(ready, |bar| {
                         bar.child(self.layout_controls(wide, cx).occlude().mr_2())
                     }),
-            )
+            );
+        // Let the title bar handle dragging first. Its native buttons must not
+        // transfer keyboard focus to the workspace underneath.
+        div()
+            .flex_shrink_0()
+            .child(bar)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
     }
 
     fn caption_area(cx: &Context<Self>) -> impl IntoElement {

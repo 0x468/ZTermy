@@ -139,7 +139,10 @@ function Measure-TabLoad {
         $stats = $rates | Measure-Object -Sum -Minimum
         @{ lines_per_second = $stats.Sum; slowest_lines_per_second = $stats.Minimum } | ConvertTo-Json -Compress
         $process.Refresh()
-        if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+        if (!$process.CloseMainWindow()) { throw 'The window rejected the close request' }
+        Wait-WindowClosePrompt $children.Count
+        Invoke-Button '全部关闭'
+        if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
             throw 'Application did not close normally'
         }
         foreach ($shell in $children) {

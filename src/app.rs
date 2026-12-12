@@ -127,7 +127,7 @@ impl Workspace {
             hosts,
             native: handoff::native_id(window),
             outgoing: None,
-            dock: workspace_layout::DockState::new(cx),
+            dock: workspace_layout::DockState::new(window, cx),
             focus: cx.focus_handle(),
             profile_menu: ProfileMenu::new(cx),
             window_menu: None,

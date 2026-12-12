@@ -258,6 +258,13 @@ function Wait-TabSwitcher {
     } 'focused tab search'
 }
 
+function Wait-WindowClosePrompt([int]$Terminals) {
+    $title = Named "关闭窗口中的 $Terminals 个终端？"
+    $null = Wait-For {
+        (Find-Button '全部关闭') -and $window.FindFirst($tree::Descendants, $title)
+    } "window close confirmation for $Terminals live terminals"
+}
+
 function Select-Shell([string]$Name, [string]$TabName = $Name) {
     Invoke-Button '选择终端类型'
     $type = [System.Windows.Automation.ControlType]::MenuItem

@@ -105,6 +105,10 @@ try {
         } finally { $link.ResumeReplies() }
         Wait-SessionStatus $keyTitle
         Focus-Terminal
+        [TerminalWindowInput]::Chord($handle, @(18,115))
+        Wait-WindowClosePrompt 2
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
         Send-Line "printf 'PARALLEL-%s\n' 73"
         $null = Wait-Text '(?m)^PARALLEL-73\s*$'
         Select-Shell '命令提示符'

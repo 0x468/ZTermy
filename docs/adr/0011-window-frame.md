@@ -12,7 +12,9 @@
 
 ## Windows 边界
 
-Alt+Space 沿用 Windows 系统菜单。当前 GPUI 在 Windows 的自绘标题栏上未提供右键系统菜单，留白右键用 Kit 提供最小化、最大化或还原、关闭窗口。右键关闭、系统关闭和 Alt+F4 共用传输检查，包括后台任务。
+Alt+Space 沿用 Windows 系统菜单。当前 GPUI 在 Windows 的自绘标题栏上未提供右键系统菜单，留白右键用 Kit 提供最小化、最大化或还原、关闭窗口。
+
+标题栏菜单、窗口关闭按钮和 Alt+F4 共用关闭检查。参考 [Windows Terminal 的关窗确认](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#close-window)，按此窗口将结束的终端数量提示。两个及以上需确认，包括后台标签、放大时不可见的窗格和共用连接的独立 SSH 终端。空白表单、已退出的终端和独立文件浏览不计入。任何文件传输被中断都须明确确认，多个终端和传输合并为一次决策。取消后回到原输入位置。
 
 锁定版本的 [GPUI Windows 实现](https://github.com/longbridge/gpui-fast/blob/0790213d2756c158fd254fabfdd1e05550b05173/crates/gpui_windows/src/window.rs#L982-L992) 对可见窗口调用 `zoom()` 只会最大化。仅右键还原需通过 [WinSafe](https://crates.io/crates/winsafe/0.0.29) 调用 [ShowWindowAsync](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync)。在该窗口活动时向当前 UI 线程的活动窗口请求还原。系统拒绝时提示错误。GPUI 提供可用的还原接口后移除此处的系统调用。
 

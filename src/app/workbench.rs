@@ -170,13 +170,9 @@ impl Workspace {
     }
 
     fn select_pane(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        // Select the terminal before tab activation can restore the file filter or address field.
-        let task = &self.tabs[index];
-        if let Some(pane) = task.current().ssh()
-            && let Some(terminal) = pane.read(cx).terminal_view()
-            && !terminal.read(cx).owns_focus(window, cx)
-        {
-            window.focus(&terminal.focus_handle(cx), cx);
+        // An explicit pane selection always targets its terminal.
+        if let Some(pane) = self.tabs[index].current().ssh() {
+            pane.update(cx, |pane, _| pane.resume_terminal = true);
         }
         self.select(index, window, cx);
     }

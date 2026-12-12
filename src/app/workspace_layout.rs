@@ -31,16 +31,30 @@ pub(super) struct DockState {
     grips: [FocusHandle; 3],
     tabs: [ScrollHandle; 3],
     content: [FocusHandle; 3],
+    terminals: FocusHandle,
     narrow: bool,
     anchor: Pixels,
 }
 
 impl DockState {
-    pub fn new(cx: &App) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let content = Tool::all().map(|_| cx.focus_handle());
+        let terminals = cx.focus_handle();
+        // Buttons and dividers can take focus before a tab change. Remember
+        // the last input area when entering it, while its identity is clear.
+        for (area, terminal) in [(&terminals, true), (&content[Tool::Files as usize], false)] {
+            cx.on_focus_in(area, window, move |this, _, cx| {
+                if let Some(pane) = this.tabs[this.active].current().ssh() {
+                    pane.update(cx, |pane, _| pane.resume_terminal = terminal);
+                }
+            })
+            .detach();
+        }
         Self {
             activity: super::grip::Activity::default(),
             bounds: Bounds::default(),
-            content: Tool::all().map(|_| cx.focus_handle()),
+            content,
+            terminals,
             tabs: Dock::ALL.map(|_| ScrollHandle::new()),
             narrow: false,
             grips: Dock::ALL.map(|_| cx.focus_handle().tab_stop(true)),
