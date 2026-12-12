@@ -196,6 +196,20 @@ function Focus-Terminal {
     } 'terminal ready for keyboard input'
 }
 
+function Get-GridHints {
+    $status = [System.Windows.Automation.PropertyCondition]::new(
+        $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::StatusBar)
+    foreach ($item in $window.FindAll($tree::Descendants, $status)) {
+        if ($item.Current.Name -match '^(\d+) 列，(\d+) 行$') {
+            [pscustomobject]@{
+                Columns = [int]$Matches[1]
+                Rows = [int]$Matches[2]
+                Left = $item.Current.BoundingRectangle.Left
+            }
+        }
+    }
+}
+
 function Read-Terminal {
     $document = $window.FindFirst($tree::Descendants, (Named '终端'))
     if ($document) {

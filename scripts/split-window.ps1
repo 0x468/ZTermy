@@ -62,6 +62,7 @@ function Complete-ShellDraft([int]$Side, [string]$Mark, [int]$ExpectedPid) {
 }
 
 function Test-SplitResize {
+    if (Get-GridHints) { throw 'Dropping a tab should not show grid dimensions' }
     $left, $right = Get-SplitPanes
     $l = $left.Current.BoundingRectangle
     $r = $right.Current.BoundingRectangle
@@ -80,6 +81,12 @@ function Test-SplitResize {
             [int](($first.Right + $second.Left) / 2)
         }
     } 'left pane wider and right pane narrower after dragging the divider'
+    $null = Wait-For {
+        $a, $b = Get-GridHints | Sort-Object Left
+        $a -and $b -and $a.Left -lt $grip -and $b.Left -gt $grip -and
+            $a.Columns -gt $b.Columns -and $a.Rows -eq $b.Rows
+    } 'separate terminal dimensions in both resized panes' 2
+    $null = Wait-For { !(Get-GridHints) } 'both grid hints dismissed without input' 2
     [TerminalWindowInput]::MovePointer($handle, $grip, $y)
     foreach ($click in 1..2) {
         [TerminalWindowInput]::LeftButton($true)

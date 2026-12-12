@@ -21,12 +21,12 @@ const DWELL: Duration = Duration::from_millis(300);
 #[derive(Default)]
 pub(super) struct Activity {
     position: Option<Point<Pixels>>,
-    last: Option<Instant>,
+    dots: Hint,
 }
 
 impl Activity {
     pub fn showing(&self) -> bool {
-        self.last.is_some()
+        self.dots.visible()
     }
 }
 
@@ -41,20 +41,41 @@ impl Workspace {
         if activity.position.replace(event.position) == Some(event.position) {
             return;
         }
-        if activity.last.replace(Instant::now()).is_some() {
-            return;
+        if Hint::show(self, cx, IDLE, |workspace| {
+            &mut workspace.dock.activity.dots
+        }) {
+            cx.notify();
         }
-        cx.notify();
-        // One timer per burst, independent of pointer frequency and panel count.
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Hint(Option<Instant>);
+
+impl Hint {
+    pub(super) fn visible(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(super) fn show<T: 'static>(
+        this: &mut T,
+        cx: &mut Context<T>,
+        idle: Duration,
+        hint: fn(&mut T) -> &mut Self,
+    ) -> bool {
+        if hint(this).0.replace(Instant::now()).is_some() {
+            return false;
+        }
+        // One timer per burst, independent of pointer frequency.
         cx.spawn(async move |owner, cx| {
-            let mut delay = IDLE;
+            let mut delay = idle;
             loop {
                 cx.background_executor().timer(delay).await;
                 let next = owner.update(cx, |this, cx| {
-                    let state = &mut this.dock.activity;
-                    let remaining = IDLE.saturating_sub(state.last?.elapsed());
+                    let state = hint(this);
+                    let remaining = idle.saturating_sub(state.0?.elapsed());
                     if remaining.is_zero() {
-                        state.last = None;
+                        state.0 = None;
                         cx.notify();
                         return None;
                     }
@@ -65,6 +86,7 @@ impl Workspace {
             }
         })
         .detach();
+        true
     }
 }
 

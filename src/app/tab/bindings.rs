@@ -55,6 +55,8 @@ impl TabContent {
         bindings.push(cx.on_focus_in(focus, window, move |this, window, cx| {
             if this.tabs[this.active].current().id() != id {
                 this.focus_pane(id, window, cx);
+                // Focus enters after the workspace for this frame has already been drawn.
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
             }
         }));
         bindings

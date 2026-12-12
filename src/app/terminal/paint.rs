@@ -178,6 +178,7 @@ impl Terminal {
             font_size,
         };
         if self.screen.size() != grid {
+            self.show_grid_size(window, cx);
             if self.screen.resize(grid) {
                 self.find_grid_changed(cx);
             }

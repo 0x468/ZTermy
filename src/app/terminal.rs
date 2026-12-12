@@ -8,6 +8,7 @@ mod local;
 mod output;
 mod paint;
 mod pointer;
+mod resize;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -39,6 +40,7 @@ pub(super) struct Terminal {
     echo_window: Option<winsafe::HWND>,
     pub(super) font_size: i32,
     geometry: paint::Geometry,
+    size_hint: Option<super::grip::Hint>,
     history: Entity<history::HistoryBar>,
     ime: ime::Composition,
     pointer: pointer::Pointer,
@@ -111,6 +113,7 @@ impl Terminal {
             echo_window: None,
             font_size: DEFAULT_FONT_SIZE,
             geometry: paint::Geometry::default(),
+            size_hint: None,
             history: cx.new(|_| history::HistoryBar::new(terminal)),
             ime: ime::Composition::default(),
             pointer: pointer::Pointer::default(),
@@ -322,5 +325,6 @@ impl Render for Terminal {
             .size_full()
             .child(surface)
             .child(self.history_bar())
+            .children(self.grid_label(window, cx))
     }
 }

@@ -1,7 +1,12 @@
-﻿function Read-RemoteColumns([string]$Marker) {
+﻿function Read-RemoteColumns([string]$Marker, $Hint) {
     Focus-Terminal
     Send-Line ("printf '{0} '; stty size" -f $Marker)
-    [int](Wait-Text "(?m)^$Marker \d+ (\d+)\s*$").Groups[1].Value
+    $size = Wait-Text "(?m)^$Marker (\d+) (\d+)\s*$"
+    $cols = [int]$size.Groups[2].Value
+    if ($Hint -and ($cols -ne $Hint.Columns -or [int]$size.Groups[1].Value -ne $Hint.Rows)) {
+        throw "Grid hint $($Hint.Columns) x $($Hint.Rows) disagrees with stty ($($size.Value.Trim()))"
+    }
+    $cols
 }
 
 function Test-WidthControl($Wide, [double]$Scale) {
@@ -55,7 +60,8 @@ function Test-FilePanelResize($Wide, [string]$Selected) {
         $rect = (Find-Control '终端' $role).Current.BoundingRectangle
         if ([Math]::Abs($bounds.Width - $rect.Width - 72 * $scale) -le 2) { $rect }
     } 'file panel follows the horizontal drag'
-    $reduced = Read-RemoteColumns 'SPLIT-REDUCED'
+    $hint = Wait-For { Get-GridHints } 'grid dimensions after dragging the file panel' 2
+    $reduced = Read-RemoteColumns 'SPLIT-REDUCED' $hint
     if ($reduced -ge $original) { throw "Remote PTY did not shrink after dragging ($original to $reduced)" }
 
     Open-NarrowFilePanel $Selected
