@@ -154,7 +154,7 @@ impl Workspace {
     ) -> Option<TaskTab> {
         let index = self.movable_task(drag, cx)?;
         self.hovered_tab = None;
-        self.held_tab_width = None;
+        self.hold_tab_slots = false;
         Some(if drag.single {
             let leaf = self.take_pane(drag.id, window, cx);
             TaskTab::new(leaf, self.shared.defaults.get())

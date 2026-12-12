@@ -29,7 +29,8 @@ function Set-WorkspaceSide([switch]$Right) {
     } 'non-overlapping window placement'
 }
 
-function Move-Session([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [IntPtr]$Target = [IntPtr]::Zero, [switch]$Cancel) {
+function Move-Session([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [IntPtr]$Target = [IntPtr]::Zero,
+                      [switch]$Cancel, [scriptblock]$WhileHeld) {
     [TerminalWindowInput]::MovePointer($handle, $X, $Y)
     [TerminalWindowInput]::LeftButton($true)
     try {
@@ -41,14 +42,16 @@ function Move-Session([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [IntPtr]$Target = 
             Start-Sleep -Milliseconds 35
         }
         [WorkspaceWindows]::Move($ToX, $ToY, $Target)
+        if ($WhileHeld) { & $WhileHeld }
         Start-Sleep -Milliseconds 90
         if ($Cancel) { [TerminalWindowInput]::PressKeys($handle, 27) }
     } finally { [TerminalWindowInput]::LeftButton($false) }
 }
 
-function Move-TabHome([int]$X, [int]$Y) {
+function Move-TabHome([int]$X, [int]$Y, [scriptblock]$WhileHeld, [switch]$Cancel) {
     $source = (Find-Tab 'PowerShell').Current.BoundingRectangle
-    Move-Session ($source.Left + $source.Width / 2) ($source.Top + $source.Height / 2) $X $Y $homeHandle
+    Move-Session ($source.Left + $source.Width / 2) ($source.Top + $source.Height / 2) $X $Y $homeHandle -WhileHeld $WhileHeld -Cancel:$Cancel
+    if ($Cancel) { return }
     $null = Wait-For {
         ![WorkspaceWindows]::Owned($handle, $process.Id) -and [TerminalWindowInput]::GetForegroundWindow() -eq $homeHandle
     } 'empty source closed and destination activated'
@@ -74,6 +77,46 @@ function Select-WorkspaceTerminal([IntPtr]$Target) {
     [TerminalWindowInput]::LeftButton($false)
     $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $Target } 'the other workspace activated'
     Focus-Terminal
+}
+
+function Test-OverflowDrop {
+    $detached = $handle
+    Select-WorkspaceTerminal $homeHandle
+    $first = (Find-Tab '新建连接').Current.BoundingRectangle
+    foreach ($number in 2..10) {
+        Invoke-Button '新建标签页'
+        Wait-Tab "新建连接 · $number"
+    }
+    $last = Wait-For {
+        $cmd = (Find-Tab '命令提示符').Current.BoundingRectangle
+        $tail = (Find-Tab '新建连接 · 10').Current.BoundingRectangle
+        if ($cmd.Right -lt $window.Current.BoundingRectangle.Left -and
+            $tail.Right -le (Find-Button '新建标签页').Current.BoundingRectangle.Left) { $tail }
+    } 'command prompt scrolled out of the destination strip'
+
+    Select-WorkspaceTerminal $detached
+    $edge = $first.Left + 4
+    $row = $first.Top + $first.Height / 2
+    $reveal = {
+        # Keep the pointer stationary while the other window scrolls all the way back.
+        $window = $homeWindow
+        $null = Wait-For {
+            [Math]::Abs((Find-Tab '新建连接').Current.BoundingRectangle.Left - $first.Left) -le 1
+        } 'stationary cross-window drag revealed the first tab'
+        $cmd = (Find-Tab '命令提示符').Current.BoundingRectangle
+        [WorkspaceWindows]::Move(($cmd.Left + $cmd.Width * 0.8), $row, $homeHandle)
+    }
+    Move-TabHome $edge $row $reveal -Cancel
+    Wait-Tab 'PowerShell'
+    $null = Wait-For {
+        $window = $homeWindow
+        [Math]::Abs((Find-Tab '新建连接 · 10').Current.BoundingRectangle.Left - $last.Left) -le 1
+    } 'Escape restored the destination scroll offset'
+    Move-TabHome $edge $row $reveal
+    Wait-Tab 'PowerShell'
+    Wait-VisibleTabs @('命令提示符', 'PowerShell')
+    Focus-Terminal
+    Write-Output 'PASS cross-window edge scroll, Escape restoration and insertion beside a hidden terminal'
 }
 
 function Move-BackgroundTab {
@@ -174,13 +217,9 @@ try {
     Move-Session ($right.Left + $right.Width / 2) ($close.Top + $close.Height / 2) $outsideX $outsideY
     Wait-Tab '命令提示符'
     $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 1 } 'one terminal left after moving the pane'
-    $target = (Find-Tab '命令提示符').Current.BoundingRectangle
     Wait-DetachedShell
     $null = Wait-Text "(?m)^SPLIT-$childId\s*$"
-    Move-TabHome ($target.Left + $target.Width * 0.74) ($target.Top + $target.Height / 2)
-    Wait-Tab 'PowerShell'
-    Wait-VisibleTabs @('命令提示符', 'PowerShell')
-    Focus-Terminal
+    Test-OverflowDrop
     Write-Output 'PASS cross-window split, pane tear-off, return to tab strip and automatic closure of both empty windows'
 
     [TerminalWindowInput]::Text($handle, '"SURVIVED-')

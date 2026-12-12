@@ -1,8 +1,10 @@
-use std::time::Instant;
+mod edge;
 
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 
-use super::{Workspace, tab_strip::MAX_TAB_WIDTH};
+use super::Workspace;
+
+const PREVIEW_WIDTH: Pixels = px(210.);
 
 #[derive(Clone)]
 pub(super) struct DraggedTab {
@@ -17,15 +19,25 @@ pub(super) enum Marker {
     Merge(Bounds<Pixels>),
 }
 
+pub(super) enum PeerMarker {
+    Tabs(WeakEntity<Workspace>),
+    Pane(Bounds<Pixels>),
+}
+
+pub(super) struct PeerPreview {
+    pub handle: AnyWindowHandle,
+    pub mouse: Point<Pixels>,
+    pub marker: PeerMarker,
+}
+
 pub(super) struct Preview {
     pub(super) drag: DraggedTab,
     source: AnyWindowHandle,
-    pub(super) peer: Option<(AnyWindowHandle, Point<Pixels>, Marker)>,
+    pub(super) peer: Option<PeerPreview>,
     title: SharedString,
     offset: Point<Pixels>,
     scroll: ScrollHandle,
-    start: Point<Pixels>,
-    last_frame: Instant,
+    edge: Option<std::rc::Rc<edge::EdgeScroll>>,
     _cancel: Subscription,
 }
 
@@ -47,8 +59,9 @@ impl DraggedTab {
         tab.on_drag(self, move |drag, offset, window, cx| {
             let preview = cx.new(|cx| {
                 cx.on_release(|preview: &mut Preview, cx| {
-                    if let Some((handle, ..)) = preview.peer {
-                        let _ = handle.update(cx, |_, window, _| window.refresh());
+                    preview.restore_edge();
+                    if let Some(peer) = &preview.peer {
+                        let _ = peer.handle.update(cx, |_, window, _| window.refresh());
                     }
                 })
                 .detach();
@@ -58,9 +71,8 @@ impl DraggedTab {
                     drag: drag.clone(),
                     title: title.clone(),
                     offset,
-                    start: scroll.offset(),
                     scroll: scroll.clone(),
-                    last_frame: Instant::now(),
+                    edge: None,
                     _cancel: cx.intercept_keystrokes(|event, window, cx| {
                         if event.keystroke.key == "escape" {
                             cx.stop_active_drag(window);
@@ -75,34 +87,6 @@ impl DraggedTab {
                 .update(cx, |owner, _| owner.outgoing = Some(preview.downgrade()));
             preview
         })
-    }
-}
-
-impl Preview {
-    fn scroll_at_edge(&mut self, mouse: Point<Pixels>, window: &Window) {
-        let now = Instant::now();
-        let seconds = (now - self.last_frame).as_secs_f32();
-        self.last_frame = now;
-        let area = self.scroll.bounds();
-        if !area.contains(&mouse) {
-            return;
-        }
-        let left = (area.left() + px(36.) - mouse.x).max(px(0.));
-        let right = (mouse.x + px(36.) - area.right()).max(px(0.));
-        let offset = self.scroll.offset();
-        let x = (offset.x + (left - right) * (seconds * 18.))
-            .clamp(-self.scroll.max_offset().x, px(0.));
-        if x != offset.x {
-            self.scroll.set_offset(point(x, offset.y));
-            window.request_animation_frame();
-        }
-    }
-}
-
-impl Drop for Preview {
-    fn drop(&mut self) {
-        // Edge scrolling is temporary. A successful move requests its own reveal.
-        self.scroll.set_offset(self.start);
     }
 }
 
@@ -124,7 +108,8 @@ pub(super) fn drop_slot(scroll: &ScrollHandle, mouse: Point<Pixels>) -> Option<(
         edge = tab.right();
         slot += 1;
     }
-    let marker = (edge + scroll.offset().x).clamp(viewport.left(), viewport.right());
+    let marker =
+        (edge + scroll.offset().x).clamp(viewport.left() + px(1.), viewport.right() - px(1.));
     let rect = Bounds::new(
         point(marker - px(1.), viewport.top() + px(5.)),
         size(px(2.), viewport.size.height - px(10.)),
@@ -140,7 +125,6 @@ impl Render for Preview {
         let handle = window.window_handle();
         let (mouse, preview) = if self.source == handle {
             let mouse = window.mouse_position();
-            self.scroll_at_edge(mouse, window);
             if !Bounds::new(Point::default(), window.viewport_size()).contains(&mouse) {
                 return div().into_any_element();
             }
@@ -152,7 +136,7 @@ impl Render for Preview {
                 .map(|d| Marker::Merge(d.preview))
                 .or_else(|| drop_slot(&self.scroll, mouse).map(|(_, marker)| marker));
             (mouse, preview)
-        } else if let Some((_, mouse, marker)) = self.peer.filter(|(peer, ..)| *peer == handle) {
+        } else if let Some((mouse, marker)) = self.peer_marker(window, cx) {
             (mouse, Some(marker))
         } else {
             return div().into_any_element();
@@ -187,13 +171,13 @@ impl Render for Preview {
                     .left(
                         offset
                             .x
-                            .min(window.viewport_size().width - origin.x - MAX_TAB_WIDTH),
+                            .min(window.viewport_size().width - origin.x - PREVIEW_WIDTH),
                     )
                     .top(
                         (offset.y + px(12.))
                             .min(window.viewport_size().height - origin.y - px(38.)),
                     )
-                    .max_w(MAX_TAB_WIDTH)
+                    .max_w(PREVIEW_WIDTH)
                     .px_3()
                     .py_1()
                     .rounded(theme.radius)
@@ -250,6 +234,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(preview) = self.outgoing.take().and_then(|p| p.upgrade()) {
+            preview.update(cx, |preview, _| preview.keep_edge());
+        }
         if let Some(dest) = self.destination(drag, window.mouse_position(), cx) {
             self.merge(drag, dest, window, cx);
         } else if let Some((slot, _)) = drop_slot(&self.tab_scroll, window.mouse_position())

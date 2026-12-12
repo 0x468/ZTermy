@@ -25,6 +25,24 @@ function Wait-VisibleTabs([string[]]$Names) {
     } "fully visible tabs in order: $($Names -join ', ')"
 }
 
+function Close-AdjacentTabs([string]$First, [string]$Second) {
+    $r = (Find-Tab $First).Current.BoundingRectangle
+    [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
+    $button = Wait-For { Find-Button "关闭 $First" } 'background close button'
+    $pos = $button.Current.BoundingRectangle
+    $x = [int]($pos.Left + $pos.Width / 2)
+    $y = [int]($pos.Top + $pos.Height / 2)
+    Click-VisibleButton "关闭 $First"
+    $null = Wait-For {
+        $next = (Find-Button "关闭 $Second").Current.BoundingRectangle
+        $next -and $next.Contains($x, $y)
+    } 'next close button under the stationary pointer'
+    [TerminalWindowInput]::LeftButton($true)
+    [TerminalWindowInput]::LeftButton($false)
+    $null = Wait-For { !(Find-Tab $Second) -and !(Find-Tab $First) } 'both background tabs closed'
+    [TerminalWindowInput]::MovePointer($handle, $x, ($y + 100))
+}
+
 function Test-TabLayout {
     $frame = $window.Current.BoundingRectangle
     foreach ($number in 4, 5) {
@@ -64,22 +82,8 @@ function Test-TabLayout {
     Wait-VisibleTabs $tabs
 
     $r = (Find-Tab 'PowerShell · 4').Current.BoundingRectangle
-    [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
-    $button = Wait-For { Find-Button '关闭 PowerShell · 4' } 'fourth shell close button'
-    $pos = $button.Current.BoundingRectangle
-    $x = [int]($pos.Left + $pos.Width / 2)
-    $y = [int]($pos.Top + $pos.Height / 2)
-    Click-VisibleButton '关闭 PowerShell · 4'
-    $null = Wait-For {
-        $next = (Find-Button '关闭 PowerShell · 5').Current.BoundingRectangle
-        $next -and $next.Contains($x, $y)
-    } 'next close button under the stationary pointer'
-    [TerminalWindowInput]::MovePointer($handle, $x, $y)
-    [TerminalWindowInput]::LeftButton($true)
-    [TerminalWindowInput]::LeftButton($false)
-    $null = Wait-For { !(Find-Tab 'PowerShell · 5') -and !(Find-Tab 'PowerShell · 4') } 'both background shells closed'
+    Close-AdjacentTabs 'PowerShell · 4' 'PowerShell · 5'
     Wait-Tab 'PowerShell · 3'
-    [TerminalWindowInput]::MovePointer($handle, $x, ($y + 100))
     $null = Wait-For { (Find-Tab 'PowerShell · 3').Current.BoundingRectangle.Width -gt $r.Width } 'tab width restored on pointer exit'
     Wait-VisibleTabs $tabs[0..3]
     Focus-Terminal

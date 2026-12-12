@@ -143,7 +143,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.commit_tab_name(window, cx);
-        self.held_tab_width = None;
+        self.hold_tab_slots = false;
         let index = after.map_or(self.tabs.len(), |i| i + 1);
         let opener = after.map(|i| self.tabs[i].current().id());
         let session = self.session(content, opener, window, cx);

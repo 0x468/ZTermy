@@ -29,14 +29,15 @@ fn nearest_edge(b: Bounds<Pixels>, p: Point<Pixels>) -> Edge {
 // The middle third of another session tab combines tasks. Both ends still reorder.
 impl Workspace {
     fn tab_center(&self, mouse: Point<Pixels>) -> Option<(usize, Bounds<Pixels>)> {
-        if !self.tab_scroll.bounds().contains(&mouse) {
+        let viewport = self.tab_scroll.bounds();
+        if !viewport.contains(&mouse) {
             return None;
         }
         (0..self.tabs.len()).find_map(|index| {
             let mut bounds = self.tab_scroll.bounds_for_item(index)?;
             bounds.origin += self.tab_scroll.offset();
             ((mouse.x - bounds.center().x).abs() < bounds.size.width / 6.)
-                .then_some((index, bounds))
+                .then(|| (index, bounds.intersect(&viewport)))
         })
     }
 

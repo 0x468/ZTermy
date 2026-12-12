@@ -15,21 +15,43 @@ use super::{
     Workspace, profile_menu::Profile, tab_order::DraggedTab,
 };
 
-pub(super) const MAX_TAB_WIDTH: Pixels = px(210.);
+pub(super) const MAX_TAB_WIDTH: Pixels = px(320.);
+const FIT_TAB_WIDTH: Pixels = px(164.);
 pub(super) const TAB_STRIP_HEIGHT: Pixels = px(34.);
 const MIN_TAB_WIDTH: Pixels = px(118.);
 type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
 impl Workspace {
-    fn tab_width(&self, window: &Window, cx: &App) -> Pixels {
+    fn tab_width(&self, strip: Pixels, window: &Window, cx: &App) -> Pixels {
         // Kit's folder tabs leave room for a curve at each end and a gap between tabs.
         let curve = cx.theme().radius_lg.min(cx.theme().font_size * (2. / 3.));
         let gap = window.rem_size() * 0.25;
-        let span = self.strip_width - curve * 2. + gap;
+        let span = strip - curve * 2. + gap;
         let slots = (span / (MIN_TAB_WIDTH + gap))
             .floor()
             .clamp(1., self.tabs.len() as f32);
-        (span / slots - gap).floor().min(MAX_TAB_WIDTH)
+        let share = (span / slots - gap).floor().min(MAX_TAB_WIDTH);
+        if share < FIT_TAB_WIDTH || share >= MAX_TAB_WIDTH || slots < self.tabs.len() as f32 {
+            return share;
+        }
+
+        // Only tabs narrower than their share can donate space. Use Kit's actual
+        // layout so icons, numbers and font metrics are counted without shaping twice.
+        let mut spare = px(0.);
+        let mut recipients = self.tabs.len();
+        let items = (0..self.tabs.len()).map_while(|i| self.tab_scroll.bounds_for_item(i));
+        for item in items {
+            // A fractional display scale can round a capped tab down by a pixel.
+            let actual = item.size.width + px(1.);
+            if actual < share.min(self.tab_limit) {
+                spare += share - actual;
+                recipients -= 1;
+            }
+        }
+        if recipients == 0 {
+            return share;
+        }
+        (share + (spare / recipients as f32).floor()).min(MAX_TAB_WIDTH)
     }
 
     pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -51,11 +73,7 @@ impl Workspace {
             .as_ref()
             .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
         let find_width = (window.viewport_size().width * 0.48).min(px(410.));
-        let width = self
-            .held_tab_width
-            .unwrap_or_else(|| self.tab_width(window, cx));
-        let tabs = self.tab_strip(width, cx);
-        let measured = self.strip_width;
+        let tabs = self.tab_strip(self.tab_limit, cx);
         let owner = cx.entity();
         div()
             .flex()
@@ -76,19 +94,28 @@ impl Workspace {
                     .child(tabs)
                     .on_drop(cx.listener(Self::drop_tab))
                     .on_hover(cx.listener(|this, inside: &bool, _, cx| {
-                        if !inside && this.held_tab_width.take().is_some() {
+                        if !inside && this.hold_tab_slots {
+                            this.hold_tab_slots = false;
                             this.tab_scroll.scroll_to_item(this.target_tab());
                             cx.notify();
                         }
                     }))
-                    .on_prepaint(move |bounds, _, cx| {
-                        if measured != bounds.size.width {
-                            owner.update(cx, |this, cx| {
+                    .on_prepaint(move |bounds, window, cx| {
+                        let this = owner.read(cx);
+                        let resized = this.strip_width != bounds.size.width;
+                        if this.hold_tab_slots && !resized {
+                            return;
+                        }
+                        let limit = this.tab_width(bounds.size.width, window, cx);
+                        if resized || this.tab_limit != limit {
+                            owner.update(cx, |this, _| {
                                 this.strip_width = bounds.size.width;
-                                this.held_tab_width = None;
+                                this.tab_limit = limit;
+                                this.hold_tab_slots = false;
                                 this.tab_scroll.scroll_to_item(this.target_tab());
-                                cx.notify();
                             });
+                            window
+                                .on_next_frame(move |_, cx| owner.update(cx, |_, cx| cx.notify()));
                         }
                     }),
             )
@@ -120,13 +147,7 @@ impl Workspace {
             .child(self.profile_menu.render(&self.focus))
     }
 
-    fn close_button(
-        &self,
-        index: usize,
-        title: &str,
-        width: Pixels,
-        cx: &mut Context<Self>,
-    ) -> Button {
+    fn close_button(&self, index: usize, title: &str, cx: &mut Context<Self>) -> Button {
         let tooltip = format!("关闭 {title}");
         let (id, label) = if index == self.active {
             ("close-tab", "关闭标签页".to_owned())
@@ -142,10 +163,8 @@ impl Workspace {
             .tooltip(tooltip)
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 // Keep the next close target under a stationary pointer.
-                this.held_tab_width = (width < MAX_TAB_WIDTH
-                    && index + 1 < this.tabs.len()
-                    && matches!(event, ClickEvent::Mouse(_)))
-                .then_some(width);
+                this.hold_tab_slots =
+                    index + 1 < this.tabs.len() && matches!(event, ClickEvent::Mouse(_));
                 cx.stop_propagation();
                 this.close(index, window, cx);
             }))
@@ -177,7 +196,7 @@ impl Workspace {
             profile.icon(cx)
         };
         let label = match profile {
-            Profile::Local(shell) if width < px(164.) && session.custom_name.is_none() => {
+            Profile::Local(shell) if width < FIT_TAB_WIDTH && session.custom_name.is_none() => {
                 match shell {
                     Shell::PowerShell => "PS".into(),
                     Shell::Cmd => "CMD".into(),
@@ -185,20 +204,31 @@ impl Workspace {
             }
             _ => label,
         };
+        let active = index == self.active;
+        let hovered = self.hovered_tab == Some(index);
         let caption = div()
             .flex()
             .flex_auto()
             .min_w_0()
             .items_center()
             .child(div().flex_shrink_0().mr_1p5().child(icon))
-            .child(div().min_w_0().truncate().child(label))
+            .when(!active && !hovered, |row| {
+                row.text_color(cx.theme().tab_foreground)
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_ellipsis_middle()
+                    .child(label),
+            )
             .when_some(session.number(), |row, number| {
                 row.child(div().flex_shrink_0().ml_1().child(format!("· {number}")))
             });
         let tab = Tab::new().child(caption);
-        let tab = if index == self.active || self.hovered_tab == Some(index) {
-            tab.suffix(self.close_button(index, &title, width, cx))
-        } else if width < MAX_TAB_WIDTH {
+        let tab = if active || hovered {
+            tab.suffix(self.close_button(index, &title, cx))
+        } else if width < FIT_TAB_WIDTH {
             tab
         } else {
             // Natural-width tabs need a placeholder so hovering doesn't move neighbors.
@@ -224,7 +254,6 @@ impl Workspace {
     }
 
     fn tab_strip(&self, width: Pixels, cx: &mut Context<Self>) -> TabBar {
-        let fitted = width < MAX_TAB_WIDTH;
         let owner = cx.weak_entity();
         let mut bar = TabBar::new("sessions")
             .folder()
@@ -280,8 +309,16 @@ impl Workspace {
             });
         for index in 0..self.tabs.len() {
             let tab = self.session_tab(index, width, cx);
+            // A natural-width successor inherits the closed slot until the pointer leaves.
+            let slot = if width < FIT_TAB_WIDTH {
+                Some(width)
+            } else if self.hold_tab_slots {
+                self.tab_scroll.bounds_for_item(index).map(|b| b.size.width)
+            } else {
+                None
+            };
             bar = bar.child(
-                tab.when(fitted, |tab| tab.w(width))
+                tab.when_some(slot, |tab, slot| tab.w(slot))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered || this.hovered_tab == Some(index) {
                             this.hovered_tab = hovered.then_some(index);

@@ -174,7 +174,7 @@ impl Workspace {
                 .text_xs()
                 .rounded_t(cx.theme().radius)
                 .text_color(cx.theme().muted_foreground)
-                .hover(move |style| style.bg(hover))
+                .when(!selected, |tab| tab.hover(move |style| style.bg(hover)))
                 .tooltip(text_tooltip(title.into()))
                 .when(count < 3 || compact, |tab| tab.child(tool.icon().small()))
                 .child(title)

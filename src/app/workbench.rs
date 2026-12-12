@@ -149,7 +149,7 @@ impl Workspace {
 
     pub(super) fn finish_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hovered_tab = None;
-        self.held_tab_width = None;
+        self.hold_tab_slots = false;
         self.select(self.active, window, cx);
     }
 

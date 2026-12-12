@@ -61,6 +61,7 @@ impl Workspace {
                         div()
                             .min_w_0()
                             .truncate()
+                            .text_ellipsis_middle()
                             .text_xs()
                             .text_color(theme.muted_foreground)
                             .child(self.window_caption().unwrap_or_else(|| super::NAME.into())),
@@ -162,7 +163,7 @@ impl Workspace {
         let trigger = Button::new(("window-trigger", section as usize))
             .ghost()
             .small()
-            .compact()
+            .px_2()
             .tab_stop(false)
             .label(label)
             .accessibility_label(format!("{label}菜单"))

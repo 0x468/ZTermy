@@ -22,6 +22,39 @@ function Switch-Tab([string]$Name) {
     Wait-Tab $Name
 }
 
+function Test-NaturalTabs {
+    $frame = $window.Current.BoundingRectangle
+    $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    [TerminalWindowInput]::Resize($handle, [int](1280 * $scale), $frame.Height)
+    $long = 'operations@192.0.2.185:2222'
+    Invoke-Button '新建标签页'
+    Wait-Tab '新建连接 · 2'
+    $null = Edit-SessionName
+    Set-Field '标签页名称' $long
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Wait-Tab $long
+    Invoke-Button '新建标签页'
+    Wait-Tab '新建连接 · 3'
+    Switch-Tab 'PowerShell'
+    $tabs = @('新建连接', 'PowerShell', $long, '新建连接 · 3')
+    Wait-VisibleTabs $tabs
+    $wide = (Find-Tab $long).Current.BoundingRectangle.Width
+    $short = (Find-Tab '新建连接 · 3').Current.BoundingRectangle.Width
+    if ($wide -le 210 * $scale -or $wide -le $short) { throw "Long task clipped despite free space ($wide, $short)" }
+    [TerminalWindowInput]::Resize($handle, [int](720 * $scale), $frame.Height)
+    Wait-VisibleTabs $tabs
+    [TerminalWindowInput]::Resize($handle, [int](900 * $scale), $frame.Height)
+    $null = Wait-For {
+        [Math]::Abs((Find-Tab $long).Current.BoundingRectangle.Width - $wide) -le 1
+    } 'short tabs yielded spare space to the account without pointer input'
+    Wait-VisibleTabs $tabs
+    Close-AdjacentTabs $long '新建连接 · 3'
+    Wait-Tab 'PowerShell'
+    Focus-Terminal
+    [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
+    Write-Output 'PASS wide account label and stationary close across different tab widths'
+}
+
 function Write-IdleSample([string]$Scenario) {
     $metrics = Measure-IdleProcess $process -Steady
     $metrics['scenario'] = $Scenario
@@ -170,6 +203,7 @@ try {
     $null = Wait-Text "(?m)^RESUME-$origin\s*$"
     Write-Output 'PASS Ctrl+Shift+D opened a separate PowerShell and closing it restored the original draft and focus'
     Test-LocalTabTargets $origin
+    Test-NaturalTabs
 
     if ($Pager) {
         $less = (Resolve-Path -LiteralPath $Pager).Path.Replace("'", "''")

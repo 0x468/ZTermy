@@ -2,7 +2,7 @@ use gpui_kit::{base::Root, component::WindowExt, *};
 use winsafe::{GetCursorPos, HWND, co};
 
 use super::{Landing, Source, TaskTab, Workspace};
-use crate::app::tab_order::{DraggedTab, Marker, drop_slot};
+use crate::app::tab_order::{DraggedTab, Marker, PeerMarker, PeerPreview, Preview, drop_slot};
 
 struct Peer {
     handle: AnyWindowHandle,
@@ -36,34 +36,39 @@ impl Peer {
             })
     }
 
-    fn landing(
-        &self,
-        drag: &DraggedTab,
-        task: &TaskTab,
-        cx: &mut App,
-    ) -> Option<(Landing, Marker)> {
+    fn track(self, preview: &mut Preview, task: &TaskTab, cx: &mut App) -> Option<PeerPreview> {
         self.handle
             .update(cx, |_, window, cx| {
                 if window.has_active_dialog(cx) {
                     return None;
                 }
                 let to = self.view.read(cx);
-                if let Some(dest) = to.incoming(drag, task, None, self.mouse, cx) {
-                    return Some((Landing::Split(dest), Marker::Merge(dest.preview)));
-                }
-                let (slot, marker) = drop_slot(&to.tab_scroll, self.mouse)?;
-                Some((Landing::Tab(slot), marker))
+                let marker = if to.tab_scroll.bounds().contains(&self.mouse) {
+                    PeerMarker::Tabs(self.view.downgrade())
+                } else {
+                    // Avoid rebuilding both split trees on every terminal repaint.
+                    let dest = to.incoming(&preview.drag, task, None, self.mouse, cx)?;
+                    PeerMarker::Pane(dest.preview)
+                };
+                preview.track_edge(self.mouse, &to.tab_scroll, window);
+                window.refresh();
+                Some(PeerPreview {
+                    handle: self.handle,
+                    mouse: self.mouse,
+                    marker,
+                })
             })
             .ok()
             .flatten()
     }
 
-    fn receive(self, source: Source, landing: Landing, cx: &mut App) {
+    fn receive(self, source: Source, landing: Landing, preview: Entity<Preview>, cx: &mut App) {
         let _ = self.handle.update(cx, |_, window, cx| {
             if window.has_active_dialog(cx) {
                 return;
             }
             if let Some(task) = source.take(cx, false) {
+                preview.update(cx, |preview, _| preview.keep_edge());
                 self.view
                     .update(cx, |to, cx| to.receive_task(task, landing, window, cx));
                 window.activate_window();
@@ -72,7 +77,49 @@ impl Peer {
     }
 }
 
+impl Preview {
+    // A stationary pointer can target a different tab on every frame.
+    pub(in crate::app) fn peer_marker(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<(Point<Pixels>, Marker)> {
+        let peer = self.peer.as_ref()?;
+        if peer.handle != window.window_handle() || window.has_active_dialog(cx) {
+            return None;
+        }
+        let marker = match &peer.marker {
+            PeerMarker::Pane(bounds) => Marker::Merge(*bounds),
+            PeerMarker::Tabs(target) => {
+                let source = self.drag.owner.upgrade()?;
+                let from = source.read(cx);
+                let task = &from.tabs[from.movable_task(&self.drag, cx)?];
+                target
+                    .upgrade()?
+                    .read(cx)
+                    .landing(&self.drag, task, peer.mouse, cx)?
+                    .1
+            }
+        };
+        Some((peer.mouse, marker))
+    }
+}
+
 impl Workspace {
+    fn landing(
+        &self,
+        drag: &DraggedTab,
+        task: &TaskTab,
+        mouse: Point<Pixels>,
+        cx: &App,
+    ) -> Option<(Landing, Marker)> {
+        if let Some(dest) = self.incoming(drag, task, None, mouse, cx) {
+            return Some((Landing::Split(dest), Marker::Merge(dest.preview)));
+        }
+        let (slot, marker) = drop_slot(&self.tab_scroll, mouse)?;
+        Some((Landing::Tab(slot), marker))
+    }
+
     pub(in crate::app) fn drag_across(
         &mut self,
         event: &DragMoveEvent<DraggedTab>,
@@ -82,29 +129,33 @@ impl Workspace {
         let Some(preview) = self.outgoing.as_ref().and_then(WeakEntity::upgrade) else {
             return;
         };
-        let outside = !event.bounds.contains(&event.event.position);
-        let next = if outside && let Some(peer) = Peer::under_cursor(window, cx) {
-            let drag = event.drag(cx).clone();
-            self.movable_task(&drag, cx).and_then(|index| {
-                let (_, marker) = peer.landing(&drag, &self.tabs[index], cx)?;
-                Some((peer.handle, peer.mouse, marker))
-            })
-        } else {
-            None
-        };
-        let old = preview.read(cx).peer;
-        if old == next {
-            return;
-        }
-        preview.update(cx, |preview, _| preview.peer = next);
-        if let Some((previous, ..)) = old
-            && next.is_none_or(|(h, ..)| previous != h)
-        {
-            let _ = previous.update(cx, |_, w, _| w.refresh());
-        }
-        if let Some((handle, ..)) = next {
-            let _ = handle.update(cx, |_, w, _| w.refresh());
-        }
+        let mouse = event.event.position;
+        preview.update(cx, |preview, cx| {
+            let old = preview.peer.as_ref().map(|p| p.handle);
+            preview.peer = if !event.bounds.contains(&mouse)
+                && let Some(index) = self.movable_task(&preview.drag, cx)
+                && let Some(peer) = Peer::under_cursor(window, cx)
+            {
+                if preview
+                    .peer
+                    .as_ref()
+                    .is_some_and(|p| p.handle == peer.handle && p.mouse == peer.mouse)
+                {
+                    return;
+                }
+                peer.track(preview, &self.tabs[index], cx)
+            } else {
+                None
+            };
+            if preview.peer.is_none() {
+                preview.track_edge(mouse, &self.tab_scroll, window);
+            }
+            if let Some(previous) = old
+                && preview.peer.as_ref().is_none_or(|p| p.handle != previous)
+            {
+                let _ = previous.update(cx, |_, w, _| w.refresh());
+            }
+        });
     }
 
     pub(in crate::app) fn release_outside(
@@ -126,12 +177,16 @@ impl Workspace {
             return;
         };
         if let Some(peer) = Peer::under_cursor(window, cx) {
-            if let Some((landing, _)) = peer.landing(&drag, &self.tabs[index], cx) {
+            if let Some((landing, _)) =
+                peer.view
+                    .read(cx)
+                    .landing(&drag, &self.tabs[index], peer.mouse, cx)
+            {
                 let source = Source {
                     handle: window.window_handle(),
                     drag,
                 };
-                cx.defer(move |cx| peer.receive(source, landing, cx));
+                cx.defer(move |cx| peer.receive(source, landing, preview, cx));
             }
         } else {
             self.open_detached(drag, event.position, window, cx);
