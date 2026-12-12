@@ -41,6 +41,14 @@
 
 此次范围包括密码、普通私钥和可选私钥口令。代理跳转、证书机构管理、终端输出录制和跨主机文件同步各自需要单独的使用场景。测试主机资料放在被 Git 忽略的 `.local/ssh-lab/`，本地 Windows 凭据使用当前账户的 DPAPI 保存。
 
+## 编辑行重排
+
+2026-12-13。调整列宽时，终端按软换行重排包括光标行在内的输出。单独跳过光标行会截掉不自行重画的程序输出。[xterm.js 的光标行截断案例](https://github.com/xtermjs/xterm.js/issues/6130)
+
+GNU Readline 在收到窗口变化后按旧行数清理输入，再重新打印提示符。只在主屏已启用括号粘贴、光标行原本完全可见且换行位置发生变化时，才比对旧行数对应的清行序列。完整匹配后按新网格的软换行范围重画。普通回车与同行清除立即生效，序列不符时其余字节交还 VT 解析器。跳过备用屏幕、相对原点模式和同步绘制中的帧。[Readline 8.2 的 display.c](https://ftp.gnu.org/gnu/readline/readline-8.2.tar.gz) · [锁定版本的网格重排](https://github.com/ayosec/alacritty/blob/2c42291c2bce249083cefe9270069121d4affe7c/alacritty_terminal/src/grid/resize.rs)
+
+括号粘贴模式不标识特定 Shell。这项处理只覆盖已验证的重画序列。保留其他终端程序按自己的坐标更新屏幕，不向远端注入命令或要求安装脚本。
+
 ## 运行时选择
 
 | 库 | 职责与取舍 |

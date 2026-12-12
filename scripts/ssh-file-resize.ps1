@@ -39,6 +39,37 @@ function Open-NarrowFilePanel([string]$Selected) {
     Wait-FileRow $Selected
 }
 
+function Test-ReadlineResize($Wide, [double]$Scale, [int]$Columns) {
+    $document = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)
+    $width = $document.Current.BoundingRectangle.Width
+    Send-Line 'PS1="GRID>" PROMPT_COMMAND= HISTFILE=/dev/null INPUTRC=/dev/null bash --noprofile --norc -i; echo GRID-DONE'
+    $null = Wait-Text '(?m)^GRID>\s*\z'
+    Send-Line 'printf "\033[2J\033[4;1HGRID-KEEP\n"'
+    $null = Wait-Text '(?m)^GRID-KEEP\r?\nGRID>\s*\z'
+
+    # Start on one row and leave room for both keystrokes after resizing.
+    $prefix = 'GRID>echo '
+    $argument = 'q' * ($Columns - $prefix.Length - 4)
+    [TerminalWindowInput]::Text($handle, "echo $argument")
+    $null = Wait-Text "(?m)^$prefix$argument\s*\z"
+    [TerminalWindowInput]::Resize($handle, [int](812 * $Scale), $Wide.Height)
+    $null = Wait-For { $document.Current.BoundingRectangle.Width -lt $width } 'narrow SSH terminal'
+    # Wait for Bash's echo, since the local grid reflows before the remote redraw.
+    [TerminalWindowInput]::Text($handle, '7')
+    $screen = (Wait-Text '(?s)\A.*7\s*\z').Value.Trim()
+    if (($screen -split '\r?\n').Count -lt 3 -or ($screen -replace '[\r\n]') -cne "GRID-KEEP$prefix${argument}7") {
+        throw 'Resizing SSH duplicated the Bash prompt or damaged the preceding output or draft'
+    }
+
+    [TerminalWindowInput]::Resize($handle, $Wide.Width, $Wide.Height)
+    $null = Wait-For { $document.Current.BoundingRectangle.Width -eq $width } 'restored SSH terminal'
+    Send-Line '8'
+    $null = Wait-Text "(?m)^GRID-KEEP\r?\n$prefix${argument}78\r?\n${argument}78\r?\nGRID>\s*\z"
+    Send-Line 'exit'
+    $null = Wait-Text '(?m)^GRID-DONE\r?$'
+    Write-Output 'PASS SSH shrink and restore preserved the preceding output, a single Bash prompt and the executed argument'
+}
+
 function Test-FilePanelResize($Wide, [string]$Selected) {
     $role = [System.Windows.Automation.ControlType]::Document
     $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
@@ -81,4 +112,5 @@ function Test-FilePanelResize($Wide, [string]$Selected) {
     $reset = Read-RemoteColumns 'SPLIT-RESET'
     if ($reset -ne $original) { throw "Remote PTY reset to $reset columns instead of $original" }
     Write-Output "PASS file panel drag, narrow return, double click, focus and SSH columns $original -> $reduced -> $reset"
+    Test-ReadlineResize $Wide $scale $reset
 }

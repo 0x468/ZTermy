@@ -1,5 +1,6 @@
 pub mod palette;
 pub mod path;
+mod redraw;
 pub mod search;
 
 use std::{
@@ -91,6 +92,7 @@ impl EventListener for Replies {
 pub struct Screen {
     pub term: Term<Replies>,
     parser: Processor,
+    redraw: Option<redraw::Redraw>,
     replies: Replies,
     pending_copy: Option<String>,
     size: GridSize,
@@ -107,6 +109,7 @@ impl Screen {
         Self {
             term: Term::new(config, &grid, replies.clone()),
             parser: Processor::new(),
+            redraw: None,
             replies,
             pending_copy: None,
             size: grid,
@@ -119,7 +122,7 @@ impl Screen {
         let reflow = grid.cols != self.size.cols || grid.rows != self.size.rows;
         if reflow {
             // The Sixel decoder adopts cell metrics only when its grid reflows.
-            self.term.resize(grid);
+            self.resize_grid(grid);
             self.graphic_cell_pixels = grid.cell_pixels();
         }
         self.size = grid;
@@ -134,7 +137,12 @@ impl Screen {
         self.graphic_cell_pixels
     }
 
-    pub fn feed(&mut self, bytes: &[u8], reply: impl FnMut(String)) {
+    pub fn feed(&mut self, mut bytes: &[u8], reply: impl FnMut(String)) {
+        while !bytes.is_empty()
+            && let Some(redraw) = self.redraw.take()
+        {
+            bytes = self.reconcile_redraw(redraw, bytes);
+        }
         self.parser.advance(&mut self.term, bytes);
         self.send_replies(reply);
     }
