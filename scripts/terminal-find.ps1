@@ -18,7 +18,8 @@ function Wait-FindCount([string]$Text) {
 
 function Test-TerminalFindNavigation {
     $terminalBounds = $window.FindFirst($tree::Descendants, (Named '终端')).Current.BoundingRectangle
-    [TerminalWindowInput]::Chord($handle, @(17,16,70))
+    # Ctrl+Shift+F may be reserved by the active IME.
+    [TerminalWindowInput]::Chord($handle, @(17,16,114))
     $null = Wait-FindField
     [TerminalWindowInput]::Text($handle, 'signal[42]')
     Wait-FindCount '2 / 2'

@@ -51,6 +51,47 @@ fn input_bytes(commands: &mut mpsc::UnboundedReceiver<Command>) -> Vec<u8> {
 }
 
 #[gpui_kit::test]
+fn find_copies_the_current_match_without_leaving_the_query(cx: &mut TestAppContext) {
+    use gpui_kit::{Context, Entity, IntoElement, ParentElement, Render, Window, base::Root, div};
+
+    struct SearchView(Entity<Terminal>);
+    impl Render for SearchView {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let bar = self.0.update(cx, |view, cx| view.find_toolbar(cx));
+            div().children(bar).child(self.0.clone())
+        }
+    }
+
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (_output, packets) = mpsc::channel(1);
+    cx.update(gpui_kit::init);
+    let (_, ui) = cx.add_window_view(|window, cx| {
+        let terminal = cx.new(|cx| {
+            let mut view = Terminal::new(input, packets, GridSize::new(80, 24), window, cx);
+            view.screen.feed(b"Err\r\nERR", |_| {});
+            window.focus(&view.focus, cx);
+            view
+        });
+        let view = cx.new(|cx| {
+            cx.subscribe(&terminal, |_, _, _: &super::FindChanged, cx| cx.notify())
+                .detach();
+            SearchView(terminal)
+        });
+        Root::new(view, window, cx)
+    });
+    ui.update(|window, cx| window.render_frame(cx));
+    ui.simulate_keystrokes("ctrl-shift-f e r r ctrl-shift-c");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "ERR");
+    ui.simulate_keystrokes("shift-enter ctrl-shift-c");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "Err");
+    ui.simulate_keystrokes("ctrl-shift-f3 ctrl-c");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "err");
+    ui.simulate_keystrokes("x ctrl-shift-c escape ctrl-f f3");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "err");
+    assert_eq!(input_bytes(&mut commands), b"\x06\x1bOR");
+}
+
+#[gpui_kit::test]
 fn osc52_writes_only_from_the_focused_terminal_and_never_answers_reads(cx: &mut TestAppContext) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);

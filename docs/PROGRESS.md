@@ -1,5 +1,13 @@
 # 阶段记录
 
+## 2026-12-12 · M2 中文输入布局下的查找与复制
+
+Windows 11 本机中文布局下，Ctrl+Shift+F 两次都能打开查找。此前隔离桌面的失败在本机没有复现。候选备用键 Ctrl+F3 没有到达终端，Ctrl+Shift+F3 可以。保留原快捷键，新增 Ctrl+Shift+F3，复用同一查找框。Ctrl+F 和单独的 F3 在终端内仍交给前台程序。
+
+查找框曾漏掉 Ctrl+Shift+C。修复后，在本机 Release 查找 `findhitamd64`，两次复制分别得到 `FINDHITAMD64`、`FindHitAMD64`。Ctrl+C 复制选中的小写查询，无匹配时 Ctrl+Shift+C 保留剪贴板。复用了终端选区的复制逻辑。
+
+`scripts/check.ps1 -Native -Ime` 与 `scripts/ssh-lab.ps1 -Native -Vim` 在宿主桌面通过。两个入口各打开查找两次。微软拼音组词时第一次 Escape 取消候选并留在查找框，提交候选后按 Escape 返回终端。本机 8,000 行与真实 SSH 历史输出均可导航，退出查找后能继续输入。
+
 ## 2026-12-12 · M2 SSH 剪贴板与终端选项
 
 Windows 11 隔离桌面关闭剪贴板重定向，通过 SSH 运行 Codex CLI 0.177.0。旧版对同一张位图按 Alt+V 报 X11 连接超时，按 Ctrl+Shift+V 则出现附件。远端 OSC 52 写入也没有到达 Windows。新版依次按两组快捷键得到 `[Image #1] [Image #2]`。剪贴板只有文字时，远端 PTY 收到的 Alt+V 仍是 `1b 76`。

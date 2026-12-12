@@ -59,7 +59,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 复制、粘贴 | 选中文字后右击或按 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴。Ctrl+C 交给前台程序。 |
 | 复制远端程序的文字 | 支持 OSC 52 的程序可以把文字复制到 Windows。若程序接管鼠标，可按住 Shift 拖选，再按 Ctrl+Shift+C。 |
 | 粘贴截图到远端 | 在 SSH 标签按 Ctrl+Shift+V 或 Alt+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。剪贴板里没有图片时，Alt+V 交给前台程序。 |
-| 查找终端内容 | Ctrl+Shift+F 或标签栏的放大镜。输入文字后，Enter 向后查找，Shift+Enter 向前查找。Escape 返回终端，Ctrl+Shift+C 可复制当前匹配。 |
+| 查找终端内容 | Ctrl+Shift+F 或点击放大镜。快捷键被占用时可用 Ctrl+Shift+F3。Enter 下一个，Shift+Enter 上一个。Ctrl+Shift+C 复制匹配原文，Escape 返回终端。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | 调整当前终端字号 | Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 恢复默认。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
 | SSH 断线后继续 | 标签名前的圆圈斜线表示会话已结束，悬停可看原因。切回该标签点击“重新连接”。无口令私钥直接连接，密码或私钥口令每次重输。取消或失败后仍可查看断线前的输出。 |

@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][string]$Executable)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'terminal-find.ps1')
 . (Join-Path $PSScriptRoot 'ime-input.ps1')
 
 function Start-Reading([string]$Variable, [string]$Prompt) {
@@ -26,13 +27,18 @@ function Start-Pinyin([switch]$EditSpelling) {
     } 'Microsoft Pinyin candidates for nihao'
 }
 
-function Commit-Candidate($Panel, [int]$Index, [string]$Variable) {
+function Select-Candidate($Panel, [int]$Index = 0) {
     $items = $Panel.FindAll($tree::Descendants, [System.Windows.Automation.PropertyCondition]::new(
         $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))
     $choice = $items[$Index].Current.Name
     $key = if ($Index -eq 0) { 0x20 } else { 0x31 + $Index }
     [TerminalWindowInput]::PressKeys($handle, $key)
     $null = Wait-For { -not (Get-CandidatePanel) } 'committed candidate closes'
+    $choice
+}
+
+function Commit-Candidate($Panel, [int]$Index, [string]$Variable) {
+    $choice = Select-Candidate $Panel $Index
     [TerminalWindowInput]::PressKeys($handle, 13)
     $null = Wait-Text '(?m)^ZT>\s*$'
     # Display the variable directly. Its value is never interpreted as a command.
@@ -131,14 +137,24 @@ try {
     [TerminalWindowInput]::PressKeys($handle,27)
     $null = Wait-For { -not (Get-CandidatePanel) -and $nameField.Current.HasKeyboardFocus } 'Escape cancels composition while keeping the tab editor'
     [TerminalWindowInput]::Chord($handle,[int[]](17,65))
-    $panel = Start-Pinyin
-    $candidate = $panel.FindAll($tree::Descendants,[System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))[0].Current.Name
-    [TerminalWindowInput]::PressKeys($handle,32)
+    $candidate = Select-Candidate (Start-Pinyin)
     $null = Wait-For { $nameField.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $candidate } 'candidate committed inside the tab'
     [TerminalWindowInput]::PressKeys($handle,13)
     Wait-Tab $candidate
     Focus-Terminal
     Write-Output 'PASS real Pinyin candidate cancellation and commit inside the tab name, then keyboard focus back in cmd.exe'
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,114))
+    $search = (Wait-FindField).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $null = Start-Pinyin
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled search composition'
+    $null = Wait-FindField
+    $candidate = Select-Candidate (Start-Pinyin)
+    $null = Wait-For { $search.Current.Value -ceq $candidate } 'candidate committed in search'
+    [TerminalWindowInput]::PressKeys($handle,27)
+    Focus-Terminal
+    Write-Output 'PASS Escape dismisses Pinyin before search and restores the terminal after commit'
 } finally {
     try {
         if (-not $process.HasExited -and $previous -and [TerminalWindowInput]::Layout($handle) -ne $previous) {

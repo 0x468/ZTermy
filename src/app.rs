@@ -212,7 +212,7 @@ impl Render for Workspace {
                                 .small()
                                 .icon(IconName::Search)
                                 .accessibility_label("查找终端内容")
-                                .tooltip("查找终端内容 · Ctrl+Shift+F")
+                                .tooltip("查找终端内容 · Ctrl+Shift+F / Ctrl+Shift+F3")
                                 .on_click(move |_, window, cx| {
                                     terminal.update(cx, |view, cx| view.open_find(window, cx))
                                 }),

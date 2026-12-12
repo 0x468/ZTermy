@@ -116,14 +116,14 @@ impl Terminal {
         }
         let key = &ev.keystroke;
         let control = key.modifiers == Modifiers::control();
-        let control_shift = key.modifiers.control && key.modifiers.shift;
+        let control_shift = key.modifiers == Modifiers::control_shift();
         match key.key.as_str() {
             _ if let Some(scroll) = self.history_key(key) => {
                 self.history.read(cx).discard_request();
                 self.scroll_history(scroll);
                 cx.notify();
             }
-            "e" if key.modifiers == Modifiers::control_shift()
+            "e" if control_shift
                 && self.has_remote_files()
                 && let Some(hit) = self.screen.selected_path() =>
             {
@@ -132,7 +132,7 @@ impl Terminal {
             "=" | "+" if control => self.set_font_size(self.font_size + 1, cx),
             "-" if control => self.set_font_size(self.font_size - 1, cx),
             "0" if control => self.set_font_size(super::DEFAULT_FONT_SIZE, cx),
-            "f" if control_shift => self.open_find(window, cx),
+            "f" | "f3" if control_shift => self.open_find(window, cx),
             "c" if control_shift => self.copy_selection(cx),
             "v" if key.modifiers == Modifiers::alt()
                 && self.has_remote_files()

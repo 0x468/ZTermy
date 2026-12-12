@@ -184,10 +184,12 @@ impl Terminal {
             return;
         }
         let key = &event.keystroke;
+        let control_shift = key.modifiers == Modifiers::control_shift();
         match key.key.as_str() {
             "escape" => self.close_find(window, cx),
+            "f" | "f3" if control_shift => self.open_find(window, cx),
+            "c" if control_shift => self.copy_selection(cx),
             "f3" => self.step_find(key.modifiers.shift, window, cx),
-            "f" if key.modifiers.control && key.modifiers.shift => self.open_find(window, cx),
             _ => return,
         }
         window.prevent_default();
