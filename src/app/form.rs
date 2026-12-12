@@ -1,3 +1,4 @@
+mod address;
 mod options;
 
 use anyhow::{Context as _, Result, ensure};
@@ -45,7 +46,7 @@ impl Form {
             .map(|path| path.join(".ssh").join("id_ed25519"))
             .unwrap_or_default();
         Self {
-            host: cx.new(|cx| InputState::new(window, cx).placeholder("主机名或 IP 地址")),
+            host: cx.new(|cx| InputState::new(window, cx).placeholder("粘贴 user@host")),
             port: cx.new(|cx| InputState::new(window, cx).default_value("22")),
             user: cx.new(|cx| InputState::new(window, cx)),
             secret: Self::new_secret(window, cx),
@@ -141,6 +142,10 @@ impl Pane {
                 .when(compact, |i| i.small())
         };
         let heading = cx.theme().typography_tokens().xl;
+        let pane = cx.entity();
+        let host = input(&form.host, "主机").on_paste(move |item, window, cx| {
+            pane.update(cx, |pane, cx| pane.paste_address(item, window, cx))
+        });
         let port = div().w(px(72.)).child(input(&form.port, "端口"));
         let mut body = div()
             .w_full()
@@ -166,12 +171,7 @@ impl Pane {
                     .flex()
                     .items_end()
                     .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(layout.field("主机", input(&form.host, "主机"))),
-                    )
+                    .child(div().flex_1().min_w_0().child(layout.field("主机", host)))
                     .child(if stacked {
                         layout.field("端口", port)
                     } else {
@@ -328,26 +328,5 @@ impl Pane {
                     )
                     .child(content),
             )
-    }
-
-    fn browse_key(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let choice = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("选择 SSH 私钥".into()),
-        });
-        cx.spawn(async move |view, cx| {
-            if let Ok(Ok(Some(paths))) = choice.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = view.update_in(cx, |pane, window, cx| {
-                    pane.form.key.update(cx, |input, cx| {
-                        input.set_value(path.to_string_lossy().into_owned(), window, cx)
-                    });
-                });
-            }
-        })
-        .detach();
     }
 }

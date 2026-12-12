@@ -31,17 +31,19 @@ impl Endpoint {
         let user = user.trim();
         ensure!(!host.is_empty(), "请输入主机地址");
         ensure!(!user.is_empty(), "请输入用户名");
-        let port = port
-            .trim()
+        Ok(Self {
+            host: host.to_owned(),
+            port: Self::parse_port(port)?,
+            user: user.to_owned(),
+        })
+    }
+
+    pub fn parse_port(port: &str) -> Result<u16> {
+        port.trim()
             .parse::<u16>()
             .ok()
             .filter(|p| *p > 0)
-            .context("端口范围为 1–65535")?;
-        Ok(Self {
-            host: host.to_owned(),
-            port,
-            user: user.to_owned(),
-        })
+            .context("端口范围为 1–65535")
     }
 
     pub fn authority(&self) -> String {

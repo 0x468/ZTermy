@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Executable)
+param([Parameter(Mandatory)][string]$Executable, [switch]$Clipboard)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
@@ -54,6 +54,18 @@ try {
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     $null = Wait-For { Find-Control $filter $editRole } 'saved connection filter'
+    if ($Clipboard) {
+        Set-Field '主机' 'ssh://build@[2001:db8::25]:2203'
+        (Find-Control '主机' $editRole).SetFocus()
+        Wait-Focused '主机'
+        [TerminalWindowInput]::Chord($handle, @(17,65))
+        [TerminalWindowInput]::Chord($handle, @(17,67))
+        [TerminalWindowInput]::Chord($handle, @(17,86))
+        Wait-Focused '密码'
+        if ((Read-Field '主机') -cne '2001:db8::25' -or (Read-Field '端口') -cne '2203' -or
+            (Read-Field '用户名') -cne 'build') { throw 'Pasted SSH target split incorrectly' }
+        Write-Output 'PASS paste splits an IPv6 SSH URI and waits for credentials'
+    }
     Set-Field '主机' 'unfinished.example.invalid'
     Set-Field '端口' '2209'
     Set-Field '用户名' 'draft-user'
@@ -71,11 +83,11 @@ try {
     Scroll-PastRow $top -ReturnToStart
     Wait-Focused $top
     Scroll-PastRow $top
-    [TerminalWindowInput]::PressKeys($handle, @(13,40))
+    [TerminalWindowInput]::PressKeys($handle, @(113,13,40))
     Wait-Focused 'reader@node-02.example.invalid'
     [TerminalWindowInput]::Chord($handle, [int[]](17,70))
     Wait-Focused $filter
-    Write-Output 'PASS paging by six rows, Enter ignores an off-screen account and Down resumes from it'
+    Write-Output 'PASS paging by six rows, F2 and Enter ignore an off-screen account and Down resumes from it'
     [TerminalWindowInput]::Text($handle, $query)
     $null = Wait-For { (Find-Button $first) -and (Find-Button $last) -and
         !(Find-Button 'reader@node-01.example.invalid') } 'two filtered identities including non-default port'
@@ -92,10 +104,14 @@ try {
     Wait-Draft
     if ((Read-Field $filter) -cne $query) { throw 'Returning from credentials reset the filter' }
 
-    Invoke-Button "编辑 $last"
-    $null = Wait-For { Find-Button '保存更改' } 'editing the selected saved connection'
+    [TerminalWindowInput]::PressKeys($handle,113)
+    $null = Wait-For {
+        (Find-Button '保存更改') -and (Read-Field '主机') -eq 'node-48.example.invalid' -and
+            (Read-Field '端口') -eq '2222' -and (Read-Field '用户名') -eq 'ops'
+    } 'F2 edits the second filtered connection'
+    Wait-Focused '主机'
     Set-Field '主机' 'renamed.example.invalid'
-    Invoke-Button '取消'
+    [TerminalWindowInput]::PressKeys($handle,27)
     Wait-Draft
     Wait-Focused $last
     Invoke-Button '新建标签页'

@@ -116,4 +116,25 @@ impl Pane {
                 ))
             })
     }
+
+    pub(super) fn browse_key(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let choice = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("选择 SSH 私钥".into()),
+        });
+        cx.spawn(async move |view, cx| {
+            if let Ok(Ok(Some(paths))) = choice.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = view.update_in(cx, |pane, window, cx| {
+                    pane.form.key.update(cx, |input, cx| {
+                        input.set_value(path.to_string_lossy().into_owned(), window, cx)
+                    });
+                });
+            }
+        })
+        .detach();
+    }
 }

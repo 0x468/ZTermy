@@ -21,6 +21,7 @@
 
 ## 交互验收
 
+- 常用连接行首的锁和钥匙分别表示密码和私钥登录。长地址截断主机部分，非默认端口保持可见。悬停可查看完整账号和认证方式。F2 仅编辑当前有焦点的可见行，Escape 返回原行并保留筛选词与手动草稿。[Arke 启动页](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/home.rs#L921-L954) · [Motty 的编辑快捷键](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/host_management.go#L1212-L1220)
 - 已保存连接和远端文件使用 Kit 纵向滚动条，与虚拟列表共用滚动位置，右侧预留拖动区。Page Up / Page Down 从当前行移动一屏的完整行数，方向键仅在需要时滚动。缩窗时保持焦点行可见。[Motty 的页长计算](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/sftp_window_ui.go#L515-L536) · [Arke 的选中行定位](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/explorer/selection.rs#L291-L323)
 - 新建页顶部并排放置本机启动按钮。空目录直接填写主机。有常用主机时，宽窗在 SSH 表单左侧显示目录，窄窗用分段控件切换目录与手填表单。筛选框的位置不随结果数变化，焦点随当前内容移动。目录行分两行展示主机与账号，非默认端口紧随主机。打开本机 Shell 或返回当前标签时保留草稿。
 - 登录页按客户区高度安排标签和输入框。最小窗口展开终端选项后，私钥口令、错误和连接操作仍须完整可见。错误最多显示两行，悬停可读全文，编辑后清除。缩窄时保留进行中的手动连接与取消按钮，列表变矮时保持键盘选中的账号可见。[Arke 的连接表单](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/net_dialog.rs#L885-L904) · [Motty 的错误与操作区](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L3884-L3903)

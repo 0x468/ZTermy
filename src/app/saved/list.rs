@@ -1,8 +1,9 @@
 use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
+    assets::IconName,
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Sizable,
+        ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
         label::Label,
@@ -153,6 +154,11 @@ impl Pane {
                 let edit = entry.clone();
                 let title = entry.title();
                 let edit_label = format!("编辑 {title}");
+                let (icon, method) = if entry.key_path().is_some() {
+                    (IconName::KeyRound, "私钥登录")
+                } else {
+                    (IconName::LockKeyhole, "密码登录")
+                };
                 let selected = matches!(
                     &self.saved_view,
                     SavedView::List(Some(current)) if current.same_account(entry)
@@ -166,9 +172,18 @@ impl Pane {
                     .child(
                         div()
                             .w_full()
-                            .truncate()
+                            .flex()
+                            .items_center()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(entry.host_label()),
+                            .child(div().min_w_0().truncate().child(entry.host_label()))
+                            .when(entry.endpoint.port != 22, |host| {
+                                host.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_color(muted)
+                                        .child(format!(":{}", entry.endpoint.port)),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -183,8 +198,9 @@ impl Pane {
                     .w_full()
                     .h(ROW_HEIGHT - px(6.))
                     .when(selected, |button| button.track_focus(&self.saved_row_focus))
-                    .accessibility_label(title.clone())
-                    .tooltip(title)
+                    .icon(Icon::new(icon).text_color(muted))
+                    .tooltip(format!("{title} · {method}"))
+                    .accessibility_label(title)
                     .child(identity)
                     .disabled(disabled)
                     .on_click(cx.listener(move |pane, _, window, cx| {
@@ -194,9 +210,9 @@ impl Pane {
                     .ghost()
                     .small()
                     .flex_shrink_0()
-                    .icon(IconName::Settings2)
-                    .accessibility_label(edit_label.clone())
-                    .tooltip(edit_label)
+                    .icon(IconName::Pencil)
+                    .tooltip(format!("{edit_label} · F2"))
+                    .accessibility_label(edit_label)
                     .disabled(disabled)
                     .on_click(cx.listener(move |pane, _, window, cx| {
                         pane.choose_saved(&edit, true, window, cx)
@@ -210,8 +226,15 @@ impl Pane {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .on_key_down(cx.listener(move |pane, event, window, cx| {
-                        pane.navigate_saved(index, event, window, cx)
+                    .on_key_down(cx.listener(move |pane, event: &KeyDownEvent, window, cx| {
+                        let key = &event.keystroke;
+                        if !disabled && key.key == "f2" && key.modifiers == Modifiers::default() {
+                            let login = pane.saved_list.row(index).clone();
+                            pane.choose_saved(&login, true, window, cx);
+                            cx.stop_propagation();
+                        } else {
+                            pane.navigate_saved(index, event, window, cx)
+                        }
                     }))
                     .child(div().flex_1().min_w_0().child(open))
                     .child(settings)

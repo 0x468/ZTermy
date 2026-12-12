@@ -267,6 +267,26 @@ fn sync_appearance(window: &mut Window, cx: &mut App) {
     Theme::sync_system_appearance(Some(window), cx);
 }
 
+gpui_kit::assets::icon_assets!(ConnectionIcons, [LockKeyhole, KeyRound, Pencil]);
+
+struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if let Some(bytes) = ConnectionIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(ConnectionIcons.list(path)?);
+        paths.sort_unstable();
+        Ok(paths)
+    }
+}
+
 pub fn run() -> ExitCode {
     let runtime = match Builder::new_multi_thread()
         .worker_threads(2)
@@ -283,7 +303,7 @@ pub fn run() -> ExitCode {
     let status = Rc::new(Cell::new(ExitCode::SUCCESS));
     let window_status = Rc::clone(&status);
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             bind_keys(cx);
