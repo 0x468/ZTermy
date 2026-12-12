@@ -8,6 +8,12 @@ function Get-LabFingerprints($Fixture, [string]$KnownHosts) {
     $fingerprints
 }
 
+function Wait-SessionStatus([string]$Title, [string]$Status = '已连接') {
+    $caption = "$Status · $Title"
+    $item = Wait-For { Find-Control $caption ([System.Windows.Automation.ControlType]::StatusBar) } "SSH status '$caption'"
+    Assert-VisibleControl $item
+}
+
 function Enter-Secret([string]$Text, [string]$Name = '密码') {
     $field = Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::Edit) } 'masked input'
     $field.SetFocus()

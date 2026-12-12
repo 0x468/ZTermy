@@ -1,18 +1,9 @@
-use gpui_kit::{
-    component::{
-        ActiveTheme,
-        button::{Button, ButtonVariants},
-        input::{Input, InputContentType},
-        label::Label,
-    },
-    prelude::FluentBuilder,
-    *,
-};
+use gpui_kit::{component::button::Button, prelude::FluentBuilder, *};
 
-use super::{Pane, RetryView, Session, TabChanged};
+use super::{Pane, TabChanged};
 use crate::app::files::{DismissFiles, Files};
 use crate::app::saved::SavedView;
-use crate::app::terminal::{PasteProgress, Terminal};
+use crate::app::terminal::Terminal;
 
 impl Pane {
     pub(in crate::app) fn narrow(window: &Window) -> bool {
@@ -24,43 +15,6 @@ impl Pane {
             .as_ref()
             .filter(|s| !(self.editing_connection() || Self::narrow(window) && s.show_files))
             .map(|s| s.terminal.clone())
-    }
-
-    fn reconnect(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Session {
-            login,
-            ended: Some(end),
-            ..
-        }) = &mut self.session
-        else {
-            return;
-        };
-        if login.requires_secret() && end.view == RetryView::Screen {
-            end.view = RetryView::Secret;
-            self.error = None;
-            self.focus_content(window, cx);
-            cx.notify();
-        } else {
-            self.connect(window, cx);
-        }
-    }
-
-    fn edit_connection(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Session {
-            login,
-            ended: Some(end),
-            ..
-        }) = &mut self.session
-        else {
-            return;
-        };
-        end.view = RetryView::Settings;
-        self.form.load(login, window, cx);
-        self.reset_secret(window, cx);
-        self.error = None;
-        self.focus_content(window, cx);
-        cx.emit(TabChanged);
-        cx.notify();
     }
 
     pub(super) fn open_files(
@@ -94,7 +48,7 @@ impl Pane {
         cx.notify();
     }
 
-    fn close_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = &mut self.session else {
             return;
         };
@@ -114,115 +68,6 @@ impl Pane {
                 button.track_focus(&pending.cancel)
             })
             .on_click(cx.listener(|pane, _, window, cx| pane.cancel(window, cx)))
-    }
-
-    fn session_bar(&self, session: &Session, cx: &mut Context<Self>) -> Div {
-        let pending = self.pending.is_some();
-        let end = session.ended.as_ref();
-        let secret = !pending && end.is_some_and(|end| end.view == RetryView::Secret);
-        let paste = session.terminal.read(cx).image_paste_status();
-        let status = if pending {
-            "正在连接…"
-        } else if let Some(PasteProgress::Failed(message)) = paste {
-            message
-        } else if matches!(paste, Some(PasteProgress::Uploading { .. })) {
-            "正在粘贴图片…"
-        } else {
-            self.error
-                .as_deref()
-                .or_else(|| end.map(|end| end.message.as_str()))
-                .unwrap_or("已连接")
-        };
-        let mut bar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .min_h(px(38.))
-            .py_1()
-            .px_3()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(Label::new(status.to_owned()).flex_1().min_w_0().text_color(
-                if self.error.is_some() || matches!(paste, Some(PasteProgress::Failed(_))) {
-                    cx.theme().danger
-                } else {
-                    cx.theme().muted_foreground
-                },
-            ));
-        if matches!(paste, Some(PasteProgress::Uploading { .. })) {
-            let terminal = session.terminal.clone();
-            bar = bar.child(
-                Button::new("cancel-image-paste")
-                    .ghost()
-                    .label("取消粘贴")
-                    .on_click(move |_, window, cx| {
-                        terminal.update(cx, |term, cx| {
-                            term.cancel_image_paste(cx);
-                            window.focus(&term.focus_handle(cx), cx);
-                        });
-                    }),
-            );
-        }
-        if secret {
-            let label = if session.login.key_path().is_some() {
-                "私钥口令"
-            } else {
-                "密码"
-            };
-            bar = bar.child(Label::new(label)).child(
-                div().w(px(160.)).child(
-                    Input::new(&self.form.secret)
-                        .aria_label(label)
-                        .content_type(InputContentType::Password),
-                ),
-            );
-        }
-        if pending || secret {
-            bar = bar.child(self.cancel_button(cx).ghost());
-        }
-        if !pending && end.is_some() {
-            if !secret {
-                bar = bar.child(
-                    Button::new("edit-connection")
-                        .ghost()
-                        .label("编辑连接")
-                        .on_click(cx.listener(Self::edit_connection)),
-                );
-            }
-            bar = bar.child(
-                Button::new("reconnect")
-                    .label("重新连接")
-                    .on_click(cx.listener(Self::reconnect)),
-            );
-        }
-        if !pending && !secret && (session.files.is_some() || !session.connection.is_closed()) {
-            let open = session.show_files;
-            bar = bar.child(self.bookmark_button(&session.login, cx));
-            bar = bar.child(
-                Button::new("show-files")
-                    .ghost()
-                    .label(if session.show_files {
-                        "收起文件"
-                    } else {
-                        "远端文件"
-                    })
-                    .when(!open, |button| {
-                        button.tooltip("Ctrl+单击终端路径，或选中后按 Ctrl+Shift+E")
-                    })
-                    .on_click(cx.listener(move |pane, _, window, cx| {
-                        if open {
-                            pane.close_files(window, cx);
-                        } else {
-                            pane.open_files(None, window, cx);
-                        }
-                    })),
-            );
-        }
-        if let Some(error) = self.saved_error(cx) {
-            bar = bar.child(self.catalog_error(error, cx));
-        }
-        bar
     }
 }
 
@@ -258,7 +103,7 @@ impl Render for Pane {
                         body.child(self.file_panel(files.clone(), window, cx))
                     }),
             )
-            .child(self.session_bar(session, cx))
+            .child(self.session_bar(session, window, cx))
             .into_any_element()
     }
 }

@@ -61,6 +61,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 排列标签页 | 拖动标签，停在栏边可滚动，按 Escape 取消。用右键菜单或 Ctrl+Alt+Shift+← / → 移动一位。 |
 | 查找打开的标签页 | Ctrl+Shift+P 或点击标签栏左侧的四格按钮。可搜任务名、账号、主机，也可输入 cmd、pwsh 或 ssh。↑↓ 选择，Enter 切换。Escape 先清空搜索，再返回原处。 |
 | 区分同一主机上的任务 | 同一账号或 Shell 从第二个标签起显示编号。双击标签、从右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑当前标签。Enter 保存，Escape 撤销，清空名称恢复默认名称和编号。 |
+| 核对 SSH 登录目标 | 底栏显示登录账号、主机和非默认端口，悬停可看全名。绿色对勾表示服务器已接受这个标签的 Shell 请求。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
 | 复制、粘贴 | 选中文字后右击或按 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴。Ctrl+C 交给前台程序。 |

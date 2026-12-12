@@ -87,8 +87,15 @@ try {
         Send-Line "printf 'BEFORE-%s\n' 42"
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
         $keyTitle = "$($fixture.key_user)@127.0.0.1:$port"
-        [TerminalWindowInput]::Chord($handle, @(17,16,68))
-        Wait-Tab "$keyTitle · 2"
+        $passwordTitle = "$($fixture.password_user)@127.0.0.1:$port"
+        $link.HoldReplies()
+        try {
+            [TerminalWindowInput]::Chord($handle, @(17,16,68))
+            Wait-Tab "$keyTitle · 2"
+            $null = Wait-For { $link.HoldingReply } 'new SSH channel awaiting server confirmation'
+            Wait-SessionStatus $keyTitle '正在打开终端…'
+        } finally { $link.ResumeReplies() }
+        Wait-SessionStatus $keyTitle
         Focus-Terminal
         Send-Line "printf 'PARALLEL-%s\n' 73"
         $null = Wait-Text '(?m)^PARALLEL-73\s*$'
@@ -106,6 +113,7 @@ try {
         $null = Wait-Text '(?m)^FOCUS-AMD64\s*$'
         Invoke-Button '关闭标签页'
         Wait-Tab "$keyTitle · 2 · 连接已断开"
+        Wait-SessionStatus $keyTitle '连接已断开'
         $null = Wait-Text '(?m)^PARALLEL-73\s*$'
         Invoke-Button '关闭标签页'
         Wait-Tab "$keyTitle · 连接已断开"
@@ -121,10 +129,11 @@ try {
             if (Find-Button '连接') { throw 'Key reconnect discarded the terminal and returned to the initial form' }
             Find-Button '取消'
         } 'in-place key retry'
+        Wait-SessionStatus $keyTitle '正在连接…'
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
         $stalled = Accept-TestClient
         try { Invoke-Button '取消' } finally { $stalled.Dispose() }
-        $null = Wait-For { Find-Button '重新连接' } 'old terminal after cancelling retry'
+        Wait-SessionStatus $keyTitle '连接已断开'
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
         Focus-Terminal
         Send-Line "printf 'STALE-%s\n' 99"
@@ -136,7 +145,7 @@ try {
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
         Invoke-Button '重新连接'
         $link = Accept-TestLink
-        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'new authenticated shell'
+        Wait-SessionStatus $keyTitle
         Wait-Tab $keyTitle
         Focus-Terminal
         Send-Line "printf 'AFTER-%s\n' 43"
@@ -147,7 +156,7 @@ try {
         $part = Test-InterruptedUpload $link $directory $payload
         Invoke-Button '重新连接'
         $link = Accept-TestLink
-        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'key session after interrupted upload'
+        Wait-SessionStatus $keyTitle
         Invoke-Button '远端文件'
         $null = Wait-For {
             $partial = Find-Button $part
@@ -170,7 +179,7 @@ try {
             $link.Dispose()
             Invoke-Button '重新连接'
             $link = Accept-TestLink
-            $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'shell after silent link loss'
+            Wait-SessionStatus $keyTitle
             Invoke-Button '远端文件'
             $null = Wait-For { Find-Button $part } 'original remote directory after silent link loss'
             Write-Output "PASS healthy idle for 65 s, silent link loss observed in $lossSeconds s, last screen and directory recovered"
@@ -185,7 +194,7 @@ try {
         Enter-Secret ($credential.GetNetworkCredential().Password)
         [TerminalWindowInput]::Enter($handle)
         $link = Accept-TestLink
-        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'password session connected'
+        Wait-SessionStatus $passwordTitle
         Focus-Terminal
         Send-Line "printf 'PASSUSER-%s\n' 72"
         $null = Wait-Text '(?m)^PASSUSER-72\s*$'
@@ -201,12 +210,13 @@ try {
         Enter-Secret ($credential.GetNetworkCredential().Password)
         [TerminalWindowInput]::Enter($handle)
         $link = Accept-TestLink
-        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'password session reconnected'
+        Wait-SessionStatus $passwordTitle
         Focus-Terminal
         Send-Line "printf 'RETURN-%s\n' 73"
         $null = Wait-Text '(?m)^RETURN-73\s*$'
         Invoke-Button '关闭标签页'
         $null = Wait-For { Find-Button '收起文件' } 'original key session with its file panel'
+        Wait-SessionStatus $keyTitle
         $keyLink.Dispose()
         $keyLink = $null
         $null = Wait-For { Find-Button '重新连接' } 'key session closed before its directory disappears'
@@ -214,7 +224,7 @@ try {
         $created = $false
         Invoke-Button '重新连接'
         $link = Accept-TestLink
-        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'reconnected key shell'
+        Wait-SessionStatus $keyTitle
         Invoke-Button '远端文件'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '路径不存在')) } 'directory removed while offline'
         Invoke-Button '上一级'
@@ -229,7 +239,7 @@ try {
         Enter-Secret ($credential.GetNetworkCredential().Password)
         [TerminalWindowInput]::Enter($handle)
         $link = Accept-TestLink
-        $null = Wait-For { $window.FindFirst($tree::Descendants,(Named '已连接')) } 'different account in the same tab'
+        Wait-SessionStatus $passwordTitle
         Focus-Terminal
         Send-Line 'printf "FILE-HOME-%s\n" "$HOME"'
         $accountHome = (Wait-Text '(?m)^FILE-HOME-(/[^\r\n]+)\r?$').Groups[1].Value
@@ -242,7 +252,8 @@ try {
         Invoke-Button '收起文件'
         Focus-Terminal
         Send-Line 'exit 23'
-        Wait-Tab "$($fixture.password_user)@127.0.0.1:$port · Shell 已退出 · 23"
+        Wait-Tab "$passwordTitle · Shell 已退出 · 23"
+        Wait-SessionStatus $passwordTitle 'Shell 已退出 · 23'
         Invoke-Button '关闭标签页'
         if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Window did not exit normally' }
         Write-Output "PASS background key tab showed link loss in $dropMs ms while CMD completed pending input; key retry cleared the marker, remote shell exit reported code 23"

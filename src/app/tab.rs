@@ -56,7 +56,7 @@ impl Workspace {
     }
 
     pub(super) fn update_source(&mut self, pane: &Entity<Pane>, cx: &App) {
-        let source = pane.read(cx).title().map(Into::into);
+        let source = pane.read(cx).title();
         let Some(index) = self
             .tabs
             .iter()
@@ -90,7 +90,7 @@ impl Workspace {
         let index = after.map_or(self.tabs.len(), |i| i + 1);
         let opener = after.map(|i| self.tabs[i].id());
         let source = match &content {
-            TabContent::Ssh(pane) => pane.read(cx).title().map(Into::into),
+            TabContent::Ssh(pane) => pane.read(cx).title(),
             TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
         };
         let identity = self.next_identity(source);

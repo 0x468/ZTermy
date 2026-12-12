@@ -1,0 +1,250 @@
+use gpui_kit::{
+    component::{
+        ActiveTheme, Icon, IconName, Selectable, Sizable,
+        button::{Button, ButtonVariants},
+        input::{Input, InputContentType},
+        label::Label,
+        live_region::LiveRegion,
+        spinner::Spinner,
+        status_bar::StatusBar,
+        tooltip::Tooltip,
+    },
+    prelude::FluentBuilder,
+    *,
+};
+
+use super::{Pane, RetryView, Session, ShellState, TabChanged};
+use crate::app::terminal::PasteProgress;
+
+fn status_tooltip(text: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        Tooltip::new(text.clone())
+            .max_w(window.viewport_size().width - window.rem_size() * 2.)
+            .build(window, cx)
+    }
+}
+
+impl Session {
+    fn status(&self, pending: bool, paste: Option<&PasteProgress>, cx: &App) -> Div {
+        let theme = cx.theme();
+        let waiting = || Spinner::new().small().into_any_element();
+        let (message, indicator) = match &self.shell {
+            _ if pending => (Some("正在连接…"), waiting()),
+            ShellState::Opening => (Some("正在打开终端…"), waiting()),
+            ShellState::Ended { message, .. } => (
+                Some(message.as_str()),
+                Icon::new(IconName::Ban)
+                    .small()
+                    .text_color(theme.danger)
+                    .into_any_element(),
+            ),
+            ShellState::Connected if matches!(paste, Some(PasteProgress::Uploading { .. })) => {
+                (Some("正在粘贴图片…"), waiting())
+            }
+            ShellState::Connected => (
+                None,
+                Icon::new(IconName::CircleCheck)
+                    .small()
+                    .text_color(theme.success)
+                    .into_any_element(),
+            ),
+        };
+        let caption: SharedString =
+            format!("{} · {}", message.unwrap_or("已连接"), self.title).into();
+        let identity = div()
+            .id("ssh-session-status")
+            .role(Role::Status)
+            .aria_label(caption.clone())
+            .tooltip(status_tooltip(caption))
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_w_0()
+            .text_sm()
+            .child(indicator)
+            .when_some(message, |row, text| {
+                row.child(div().flex_shrink_0().child(text.to_owned()))
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_ellipsis_middle()
+                    .text_color(theme.foreground)
+                    .child(self.title.clone()),
+            );
+        let row = div().min_w_0().flex().items_center().gap_2();
+        let Some(PasteProgress::Failed(message)) = paste else {
+            return row.child(identity);
+        };
+        let detail: SharedString = message.clone().into();
+        row.child(identity.max_w(relative(0.5))).child(
+            div()
+                .id("paste-error")
+                .min_w_0()
+                .flex_1()
+                .tooltip(status_tooltip(detail.clone()))
+                .child(
+                    LiveRegion::new("paste-error-message", detail)
+                        .text_sm()
+                        .truncate()
+                        .text_color(theme.danger),
+                ),
+        )
+    }
+}
+
+impl Pane {
+    fn reconnect(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Session {
+            login,
+            shell: ShellState::Ended { view, .. },
+            ..
+        }) = &mut self.session
+        else {
+            return;
+        };
+        if login.requires_secret() && *view == RetryView::Screen {
+            *view = RetryView::Secret;
+            self.error = None;
+            self.focus_content(window, cx);
+            cx.notify();
+        } else {
+            self.connect(window, cx);
+        }
+    }
+
+    fn edit_connection(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Session {
+            login,
+            shell: ShellState::Ended { view, .. },
+            ..
+        }) = &mut self.session
+        else {
+            return;
+        };
+        *view = RetryView::Settings;
+        self.form.load(login, window, cx);
+        self.reset_secret(window, cx);
+        self.error = None;
+        self.focus_content(window, cx);
+        cx.emit(TabChanged);
+        cx.notify();
+    }
+
+    fn file_toggle(open: bool, cx: &mut Context<Self>) -> Button {
+        Button::new("show-files")
+            .ghost()
+            .icon(IconName::FolderOpen)
+            .selected(open)
+            .label(if open { "收起文件" } else { "远端文件" })
+            .when(!open, |button| {
+                button.tooltip("Ctrl+单击终端路径，或选中后按 Ctrl+Shift+E")
+            })
+            .on_click(cx.listener(move |pane, _, window, cx| {
+                if open {
+                    pane.close_files(window, cx);
+                } else {
+                    pane.open_files(None, window, cx);
+                }
+            }))
+    }
+
+    pub(super) fn session_bar(
+        &self,
+        session: &Session,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let pending = self.pending.is_some();
+        let ended = matches!(session.shell, ShellState::Ended { .. });
+        let secret = !pending && self.retry_view() == Some(RetryView::Secret);
+        let paste = session.terminal.read(cx).image_paste_status();
+        let status = session.status(pending, paste, cx);
+        let mut actions = div().flex().flex_shrink_0().items_center().gap_2();
+        if matches!(paste, Some(PasteProgress::Uploading { .. })) {
+            let terminal = session.terminal.clone();
+            actions = actions.child(
+                Button::new("cancel-image-paste")
+                    .ghost()
+                    .label("取消粘贴")
+                    .on_click(move |_, window, cx| {
+                        terminal.update(cx, |term, cx| {
+                            term.cancel_image_paste(cx);
+                            window.focus(&term.focus_handle(cx), cx);
+                        });
+                    }),
+            );
+        }
+        if secret {
+            let label = if session.login.key_path().is_some() {
+                "私钥口令"
+            } else {
+                "密码"
+            };
+            actions = actions.child(Label::new(label)).child(
+                div().w(px(160.)).child(
+                    Input::new(&self.form.secret)
+                        .aria_label(label)
+                        .content_type(InputContentType::Password),
+                ),
+            );
+        }
+        if pending || secret {
+            actions = actions.child(self.cancel_button(cx).ghost());
+        }
+        if !pending && ended {
+            if !secret {
+                actions = actions.child(
+                    Button::new("edit-connection")
+                        .ghost()
+                        .label("编辑连接")
+                        .on_click(cx.listener(Self::edit_connection)),
+                );
+            }
+            actions = actions.child(
+                Button::new("reconnect")
+                    .label("重新连接")
+                    .on_click(cx.listener(Self::reconnect)),
+            );
+        }
+        if !pending && !secret && (session.files.is_some() || !session.connection.is_closed()) {
+            actions = actions
+                .child(self.bookmark_button(&session.login, cx))
+                .child(Self::file_toggle(session.show_files, cx));
+        }
+        let stack = ended && !pending && Self::narrow(window);
+        let row = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .gap_2()
+            .map(|row| {
+                if stack {
+                    row.flex_col()
+                } else {
+                    row.items_center()
+                }
+            })
+            .child(status.when(!stack, |left| left.flex_1()))
+            .child(actions.when(stack, |buttons| buttons.justify_end()));
+        StatusBar::new().min_h(px(41.)).px_3().child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(row)
+                .when_some(self.error.clone(), |body, error| {
+                    body.child(
+                        LiveRegion::new("ssh-session-error", error)
+                            .text_sm()
+                            .text_color(cx.theme().danger),
+                    )
+                })
+                .when_some(self.saved_error(cx), |body, error| {
+                    body.child(self.catalog_error(error, cx))
+                }),
+        )
+    }
+}

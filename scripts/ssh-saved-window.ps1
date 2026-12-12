@@ -125,7 +125,7 @@ try {
     Test-SecondTerminal $keyTitle -FromMenu
     Send-Line 'exit'
     Invoke-Button '重新连接'
-    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已连接')) } 'reconnected key session'
+    Wait-SessionStatus $keyTitle
     Focus-Terminal
     Test-RemoteChinese 'reconnect'
     if ([IO.File]::Exists($catalog)) { throw 'Connecting silently saved the login' }

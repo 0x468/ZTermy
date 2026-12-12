@@ -1,4 +1,5 @@
 mod split;
+mod status;
 mod view;
 
 use std::sync::Arc;
@@ -23,11 +24,11 @@ use super::{
     identity,
     landing::LandingSection,
     saved::{SavedConnections, SavedList, SavedView},
-    terminal::{Exited, ImagePasteChanged, RevealPath, Terminal},
+    terminal::{Exited, ImagePasteChanged, RevealPath, ShellOpened, Terminal},
 };
 
 pub(super) struct Pending {
-    name: String,
+    name: SharedString,
     cancel: FocusHandle,
     question: Option<HostQuestion>,
     abort: AbortHandle,
@@ -41,17 +42,19 @@ impl Drop for Pending {
 }
 
 struct Session {
+    title: SharedString,
     login: Login,
     connection: Arc<Connection>,
     terminal: Entity<Terminal>,
     files: Option<Entity<Files>>,
     show_files: bool,
-    ended: Option<Ended>,
+    shell: ShellState,
 }
 
-struct Ended {
-    message: String,
-    view: RetryView,
+enum ShellState {
+    Opening,
+    Connected,
+    Ended { message: String, view: RetryView },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,16 +144,16 @@ impl Pane {
         Self::listen_enter(&self.form.secret, window, cx);
     }
 
-    pub(super) fn title(&self) -> Option<String> {
+    pub(super) fn title(&self) -> Option<SharedString> {
         match &self.pending {
             Some(pending) => Some(pending.name.clone()),
-            None => self.session.as_ref().map(|s| s.login.title()),
+            None => self.session.as_ref().map(|s| s.title.clone()),
         }
     }
 
     pub(super) fn active_connection(&self) -> Option<(&Login, &Arc<Connection>)> {
         let session = self.session.as_ref()?;
-        (session.ended.is_none() && !session.connection.is_closed())
+        (!matches!(session.shell, ShellState::Ended { .. }) && !session.connection.is_closed())
             .then_some((&session.login, &session.connection))
     }
 
@@ -175,11 +178,17 @@ impl Pane {
     }
 
     pub(super) fn end_reason(&self) -> Option<&str> {
-        Some(&self.session.as_ref()?.ended.as_ref()?.message)
+        match &self.session.as_ref()?.shell {
+            ShellState::Ended { message, .. } => Some(message),
+            _ => None,
+        }
     }
 
     fn retry_view(&self) -> Option<RetryView> {
-        self.session.as_ref()?.ended.as_ref().map(|end| end.view)
+        match &self.session.as_ref()?.shell {
+            ShellState::Ended { view, .. } => Some(*view),
+            _ => None,
+        }
     }
 
     pub(super) fn editing_connection(&self) -> bool {
@@ -249,8 +258,12 @@ impl Pane {
         {
             window.close_dialog_by_id(id, cx);
         }
-        if let Some(end) = self.session.as_mut().and_then(|s| s.ended.as_mut()) {
-            end.view = RetryView::Screen;
+        if let Some(Session {
+            shell: ShellState::Ended { view, .. },
+            ..
+        }) = &mut self.session
+        {
+            *view = RetryView::Screen;
             self.error = None;
             self.reset_secret(window, cx);
         } else if let SavedView::Open(login) = &self.saved_view {
@@ -290,7 +303,7 @@ impl Pane {
         self.reset_secret(window, cx);
         let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
         let initial = GridSize::new(80, 24);
-        let name = login.title();
+        let name = login.title().into();
         let endpoint = login.endpoint.clone();
         let options = login.terminal;
         let mut worker = self.runtime.spawn(async move {
@@ -378,12 +391,19 @@ impl Pane {
             },
         )
         .detach();
+        cx.subscribe(&terminal, |pane, _, _: &ShellOpened, cx| {
+            if let Some(session) = &mut pane.session {
+                session.shell = ShellState::Connected;
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe(&terminal, |pane, _, event: &Exited, cx| {
             if let Some(session) = &mut pane.session {
-                session.ended = Some(Ended {
+                session.shell = ShellState::Ended {
                     message: event.0.clone(),
                     view: RetryView::Screen,
-                });
+                };
                 if let Some(files) = &session.files {
                     files.update(cx, |_, cx| cx.notify());
                 }
@@ -394,12 +414,13 @@ impl Pane {
         .detach();
         self.saved_view = SavedView::List(None);
         self.session = Some(Session {
+            title: login.title().into(),
             login,
             connection,
             terminal,
             files,
             show_files: false,
-            ended: None,
+            shell: ShellState::Opening,
         });
     }
 }

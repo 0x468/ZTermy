@@ -8,6 +8,7 @@ pub(super) enum Command {
     Resize(GridSize),
 }
 pub(super) enum Output {
+    Opened,
     Data(Bytes),
     Closed(String),
 }
@@ -32,6 +33,7 @@ pub(super) fn start(
                 return;
             }
         };
+        let _ = output.send(Output::Opened).await;
         let (mut read, write) = channel.split();
         let reader = async {
             let mut reason = "连接已断开".to_owned();

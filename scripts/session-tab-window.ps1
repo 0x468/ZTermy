@@ -202,6 +202,7 @@ function Test-SessionNames([string]$SourceTitle) {
     Set-Field '标签页名称' $long
     [TerminalWindowInput]::PressKeys($handle,13)
     Wait-Tab $long
+    Wait-SessionStatus $SourceTitle
     $null = Wait-For { $window.Current.Name -ceq "$SourceTitle · $long — ztermy" } 'authenticated account remains first in a narrow Windows title'
     $row = (Find-Tab $long).Current.BoundingRectangle
     $button = (Find-Button '新建标签页').Current.BoundingRectangle

@@ -48,6 +48,9 @@ pub(super) struct Terminal {
     _events: Task<()>,
 }
 
+pub(super) struct ShellOpened;
+impl EventEmitter<ShellOpened> for Terminal {}
+
 pub(super) struct Exited(pub String);
 impl EventEmitter<Exited> for Terminal {}
 
@@ -100,6 +103,7 @@ impl Terminal {
                     let mut bytes = 0;
                     while let Some(packet) = next {
                         match packet {
+                            Output::Opened => cx.emit(ShellOpened),
                             Output::Data(data) => {
                                 bytes += data.len();
                                 terminal.screen.feed(&data, |reply| {
