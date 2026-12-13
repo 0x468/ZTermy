@@ -71,7 +71,7 @@ function Test-HistoryReview {
     [TerminalWindowInput]::Chord($handle, @(17,16,36))
     $null = Wait-Text '(?m)^FIND-EARLY Signal\[42\]\s*$'
     Send-Line '%PROCESSOR_ARCHITECTURE%'
-    $null = Wait-Text '(?m)^DRAFT-AMD64\s*$'
+    $null = Wait-Text "(?m)^DRAFT-AMD64\s+^$cmdPrompt\z"
     "PASS scrollbar drag reached TRACE-$($line.Groups[1]), keyboard paged to TRACE-$($page.Groups[1]) and resumed the CMD draft"
 }
 
@@ -237,6 +237,9 @@ try {
     $start.UseShellExecute = $false
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
     $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
+    # A 28-column prompt makes stale cells visible when a shorter line replaces it.
+    $start.EnvironmentVariables['PROMPT'] = 'T-0123456789-abcdefghijklmn$G'
+    $cmdPrompt = $start.EnvironmentVariables['PROMPT'].Replace('$G', '>')
     $process = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-ForSshWindow
@@ -250,7 +253,13 @@ try {
         Test-NarrowFind
         Test-TerminalFindNavigation
         Send-Line 'echo BACK-%PROCESSOR_ARCHITECTURE%'
-        $null = Wait-Text '(?m)^BACK-AMD64\s*$'
+        $null = Wait-Text "(?m)^BACK-AMD64\s+^$cmdPrompt\z"
+        $rows = (Read-Terminal) -split '\r?\n'
+        $draft = "${cmdPrompt}echo DRAFT-%PROCESSOR_ARCHITECTURE%"
+        $back = "${cmdPrompt}echo BACK-%PROCESSOR_ARCHITECTURE%"
+        foreach ($row in $draft, 'DRAFT-AMD64', $back, 'BACK-AMD64', $cmdPrompt) {
+            if (@($rows -ceq $row).Count -ne 1) { throw "Expected exactly one intact '$row' row after resizing CMD" }
+        }
 
         Invoke-Button '查找终端内容'
         $null = Wait-FindField

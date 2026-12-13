@@ -179,7 +179,12 @@ impl Terminal {
         };
         if self.screen.size() != grid {
             self.show_grid_size(window, cx);
-            if self.screen.resize(grid) {
+            let reflow = if self.remote.is_some() {
+                self.screen.resize(grid)
+            } else {
+                self.screen.resize_conpty(grid)
+            };
+            if reflow {
                 self.find_grid_changed(cx);
             }
             let _ = self.input.send(Command::Resize(grid));

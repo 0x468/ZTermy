@@ -1,3 +1,4 @@
+mod conpty;
 pub mod palette;
 pub mod path;
 mod redraw;

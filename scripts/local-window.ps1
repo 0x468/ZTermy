@@ -97,24 +97,20 @@ function Test-IdleOutput {
     }
 }
 
-function Measure-SmallerGrid([string]$Name, [int]$Rows, [scriptblock]$Resize) {
+function Measure-Grid([string]$Name, [scriptblock]$Resize, [int]$FewerThan) {
     # Let PSReadLine start editing on the old grid before the prompt moves.
     [TerminalWindowInput]::Text($handle, "'$Name-")
     $prompt = "> '$Name-"
     $null = Wait-Text $prompt
     & $Resize
-    Wait-PromptRows $Rows -Fewer -Prompt $prompt
+    if ($FewerThan) {
+        $null = Wait-For {
+            $screen = Read-Terminal
+            $screen -match $prompt -and ($screen -split "\n").Length -lt $FewerThan
+        } "draft in a grid shorter than $FewerThan rows"
+    }
     Send-Line "{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight"
     Wait-Text "(?m)^$Name-(\d+)x(\d+)\s*$"
-}
-
-function Wait-PromptRows([int]$Rows, [switch]$Fewer, [string]$Prompt = '>\s*$') {
-    $null = Wait-For {
-        $screen = Read-Terminal
-        if ($screen -notmatch $Prompt) { return }
-        $count = ($screen -split "\n").Length
-        if ($Fewer) { $count -lt $Rows } else { $count -eq $Rows }
-    } "resized terminal with the prompt on the last row (reference $Rows)"
 }
 
 function Assert-OutputHistory([int]$LastLine) {
@@ -235,7 +231,7 @@ try {
     # Fill the viewport so its last prompt exposes the row count before typing into a resized PTY.
     Send-Line '1..[Console]::WindowHeight; ''SIZE-{0}x{1} TERM={2}'' -f [Console]::WindowWidth,[Console]::WindowHeight,$env:TERM'
     $initial = Wait-Text '(?m)^SIZE-(\d+)x(\d+) TERM=xterm-256color\s*$'
-    $resized = Measure-SmallerGrid 'RESIZED' $initial.Groups[2].Value {
+    $resized = Measure-Grid 'RESIZED' -FewerThan $initial.Groups[2].Value -Resize {
         $rect = $window.Current.BoundingRectangle
         [TerminalWindowInput]::Resize($handle, [int]($rect.Width - 180), [int]($rect.Height - 110))
     }
@@ -245,13 +241,15 @@ try {
     if ([int]$resized.Groups[1].Value -ge [int]$initial.Groups[1].Value -or
         [int]$resized.Groups[2].Value -ge [int]$initial.Groups[2].Value) { throw 'Native PTY dimensions did not follow the window' }
 
-    $zoomed = Measure-SmallerGrid 'FONT' $resized.Groups[2].Value {
+    $zoomed = Measure-Grid 'FONT' -FewerThan $resized.Groups[2].Value -Resize {
         [TerminalWindowInput]::Chord($handle, [int[]](17,187))
     }
     if ([int]$zoomed.Groups[1].Value -ge [int]$resized.Groups[1].Value -or
         [int]$zoomed.Groups[2].Value -ge [int]$resized.Groups[2].Value) { throw 'Ctrl+= did not enlarge the active ConPTY text grid' }
-    [TerminalWindowInput]::Chord($handle, [int[]](17,48))
-    Wait-PromptRows $resized.Groups[2].Value
+    # ConPTY can leave blank rows below the prompt when the grid grows.
+    $reset = Measure-Grid 'RESET' { [TerminalWindowInput]::Chord($handle, [int[]](17,48)) }
+    if ($reset.Groups[1].Value -ne $resized.Groups[1].Value -or
+        $reset.Groups[2].Value -ne $resized.Groups[2].Value) { throw 'Ctrl+0 did not restore the ConPTY grid' }
 
     if ($Measure) { Measure-Window }
     Send-Line '$p = Start-Process (Get-Process -Id $PID).Path -ArgumentList "-NoProfile -NonInteractive -Command Start-Sleep 90" -NoNewWindow -PassThru; "TREE-{0}-{1}" -f $PID,$p.Id'
