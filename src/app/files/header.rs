@@ -114,7 +114,12 @@ impl Files {
                     } else {
                         "下载".into()
                     })
-                    .disabled(!self.can_write() || count == 0 || self.local_directory(cx).is_none())
+                    .disabled(
+                        !self.can_write()
+                            || count == 0
+                            || self.local_directory(cx).is_none()
+                            || nav.parent.is_focused(window) && !nav.marks.active(),
+                    )
                     .on_click(cx.listener(|files, _, window, cx| {
                         files.activate_selection(window, cx);
                     }))

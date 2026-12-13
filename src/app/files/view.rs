@@ -2,7 +2,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     NavigationDirection::{Back, Forward},
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
+        ActiveTheme, Icon, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
         clipboard::Clipboard,
         label::Label,
@@ -15,6 +15,7 @@ use super::{
     Files, TransferNotice,
     columns::{self, Columns},
     directory::{Entry, display_path},
+    entry,
     sort::{Column, Key},
 };
 
@@ -96,8 +97,14 @@ impl Files {
         cx.notify();
     }
 
-    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn rows(
+        &self,
+        range: std::ops::Range<usize>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let selected_row = self.selected_row();
+        let parent = self.navigation.parent.is_focused(window);
         let ready = !self.busy() && self.sftp.is_some();
         range
             .map(|row| {
@@ -122,25 +129,26 @@ impl Files {
                     focus,
                     cx,
                 )
+                .when(parent, |button| button.selected(false))
                 .when(self.navigation.marks.active(), |button| {
                     button.selected(self.navigation.marks.contains(index))
-                })
-                .disabled(!enabled)
-                .on_click(cx.listener(
-                    move |files, event: &ClickEvent, window, cx| {
-                        let modifiers = event.modifiers();
-                        if files.workspace.is_some()
-                            && (files.entries[index].kind.is_file()
-                                || modifiers.control
-                                || modifiers.shift)
-                        {
-                            files.select_remote(row, modifiers, window, cx);
-                        } else {
+                });
+                let button = entry::bind(
+                    button,
+                    enabled,
+                    window,
+                    cx.listener(move |files, event: &ClickEvent, window, cx| {
+                        let path = files.path.join(&files.entries[index].name);
+                        if files.navigation.clicks.activates(event, path, cx) {
                             files.navigation.marks.clear();
                             files.open(index, window, cx);
+                        } else if files.workspace.is_some() {
+                            files.select_remote(row, event.modifiers(), window, cx);
+                        } else {
+                            files.focus_row(row, window, cx);
                         }
-                    },
-                ));
+                    }),
+                );
                 let line = div()
                     .h(self.navigation.list.height)
                     .w_full()
@@ -170,7 +178,7 @@ impl Files {
                 uniform_list(
                     "files-list",
                     self.row_count(),
-                    cx.processor(|this, range, _, cx| this.rows(range, cx)),
+                    cx.processor(|this, range, window, cx| this.rows(range, window, cx)),
                 ),
                 &self.navigation.row,
                 move |_| selected,
@@ -227,6 +235,26 @@ impl Render for Files {
                         .text_sm()
                         .text_color(cx.theme().danger),
                 )
+            })
+            .when(self.show_parent(), |panel| {
+                panel.child(entry::parent_row(
+                    "远端上级目录",
+                    &self.navigation.parent,
+                    !self.busy(),
+                    cx.listener(|files, event, window, cx| {
+                        if files
+                            .navigation
+                            .clicks
+                            .activates(event, files.path.join(".."), cx)
+                        {
+                            files.parent(window, cx);
+                        } else {
+                            window.focus(&files.navigation.parent, cx);
+                        }
+                    }),
+                    window,
+                    cx,
+                ))
             })
             .child(self.file_list(window, cx).when(
                 self.sftp.is_some()

@@ -335,6 +335,7 @@ try {
         [IO.Directory]::Delete($pins)
     }
     [IO.File]::Delete($payload)
+    [IO.File]::Delete((Join-Path $stage 'settings.json'))
     [IO.File]::Delete($download)
     [IO.Directory]::Delete($stage)
     if ($created) {

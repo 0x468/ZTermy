@@ -91,6 +91,13 @@ impl LocalFiles {
             row
         };
         match (key.key.as_str(), key.modifiers) {
+            ("up", m)
+                if row == Some(0)
+                    && m == Modifiers::default()
+                    && self.path.as_ref().and_then(|path| path.parent()).is_some() =>
+            {
+                window.focus(&self.up, cx);
+            }
             ("a", m) if m == Modifiers::control() => {
                 let files = self
                     .entries

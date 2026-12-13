@@ -39,6 +39,7 @@ pub(super) struct Preferences {
     pub(super) follow_theme: bool,
     pub(super) close_on_exit: bool,
     pub(super) keep_output: bool,
+    pub(super) single_click: bool,
 }
 
 impl Default for Preferences {
@@ -48,6 +49,7 @@ impl Default for Preferences {
             follow_theme: true,
             close_on_exit: false,
             keep_output: true,
+            single_click: false,
         }
     }
 }
@@ -209,6 +211,20 @@ impl Workspace {
                             } else {
                                 cx.theme().foreground
                             },
+                        )),
+                )
+                .child(
+                    section("文件", gpui_kit::assets::IconName::Folder, cx)
+                        .mt_3()
+                        .child(row(
+                            "打开方式",
+                            choices(
+                                "file-open",
+                                &saved,
+                                [("双击", false), ("单击", true)],
+                                prefs.single_click,
+                                |prefs, value| prefs.single_click = value,
+                            ),
                         )),
                 )
         });

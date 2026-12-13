@@ -103,6 +103,16 @@ impl Files {
         let key = &event.keystroke;
         let standalone = self.workspace.is_some();
         match (key.key.as_str(), key.modifiers) {
+            ("up", m)
+                if m == Modifiers::default()
+                    && self.show_parent()
+                    && !self.entries[..row]
+                        .iter()
+                        .rev()
+                        .any(|entry| entry.can_open()) =>
+            {
+                window.focus(&self.navigation.parent, cx);
+            }
             ("a", m) if standalone && m == Modifiers::control() => {
                 let filter = self.navigation.filter.as_ref();
                 let files = self.entries.iter().enumerate().filter_map(|(i, entry)| {
@@ -121,7 +131,11 @@ impl Files {
                 if m == Modifiers::default() && !self.navigation.list.focus.is_focused(window) =>
             {
                 if !event.is_held {
-                    self.activate_selection(window, cx);
+                    if self.navigation.marks.active() {
+                        self.activate_selection(window, cx);
+                    } else {
+                        self.open(self.entry_index(row), window, cx);
+                    }
                 }
             }
             (_, m)

@@ -21,6 +21,14 @@ function Test-SftpLayout {
     $ratio.SetValue(56)
     $null = Wait-For { $ratio.Current.Value -eq 56 } 'custom SFTP side-by-side split'
     $dpi = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    [TerminalWindowInput]::Resize($handle, [int](800 * $dpi), $wide.Height)
+    $null = Wait-For {
+        (Find-Button '远端排序方式') -and (Find-Button '远端按大小排序') -and !(Find-Button '远端按修改时间排序')
+    } 'compact remote header hides the modification date'
+    Invoke-FileSort '远端' '修改时间'
+    $null = Wait-For {
+        (Find-Button '远端按修改时间排序') -and !(Find-Button '远端按大小排序') -and (Find-Button '本机按大小排序')
+    } 'choosing modification time swaps only the remote detail column'
     [TerminalWindowInput]::Resize($handle, [int](540 * $dpi), $wide.Height)
     $null = Wait-For {
         $a = (Find-Button '下载').Current.BoundingRectangle
@@ -92,9 +100,9 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         [IO.File]::WriteAllText($previous, 'previous row')
         [IO.File]::Copy($payload, $source)
         Set-SftpLocalDirectory $send
-        Invoke-Button 'before.txt'
+        Click-VisibleButton 'before.txt'
         Wait-FileRow 'before.txt'
-        Invoke-Button '本机按大小排序'
+        Invoke-FileSort '本机' '大小'
         Wait-SftpRowOrder $name 'before.txt'
         Wait-FileRow 'before.txt'
         [TerminalWindowInput]::PressKeys($handle, 117)
@@ -141,21 +149,20 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         $null = Wait-For {
             $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2 -and (Find-Button '上传').Current.IsEnabled
         } 'uploaded file in both panes and the same local selection'
-        Invoke-Button '远端按修改时间排序'
+        Invoke-FileSort '远端' '修改时间'
         [IO.File]::WriteAllText($source, 'keep-local')
         Invoke-Button '上传'
         Wait-SftpConflict '远端'
         $rows = $window.FindAll($tree::Descendants, (Button-Condition $name)) | Sort-Object { $_.Current.BoundingRectangle.Left }
         $rows[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Invoke-Button '下载'
         Wait-SftpConflict '本机'
         if ([IO.File]::ReadAllText($source) -cne 'keep-local') { throw 'Download replaced the local file' }
 
         Set-SftpLocalDirectory $receive
-        Invoke-Button 'anchor.txt'
+        Click-VisibleButton 'anchor.txt'
         Wait-FileRow 'anchor.txt'
         Wait-SftpRowOrder $name 'anchor.txt'
-        Invoke-Button '远端按修改时间排序'
+        Invoke-FileSort '远端' '修改时间'
         Wait-SftpRowOrder 'anchor.txt' $name
         Wait-FileRow 'anchor.txt'
         [TerminalWindowInput]::PressKeys($handle, @(40,13))
@@ -215,6 +222,14 @@ function Test-SftpWorkspace {
         $null = Wait-RemoteAddress
         Submit-RemoteAddress "~/$remote"
         Wait-FileRow 'sidebar'
+        [TerminalWindowInput]::PressKeys($handle, 9)
+        Wait-FileRow 'targets'
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        $null = Wait-For { Find-Button "子目录 · $keyHome/$remote/targets" } 'Enter opens the focused folder after Tab'
+        Click-VisibleButton '远端上级目录'
+        Wait-FileRow '远端上级目录'
+        [TerminalWindowInput]::PressKeys($handle, 13)
+        Wait-FileRow 'targets'
         Test-ExternalSidebar
         Invoke-Button '在独立 SFTP 中打开'
         Wait-SftpWorkspace $keyTitle
@@ -222,7 +237,7 @@ function Test-SftpWorkspace {
         if ((Find-Button '后退').Current.IsEnabled) { throw 'Standalone tab inherited side panel history' }
         Select-TabItem "$keyTitle · 2"
         Wait-SessionStatus $keyTitle
-        Invoke-Button '上一级'
+        Invoke-ButtonDoubleClick '远端上级目录'
         $null = Wait-For { (Find-Button 'standalone').Current.IsEnabled } 'parent in the SSH sidebar'
         Invoke-Button '关闭标签页'
         Wait-SftpWorkspace $keyTitle

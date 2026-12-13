@@ -1,3 +1,5 @@
+mod children;
+
 use std::collections::HashSet;
 
 use gpui_kit::{
@@ -42,12 +44,6 @@ fn path_label(label: SharedString, full: SharedString) -> Stateful<Div> {
         .tooltip(text_tooltip(full))
 }
 
-fn separator(cx: &App) -> Icon {
-    Icon::new(IconName::ChevronRight)
-        .xsmall()
-        .text_color(cx.theme().muted_foreground)
-}
-
 impl Files {
     fn open_ancestor(&mut self, path: SftpString, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.navigation.panel, cx);
@@ -65,11 +61,7 @@ impl Files {
         }
         let owner = cx.weak_entity();
         let path = self.path.clone();
-        let restore = if self.selected_row().is_some() {
-            self.navigation.row.clone()
-        } else {
-            self.navigation.location.clone()
-        };
+        let restore = self.breadcrumb_focus();
         button
             .dropdown_menu(move |menu, window, cx| {
                 dismiss_on_resize(restore.clone(), window, cx);
@@ -117,6 +109,14 @@ impl Files {
             .into_any_element()
     }
 
+    fn breadcrumb_focus(&self) -> FocusHandle {
+        if self.selected_row().is_some() {
+            self.navigation.row.clone()
+        } else {
+            self.navigation.location.clone()
+        }
+    }
+
     pub(super) fn breadcrumbs(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let width = self.navigation.address_width;
         let owner = cx.entity();
@@ -148,14 +148,16 @@ impl Files {
         };
         // Prefer recent ancestors. Keep the immediate parent and current folder even when
         // both must truncate, and reserve the first button for the rest of the path.
-        let current_width = (measure(&current) + rem * 2.5).min(width * 0.45);
-        let mut available = width - current_width - rem * 3.;
+        let arrow = children::ARROW;
+        let current_width = (measure(&current) + rem * 2.5).min(width * 0.42);
+        let mut available = width - current_width - arrow;
         let mut visible = Vec::new();
         for target in ancestors(path) {
             let label = folder_name(target);
-            let space = measure(&label) + rem * 1.5;
-            if !visible.is_empty() && target != b"/" && space > available {
-                row = row.child(self.ancestor_menu(cx)).child(separator(cx));
+            let space = measure(&label) + rem * 0.5 + arrow;
+            let overflow = if target == b"/" { px(0.) } else { rem * 1.75 };
+            if !visible.is_empty() && space + overflow > available {
+                row = row.child(self.ancestor_menu(cx));
                 break;
             }
             available -= space;
@@ -176,12 +178,13 @@ impl Files {
                     path_label(label, full.into_owned().into())
                         .text_color(cx.theme().muted_foreground),
                 );
+            let arrow = self.child_menu(target, cx);
             let target = SftpString::from(target);
             row = row
                 .child(button.on_click(cx.listener(move |files, _, window, cx| {
                     files.open_ancestor(target.clone(), window, cx);
                 })))
-                .child(separator(cx));
+                .child(arrow);
         }
         row.child(
             Button::new("remote-location")
@@ -210,6 +213,7 @@ impl Files {
                 )
                 .on_click(cx.listener(|files, _, window, cx| files.edit_address(window, cx))),
         )
+        .child(self.child_menu(path, cx))
     }
 }
 

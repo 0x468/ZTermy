@@ -1,5 +1,65 @@
 ﻿#Requires -Version 5.1
 
+function Test-SftpDoubleClick([string]$Folder) {
+    $name = 'double-click.txt'
+    $source = Join-Path $Folder $name
+    $child = [IO.Directory]::CreateDirectory((Join-Path $Folder 'saved')).FullName
+    $saved = Join-Path $child $name
+    try {
+        [IO.File]::WriteAllText($source, 'round trip')
+        Set-SftpLocalDirectory ([IO.Path]::GetPathRoot($Folder))
+        if (Find-Button '本机上级目录') { throw 'The drive root offered another parent' }
+        Set-SftpLocalDirectory $Folder
+        $row = (Find-Button $name).Current.BoundingRectangle
+        [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        Click-VisibleButton $name
+        Wait-FileRow $name
+        Click-VisibleButton 'saved'
+        Wait-FileRow 'saved'
+        Invoke-FixtureCommand "test ! -e '$remote/targets/$name'"
+
+        Invoke-ButtonDoubleClick $name
+        $null = Wait-For {
+            $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2
+        } 'double-click uploaded the local file'
+        Invoke-ButtonDoubleClick 'saved'
+        $null = Wait-For {
+            (Find-Button "本机目录 · $child") -and (Find-Button '本机上级目录') -and
+                $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 1
+        } 'empty local folder still exposes its parent'
+        Click-VisibleButton $name
+        Wait-FileRow $name
+        Click-VisibleButton '本机上级目录'
+        Wait-FileRow '本机上级目录'
+        if ([IO.Directory]::GetFiles($child).Length -or (Find-Button '取消传输')) { throw 'Single click started a download' }
+        Invoke-ButtonDoubleClick $name
+        $null = Wait-For {
+            $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2
+        } 'double-click downloaded the remote file'
+        if ([IO.File]::ReadAllText($saved) -cne 'round trip') { throw 'Double-click transfer changed the file' }
+        Invoke-ButtonDoubleClick '本机上级目录'
+        $null = Wait-For { (Find-Button "本机目录 · $Folder") -and (Find-Button 'saved') } 'local parent restored'
+        Wait-FileRow 'saved'
+        Click-VisibleButton '设置'
+        Click-VisibleButton '单击'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For { !(Find-Button '单击') } 'dismissed settings'
+        Click-VisibleButton 'saved'
+        $null = Wait-For { Find-Button "本机目录 · $child" } 'single click opened the local directory'
+        Click-VisibleButton '本机上级目录'
+        $null = Wait-For { Find-Button "本机目录 · $Folder" } 'single click on parent'
+        Click-VisibleButton '设置'
+        Click-VisibleButton '双击'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For { !(Find-Button '双击') } 'restored double click'
+        Write-Output 'PASS SFTP selection, double-click upload and download, local navigation and single-click preference'
+    } finally {
+        [IO.File]::Delete($saved)
+        [IO.Directory]::Delete($child)
+        [IO.File]::Delete($source)
+    }
+}
+
 function Test-SftpSelection {
     $send = [IO.Directory]::CreateDirectory((Join-Path $stage 'multi-send')).FullName
     $receive = [IO.Directory]::CreateDirectory((Join-Path $stage 'multi-receive')).FullName
@@ -11,7 +71,7 @@ function Test-SftpSelection {
         Invoke-Button '刷新'
         $null = Wait-For { (Find-Button 'multi').Current.IsEnabled } 'multi-file drop directory'
         Set-SftpLocalDirectory $send
-        Invoke-Button $a
+        Click-VisibleButton $a
         Wait-FileRow $a
         $row = (Find-Button $c).Current.BoundingRectangle
         [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
@@ -20,16 +80,17 @@ function Test-SftpSelection {
         Wait-SftpRowOrder $d $a
         Move-SftpFile $a 'multi'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已上传 2 个文件')) } 'dragging a selection after reversing the order'
-        Invoke-FixtureCommand "cd '$remote/multi' && printf '$a' | cmp - '$a' && printf '$c' | cmp - '$c' && printf hidden | cmp - '$b' && test ! -e '$d'"
+        Invoke-FixtureCommand "cd '$remote/multi' && printf '$a' | cmp - '$a' && printf '$c' | cmp - '$c' && printf hidden | cmp - '$b' && test ! -e '$d' && test ! -e '../$a' && test ! -e '../$c'"
         Invoke-Button '本机按名称排序'
         Wait-SftpRowOrder $a $d
 
         Set-SftpLocalDirectory $receive
         Invoke-Button 'multi'
-        Invoke-Button $a
+        Click-VisibleButton $a
         Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(16,35))
         $null = Wait-For { Find-Button '下载 (3)' } 'Shift+End extends the remote selection'
+        if ([IO.Directory]::GetFiles($receive).Length -or (Find-Button '取消传输')) { throw 'Selecting a range triggered a download' }
         [TerminalWindowInput]::Chord($handle, @(17,70))
         Wait-FileFilter
         [TerminalWindowInput]::Text($handle, '.log')
@@ -59,7 +120,7 @@ function Test-SftpSelection {
         Invoke-FixtureCommand "touch '$remote/multi/$invalid'"
         Invoke-Button '刷新'
         $null = Wait-For { (Find-Button $invalid).Current.IsEnabled -and (Find-Button '下载 (2)') } 'refresh kept the two visible selections'
-        Invoke-Button $a
+        Click-VisibleButton $a
         Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(17,70))
         Wait-FileFilter

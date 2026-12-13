@@ -15,6 +15,7 @@ use crate::app::row_list::RowList;
 pub(super) struct Navigation {
     pub panel: FocusHandle,
     pub location: FocusHandle,
+    pub parent: FocusHandle,
     pub address_width: Pixels,
     pub row: FocusHandle,
     pub list: RowList,
@@ -26,6 +27,7 @@ pub(super) struct Navigation {
     // Explicit target only. The default highlight follows the first available row.
     pub selected: Option<usize>,
     pub marks: Marks,
+    pub clicks: super::entry::Clicks<russh_sftp::protocol::SftpString>,
 }
 
 impl Navigation {
@@ -54,6 +56,7 @@ impl Navigation {
         Self {
             panel: cx.focus_handle(),
             location: cx.focus_handle(),
+            parent: cx.focus_handle(),
             address_width: px(0.),
             row: cx.focus_handle(),
             list: RowList::new(px(34.), window, cx),
@@ -64,11 +67,16 @@ impl Navigation {
             filter: None,
             selected: None,
             marks: Marks::default(),
+            clicks: Default::default(),
         }
     }
 }
 
 impl Files {
+    pub(super) fn show_parent(&self) -> bool {
+        self.sftp.is_some() && self.path != "/" && self.navigation.filter.is_none()
+    }
+
     pub(in crate::app) fn editing_field(&self) -> bool {
         self.navigation.editing || self.navigation.filter.is_some() || self.new_folder.is_some()
     }
@@ -295,6 +303,15 @@ impl Files {
             }
             ("f", m) if m == Modifiers::control() && self.can_filter() => {
                 self.open_filter(window, cx)
+            }
+            ("down", m)
+                if m == Modifiers::default()
+                    && !self.busy()
+                    && self.navigation.parent.is_focused(window) =>
+            {
+                if let Some(row) = self.entries.iter().position(|entry| entry.can_open()) {
+                    self.select_remote(row, m, window, cx);
+                }
             }
             ("down", m)
                 if m == Modifiers::default()

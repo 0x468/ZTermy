@@ -69,8 +69,10 @@ pub(super) struct LocalFiles {
     columns: Columns,
     selected: Option<usize>,
     marks: Marks,
+    clicks: super::entry::Clicks<PathBuf>,
     pub(super) list: RowList,
     pub(super) panel: FocusHandle,
+    up: FocusHandle,
     row: FocusHandle,
     field: Entity<InputState>,
     editing: bool,
@@ -113,8 +115,10 @@ impl LocalFiles {
             columns: Columns::default(),
             selected: None,
             marks: Marks::default(),
+            clicks: Default::default(),
             list: RowList::new(px(34.), window, cx),
             panel: cx.focus_handle(),
+            up: cx.focus_handle(),
             row: cx.focus_handle(),
             field,
             editing: false,
@@ -254,6 +258,9 @@ impl LocalFiles {
                 self.edit(window, cx)
             }
             ("up", m) if m == Modifiers::alt() => self.parent(window, cx),
+            ("down", m) if m == Modifiers::default() && self.up.is_focused(window) => {
+                return self.row_key(None, event, window, cx);
+            }
             ("escape", m) if m == Modifiers::default() && self.editing => {
                 self.pending = None;
                 self.editing = false;

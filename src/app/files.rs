@@ -4,6 +4,7 @@ mod columns;
 mod create;
 mod directory;
 mod drag;
+mod entry;
 mod filter;
 mod follow;
 mod header;

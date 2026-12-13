@@ -119,7 +119,7 @@ function Test-ExternalSidebar {
 }
 
 function Test-ExternalSftp {
-    Invoke-Button 'targets'
+    Invoke-ButtonDoubleClick 'targets'
     $row = '外部 文件.bin'
     $null = Wait-For { Find-Button $row } 'previous sidebar upload'
     $folder = [IO.Directory]::CreateDirectory((Join-Path $stage 'folder')).FullName
@@ -175,7 +175,8 @@ function Test-ExternalSftp {
         $hash = (Get-FileHash -LiteralPath $payload).Hash
         $tailHash = (Get-FileHash -LiteralPath $tail).Hash
         Invoke-FixtureCommand "cd '$remote/targets' && printf remote | cmp - late.txt && test `$(find . -name '.ztermy-*.part' | wc -l) -eq 0 && printf '%s\n' '$hash  payload.bin' '$hash  $row' '$tailHash  last.txt' | sha256sum --check --status"
-        Invoke-Button '上一级'
+        Test-SftpDoubleClick $folder
+        Invoke-ButtonDoubleClick '远端上级目录'
         $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'SFTP parent after OLE upload'
         Write-Output 'PASS standalone SFTP multi-drop, mixed selection rejected, cancellation, partial refresh, retry, late collision and byte equality'
     } finally {
@@ -252,7 +253,7 @@ function Test-SftpDrop {
         [IO.File]::WriteAllText($marker, 'untouched')
         [IO.File]::Copy($payload, $file)
         Set-SftpLocalDirectory $send
-        Invoke-Button 'skip.txt'
+        Click-VisibleButton 'skip.txt'
         Wait-FileRow 'skip.txt'
         Move-SftpFile 'skip.txt' 'anchor.txt' -Cancel
         Move-SftpFile $name 'sidebar'

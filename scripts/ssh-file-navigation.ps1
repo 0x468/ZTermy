@@ -98,6 +98,7 @@ function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sampl
     Wait-FileFilter
     [TerminalWindowInput]::Text($handle, 'no-such-file')
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的文件')) } 'no matching files'
+    if (Find-Button '远端上级目录') { throw 'The parent row leaked into the search results' }
     [TerminalWindowInput]::PressKeys($handle, @(13,27))
     $null = Wait-For { Find-Button $Report } 'Escape clears the filter and reveals the original item'
     Wait-FileFilter
@@ -135,7 +136,7 @@ function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sampl
     Wait-FileFilter
     [TerminalWindowInput]::Text($handle, '汇总.LOG')
     $null = Wait-For { (Find-Button $Report) -and !(Find-Button 'part-11.log') } 'new filter replacing the prior query'
-    [TerminalWindowInput]::PressKeys($handle, 13)
+    Invoke-ButtonDoubleClick $Report
     Complete-FilePicker $LocalPath -Save
     $null = Wait-For { [IO.File]::Exists($LocalPath) -and [IO.File]::ReadAllText($LocalPath) -ceq $Sample } 'content of the filtered report'
     Wait-FileRow $Report
@@ -250,16 +251,33 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         $null = Wait-Text ("\A~/" + [regex]::Escape($Directory))
         [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + $pad + 2), [int]($bounds.Top + $pad + 4))
         Wait-FileRow 'build outputs'
+        [TerminalWindowInput]::PressKeys($handle, 38)
+        Wait-FileRow '远端上级目录'
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow 'build outputs'
         Invoke-Button 'build outputs'
         Wait-FileRow 'nightly'
-        Invoke-Button 'nightly'
+        Invoke-ButtonDoubleClick 'nightly'
         Wait-FileRow 'part-00.log'
         Invoke-Button '远端按名称排序'
         Wait-FileRow $last
-        Invoke-Button '远端按大小排序'
+        Invoke-FileSort '远端' '大小'
         Wait-FileRow $report
         Invoke-Button '远端按名称排序'
         Wait-FileRow 'part-00.log'
+        Click-VisibleButton 'part-01.log'
+        Wait-FileRow 'part-01.log'
+        Click-VisibleButton '远端上级目录'
+        Wait-FileRow '远端上级目录'
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow 'part-00.log'
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow 'part-01.log'
+        Invoke-ButtonDoubleClick '远端上级目录'
+        Wait-FileRow 'nightly'
+        [TerminalWindowInput]::Chord($handle, @(18,37))
+        Wait-FileRow 'part-01.log'
+        Write-Output 'PASS Invoke, double-click, .. and Back restored the selected file'
         [TerminalWindowInput]::Chord($handle, @(18,37))
         Wait-FileRow 'nightly'
         (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
@@ -311,7 +329,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Test-FileHistoryPosition
         [TerminalWindowInput]::PressKeys($handle, 35)
         Wait-FileRow $last
-        Invoke-Button '远端按大小排序'
+        Invoke-FileSort '远端' '大小'
         Wait-FileRow $last
         Edit-RemoteAddress
         $Link.HoldReplies()
@@ -322,6 +340,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Invoke-Button '远端按名称排序'
         Wait-FileRow $report
         Test-FileBreadcrumbs "$RemoteHome/$Directory" $report
+        Test-ChildDirectories "$RemoteHome/$root" $report $Link
         Edit-RemoteAddress
         $Link.HoldReplies()
         try {
@@ -365,6 +384,10 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         if ($edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne "nightly/$report") { throw 'The address draft changed across tabs' }
         [TerminalWindowInput]::PressKeys($handle, 13)
         Wait-FileRow $report
+        Edit-RemoteAddress
+        Submit-RemoteAddress '/'
+        $null = Wait-For { (Find-Button '子目录 · /').Current.IsEnabled -and !(Find-Button '远端上级目录') } 'remote root without a parent'
+        Confirm-RemoteDirectory '/'
         Edit-RemoteAddress
         Submit-RemoteAddress '~'
         $null = Wait-For { Find-Button $Directory } 'current account home'

@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use super::{
     super::{
-        drag,
+        drag, entry,
         sort::Column,
         view::{empty_label, entry_button},
     },
@@ -78,7 +78,9 @@ impl LocalFiles {
                 Button::new("local-upload")
                     .small()
                     .label(upload)
-                    .disabled(!self.can_upload())
+                    .disabled(
+                        !self.can_upload() || self.up.is_focused(window) && !self.marks.active(),
+                    )
                     .on_click(cx.listener(|files, _, window, cx| files.activate(window, cx))),
             );
         let header = div()
@@ -134,7 +136,13 @@ impl LocalFiles {
         })
     }
 
-    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn rows(
+        &self,
+        range: std::ops::Range<usize>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let parent = self.up.is_focused(window);
         range
             .map(|index| {
                 let entry = &self.entries[index];
@@ -152,25 +160,29 @@ impl LocalFiles {
                     (self.selected == Some(index)).then_some(&self.row),
                     cx,
                 )
+                .when(parent, |button| button.selected(false))
                 .when(self.marks.active(), |button| {
                     button.selected(self.marks.contains(index))
-                })
-                .disabled(self.directory().is_none())
-                .on_click(cx.listener(
-                    move |files, event: &ClickEvent, window, cx| {
-                        let modifiers = event.modifiers();
-                        if files.entries[index].size.is_none()
-                            && !modifiers.control
-                            && !modifiers.shift
-                        {
+                });
+                let button = entry::bind(
+                    button,
+                    self.directory().is_some(),
+                    window,
+                    cx.listener(move |files, event: &ClickEvent, window, cx| {
+                        let path = files
+                            .path
+                            .as_ref()
+                            .unwrap()
+                            .join(&files.entries[index].name);
+                        if files.clicks.activates(event, path, cx) {
                             files.marks.clear();
                             files.selected = Some(index);
                             files.activate(window, cx);
                         } else {
-                            files.select_row(index, modifiers, window, cx);
+                            files.select_row(index, event.modifiers(), window, cx);
                         }
-                    },
-                ));
+                    }),
+                );
                 div()
                     .id(("local-row", index))
                     .h(self.list.height)
@@ -228,13 +240,33 @@ impl Render for LocalFiles {
                         .text_color(cx.theme().danger),
                 )
             })
+            .when(
+                self.path.as_deref().and_then(Path::parent).is_some(),
+                |panel| {
+                    panel.child(entry::parent_row(
+                        "本机上级目录",
+                        &self.up,
+                        self.directory().is_some(),
+                        cx.listener(|files, event, window, cx| {
+                            let path = files.path.as_ref().unwrap().join("..");
+                            if files.clicks.activates(event, path, cx) {
+                                files.parent(window, cx);
+                            } else {
+                                window.focus(&files.up, cx);
+                            }
+                        }),
+                        window,
+                        cx,
+                    ))
+                },
+            )
             .child(
                 self.list
                     .view(
                         uniform_list(
                             "local-list",
                             self.entries.len(),
-                            cx.processor(|files, range, _, cx| files.rows(range, cx)),
+                            cx.processor(|files, range, window, cx| files.rows(range, window, cx)),
                         ),
                         &self.row,
                         move |_| selected,
