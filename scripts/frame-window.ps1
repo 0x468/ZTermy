@@ -230,8 +230,7 @@ function Test-FrameMenu {
     Wait-Tab 'PowerShell'
     Focus-Terminal
     $null = Wait-Text '>\s*$'
-    # Keep the process handle even if a later menu assertion fails. The shell
-    # owns the working directory until it exits after the frame closes.
+    # Check that caption commands return to the same PowerShell process.
     Send-Line '"FRAME-PID=$PID"'
     $script:shell = Get-Process -Id (Wait-Text '(?m)^FRAME-PID=(\d+)\s*$').Groups[1].Value
     [TerminalWindowInput]::Text($handle, '"FRAME-SHELL=')
@@ -271,7 +270,9 @@ $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')))).FullName
 $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
-$start.WorkingDirectory = $stage
+# A failed assertion can close the window before the shell PID is known.
+# Keep its working directory separate from the disposable appearance settings.
+$start.WorkingDirectory = [IO.Path]::GetTempPath()
 $appearance = Join-Path $stage 'appearance.json'
 try {
     $process = [Diagnostics.Process]::Start($start)
