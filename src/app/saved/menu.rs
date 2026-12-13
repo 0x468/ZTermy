@@ -12,11 +12,12 @@ use gpui_kit::{
 };
 
 use super::{
-    Directory,
+    Directory, HostAction,
     access::Update,
     catalog::{Row, Scope},
     sidebar::HostSidebar,
 };
+use crate::app::pane::Purpose;
 
 pub(super) fn with_menu<V: HostSidebar>(
     row: Stateful<Div>,
@@ -49,21 +50,20 @@ pub(super) fn with_menu<V: HostSidebar>(
         let target = target.clone();
         match subject.clone() {
             Subject::Host(entries, i) => {
-                let actions = if V::DOCK {
-                    ["打开 SSH", "打开 SFTP"]
-                } else {
-                    ["连接", "编辑连接"]
-                };
                 let mut menu = menu;
-                for (action, alternate) in actions.into_iter().zip([false, true]) {
+                for (label, action) in [
+                    ("打开 SSH", HostAction::Connect(Purpose::Terminal)),
+                    ("打开 SFTP", HostAction::Connect(Purpose::Sftp)),
+                    ("编辑连接", HostAction::Edit),
+                ] {
                     let owner = target.clone();
                     let entries = entries.clone();
-                    menu = menu.item(PopupMenuItem::new(action).on_click(move |_, window, cx| {
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
                         let owner = owner.clone();
                         let entries = entries.clone();
                         window.defer(cx, move |window, cx| {
                             let _ = owner.update(cx, |owner, cx| {
-                                owner.activate_host(&entries[i], alternate, window, cx);
+                                owner.activate_host(&entries[i], action, window, cx);
                             });
                         });
                     }));

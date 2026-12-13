@@ -14,7 +14,30 @@ use super::{
 };
 use crate::app::{NewTab, pane::Purpose};
 
-pub(in crate::app) struct OpenHost(pub Login, pub Purpose);
+#[derive(Clone, Copy)]
+pub(in crate::app) enum HostAction {
+    Connect(Purpose),
+    Edit,
+}
+
+impl Purpose {
+    pub(in crate::app) fn host_icon(self) -> gpui_kit::assets::IconName {
+        use gpui_kit::assets::IconName;
+        match self {
+            Self::Terminal => IconName::Server,
+            Self::Sftp => IconName::Folder,
+        }
+    }
+
+    pub(super) fn alternate(self) -> Self {
+        match self {
+            Self::Terminal => Self::Sftp,
+            Self::Sftp => Self::Terminal,
+        }
+    }
+}
+
+pub(in crate::app) struct OpenHost(pub Login, pub HostAction);
 
 pub(in crate::app) struct Hosts {
     saved: Entity<SavedConnections>,
@@ -69,16 +92,11 @@ impl HostSidebar for Hosts {
     fn activate_host(
         &mut self,
         login: &Login,
-        files: bool,
+        action: HostAction,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let purpose = if files {
-            Purpose::Sftp
-        } else {
-            Purpose::Terminal
-        };
-        cx.emit(OpenHost(login.clone(), purpose));
+        cx.emit(OpenHost(login.clone(), action));
     }
 }
 

@@ -23,7 +23,7 @@ use ztermy::ssh::profiles::{Change, Login, Revision};
 use crate::app::form::Form;
 use access::Access;
 use catalog::{Directory, Records, Row};
-pub(super) use hosts::{Hosts, OpenHost};
+pub(super) use hosts::{HostAction, Hosts, OpenHost};
 pub(super) use list::SavedList;
 
 pub(super) fn data_directory() -> Result<PathBuf> {

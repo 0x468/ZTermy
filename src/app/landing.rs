@@ -195,7 +195,7 @@ impl Pane {
             .when(mode == LandingMode::Sidebar, |page| {
                 page.child(
                     div()
-                        .w(relative(0.36))
+                        .w(relative(0.40))
                         .min_w(px(304.))
                         .max_w(px(384.))
                         .flex_shrink_0()

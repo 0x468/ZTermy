@@ -61,7 +61,7 @@ impl Pane {
             .flex()
             .flex_col()
             .gap_4()
-            .child(login_heading(login.title(), cx));
+            .child(login_heading(self.purpose.host_icon(), login.title(), cx));
         if busy {
             body = body.child(Label::new("正在连接…").text_color(cx.theme().muted_foreground));
         } else if login.requires_secret() {

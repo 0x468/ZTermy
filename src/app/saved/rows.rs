@@ -12,9 +12,10 @@ use gpui_kit::{
 };
 use ztermy::ssh::profiles::Login;
 
-use super::{catalog::Row, drag, menu, sidebar::HostSidebar};
+use super::{HostAction, catalog::Row, drag, menu, sidebar::HostSidebar};
+use crate::app::pane::Purpose;
 
-pub(super) const ROW_HEIGHT: Pixels = px(48.);
+pub(super) const ROW_HEIGHT: Pixels = px(42.);
 
 fn login_button(
     index: usize,
@@ -62,6 +63,7 @@ fn login_button(
                     div()
                         .min_w_0()
                         .truncate()
+                        .text_ellipsis_middle()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(primary),
                 )
@@ -72,17 +74,17 @@ fn login_button(
                             .text_color(cx.theme().primary),
                     )
                 })
-                .when_some(entry.tags.first(), |line, tag| {
-                    let label = if entry.tags.len() > 1 {
-                        format!("#{tag} +{}", entry.tags.len() - 1)
-                    } else {
-                        format!("#{tag}")
+                .when_some(entry.tags.split_first(), |line, (first, rest)| {
+                    let label = match rest {
+                        [] => format!("#{first}"),
+                        [second] => format!("#{first}  #{second}"),
+                        [second, others @ ..] => format!("#{first}  #{second} +{}", others.len()),
                     };
                     line.child(
                         Tag::secondary()
                             .small()
                             .min_w_0()
-                            .max_w(relative(0.45))
+                            .max_w(relative(0.52))
                             .child(div().truncate().text_color(cx.theme().primary).child(label)),
                     )
                 }),
@@ -92,10 +94,16 @@ fn login_button(
                 .w_full()
                 .flex()
                 .items_center()
-                .gap_2()
+                .when(entry.name.is_empty(), |line| line.gap_1())
                 .text_xs()
                 .text_color(muted)
-                .child(div().min_w_0().truncate().child(secondary))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .child(secondary),
+                )
                 .when(entry.endpoint.port != 22, |line| {
                     line.child(
                         div()
@@ -107,7 +115,7 @@ fn login_button(
     Button::new(("open-saved", index))
         .ghost()
         .w_full()
-        .h(ROW_HEIGHT - px(6.))
+        .h(ROW_HEIGHT - px(2.))
         .when(open_login, |button| button.bg(cx.theme().list_active))
         .icon(Icon::new(icon).text_color(if open_login { cx.theme().ring } else { muted }))
         .tooltip(hint)
@@ -210,45 +218,49 @@ pub(super) fn directory_rows<V: HostSidebar>(
                         .active_login()
                         .is_some_and(|login| login.same_account(entry));
                     let title = entry.display_title();
-                    let (label, tooltip, icon) = if V::DOCK {
-                        (
-                            format!("SFTP · {title}"),
-                            "SFTP · Alt+Enter".to_owned(),
-                            IconName::Folder,
-                        )
-                    } else {
-                        (
-                            format!("编辑 {title}"),
-                            format!("编辑 {title} · F2"),
-                            IconName::Pencil,
-                        )
+                    let purpose = owner.purpose();
+                    let alternate = purpose.alternate();
+                    let protocol = match alternate {
+                        Purpose::Terminal => "SSH",
+                        Purpose::Sftp => "SFTP",
                     };
                     let entries = list.entries.clone();
                     let pinned = list.access.pinned.contains(&entry.endpoint);
-                    let open = login_button(index, entry, title, active, pinned, cx)
+                    let open = login_button(index, entry, title.clone(), active, pinned, cx)
                         .when(selected, |button| button.track_focus(&list.focus))
                         .disabled(disabled)
                         .on_click(cx.listener(move |owner, _, window, cx| {
-                            owner.activate_host(&entries[i], false, window, cx)
+                            owner.activate_host(
+                                &entries[i],
+                                HostAction::Connect(purpose),
+                                window,
+                                cx,
+                            )
                         }));
-                    let entries = list.entries.clone();
-                    let action = Button::new(("host-action", index))
-                        .ghost()
-                        .small()
-                        .flex_shrink_0()
-                        .when(!V::DOCK && !selected && !active, |button| {
-                            button
-                                .opacity(0.)
-                                .group_hover("saved-row", |style| style.opacity(1.))
-                                .focus(|style| style.opacity(1.))
-                        })
-                        .icon(Icon::new(icon).text_color(muted))
-                        .accessibility_label(label)
-                        .tooltip(tooltip)
-                        .disabled(disabled)
-                        .on_click(cx.listener(move |owner, _, window, cx| {
-                            owner.activate_host(&entries[i], true, window, cx)
-                        }));
+                    let action = |id: &'static str,
+                                  icon: IconName,
+                                  label: String,
+                                  tooltip: String,
+                                  action: HostAction| {
+                        let entries = list.entries.clone();
+                        Button::new((id, index))
+                            .ghost()
+                            .small()
+                            .flex_shrink_0()
+                            .when(!V::DOCK && !selected && !active, |button| {
+                                button
+                                    .opacity(0.)
+                                    .group_hover("saved-row", |style| style.opacity(1.))
+                                    .focus(|style| style.opacity(1.))
+                            })
+                            .icon(Icon::new(icon).text_color(muted))
+                            .accessibility_label(label)
+                            .tooltip(tooltip)
+                            .disabled(disabled)
+                            .on_click(cx.listener(move |owner, _, window, cx| {
+                                owner.activate_host(&entries[i], action, window, cx)
+                            }))
+                    };
                     let host = div()
                         .id(("move-host", index))
                         .flex_1()
@@ -257,7 +269,22 @@ pub(super) fn directory_rows<V: HostSidebar>(
                         .when(grouped && !disabled, |host| drag::attach(host, i, list, cx));
                     row.when(grouped, |row| row.pl_5())
                         .child(host)
-                        .child(action)
+                        .child(action(
+                            "host-alternate",
+                            alternate.host_icon(),
+                            format!("{protocol} · {title}"),
+                            format!("打开 {protocol} · Alt+Enter"),
+                            HostAction::Connect(alternate),
+                        ))
+                        .when(!V::DOCK, |row| {
+                            row.child(action(
+                                "host-edit",
+                                IconName::Pencil,
+                                format!("编辑 {title}"),
+                                "编辑连接 · F2".into(),
+                                HostAction::Edit,
+                            ))
+                        })
                 }
             };
             if disabled {

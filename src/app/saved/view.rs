@@ -1,6 +1,6 @@
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, IconName, Sizable, WindowExt,
+        ActiveTheme, Disableable, Icon, IconName, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         label::Label,
     },
@@ -9,8 +9,94 @@ use gpui_kit::{
 use zeroize::Zeroizing;
 use ztermy::ssh::profiles::{self, Change, Login};
 
-use super::{SavedConnections, SavedEdit, SavedView};
-use crate::app::{landing::LandingSection, pane::Pane};
+use super::{
+    HostAction, OpenHost, SavedConnections, SavedEdit, SavedList, SavedView,
+    sidebar::{HostSidebar, Placement},
+};
+use crate::app::{
+    landing::LandingSection,
+    pane::{Pane, Purpose},
+};
+
+impl EventEmitter<OpenHost> for Pane {}
+
+impl HostSidebar for Pane {
+    const DOCK: bool = false;
+    fn purpose(&self) -> Purpose {
+        self.purpose
+    }
+    fn saved(&self) -> &Entity<SavedConnections> {
+        &self.saved
+    }
+    fn list(&self) -> &SavedList {
+        &self.saved_list
+    }
+    fn list_mut(&mut self) -> &mut SavedList {
+        &mut self.saved_list
+    }
+    fn disabled(&self, cx: &App) -> bool {
+        self.pending.is_some() || self.saved_busy(cx)
+    }
+    fn directory_active(&mut self) {
+        self.landing_section = LandingSection::Saved
+    }
+    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.directory_active();
+        self.dismiss_saved_prompt(window, cx);
+    }
+    fn active_login(&self) -> Option<&Login> {
+        match &self.saved_view {
+            SavedView::Open(login) => Some(login),
+            _ => None,
+        }
+    }
+    fn activate_host(
+        &mut self,
+        login: &Login,
+        action: HostAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            HostAction::Connect(purpose) if purpose != self.purpose => {
+                cx.emit(OpenHost(login.clone(), action));
+            }
+            _ => self.choose_saved(login, matches!(action, HostAction::Edit), window, cx),
+        }
+    }
+}
+
+impl Pane {
+    pub(in crate::app) fn catalog(
+        &self,
+        wide: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if !self.saved_list.has_entries() {
+            return div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(Icon::new(self.purpose.host_icon()).large())
+                .child("暂无已保存的主机");
+        }
+        self.sidebar(
+            if wide {
+                Placement::Home
+            } else {
+                Placement::Compact
+            },
+            window,
+            cx,
+        )
+    }
+}
 
 impl Pane {
     pub(in crate::app) fn saved_busy(&self, cx: &App) -> bool {

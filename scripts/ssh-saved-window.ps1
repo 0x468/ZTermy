@@ -199,11 +199,8 @@ try {
     Invoke-LayoutItem '主机目录'
     Invoke-Button '折叠 华东'
     $null = Wait-For { (Find-Button '展开 华东') -and !(Find-Button $passwordTitle) -and (Find-Button $keyTitle) } 'ungrouped host remained available'
-    Set-Field '筛选主机' "stage $passwordAccount 华东 #nightly #灰度"
-    $null = Wait-For { (Find-Button $passwordTitle) -and !(Find-Button $keyTitle) } 'host dock filtered by name, account, group and tags'
-    Invoke-ControlRightClick (Find-Button $passwordTitle)
-    $menuRole = [System.Windows.Automation.ControlType]::MenuItem
-    Click-VisibleControl (Wait-For { Find-Control '打开 SSH' $menuRole } 'SSH from filtered host menu')
+    Test-FilteredHostEditor
+    Open-HostMenu $passwordTitle '打开 SSH'
     Confirm-Account $fixture.password_user
     Wait-Tab $passwordName
     $null = Edit-SessionName
@@ -218,8 +215,7 @@ try {
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
     Test-RecentSsh
-    Invoke-ControlRightClick (Find-Button $passwordTitle)
-    Click-VisibleControl (Wait-For { Find-Control '打开 SFTP' $menuRole } 'standalone SFTP from filtered host menu')
+    Open-HostMenu $passwordTitle '打开 SFTP'
     Wait-SftpWorkspace $passwordName
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
@@ -233,7 +229,7 @@ try {
     Focus-Terminal
     Send-Line 'echo GROUP-AFTER-$$'
     $null = Wait-Text ('(?m)^GROUP-AFTER-' + $keyShell + '\s*$')
-    Write-Output 'PASS filtered SSH and SFTP from the menu, dragging the live key account onto a group member kept its shell'
+    Write-Output 'PASS dock editor preserved the search, SSH, SFTP and regrouping kept the original shell'
 
     [TerminalWindowInput]::Chord($handle, @(17,16,83))
     Wait-Tab 'SFTP 连接'

@@ -51,13 +51,6 @@ function Confirm-ManualDraft([string]$User, [int]$Port, [string]$Name) {
     }
 }
 
-function Open-HostMenu([string]$Title, [string]$Choice) {
-    $target = Wait-For { Find-Button $Title } "context target $Title"
-    Invoke-ControlRightClick $target
-    $role = [System.Windows.Automation.ControlType]::MenuItem
-    Click-VisibleControl (Wait-For { Find-Control $Choice $role } "context action $Choice")
-}
-
 function Type-GroupName([string]$Name) {
     $null = Wait-For { (Find-Control '分组名称' $edit).Current.HasKeyboardFocus } "group editor focused for $Name"
     [TerminalWindowInput]::Text($handle, $Name)

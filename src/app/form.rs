@@ -177,14 +177,14 @@ pub(super) fn login_error(message: &str, cx: &App) -> impl IntoElement {
         .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
 }
 
-pub(super) fn login_heading(title: impl Into<SharedString>, cx: &App) -> Div {
+pub(super) fn login_heading(icon: IconName, title: impl Into<SharedString>, cx: &App) -> Div {
     let heading = cx.theme().typography_tokens().xl;
     div()
         .flex()
         .items_center()
         .gap_3()
         .child(
-            Icon::new(IconName::Server)
+            Icon::new(icon)
                 .size(heading.size)
                 .text_color(cx.theme().primary),
         )
@@ -214,16 +214,16 @@ impl Pane {
         let mut body = layout
             .column()
             .when(show_heading, |body| {
-                body.child(login_heading(
-                    if editing {
-                        "编辑已保存的连接"
-                    } else if self.purpose == Purpose::Sftp {
-                        "SFTP 连接"
-                    } else {
-                        "SSH 连接"
-                    },
-                    cx,
-                ))
+                let (icon, title) = if editing {
+                    (IconName::Pencil, "编辑已保存的连接")
+                } else {
+                    let title = match self.purpose {
+                        Purpose::Terminal => "SSH 连接",
+                        Purpose::Sftp => "SFTP 连接",
+                    };
+                    (self.purpose.host_icon(), title)
+                };
+                body.child(login_heading(icon, title, cx))
             })
             .child(self.profile_fields(layout, busy, window, cx))
             .child(self.authentication_fields(layout, busy, window, cx));

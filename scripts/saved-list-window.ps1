@@ -126,6 +126,24 @@ try {
     $null = Wait-For { (Find-Button $first) -and (Find-Button $last) -and
         !(Find-Button 'reader@node-01.example.invalid') } 'two filtered identities including non-default port'
 
+    [TerminalWindowInput]::Chord($handle, @(18,13))
+    Wait-Tab 'SFTP 连接'
+    Wait-SavedPrompt $first
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-Focused $filter
+    Set-Field $filter 'OPS 48'
+    $null = Wait-For { (Find-Button $last) -and !(Find-Button $first) } 'independent SFTP search'
+    [TerminalWindowInput]::Chord($handle, @(18,13))
+    Wait-Tab '新建连接 · 2'
+    Wait-SavedPrompt $last
+    Invoke-Button '关闭标签页'
+    Wait-Tab 'SFTP 连接'
+    Invoke-Button '关闭标签页'
+    Wait-Draft
+    Wait-Focused $filter
+    if ((Read-Field $filter) -cne $query) { throw 'Opening SFTP changed the original search' }
+    Write-Output 'PASS Alt+Enter opens the first match in a separate SFTP or SSH tab and preserves the draft and search'
+
     [TerminalWindowInput]::Key($handle,40,1)
     Wait-Focused $first
     [TerminalWindowInput]::Key($handle,40,1)
@@ -193,8 +211,10 @@ try {
     }
     [TerminalWindowInput]::Enter($handle)
     Wait-Focused $filter
+    [TerminalWindowInput]::Chord($handle, @(18,13))
     [TerminalWindowInput]::PressKeys($handle,27)
     $null = Wait-For { (Read-Field $filter) -eq '' -and (Find-Button 'reader@node-01.example.invalid') } 'Escape clearing the filter'
+    if (Find-Tab 'SFTP 连接') { throw 'Alt+Enter opened SFTP with no matching account' }
     Set-Field $filter 'OPS 48'
     [TerminalWindowInput]::Enter($handle)
     Wait-Focused '密码'

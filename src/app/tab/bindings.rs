@@ -4,6 +4,7 @@ use super::{SessionTab, TabContent, Workspace};
 use crate::app::{
     files::OpenSftp,
     pane::{Purpose, TabChanged},
+    saved::OpenHost,
 };
 
 impl TabContent {
@@ -14,7 +15,7 @@ impl TabContent {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Vec<Subscription> {
-        let mut bindings = Vec::with_capacity(4);
+        let mut bindings = Vec::with_capacity(5);
         let id = match self {
             Self::Local(tab) => {
                 bindings.push(cx.observe(tab, |this, _, cx| {
@@ -24,6 +25,11 @@ impl TabContent {
                 tab.entity_id()
             }
             Self::Ssh(pane) => {
+                bindings.push(cx.subscribe_in(
+                    pane,
+                    window,
+                    |this, _, open: &OpenHost, window, cx| this.open_host(open, window, cx),
+                ));
                 bindings.push(cx.observe(pane, |_, pane, cx| {
                     if pane.read(cx).active {
                         cx.notify();

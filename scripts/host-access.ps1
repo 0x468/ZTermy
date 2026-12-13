@@ -1,4 +1,11 @@
 ﻿#Requires -Version 5.1
+function Open-HostMenu([string]$Title, [string]$Choice) {
+    $target = Wait-For { Find-Button $Title } "context target $Title"
+    Invoke-ControlRightClick $target
+    $role = [System.Windows.Automation.ControlType]::MenuItem
+    Click-VisibleControl (Wait-For { Find-Control $Choice $role } "context action $Choice")
+}
+
 function Select-HostScope([string]$Name) {
     Click-VisibleButton '主机范围'
     Click-VisibleControl (Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::MenuItem) } "scope $Name")
@@ -48,6 +55,26 @@ function Test-RejectedHost {
     Select-HostScope '最近使用'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '暂无最近使用的主机')) } 'manual logins before saving and failed logins excluded'
     Select-HostScope '全部主机'
+}
+
+function Test-FilteredHostEditor {
+    $query = "stage $passwordAccount 华东 #nightly #灰度"
+    Set-Field '筛选主机' $query
+    $null = Wait-For { (Find-Button $passwordTitle) -and !(Find-Button $keyTitle) } 'host dock filtered by name, account, group and tags'
+    Open-HostMenu $passwordTitle '编辑连接'
+    Wait-Tab '新建连接'
+    $edit = [System.Windows.Automation.ControlType]::Edit
+    $value = [System.Windows.Automation.ValuePattern]::ValueProperty
+    $null = Wait-For {
+        $user = Find-Control '用户名' $edit
+        (Find-Button '保存更改') -and $user -and $user.GetCurrentPropertyValue($value) -ceq $fixture.password_user
+    } 'editor loaded the filtered password account'
+    Invoke-Button '关闭标签页'
+    Wait-Tab $keyTitle
+    $null = Wait-For {
+        $search = Find-Control '筛选主机' $edit
+        $search -and $search.GetCurrentPropertyValue($value) -ceq $query -and !(Find-Button $keyTitle)
+    } 'closing the editor restored the SSH host dock and its exact filter'
 }
 
 function Test-RecentSsh {

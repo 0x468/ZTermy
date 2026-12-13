@@ -8,6 +8,7 @@ use super::{
     TaskTab, Workspace,
     pane::{Pane, Purpose},
     profile_menu::Profile,
+    saved::{HostAction, OpenHost},
     terminal::{Shell, Terminal},
 };
 
@@ -64,13 +65,19 @@ impl Workspace {
 
     pub(super) fn open_host(
         &mut self,
-        open: &super::saved::OpenHost,
+        open: &OpenHost,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let pane = self.new_pane(open.1, window, cx);
+        let purpose = match open.1 {
+            HostAction::Connect(purpose) => purpose,
+            HostAction::Edit => Purpose::Terminal,
+        };
+        let pane = self.new_pane(purpose, window, cx);
         self.insert_tab(TabContent::Ssh(pane.clone()), Some(self.active), window, cx);
-        pane.update(cx, |pane, cx| pane.choose_saved(&open.0, false, window, cx));
+        pane.update(cx, |pane, cx| {
+            pane.choose_saved(&open.0, matches!(open.1, HostAction::Edit), window, cx)
+        });
     }
 
     pub(super) fn add_sftp(&mut self, window: &mut Window, cx: &mut Context<Self>) {

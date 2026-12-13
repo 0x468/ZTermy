@@ -7,7 +7,7 @@ use gpui_kit::{
 use ztermy::ssh::profiles::Login;
 
 use super::{
-    SavedConnections,
+    HostAction, SavedConnections,
     access::Access,
     catalog::{Catalog, Directory, Row, Scope},
     rows::ROW_HEIGHT,
@@ -60,7 +60,7 @@ impl SavedList {
             }
             InputEvent::PressEnter { .. } if !owner.disabled(cx) => {
                 if let Some(login) = owner.list().first().cloned() {
-                    owner.activate_host(&login, false, window, cx);
+                    owner.activate_host(&login, HostAction::Connect(owner.purpose()), window, cx);
                 }
             }
             _ => {}

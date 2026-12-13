@@ -1,15 +1,14 @@
 use super::toolbar::toolbar;
 use super::{
-    SavedConnections, SavedList, SavedView,
+    HostAction, SavedConnections, SavedList,
     access::Update,
     catalog::{Row, Scope},
     drag,
     rows::directory_rows,
 };
-use crate::app::{landing::LandingSection, pane::Pane};
+use crate::app::pane::Purpose;
 use gpui_kit::{
-    assets::IconName,
-    component::{ActiveTheme, Icon, Sizable, live_region::LiveRegion},
+    component::{ActiveTheme, live_region::LiveRegion},
     *,
 };
 use ztermy::ssh::profiles::{self, Change, Login};
@@ -27,6 +26,9 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
     fn list(&self) -> &SavedList;
     fn list_mut(&mut self) -> &mut SavedList;
     fn disabled(&self, cx: &App) -> bool;
+    fn purpose(&self) -> Purpose {
+        Purpose::Terminal
+    }
     fn active_login(&self) -> Option<&Login> {
         None
     }
@@ -35,7 +37,7 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
     fn activate_host(
         &mut self,
         login: &Login,
-        alternate: bool,
+        action: HostAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     );
@@ -162,9 +164,16 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
             if !list.filter_focused(window, cx) || list.field.read(cx).is_composing() {
                 return;
             }
-            if Self::DOCK && key.key == "enter" && key.modifiers == Modifiers::alt() {
-                if let Some(login) = list.first().cloned() {
-                    self.activate_host(&login, true, window, cx);
+            if key.key == "enter" && key.modifiers == Modifiers::alt() {
+                if !event.is_held
+                    && let Some(login) = list.first().cloned()
+                {
+                    self.activate_host(
+                        &login,
+                        HostAction::Connect(self.purpose().alternate()),
+                        window,
+                        cx,
+                    );
                 }
             } else if key.key == "down" && plain {
                 self.select_row(0, window, cx);
@@ -191,14 +200,16 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
                         };
                         self.select_row(header, window, cx);
                     }
-                    Row::Host(i)
-                        if (!Self::DOCK && plain && key.key == "f2")
-                            || (Self::DOCK
-                                && key.key == "enter"
-                                && key.modifiers == Modifiers::alt()) =>
-                    {
+                    Row::Host(i) => {
+                        let action = if plain && key.key == "f2" {
+                            HostAction::Edit
+                        } else if key.key == "enter" && key.modifiers == Modifiers::alt() {
+                            HostAction::Connect(self.purpose().alternate())
+                        } else {
+                            return;
+                        };
                         if !event.is_held {
-                            self.activate_host(&list.entries[*i].clone(), true, window, cx);
+                            self.activate_host(&list.entries[*i].clone(), action, window, cx);
                         }
                     }
                     _ => return,
@@ -281,75 +292,5 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
             );
         }
         body
-    }
-}
-
-impl HostSidebar for Pane {
-    const DOCK: bool = false;
-    fn saved(&self) -> &Entity<SavedConnections> {
-        &self.saved
-    }
-    fn list(&self) -> &SavedList {
-        &self.saved_list
-    }
-    fn list_mut(&mut self) -> &mut SavedList {
-        &mut self.saved_list
-    }
-    fn disabled(&self, cx: &App) -> bool {
-        self.pending.is_some() || self.saved_busy(cx)
-    }
-    fn directory_active(&mut self) {
-        self.landing_section = LandingSection::Saved
-    }
-    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.directory_active();
-        self.dismiss_saved_prompt(window, cx);
-    }
-    fn active_login(&self) -> Option<&Login> {
-        match &self.saved_view {
-            SavedView::Open(login) => Some(login),
-            _ => None,
-        }
-    }
-    fn activate_host(
-        &mut self,
-        login: &Login,
-        edit: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.choose_saved(login, edit, window, cx)
-    }
-}
-
-impl Pane {
-    pub(in crate::app) fn catalog(
-        &self,
-        wide: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        if !self.saved_list.has_entries() {
-            return div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(IconName::Server).large())
-                .child("暂无已保存的主机");
-        }
-        self.sidebar(
-            if wide {
-                Placement::Home
-            } else {
-                Placement::Compact
-            },
-            window,
-            cx,
-        )
     }
 }
