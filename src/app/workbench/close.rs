@@ -1,14 +1,58 @@
-use crate::app::{SessionTab, TaskTab, Workspace};
+use std::{collections::HashSet, rc::Rc};
+
+use crate::app::{CloseTab, SessionTab, TaskTab, Workspace};
 use gpui_kit::{
     component::{
         WindowExt,
         button::{Button, ButtonVariants},
         dialog::DialogEntrance,
+        menu::{PopupMenu, PopupMenuItem},
     },
     *,
 };
 
+#[derive(Clone, Copy)]
+enum Close {
+    This,
+    Others,
+    Left,
+    Right,
+    All,
+}
+
 impl Workspace {
+    pub(in crate::app) fn close_menu(
+        &self,
+        menu: PopupMenu,
+        index: usize,
+        owner: &WeakEntity<Self>,
+    ) -> PopupMenu {
+        let tab = &self.tabs[index];
+        let anchor = tab.current().id();
+        let item = |label: &'static str, scope| {
+            let owner = owner.clone();
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let _ = owner.update(cx, |this, cx| {
+                    if let Some(index) = this.task_index(anchor) {
+                        this.close_tabs(index, scope, window, cx);
+                    }
+                });
+            })
+        };
+        let mut current = item("关闭标签页", Close::This);
+        if tab.sessions.len() == 1 && self.active == index {
+            current = current.action(Box::new(CloseTab));
+        }
+        let menu = menu.item(current);
+        if self.tabs.len() == 1 {
+            return menu;
+        }
+        menu.item(item("关闭其他标签页", Close::Others))
+            .item(item("关闭左侧标签页", Close::Left).disabled(index == 0))
+            .item(item("关闭右侧标签页", Close::Right).disabled(index + 1 == self.tabs.len()))
+            .item(item("关闭全部标签页", Close::All))
+    }
+
     pub(in crate::app) fn watch_window_close(window: &Window, cx: &Context<Self>) {
         let owner = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -51,21 +95,83 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let sessions = &self.tabs[index].sessions;
-        let transferring = sessions.iter().any(|s| s.transferring(cx));
-        if sessions.len() > 1 || transferring {
-            let count = sessions.len();
-            let title = match (transferring, count) {
-                (true, 1) => "中断文件传输并关闭会话？".to_owned(),
-                (true, _) => format!("中断文件传输并关闭 {count} 个会话？"),
-                _ => format!("关闭标签页中的 {count} 个会话？"),
-            };
-            self.confirm_close(title, transferring, window, cx, move |this, window, cx| {
-                this.take_group(index, window, cx);
-            });
-        } else {
+        self.close_tabs(index, Close::This, window, cx);
+    }
+
+    fn close_tabs(
+        &mut self,
+        index: usize,
+        scope: Close,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tab = &self.tabs[index];
+        if matches!(scope, Close::This)
+            && tab.sessions.len() == 1
+            && !tab.current().transferring(cx)
+        {
             self.take_group(index, window, cx);
+            return;
         }
+        let anchor = tab.current().id();
+        let mut targets = HashSet::new();
+        let mut transferring = false;
+        let mut count = 0usize;
+        for (pos, tab) in self.tabs.iter().enumerate() {
+            let selected = match scope {
+                Close::This => pos == index,
+                Close::Others => pos != index,
+                Close::Left => pos < index,
+                Close::Right => pos > index,
+                Close::All => true,
+            };
+            if !selected {
+                continue;
+            }
+            count += 1;
+            for session in &tab.sessions {
+                transferring |= session.transferring(cx);
+                targets.insert(session.id());
+            }
+        }
+        let sessions = targets.len();
+        if sessions == 1 && !transferring {
+            self.remove_tabs(anchor, &targets, window, cx);
+            return;
+        }
+        let title = match (transferring, count, sessions) {
+            (true, _, 1) => "中断文件传输并关闭会话？".to_owned(),
+            (true, _, _) => format!("中断文件传输并关闭 {sessions} 个会话？"),
+            (false, 1, _) => format!("关闭标签页中的 {sessions} 个会话？"),
+            (false, _, _) if count == sessions => format!("关闭 {count} 个标签页？"),
+            _ => format!("关闭 {count} 个标签页中的 {sessions} 个会话？"),
+        };
+        self.confirm_close(title, transferring, window, cx, move |this, window, cx| {
+            this.remove_tabs(anchor, &targets, window, cx);
+        });
+    }
+
+    fn remove_tabs(
+        &mut self,
+        anchor: EntityId,
+        targets: &HashSet<EntityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.finish_rename(window, cx);
+        let active = self.tabs[self.active].current();
+        let current = active.id();
+        let next = if targets.contains(&anchor) {
+            active.opener(cx)
+        } else {
+            Some(anchor)
+        };
+        // Indices can move while the dialog is open. Never close an unconfirmed session.
+        self.tabs
+            .retain(|tab| tab.sessions.iter().any(|s| !targets.contains(&s.id())));
+        self.hold_tab_slots = false;
+        self.hovered_tab = None;
+        self.after_removal(self.task_index(current), next, window, cx);
     }
 
     pub(in crate::app) fn take_group(
@@ -74,29 +180,32 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TaskTab {
-        let editing = self.editing_name.is_some();
-        self.commit_tab_name(window, cx);
+        self.finish_rename(window, cx);
         let removed = self.tabs.remove(index);
+        let active = (index != self.active).then(|| self.active - usize::from(index < self.active));
+        self.after_removal(active, removed.current().opener(cx), window, cx);
+        removed
+    }
+
+    fn after_removal(
+        &mut self,
+        active: Option<usize>,
+        next: Option<EntityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.tabs.is_empty() {
             window.remove_window();
-        } else if index != self.active {
-            if index < self.active {
-                self.active -= 1;
-            }
-            if editing {
-                self.tabs[self.active].current().activate(window, cx);
-            }
-            self.tab_scroll.scroll_to_item(self.active);
+        } else if let Some(index) = active {
+            self.active = index;
+            self.tab_scroll.scroll_to_item(index);
             cx.notify();
         } else {
-            self.active = removed
-                .current()
-                .opener(cx)
+            self.active = next
                 .and_then(|id| self.task_index(id))
                 .unwrap_or_else(|| self.active.min(self.tabs.len() - 1));
             self.select(self.active, window, cx);
         }
-        removed
     }
 
     pub(in crate::app) fn close_pane(
@@ -145,14 +254,16 @@ impl Workspace {
         transferring: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-        close: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + Copy + 'static,
+        close: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let owner = cx.weak_entity();
         // A menu restores its previous focus after running the action. Let the
         // dialog remember that input target instead of the disappearing menu.
         window.defer(cx, move |window, cx| {
+            let close = Rc::new(close);
             window.open_dialog(cx, move |dialog, _, _| {
                 let owner = owner.clone();
+                let close = close.clone();
                 let cancel = Button::new("cancel-close")
                     .label("取消")
                     .on_click(|_, window, cx| window.close_dialog(cx));

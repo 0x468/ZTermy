@@ -74,7 +74,7 @@ impl Workspace {
                 preview,
             });
         }
-        let dest = self.active;
+        let dest = self.displayed_index();
         let task = &self.tabs[dest];
         if self.shown_tool().is_some()
             || !self.surface.contains(&mouse)

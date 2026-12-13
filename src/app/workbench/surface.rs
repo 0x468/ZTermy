@@ -58,7 +58,7 @@ impl SessionTab {
 
 impl Workspace {
     pub(in crate::app) fn workbench(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let task = &self.tabs[self.active];
+        let task = self.displayed_task();
         // The connection editor uses the full window's breakpoints.
         let ready = task.current().ready(cx);
         let multiple = task.sessions.len() > 1 && ready && self.shown_tool().is_none();
@@ -161,7 +161,7 @@ impl Workspace {
             .hover_foreground(theme.foreground)
             .hover(theme.button_hover)
             .active(theme.button_active);
-        let task = &self.tabs[self.active];
+        let task = self.displayed_task();
         let zoom = task.zoom_label();
         let icon = if task.zoomed {
             IconName::Minimize

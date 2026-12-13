@@ -62,12 +62,12 @@ pub(in crate::app) struct PanelLayout {
 impl Default for PanelLayout {
     fn default() -> Self {
         Self {
-            positions: Dock::ALL,
+            positions: [Dock::Right, Dock::Left, Dock::Bottom],
             open: [false; 3],
             collapsed: [false; 3],
             order: Tool::all(),
             recent: Tool::all(),
-            sizes: [268., 310., 196.],
+            sizes: [310., 268., 196.],
             status: true,
         }
     }

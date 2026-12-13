@@ -36,7 +36,7 @@ impl TaskTab {
 
 impl Workspace {
     pub(in crate::app) fn shown_tool(&self) -> Option<Tool> {
-        self.tabs[self.active]
+        self.displayed_task()
             .compact_tool
             .filter(|&tool| self.dock.narrow && self.tools().visible(tool))
     }

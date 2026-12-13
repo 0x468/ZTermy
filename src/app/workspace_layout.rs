@@ -240,8 +240,8 @@ impl Workspace {
                 };
                 let save = owner.clone();
                 menu.when(task.current().can_duplicate(cx), |menu| {
-                    menu.menu("向右拆分", Box::new(SplitPane(Edge::Right)))
-                        .menu("向下拆分", Box::new(SplitPane(Edge::Bottom)))
+                    menu.menu("在右侧新建终端", Box::new(SplitPane(Edge::Right)))
+                        .menu("在下方新建终端", Box::new(SplitPane(Edge::Bottom)))
                 })
                 .when(task.sessions.len() > 1, |menu| {
                     menu.menu(task.zoom_label(), Box::new(TogglePaneZoom))

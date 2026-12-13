@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 
 use super::{
-    CloseTab, DetachTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Shell,
-    Workspace, profile_menu::Profile, tab_order::DraggedTab, terminal::Terminal, theme,
+    DetachTab, DuplicateTab, FindChanged, RenameTab, Shell, Workspace, profile_menu::Profile,
+    tab_order::DraggedTab, terminal::Terminal, theme,
 };
 
 const FIT_TAB_WIDTH: Pixels = px(164.);
@@ -75,11 +75,6 @@ impl Workspace {
                     .h_full()
                     .flex()
                     .items_end()
-                    .child(Self::wheel_switch(
-                        |this, previous| Self::wheel_index(this.active, this.tabs.len(), previous),
-                        Self::select,
-                        cx,
-                    ))
                     .child(tabs)
                     .on_drop(cx.listener(Self::drop_tab))
                     .on_hover(cx.listener(|this, inside: &bool, _, cx| {
@@ -243,12 +238,13 @@ impl Workspace {
             .w_full()
             .max_width(width)
             .track_scroll(&self.tab_scroll)
-            .selected_index(self.active)
+            .selected_index(self.displayed_index())
             .context_menu(move |index, menu, _, cx| {
                 let Some(view) = owner.upgrade() else {
                     return menu;
                 };
-                let tabs = &view.read(cx).tabs;
+                let workspace = view.read(cx);
+                let tabs = &workspace.tabs;
                 let item = |label: &'static str, action: Box<dyn Action>, run: TabCommand| {
                     let owner = owner.clone();
                     PopupMenuItem::new(label)
@@ -269,26 +265,11 @@ impl Workspace {
                         Self::duplicate,
                     ))
                 })
-                .when(tabs.len() > 1, |menu| {
-                    menu.separator()
-                        .item(
-                            item("向左移动", Box::new(MoveTabLeft), |this, ix, _, cx| {
-                                this.shift_tab(ix, -1, cx)
-                            })
-                            .disabled(index == 0),
-                        )
-                        .item(
-                            item("向右移动", Box::new(MoveTabRight), |this, ix, _, cx| {
-                                this.shift_tab(ix, 1, cx)
-                            })
-                            .disabled(index + 1 == tabs.len()),
-                        )
-                })
                 .when(tabs.len() > 1 && tabs[index].movable(cx), |menu| {
                     menu.item(item("移至新窗口", Box::new(DetachTab), Self::detach_tab))
                 })
                 .separator()
-                .item(item("关闭标签页", Box::new(CloseTab), Self::close))
+                .map(|menu| workspace.close_menu(menu, index, &owner))
             });
         for index in 0..self.tabs.len() {
             let tab = self.session_tab(index, width, cx);

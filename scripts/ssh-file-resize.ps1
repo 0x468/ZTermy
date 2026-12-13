@@ -17,8 +17,8 @@ function Test-WidthControl($Wide, [double]$Scale) {
     } 'Tab from the last file to the divider'
     $width = $grip.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
     $default = $width.Current.Value
-    [TerminalWindowInput]::PressKeys($handle, 37)
-    $null = Wait-For { $width.Current.Value -gt $default } 'Left expands the panel on the right'
+    [TerminalWindowInput]::PressKeys($handle, 39)
+    $null = Wait-For { $width.Current.Value -gt $default } 'Right expands the panel on the left'
     $width.SetValue(404)
     $null = Wait-For { $width.Current.Value -eq 404 } 'width changed through Windows accessibility'
     [TerminalWindowInput]::Resize($handle, [int](812 * $Scale), $Wide.Height)
@@ -85,13 +85,13 @@ function Test-FilePanelResize($Wide, [string]$Selected, [SshTestLink]$Link) {
     $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
     $original = Read-RemoteColumns 'SPLIT-ORIGINAL'
     $bounds = (Find-Control '终端' $role).Current.BoundingRectangle
-    $x = [int]($bounds.Right + 2 * $scale)
+    $x = [int]($bounds.Left - 2 * $scale)
     $y = [int]($bounds.Top + $bounds.Height / 2)
     [TerminalWindowInput]::MovePointer($handle, $x, $y)
     [TerminalWindowInput]::LeftButton($true)
     try {
         foreach ($delta in 8,24,48,72) {
-            [TerminalWindowInput]::MovePointer($handle, $x - [int]($delta * $scale), $y)
+            [TerminalWindowInput]::MovePointer($handle, $x + [int]($delta * $scale), $y)
             Start-Sleep -Milliseconds 25
         }
     } finally {
@@ -111,7 +111,7 @@ function Test-FilePanelResize($Wide, [string]$Selected, [SshTestLink]$Link) {
         $rect = (Find-Control '终端' $role).Current.BoundingRectangle
         if ($rect.Width -eq $resized.Width) { $rect }
     } 'custom file width after returning from the narrow window'
-    [TerminalWindowInput]::MovePointer($handle, [int]($restored.Right + 2 * $scale), $y)
+    [TerminalWindowInput]::MovePointer($handle, [int]($restored.Left - 2 * $scale), $y)
     foreach ($click in 1..2) {
         [TerminalWindowInput]::LeftButton($true)
         [TerminalWindowInput]::LeftButton($false)

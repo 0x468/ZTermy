@@ -11,8 +11,8 @@ use gpui_kit::{
 };
 
 use super::{
-    CloseTab, DetachTab, DuplicateTab, MoveTabLeft, MoveTabRight, NewCmd, NewPowerShell, NewSftp,
-    NewTab, NextTab, OpenMenu, PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
+    CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NextTab, OpenMenu,
+    PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -259,6 +259,7 @@ impl Workspace {
         };
         let task = &self.tabs[self.active];
         let multiple = task.sessions.len() > 1;
+        let owner = cx.weak_entity();
         let popup = PopupMenu::build(window, cx, |menu, _, cx| {
             let menu = menu.action_context(previous.clone());
             match section {
@@ -284,13 +285,6 @@ impl Workspace {
                         menu.separator()
                             .menu("上一个标签页", Box::new(PreviousTab))
                             .menu("下一个标签页", Box::new(NextTab))
-                            .separator()
-                            .menu_with_enable("向左移动", Box::new(MoveTabLeft), self.active > 0)
-                            .menu_with_enable(
-                                "向右移动",
-                                Box::new(MoveTabRight),
-                                self.active + 1 < self.tabs.len(),
-                            )
                     })
                     .when(multiple, |menu| {
                         menu.menu("移至独立标签", Box::new(SeparatePane))
@@ -299,14 +293,8 @@ impl Workspace {
                         menu.menu("移至新窗口", Box::new(DetachTab))
                     })
                     .separator()
-                    .menu(
-                        if multiple {
-                            "关闭窗格"
-                        } else {
-                            "关闭标签页"
-                        },
-                        Box::new(CloseTab),
-                    ),
+                    .when(multiple, |menu| menu.menu("关闭窗格", Box::new(CloseTab)))
+                    .map(|menu| self.close_menu(menu, self.active, &owner)),
             }
         });
         let focus = popup.focus_handle(cx);

@@ -220,7 +220,7 @@ try {
     Focus-Terminal
     Write-Output 'PASS tab search leaves composing Escape to Pinyin and confirms the committed tab name'
 
-    Invoke-LayoutItem '向右拆分'
+    Invoke-LayoutItem '在右侧新建终端'
     $left, $right = Wait-For { Get-SplitPanes } 'two terminals'
     $null = Wait-For { $right.Current.HasKeyboardFocus } 'new terminal focused'
     Invoke-Button '查找终端内容'

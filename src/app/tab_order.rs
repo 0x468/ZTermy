@@ -1,6 +1,28 @@
+mod hover;
+
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 
 use super::{Workspace, edge_scroll::EdgeScroll};
+
+// Mouse capture sends the press to the source even over another window.
+// Handle it before any child can open a menu or deliver it to the terminal.
+pub(super) fn cancel_on_right_press() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, _, window, _| {
+            window.on_mouse_event(|event: &MouseDownEvent, phase, window, cx| {
+                if phase.capture()
+                    && event.button == MouseButton::Right
+                    && cx.stop_active_drag(window)
+                {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+}
 
 pub(super) fn cancel_drag_on_escape(cx: &mut App) -> Subscription {
     cx.intercept_keystrokes(|event, window, cx| {
@@ -90,6 +112,7 @@ pub(super) struct Preview {
     offset: Point<Pixels>,
     scroll: ScrollHandle,
     pub(super) edge: EdgeScroll,
+    pub(super) hover: hover::TabHover,
     _cancel: Subscription,
 }
 
@@ -112,6 +135,7 @@ impl DraggedTab {
             let preview = cx.new(|cx| {
                 cx.on_release(|preview: &mut Preview, cx| {
                     preview.edge.restore();
+                    preview.hover.restore(cx);
                     if let Some(peer) = &preview.peer {
                         let _ = peer.handle.update(cx, |_, window, _| window.refresh());
                     }
@@ -125,6 +149,7 @@ impl DraggedTab {
                     offset,
                     scroll: scroll.clone(),
                     edge: EdgeScroll::default(),
+                    hover: hover::TabHover::default(),
                     _cancel: cancel_drag_on_escape(cx),
                 }
             });
@@ -174,11 +199,16 @@ impl Render for Preview {
             if !Bounds::new(Point::default(), window.viewport_size()).contains(&mouse) {
                 return div().into_any_element();
             }
-            let preview = self
+            let dest = self
                 .drag
                 .owner
                 .upgrade()
-                .and_then(|owner| owner.read(cx).destination(&self.drag, mouse, cx))
+                .and_then(|owner| owner.read(cx).destination(&self.drag, mouse, cx));
+            let hover = dest
+                .filter(|_| self.scroll.bounds().contains(&mouse))
+                .map(|dest| (self.drag.owner.clone(), dest.target));
+            self.hover.track(hover, cx);
+            let preview = dest
                 .map(|d| Marker::Merge(d.preview))
                 .or_else(|| drop_slot(&self.scroll, mouse).map(|(_, marker)| marker));
             (mouse, preview)
@@ -205,48 +235,6 @@ impl Render for Preview {
 }
 
 impl Workspace {
-    pub(super) fn wheel_index(current: usize, count: usize, previous: bool) -> Option<usize> {
-        (count > 1).then(|| (current + if previous { count - 1 } else { 1 }) % count)
-    }
-
-    // Register before Kit's horizontal scroll mask. Precise swipes still pan the tab strip.
-    pub(super) fn wheel_switch<T: 'static>(
-        target: impl Fn(&Self, bool) -> Option<T> + 'static,
-        select: impl Fn(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let owner = cx.weak_entity();
-        canvas(
-            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |_, hitbox, window, _| {
-                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-                    if !phase.capture()
-                        || !hitbox.should_handle_scroll(window)
-                        || event.modifiers != Modifiers::default()
-                        || cx.has_active_drag()
-                    {
-                        return;
-                    }
-                    let ScrollDelta::Lines(delta) = event.delta else {
-                        return;
-                    };
-                    if delta.y == 0. {
-                        return;
-                    }
-                    let _ = owner.update(cx, |this, cx| {
-                        // Several wheel events can arrive between frames.
-                        if let Some(next) = target(this, delta.y > 0.) {
-                            select(this, next, window, cx);
-                            cx.stop_propagation();
-                        }
-                    });
-                });
-            },
-        )
-        .absolute()
-        .size_full()
-    }
-
     pub(super) fn drop_tab(
         &mut self,
         drag: &DraggedTab,

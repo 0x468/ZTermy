@@ -30,7 +30,7 @@ function Set-WorkspaceSide([switch]$Right) {
 }
 
 function Move-Session([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [IntPtr]$Target = [IntPtr]::Zero,
-                      [switch]$Cancel, [scriptblock]$WhileHeld) {
+                      [switch]$Cancel, [scriptblock]$WhileHeld, [switch]$RightCancel) {
     [TerminalWindowInput]::MovePointer($handle, $X, $Y)
     [TerminalWindowInput]::LeftButton($true)
     try {
@@ -45,6 +45,7 @@ function Move-Session([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [IntPtr]$Target = 
         if ($WhileHeld) { & $WhileHeld }
         Start-Sleep -Milliseconds 90
         if ($Cancel) { [TerminalWindowInput]::PressKeys($handle, 27) }
+        if ($RightCancel) { [TerminalWindowInput]::RightClick() }
     } finally { [TerminalWindowInput]::LeftButton($false) }
 }
 
@@ -110,31 +111,44 @@ function Test-CompactDrop([IntPtr]$Detached, $Original) {
 
 function Test-ZoomDrop([IntPtr]$Detached, $Original) {
     Select-WorkspaceContent $homeHandle
-    Invoke-LayoutItem '向右拆分'
+    Invoke-LayoutItem '在右侧新建终端'
     $null = Wait-For { Get-SplitPanes } 'two CMD panes'
     Click-VisibleButton '放大窗格 命令提示符'
     $null = Wait-For {
         (Find-Button '还原窗格 命令提示符') -and $window.FindAll($tree::Descendants, $documents).Count -eq 1
     } 'zooming the inactive left CMD'
     $null = Wait-Text 'JOINED-\s*$'
+    Select-TabItem '新建连接'
+    Wait-Tab '新建连接'
+    $tab = (Find-Tab '命令提示符').Current.BoundingRectangle
+    $center = $tab.Left + $tab.Width / 2
+    $row = $tab.Top + $tab.Height / 2
     Select-WorkspaceContent $Detached
-    $x = $Original.Left + $Original.Width * 0.85
-    $y = $Original.Top + $Original.Height / 2
-    Move-TabHome $x $y -Cancel
-    if ($homeWindow.FindAll($tree::Descendants, $documents).Count -ne 1) {
-        throw 'Cancelling the drag restored the hidden pane'
+    $enter = {
+        $window = $homeWindow
+        $null = Wait-For {
+            (Find-Button '还原窗格 命令提示符') -and $window.FindAll($tree::Descendants, $documents).Count -eq 1
+        } 'holding over the CMD tab revealed its zoomed pane' 3
+        [WorkspaceWindows]::Move(($Original.Left + $Original.Width * 0.65), ($Original.Top + $Original.Height * 0.9), $homeHandle)
     }
-    # The drop point used to belong to the hidden second CMD. PowerShell must
-    # split the visible first CMD, leaving the new pane in the middle.
-    Move-TabHome $x $y
+    Move-TabHome $center $row $enter -Cancel
+    $null = Wait-For {
+        $window = $homeWindow
+        (Find-Button '连接') -and !$window.FindFirst($tree::Descendants, $documents)
+    } 'Escape returned the destination to its connection form'
+    Wait-Tab 'PowerShell'
+    # This point used to belong to the hidden second CMD. It should now split
+    # the visible first CMD below, not take the tab header's default right edge.
+    Move-TabHome $center $row $enter
     $null = Wait-For {
         $visible = $window.FindAll($tree::Descendants, $documents)
         if ($visible.Count -eq 3) {
-            $a, $b, $c = $visible | Sort-Object { $_.Current.BoundingRectangle.Left }
-            $b.Current.HasKeyboardFocus -and $a.Current.BoundingRectangle.Right -lt $b.Current.BoundingRectangle.Left -and
+            $a, $b, $c = $visible | Sort-Object { $_.Current.BoundingRectangle.Left }, { $_.Current.BoundingRectangle.Top }
+            $b.Current.HasKeyboardFocus -and $a.Current.BoundingRectangle.Left -eq $b.Current.BoundingRectangle.Left -and
+                $a.Current.BoundingRectangle.Bottom -lt $b.Current.BoundingRectangle.Top -and
                 $b.Current.BoundingRectangle.Right -lt $c.Current.BoundingRectangle.Left
         }
-    } 'PowerShell split the expanded CMD and restored its sibling on the right'
+    } 'PowerShell below the expanded CMD and its restored sibling on the right'
     Invoke-Button '关闭窗格 命令提示符 · 2'
 }
 
@@ -143,7 +157,7 @@ function Test-NumberedDrop {
     $target = (Find-Tab 'PowerShell').Current.BoundingRectangle
     Select-WorkspaceContent $homeHandle
     Select-Shell 'PowerShell'
-    Invoke-LayoutItem '向右拆分'
+    Invoke-LayoutItem '在右侧新建终端'
     Wait-Tab 'PowerShell · 2'
     $tab = (Find-Tab 'PowerShell · 2').Current.BoundingRectangle
     Move-Session ($tab.Left + $tab.Width / 2) ($tab.Top + $tab.Height / 2) ($target.Right - 5) ($target.Top + $target.Height / 2) $detached
@@ -202,16 +216,6 @@ function Test-OverflowDrop {
     Write-Output 'PASS cross-window edge scroll, Escape restoration and insertion beside a hidden terminal'
 }
 
-function Move-BackgroundTab {
-    Open-TabMenu 'PowerShell'
-    $item = Wait-For { Find-Control '移至新窗口' ([System.Windows.Automation.ControlType]::MenuItem) } 'detach command'
-    Assert-VisibleControl $item
-    $rect = $item.Current.BoundingRectangle
-    [TerminalWindowInput]::MovePointer($handle, ($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2))
-    [TerminalWindowInput]::LeftButton($true)
-    [TerminalWindowInput]::LeftButton($false)
-}
-
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
@@ -265,6 +269,16 @@ try {
     $tab = (Find-Tab 'PowerShell').Current.BoundingRectangle
     $x = $tab.Left + $tab.Width / 2
     $y = $tab.Top + $tab.Height / 2
+    $cmd = (Find-Tab '命令提示符').Current.BoundingRectangle
+    Move-Session $x $y ($cmd.Left + $cmd.Width / 2) $y $handle -RightCancel -WhileHeld {
+        $null = Wait-Text 'CMD-\s*$' 3
+    }
+    Wait-Tab 'PowerShell'
+    $null = Wait-Text 'DRAFT-\s*$'
+    Focus-Terminal
+    if (Find-Control '重命名标签页' ([System.Windows.Automation.ControlType]::MenuItem)) {
+        throw 'Right-click cancellation opened a tab menu'
+    }
     Move-Session $x $y $outsideX $outsideY -Cancel
     Wait-Tab 'PowerShell'
     Focus-Terminal
@@ -285,20 +299,28 @@ try {
     Select-WorkspaceContent $detached
     Send-Line '$PID"'
     $null = Wait-Text "(?m)^DRAFT-$childId\s*$"
-    Write-Output 'PASS Escape cancelled a tear-off, then both windows completed their own drafts in the original shells'
+    Write-Output 'PASS right-click cancelled a tab hover, Escape cancelled a tear-off and both original shells completed their own drafts'
 
     Test-ZoomDrop $detached $body
     $null = Wait-For {
         $panes = Get-SplitPanes
         $panes -and $panes[1].Current.HasKeyboardFocus -and (Find-Button '关闭窗格 PowerShell')
-    } 'right pane focused after cross-window split'
+    } 'lower pane focused after cross-window split'
     Send-Line '"SPLIT-$PID"'
     $null = Wait-For {
         (Get-SplitPanes)[1].GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -match "(?m)^SPLIT-$childId\s*$"
-    } 'PowerShell still running in the right pane'
-    $right = (Get-SplitPanes)[1].Current.BoundingRectangle
+    } 'PowerShell still running in the lower pane'
+    $top = (Get-SplitPanes)[0].Current.BoundingRectangle
+    $bottom = (Get-SplitPanes)[1].Current.BoundingRectangle
     $close = (Find-Button '关闭窗格 PowerShell').Current.BoundingRectangle
-    Move-Session ($right.Left + $right.Width / 2) ($close.Top + $close.Height / 2) $outsideX $outsideY
+    $headerX = $bottom.Left + $bottom.Width / 2
+    $headerY = $close.Top + $close.Height / 2
+    Move-Session $headerX $headerY ($top.Right - 12) ($top.Top + $top.Height / 2) $handle -RightCancel
+    $null = Wait-For {
+        $panes = Get-SplitPanes
+        $panes -and $panes[1].Current.HasKeyboardFocus -and $panes[1].Current.BoundingRectangle.Top -eq $bottom.Top
+    } 'right-click retained the lower pane and its focus'
+    Move-Session $headerX $headerY $outsideX $outsideY
     Wait-Tab '命令提示符'
     $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 1 } 'one terminal left after moving the pane'
     Wait-DetachedShell
@@ -318,7 +340,7 @@ try {
     Focus-Terminal
     Send-Line '%ZT_MOVE%'
     $null = Wait-Text '(?m)^JOINED-kept\s*$'
-    Move-BackgroundTab
+    Invoke-TabMenuItem 'PowerShell' '移至新窗口'
     $null = Wait-For { !(Find-Tab 'PowerShell') } 'background tab left via menu'
     Wait-Tab '命令提示符'
     Wait-Workspace $homeHandle

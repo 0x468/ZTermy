@@ -80,6 +80,7 @@ struct Workspace {
     window_menu: Option<frame::WindowMenu>,
     hosts: Entity<saved::Hosts>,
     outgoing: Option<WeakEntity<tab_order::Preview>>,
+    preview_tab: Option<EntityId>,
     native: Option<isize>,
     dock: workspace_layout::DockState,
     layout_trigger: FocusHandle,
@@ -130,6 +131,7 @@ impl Workspace {
             hosts,
             native: handoff::native_id(window),
             outgoing: None,
+            preview_tab: None,
             dock: workspace_layout::DockState::new(window, cx),
             focus: cx.focus_handle(),
             profile_menu: ProfileMenu::new(cx),
@@ -177,6 +179,7 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .child(tab_order::cancel_on_right_press())
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
             .on_drag_move(cx.listener(Self::drag_across))
             .on_action(cx.listener(Self::open_menu))

@@ -275,7 +275,7 @@ try {
     Send-Line '"SURVIVED-$task-$PID"'
     $null = Wait-Text "(?m)^SURVIVED-A-$($firstShell.Id)\s*$"
 
-    Invoke-LayoutItem '向下拆分'
+    Invoke-LayoutItem '在下方新建终端'
     Wait-SplitFocus 1 'PowerShell · 2'
     $top, $bottom = Get-SplitPanes
     if ($top.Current.BoundingRectangle.Bottom -ge $bottom.Current.BoundingRectangle.Top) {
@@ -322,13 +322,14 @@ try {
     $y = [int]($tab.Top + $tab.Height / 2)
     [TerminalWindowInput]::MovePointer($handle, $x, $y)
     [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (120 -shl 16))
-    Wait-Tab '新建连接'
+    Send-Line '"WHEEL-$PID"'
+    $null = Wait-Text "(?m)^WHEEL-$($firstShell.Id)\s*$"
     $process.Refresh()
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'Application did not close normally'
     }
     if (!$firstShell.WaitForExit(5000)) { throw 'Window close left the surviving shell running' }
-    Write-Output 'PASS cancel, split two running shells, focus, drafts, resize, reset, close one pane and wheel to the previous tab'
+    Write-Output 'PASS cancel, split two running shells, focus, drafts, resize, reset, close one pane and wheel without switching shells'
 } finally {
     if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
     $process.Dispose()

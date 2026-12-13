@@ -7,14 +7,14 @@ function Get-DockRange([string]$Name) {
 
 function Confirm-DockGeometry {
     $null = Wait-For {
-        $left = (Find-Tab '主机目录面板').Current.BoundingRectangle
-        $right = (Find-Tab '远端文件面板').Current.BoundingRectangle
+        $left = (Find-Tab '远端文件面板').Current.BoundingRectangle
+        $right = (Find-Tab '主机目录面板').Current.BoundingRectangle
         $bottom = (Find-Tab '文件传输面板').Current.BoundingRectangle
         $terminal = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
         $left -and $right -and $bottom -and $terminal -and
             $left.Right -lt $terminal.Left -and $right.Left -gt $terminal.Right -and
             $bottom.Top -gt $terminal.Bottom -and $bottom.Left -gt $left.Right -and $bottom.Right -lt $right.Left
-    } 'hosts left, files right and transfers below the terminal'
+    } 'files left, hosts right and transfers below the terminal'
 }
 
 function Test-HostDock([string]$Title) {
@@ -128,8 +128,7 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     } 'narrow workspace groups tools without dividers'
     Click-VisibleTab '主机目录面板'
     $null = Wait-For { (Find-Button $Title) -and !$window.FindFirst($tree::Descendants, $documents) } 'hosts replace the terminal'
-    $header = (Find-Tab '主机目录面板').Current.BoundingRectangle
-    [TerminalWindowInput]::Pointer($handle, 0x020A, ($header.Left + $header.Width / 2), ($header.Top + $header.Height / 2), (120 -shl 16))
+    Click-VisibleTab '终端面板'
     Focus-Terminal
     Click-VisibleButton '远端文件'
     $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'status button reveals the already open file panel'
@@ -214,15 +213,14 @@ function Test-DockTabOrder([string]$Title, [double]$Scale) {
     $x = $files.Left + $files.Width / 2
     [TerminalWindowInput]::MovePointer($handle, $x, $y)
     [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (-120 -shl 16))
-    $null = Wait-For { (Find-Button $Title) -and (& $ordered) } 'wheel follows the visible order without moving the tabs'
-
-    foreach ($tick in 1..2) {
-        [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (120 -shl 16))
-    }
+    Wait-Tab '远端文件面板'
+    if (!(Find-Button '上传') -or !(& $ordered)) { throw 'Wheel changed the active tool or its neighbours' }
+    Click-VisibleTab '文件传输面板'
     Wait-Tab '文件传输面板'
+    $files = (Find-Tab '远端文件面板').Current.BoundingRectangle
     $area = $window.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
-    Move-SplitItem $x $y ($area.Right - 12 * $Scale) ($area.Top + $area.Height / 2)
-    $null = Wait-For { (Get-DockRange '远端文件面板宽度') -and (Find-Button '上传').Current.IsEnabled } 'files detached to the right'
+    Move-SplitItem ($files.Left + $files.Width / 2) $y ($area.Left + 12 * $Scale) ($area.Top + $area.Height / 2)
+    $null = Wait-For { (Get-DockRange '远端文件面板宽度') -and (Find-Button '上传').Current.IsEnabled } 'files detached to the left'
     Wait-Tab '文件传输面板'
 }
 
@@ -231,7 +229,7 @@ function Test-DockGrouping([string]$Title, [double]$Scale) {
     $target = (Find-Control '主机目录面板宽度' ([System.Windows.Automation.ControlType]::Slider)).Current.BoundingRectangle
     $x = $source.Left + $source.Width / 2
     $y = $source.Top + $source.Height / 2
-    $toX = ($window.Current.BoundingRectangle.Left + $target.Left) / 2
+    $toX = ($window.Current.BoundingRectangle.Right + $target.Right) / 2
     $toY = $target.Top + $target.Height / 2
     Move-SplitItem $x $y $toX $toY -Cancel
     Confirm-DockGeometry
@@ -242,21 +240,13 @@ function Test-DockGrouping([string]$Title, [double]$Scale) {
         $a -and $b -and $a.Top -eq $b.Top -and !(Find-Button $Title) -and !(Get-DockRange '文件传输面板高度')
     }
     $null = Wait-For $transferActive 'transfer tool active in the host group'
-    Invoke-Button '切换左侧栏'
+    Invoke-Button '切换右侧栏'
     $null = Wait-For {
         !(Find-Tab '主机目录面板') -and !(Find-Tab '文件传输面板') -and (Find-Tab '远端文件面板')
-    } 'left toggle hides the whole group and keeps the right panel'
-    Invoke-Button '切换左侧栏'
-    $null = Wait-For $transferActive 'left toggle restores both tools and the selected transfer tab'
+    } 'right toggle hides the whole group and keeps the file panel on the left'
+    Invoke-Button '切换右侧栏'
+    $null = Wait-For $transferActive 'right toggle restores both tools and the selected transfer tab'
 
-    $header = (Find-Tab '文件传输面板').Current.BoundingRectangle
-    $x = [int]($header.Left + $header.Width / 2)
-    $y = [int]($header.Top + $header.Height / 2)
-    [TerminalWindowInput]::MovePointer($handle, $x, $y)
-    [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (120 -shl 16))
-    $null = Wait-For { Find-Button $Title } 'wheel up shows the host entry'
-    [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (-120 -shl 16))
-    $null = Wait-For $transferActive 'wheel down returns to transfers'
     Test-DockTabOrder $Title $Scale
     Click-VisibleTab '主机目录面板'
     $null = Wait-For { Find-Button $Title } 'host entry restored by switching tools'

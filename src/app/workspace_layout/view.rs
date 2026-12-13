@@ -11,7 +11,7 @@ use gpui_kit::{
 
 impl Workspace {
     pub(in crate::app) fn tools(&self) -> PanelLayout {
-        let tab = &self.tabs[self.active];
+        let tab = self.displayed_task();
         tab.panels.available(tab.current().ssh().is_some())
     }
 
@@ -45,7 +45,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let task = &self.tabs[self.active];
+        let task = self.displayed_task();
         let Some(active) = self.shown_tool() else {
             return theme::panel(cx)
                 .size_full()
@@ -172,7 +172,8 @@ impl Workspace {
         let view: AnyView = match active {
             Tool::Hosts => self.hosts.clone().into(),
             Tool::Transfers => self.shared.transfers.clone().into(),
-            Tool::Files => self.tabs[self.active]
+            Tool::Files => self
+                .displayed_task()
                 .current()
                 .ssh()
                 .unwrap()

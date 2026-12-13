@@ -11,6 +11,11 @@ function Open-TabMenu([string]$Name) {
     $null = Wait-For { Find-Control '重命名标签页' ([System.Windows.Automation.ControlType]::MenuItem) } 'tab context menu'
 }
 
+function Invoke-TabMenuItem([string]$Name, [string]$Item) {
+    Open-TabMenu $Name
+    Click-VisibleControl (Wait-For { Find-Control $Item ([System.Windows.Automation.ControlType]::MenuItem) } "tab command $Item")
+}
+
 function Wait-VisibleTabs([string[]]$Names) {
     # UIA also returns tabs scrolled behind the toolbar buttons.
     $null = Wait-For {
@@ -76,6 +81,22 @@ function Test-TabLayout {
     Wait-Tab 'PowerShell · 5'
     Wait-VisibleTabs @('PowerShell · 4', 'PowerShell · 5')
 
+    $tail = (Find-Tab 'PowerShell · 5').Current.BoundingRectangle
+    $x = $tail.Left + $tail.Width / 2
+    $y = $tail.Top + $tail.Height / 2
+    [TerminalWindowInput]::MovePointer($handle, $x, $y)
+    [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (120 -shl 16))
+    $null = Wait-For {
+        (Find-Tab 'PowerShell · 5').Current.BoundingRectangle.Left -gt $tail.Left
+    } 'wheel revealed earlier tabs without a click'
+    Wait-Tab 'PowerShell · 5'
+    [TerminalWindowInput]::Pointer($handle, 0x020A, $x, $y, (-120 -shl 16))
+    $null = Wait-For {
+        [Math]::Abs((Find-Tab 'PowerShell · 5').Current.BoundingRectangle.Left - $tail.Left) -le 1
+    } 'reverse wheel restored the end of the strip'
+    Wait-Tab 'PowerShell · 5'
+    Focus-Terminal
+
     [TerminalWindowInput]::Chord($handle, @(17,16,114))
     $field = Wait-FindField
     Assert-VisibleControl $field
@@ -106,7 +127,7 @@ function Test-TabLayout {
     $null = Wait-For { (Find-Tab 'PowerShell · 3').Current.BoundingRectangle.Width -gt $r.Width } 'tab width restored on pointer exit'
     Wait-VisibleTabs $tabs[0..3]
     Focus-Terminal
-    Write-Output 'PASS six tabs, background rename across resize, narrow search and two background closes at the same point'
+    Write-Output 'PASS six tabs, background rename, scrolling without selection, narrow search and two background closes at the same point'
 }
 
 function Test-TabReorder {
@@ -185,14 +206,11 @@ function Test-LocalTabTargets([string]$Original) {
     Wait-Tab 'PowerShell'
     [TerminalWindowInput]::Chord($handle, @(17,16,114))
     $null = Wait-FindField
-    Open-TabMenu 'PowerShell · 3'
-    [TerminalWindowInput]::PressKeys($handle, @(40,40,40,13))
-    $null = Wait-For {
-        (Find-Tab 'PowerShell · 3').Current.BoundingRectangle.Left -lt (Find-Tab 'PowerShell').Current.BoundingRectangle.Left
-    } 'menu moved the background tab across the active search'
+    Invoke-TabMenuItem 'PowerShell · 3' '关闭全部标签页'
+    Invoke-Button '取消'
+    $null = Wait-For { !(Find-Button '全部关闭') -and (Find-Tab '新建连接') -and (Find-Tab 'PowerShell · 3') } 'cancelled close all'
     $null = Wait-FindField
-    Open-TabMenu 'PowerShell · 3'
-    [TerminalWindowInput]::PressKeys($handle, @(38,13))
+    Invoke-TabMenuItem 'PowerShell · 3' '关闭标签页'
     $null = Wait-For { !(Find-Tab 'PowerShell · 3') } 'context menu closed the inactive shell'
     $null = Wait-FindField
     [TerminalWindowInput]::PressKeys($handle, 27)
@@ -200,11 +218,18 @@ function Test-LocalTabTargets([string]$Original) {
     Send-Line '"RETURN-$PID"'
     $null = Wait-Text "(?m)^RETURN-$Original\s*$"
 
-    Invoke-Button '新建标签页'
-    Wait-Tab '新建连接 · 2'
+    foreach ($number in 2..4) {
+        Invoke-Button '新建标签页'
+        Wait-Tab "新建连接 · $number"
+    }
     Switch-Tab '新建连接'
-    Open-TabMenu '新建连接 · 2'
-    [TerminalWindowInput]::PressKeys($handle, @(38,13))
+    Invoke-TabMenuItem '新建连接 · 2' '关闭右侧标签页'
+    Invoke-Button '全部关闭'
+    $null = Wait-For {
+        !(Find-Tab '新建连接 · 3') -and !(Find-Tab '新建连接 · 4') -and (Find-Tab '新建连接 · 2') -and (Find-Tab 'PowerShell')
+    } 'only tabs to the right of the background target closed'
+    Wait-Tab '新建连接'
+    Invoke-TabMenuItem '新建连接 · 2' '关闭标签页'
     $null = Wait-For { !(Find-Tab '新建连接 · 2') } 'closed second form from tab menu'
     $null = Wait-For {
         (Find-Control '主机' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus

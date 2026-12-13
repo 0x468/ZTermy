@@ -1,6 +1,5 @@
 use gpui_kit::{
     assets::IconName,
-    base::{MotionReveal, spring},
     component::{
         ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
@@ -75,27 +74,20 @@ impl Pane {
                 pane.form.options_open = !pane.form.options_open;
                 cx.notify();
             }));
-        let progress = spring(
-            "terminal-options",
-            f32::from(open),
-            cx.theme().motion_tokens().spring_control,
+        layout.disclosure(
+            row(auth.child(trigger)),
+            "terminal-options-reveal",
+            open,
             window,
             cx,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .child(row(auth.child(trigger)))
-            .when(open || progress > 0., |body| {
-                let disabled = busy || !open || progress < 1.;
-                let options = div()
-                    .w_full()
+            |cx| {
+                div()
                     .flex()
                     .flex_wrap()
                     .when_else(
                         layout == LoginLayout::Compact,
-                        |row| row.pt_2().gap_x_2(),
-                        |row| row.pt_3().gap_x_4(),
+                        |row| row.gap_x_2(),
+                        |row| row.gap_x_4(),
                     )
                     .gap_y_2()
                     .child(
@@ -103,7 +95,7 @@ impl Pane {
                             .label("请求 UTF-8 字符环境")
                             .tooltip("远端输入中文丢字或退格异常时启用")
                             .checked(self.form.terminal.utf8_locale)
-                            .disabled(disabled)
+                            .disabled(busy)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
                                 pane.activate_manual_form();
                                 pane.form.terminal.utf8_locale = *checked;
@@ -115,19 +107,15 @@ impl Pane {
                             .label("使用 ztermy-sixel 终端描述")
                             .tooltip("用于显示终端图片，需先在远端安装对应的终端描述")
                             .checked(self.form.terminal.sixel_terminfo)
-                            .disabled(disabled)
+                            .disabled(busy)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
                                 pane.activate_manual_form();
                                 pane.form.terminal.sixel_terminfo = *checked;
                                 cx.notify();
                             })),
-                    );
-                body.child(MotionReveal::new(
-                    "terminal-options-reveal",
-                    progress,
-                    options.into_any_element(),
-                ))
-            })
+                    )
+            },
+        )
     }
 
     pub(super) fn credential_fields(

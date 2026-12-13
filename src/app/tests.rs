@@ -1,3 +1,5 @@
+mod close;
+
 use std::time::Duration;
 
 use gpui_kit::{
@@ -57,6 +59,46 @@ fn idle_host_caret_stays_visible_and_resumes_blinking_after_edit(cx: &mut TestAp
     ui.simulate_input("node");
     assert!(caret_after(ui, 0).unwrap() > position);
     assert_eq!(caret_after(ui, 500), None);
+}
+
+#[gpui_kit::test]
+fn login_reveals_animate_the_gap_and_keep_options_enabled(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    let spacing = |window: &gpui_kit::Window| {
+        window.find("connect").bounds().top() - window.find("organization").bounds().bottom()
+    };
+    let closed = ui.update(|window, cx| {
+        cx.set_reduce_motion(false);
+        let closed = spacing(window);
+        window.click("organization", cx);
+        window.render_frame(cx);
+        assert_eq!(spacing(window), closed);
+        closed
+    });
+    ui.background_executor
+        .advance_clock(Duration::from_millis(90));
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(spacing(window) > closed);
+        window.click("organization", cx);
+        window.render_frame(cx);
+        window.click("terminal-options", cx);
+        window.render_frame(cx);
+    });
+    ui.background_executor
+        .advance_clock(Duration::from_millis(90));
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        let checked = window.find("utf8-locale").checked().unwrap();
+        window.click("utf8-locale", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("utf8-locale").checked(), Some(!checked));
+    });
+    ui.background_executor.advance_clock(Duration::from_secs(1));
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(spacing(window), closed);
+    });
 }
 
 #[gpui_kit::test]

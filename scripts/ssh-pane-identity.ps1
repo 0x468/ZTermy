@@ -86,7 +86,7 @@ function Test-SshPaneIdentity {
     Focus-Terminal
 
     # Both PTYs now share the same title, username and host. Only the number distinguishes them.
-    Invoke-LayoutItem '向右拆分'
+    Invoke-LayoutItem '在右侧新建终端'
     Wait-Tab "$keyTitle · 2"
     Set-PaneName $task
     Confirm-FileOwner "$keyTitle · 2"

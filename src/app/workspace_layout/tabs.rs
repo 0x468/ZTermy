@@ -80,18 +80,6 @@ impl Workspace {
         }
     }
 
-    fn adjacent_page(&self, dock: Option<Dock>, previous: bool) -> Option<Option<Tool>> {
-        let layout = self.tools();
-        let current = match dock {
-            Some(_) => layout.selected(dock),
-            None => self.shown_tool(),
-        };
-        let mut pages = layout.pages(dock);
-        let index = pages.clone().position(|page| page == current)?;
-        let next = Self::wheel_index(index, pages.clone().count(), previous)?;
-        pages.nth(next)
-    }
-
     pub(super) fn panel_header(
         &self,
         layout: PanelLayout,
@@ -103,7 +91,7 @@ impl Workspace {
         let pages = layout.pages(dock);
         let count = pages.clone().count();
         let selected = pages.clone().position(|page| page == active).unwrap();
-        let task = &self.tabs[self.active];
+        let task = self.displayed_task();
         let split = task.sessions.len() > 1;
         let show_owner = split && active == Some(Tool::Files);
         // Keep the same tab positions when another tool in this group becomes active.
@@ -165,13 +153,6 @@ impl Workspace {
                     .h_full()
                     .flex()
                     .items_end()
-                    .when(count > 1, |header| {
-                        header.child(Self::wheel_switch(
-                            move |this, previous| this.adjacent_page(dock, previous),
-                            Self::select_tool,
-                            cx,
-                        ))
-                    })
                     .child(tabs)
                     .when(show_owner, |row| row.child(task.current().file_owner(cx))),
             )

@@ -82,9 +82,9 @@ impl Peer {
 impl Preview {
     // A stationary pointer can target a different tab on every frame.
     pub(in crate::app) fn peer_marker(
-        &self,
+        &mut self,
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) -> Option<(Point<Pixels>, Marker)> {
         let peer = self.peer.as_ref()?;
         if peer.handle != window.window_handle() || window.has_active_dialog(cx) {
@@ -96,11 +96,16 @@ impl Preview {
                 let source = self.drag.owner.upgrade()?;
                 let from = source.read(cx);
                 let task = &from.tabs[from.movable_task(&self.drag, cx)?];
-                target
+                let (landing, marker) = target
                     .upgrade()?
                     .read(cx)
-                    .landing(&self.drag, task, peer.mouse, cx)?
-                    .1
+                    .landing(&self.drag, task, peer.mouse, cx)?;
+                let hover = match landing {
+                    Landing::Split(dest) => Some((target.clone(), dest.target)),
+                    Landing::Tab(_) => None,
+                };
+                self.hover.track(hover, cx);
+                marker
             }
         };
         Some((peer.mouse, marker))
@@ -154,9 +159,15 @@ impl Workspace {
                     .edge
                     .track(mouse, &self.tab_scroll, Axis::Horizontal, window);
             }
-            if let Some(previous) = old
-                && preview.peer.as_ref().is_none_or(|p| p.handle != previous)
-            {
+            let over_tabs = match &preview.peer {
+                Some(peer) => matches!(peer.marker, PeerMarker::Tabs(_)),
+                None => self.tab_scroll.bounds().contains(&mouse),
+            };
+            let changed_window = old != preview.peer.as_ref().map(|p| p.handle);
+            if changed_window || !over_tabs {
+                preview.hover.track(None, cx);
+            }
+            if changed_window && let Some(previous) = old {
                 let _ = previous.update(cx, |_, w, _| w.refresh());
             }
         });

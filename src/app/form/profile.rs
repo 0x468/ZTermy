@@ -35,6 +35,37 @@ impl LoginLayout {
             .when(self == Self::Compact, |body| body.gap_2())
     }
 
+    pub(super) fn disclosure(
+        self,
+        row: Div,
+        id: &'static str,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Pane>,
+        fields: impl FnOnce(&mut Context<Pane>) -> Div,
+    ) -> Div {
+        let progress = spring(
+            id,
+            f32::from(open),
+            cx.theme().motion_tokens().spring_control,
+            window,
+            cx,
+        );
+        // Include the gap in the measured content so it collapses with the fields.
+        div()
+            .flex()
+            .flex_col()
+            .child(row)
+            .when(open || progress != 0., |body| {
+                let content = fields(cx).w_full().when_else(
+                    self == Self::Compact,
+                    |row| row.pt_2(),
+                    |row| row.pt_3(),
+                );
+                body.child(MotionReveal::new(id, progress, content.into_any_element()))
+            })
+    }
+
     pub(super) fn input(
         self,
         field: &Entity<InputState>,
@@ -191,35 +222,26 @@ impl Pane {
                 .content_type(InputContentType::Username);
             layout.pair(("用户名", user), ("名称", name.suffix(trigger())))
         };
-        let body = layout.column().child(row);
         let organization = || {
             let group = layout
                 .input(&form.group, "分组", busy)
                 .when(!busy, |field| field.suffix(self.group_picker()));
-            layout
-                .pair(
-                    ("分组", group),
-                    ("标签", layout.input(&form.tags, "标签", busy)),
-                )
-                .w_full()
+            layout.pair(
+                ("分组", group),
+                ("标签", layout.input(&form.tags, "标签", busy)),
+            )
         };
         if stacked && editing {
-            return body.child(organization());
+            return layout.column().child(row).child(organization());
         }
-        let progress = spring(
+        layout.disclosure(
+            row,
             "organization-fields",
-            f32::from(form.organization_open),
-            cx.theme().motion_tokens().spring_control,
+            form.organization_open,
             window,
             cx,
-        );
-        body.when(form.organization_open || progress > 0., |body| {
-            body.child(MotionReveal::new(
-                "organization-reveal",
-                progress,
-                organization().into_any_element(),
-            ))
-        })
+            |_| organization(),
+        )
     }
 }
 
