@@ -1,5 +1,6 @@
 pub mod clipboard;
 pub mod edit;
+pub mod forward;
 pub mod profiles;
 pub mod transfer;
 mod trust;
@@ -75,17 +76,32 @@ pub enum Credentials {
 
 pub struct Connection {
     peer: std::net::SocketAddr,
-    handle: Arc<client::Handle<trust::HostVerifier>>,
+    transport: Arc<Transport>,
+    _owner: watch::Sender<()>,
+}
+
+// A late channel reply needs cleanup while other sessions still share the
+// transport. Waiting for that reply must not itself keep a session alive.
+struct Transport {
+    handle: client::Handle<trust::HostVerifier>,
+    routes: forward::Routes,
     lifetime: watch::Sender<()>,
+    owner: watch::Receiver<()>,
+}
+
+impl Transport {
+    async fn released(&self) {
+        let _ = self.owner.clone().changed().await;
+    }
 }
 
 impl Connection {
     pub fn is_closed(&self) -> bool {
-        self.handle.is_closed()
+        self.transport.handle.is_closed()
     }
 
     pub async fn closed(&self) {
-        self.lifetime.closed().await;
+        self.transport.lifetime.closed().await;
     }
 
     pub async fn connect(
@@ -106,7 +122,14 @@ impl Connection {
         // The SSH driver owns the verifier until it exits. File-only sessions
         // have no shell channel from which to observe transport shutdown.
         let (lifetime, driver) = watch::channel(());
-        let verifier = trust::HostVerifier::new(pins, endpoint.authority(), questions, driver);
+        let routes = forward::Routes::default();
+        let verifier = trust::HostVerifier::new(
+            pins,
+            endpoint.authority(),
+            questions,
+            driver,
+            routes.clone(),
+        );
         let config = client::Config {
             keepalive_interval: Some(Duration::from_secs(15)),
             ..Default::default()
@@ -138,10 +161,16 @@ impl Connection {
             .await
             .context("身份验证超时")??;
         ensure!(result.success(), "身份验证失败，请检查用户名和凭据");
+        let (owner, released) = watch::channel(());
         Ok(Self {
             peer,
-            handle: Arc::new(handle),
-            lifetime,
+            transport: Arc::new(Transport {
+                routes,
+                handle,
+                lifetime,
+                owner: released,
+            }),
+            _owner: owner,
         })
     }
 
@@ -150,7 +179,7 @@ impl Connection {
         grid: crate::terminal::GridSize,
         options: TerminalOptions,
     ) -> Result<Channel<client::Msg>> {
-        let mut channel = self.handle.channel_open_session().await?;
+        let mut channel = self.transport.handle.channel_open_session().await?;
         if let Err(error) = Self::start_shell(&mut channel, grid, options).await {
             let _ = channel.close().await;
             return Err(error);
@@ -191,13 +220,17 @@ impl Connection {
     pub async fn files(&self) -> Result<SftpSession> {
         // Once OPEN is sent we must receive its confirmation, even if the
         // directory request or image paste is cancelled in the meantime.
-        let handle = self.handle.clone();
+        let transport = self.transport.clone();
         let (mut reply, opened) = oneshot::channel();
         tokio::spawn(async move {
             if reply.is_closed() {
                 return;
             }
-            let mut channel = match handle.channel_open_session().await {
+            let opened = tokio::select! {
+                _ = transport.released() => return,
+                result = transport.handle.channel_open_session() => result,
+            };
+            let mut channel = match opened {
                 Ok(channel) => channel,
                 Err(error) => {
                     let _ = reply.send(Err(error.into()));
@@ -225,6 +258,7 @@ impl Connection {
 
     pub async fn disconnect(&self) -> Result<()> {
         Ok(self
+            .transport
             .handle
             .disconnect(russh::Disconnect::ByApplication, "", "")
             .await?)

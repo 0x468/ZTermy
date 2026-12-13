@@ -11,8 +11,9 @@ use gpui_kit::{
 };
 
 use super::{
-    CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NextTab, OpenMenu,
-    OpenSettings, PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
+    CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NextTab,
+    OpenForwards, OpenMenu, OpenSettings, PreviousTab, RenameTab, SeparatePane, SwitchTab,
+    Workspace,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -291,6 +292,12 @@ impl Workspace {
                     .separator()
                     .menu("PowerShell", Box::new(NewPowerShell))
                     .menu("命令提示符", Box::new(NewCmd))
+                    .when(
+                        task.current()
+                            .ssh()
+                            .is_some_and(|pane| pane.read(cx).can_forward()),
+                        |menu| menu.separator().menu("端口转发…", Box::new(OpenForwards)),
+                    )
                     .when(task.current().can_duplicate(cx), |menu| {
                         menu.separator()
                             .menu("再开一个终端", Box::new(DuplicateTab))

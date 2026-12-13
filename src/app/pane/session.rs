@@ -114,6 +114,7 @@ impl Pane {
             imported_key: self.imported_key(&login, cx),
             login,
             connection,
+            forwards: None,
             content: Content::Terminal { terminal, files },
             state: SessionState::Opening,
         });
@@ -154,6 +155,7 @@ impl Pane {
             imported_key: self.imported_key(&login, cx),
             login,
             connection,
+            forwards: None,
             content: Content::Sftp {
                 files,
                 transfers_trigger: cx.focus_handle(),
@@ -181,6 +183,9 @@ impl Pane {
 
     fn ended(&mut self, message: String, cx: &mut Context<Self>) {
         if let Some(session) = &mut self.session {
+            if let Some(panel) = session.forwards.take() {
+                panel.update(cx, |panel, cx| panel.shutdown(cx));
+            }
             session.state = SessionState::Ended {
                 message,
                 view: RetryView::Screen,

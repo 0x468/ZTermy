@@ -249,7 +249,15 @@ impl Pane {
                 }),
             ));
             actions = match &session.content {
-                Content::Terminal { .. } => actions.child(Self::file_toggle(self.files_open, cx)),
+                Content::Terminal { terminal, .. } => actions
+                    .when(self.can_forward(), |row| {
+                        row.child(session.forward_button(
+                            terminal.focus_handle(cx),
+                            Self::narrow(window),
+                            cx,
+                        ))
+                    })
+                    .child(Self::file_toggle(self.files_open, cx)),
                 Content::Sftp {
                     transfers_trigger, ..
                 } => actions.child(self.transfer_popover(transfers_trigger)),

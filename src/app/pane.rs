@@ -1,4 +1,5 @@
 mod connect;
+mod forward;
 mod session;
 mod status;
 mod view;
@@ -47,6 +48,7 @@ struct Session {
     login: Login,
     imported_key: bool,
     connection: Arc<Connection>,
+    forwards: Option<Entity<forward::Forwards>>,
     content: Content,
     state: SessionState,
 }
@@ -141,8 +143,13 @@ impl Pane {
 
     pub(super) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.form.move_to_window(window, cx);
-        if self.session.is_none() {
-            self.saved_list.move_to_window(window, cx);
+        match &self.session {
+            Some(session) => {
+                if let Some(panel) = &session.forwards {
+                    panel.update(cx, |panel, cx| panel.move_to_window(window, cx));
+                }
+            }
+            None => self.saved_list.move_to_window(window, cx),
         }
         if let SavedView::Edit(edit) = &self.saved_view {
             edit.draft.move_to_window(window, cx);

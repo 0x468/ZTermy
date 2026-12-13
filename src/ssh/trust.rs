@@ -12,6 +12,8 @@ use russh::{
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use super::forward::Routes;
+
 pub struct HostQuestion {
     pub host: String,
     pub algorithm: String,
@@ -20,6 +22,7 @@ pub struct HostQuestion {
 }
 
 pub(super) struct HostVerifier {
+    routes: Routes,
     directory: PathBuf,
     host: String,
     questions: mpsc::Sender<HostQuestion>,
@@ -32,8 +35,10 @@ impl HostVerifier {
         host: String,
         questions: mpsc::Sender<HostQuestion>,
         lifetime: watch::Receiver<()>,
+        routes: Routes,
     ) -> Self {
         Self {
+            routes,
             directory,
             host,
             questions,
@@ -44,6 +49,20 @@ impl HostVerifier {
 
 impl client::Handler for HostVerifier {
     type Error = anyhow::Error;
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        address: &str,
+        port: u32,
+        origin: &str,
+        _: u32,
+        reply: client::ChannelOpenHandle,
+        _: &mut client::Session,
+    ) -> Result<()> {
+        self.routes.route(address, port, origin, channel, reply);
+        Ok(())
+    }
 
     async fn check_server_key(&mut self, identity: &PublicKeyOrCertificate) -> Result<bool> {
         let PublicKeyOrCertificate::PublicKey { key, .. } = identity else {

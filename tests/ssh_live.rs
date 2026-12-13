@@ -22,6 +22,8 @@ mod channels;
 mod clipboard;
 #[path = "ssh_live/edit.rs"]
 mod edit;
+#[path = "ssh_live/forward.rs"]
+mod forward;
 #[path = "ssh_live/interruption.rs"]
 mod interruption;
 #[path = "ssh_live/throughput.rs"]
@@ -118,8 +120,12 @@ async fn password_and_key_complete_the_same_terminal_and_file_workflow() -> Resu
                 throughput::measure(&session, &endpoint, &expected).await?;
             }
         }
-        session.disconnect().await?;
-        drop(session);
+        timeout(
+            Duration::from_secs(20),
+            forward::exercise_and_disconnect(session),
+        )
+        .await
+        .context("forwarding or disconnect timed out")??;
         let prompts = timeout(Duration::from_secs(5), trust).await??;
         ensure!(
             prompts == usize::from(index == 0),

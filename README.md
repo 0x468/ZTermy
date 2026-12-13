@@ -38,7 +38,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./target/x86_64-pc-windows-msvc/release/ztermy.exe -Count 30000 -Rounds 50
 ```
 
-配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连、文件选择器和原生拖放。测试接收窗口会核对文件名、内容、取消和中途断线。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
+配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返、中断传输和三种端口转发。追加 `-Native` 验证桌面上的重连、文件选择器和原生拖放。测试接收窗口会核对文件名、内容、取消和中途断线。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
@@ -88,6 +88,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 | 查找标签页和窗格 | Ctrl+Shift+P，或点击标题栏中间的放大镜。用空格组合类型、任务名、账号、主机和退出码，例如 `ssh 日志`、`pwsh 构建` 或 `cmd 23`。分屏时右侧小图标出窗格位置。↑↓ 选择，Enter 跳到目标窗格。Escape 先清空搜索，再返回原处。 |
 | 区分同一主机上的任务 | 同一账号或 Shell 从第二个会话起编号。双击标签、从右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑名称。Enter 保存，Escape 撤销，清空恢复默认名称。改名后，分屏标题仍显示登录来源和编号，悬停可看全称。 |
 | 核对 SSH 登录目标 | 底栏显示登录账号、主机和非默认端口。分屏时远端文件栏也显示当前连接和编号，悬停可看全名。底栏绿色对勾表示服务器已接受这个标签的 Shell 请求。 |
+| 端口转发 | 从 SSH 底栏或“会话”菜单打开。选本地、远程或动态（SOCKS5），监听端口留空可自动分配。启动后可复制监听地址。关闭弹窗会继续转发，退出所属终端或断线后停止。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
 | 复制、粘贴 | 选中文字后右击或按 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴。Ctrl+C 交给前台程序。 |
@@ -176,3 +177,4 @@ Get-Content -Raw .\resources\ztermy-sixel.terminfo | ssh user@host 'tic -x -o ~/
 - [工作区工具面板](docs/adr/0010-tool-docks.md)
 - [独立 SFTP 工作区](docs/adr/0009-sftp-workspace.md)
 - [远端文本编辑与限制](docs/adr/0017-remote-editing.md)
+- [SSH 端口转发与监听范围](docs/adr/0018-ssh-port-forwarding.md)

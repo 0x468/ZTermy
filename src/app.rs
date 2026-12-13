@@ -47,6 +47,7 @@ actions!(
     [
         OpenMenu,
         OpenSettings,
+        OpenForwards,
         NewTab,
         NewSftp,
         ChooseProfile,
@@ -190,6 +191,7 @@ impl Render for Workspace {
             .on_drag_move(cx.listener(Self::drag_across))
             .on_action(cx.listener(Self::open_menu))
             .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(Self::open_forwards))
             .on_action(cx.listener(|this, _: &DetachTab, window, cx| {
                 this.detach_tab(this.target_tab(), window, cx);
             }))

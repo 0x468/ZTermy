@@ -25,6 +25,7 @@ trap {
 . (Join-Path $PSScriptRoot 'ssh-create-folder.ps1')
 . (Join-Path $PSScriptRoot 'ssh-transfer-progress.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
+. (Join-Path $PSScriptRoot 'ssh-forward.ps1')
 . (Join-Path $PSScriptRoot 'sftp-editor-fixture.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $knownHosts = (Resolve-Path (Join-Path $Lab 'known_hosts')).Path
@@ -102,6 +103,7 @@ try {
             Test-VimFocus $directory
             Test-VimPointer $directory
         }
+        $forward = Test-SshForward
         Send-Line "printf 'BEFORE-%s\n' 42"
         $null = Wait-Text '(?m)^BEFORE-42\s*$'
         $keyTitle = "$($fixture.key_user)@127.0.0.1:$port"
@@ -114,6 +116,7 @@ try {
             Wait-SessionStatus $keyTitle '正在打开终端…'
         } finally { $link.ResumeReplies() }
         Wait-SessionStatus $keyTitle
+        Test-ForwardIsolation $forward
         Focus-Terminal
         [TerminalWindowInput]::Chord($handle, @(18,115))
         Wait-WindowClosePrompt 2
@@ -131,6 +134,7 @@ try {
         $null = Wait-For { Find-Tab "$keyTitle · 连接已断开" } 'link loss visible on the background SSH tab'
         $null = Wait-For { Find-Tab "$keyTitle · 2 · 连接已断开" } 'link loss visible on the other channel'
         $dropMs = [math]::Round($dropClock.Elapsed.TotalMilliseconds)
+        $null = Wait-For { !(Test-ForwardListening $forward) } 'background SSH forward released after disconnect'
         Send-Line 'ARCHITECTURE%'
         $null = Wait-Text '(?m)^FOCUS-AMD64\s*$'
         Invoke-Button '关闭标签页'
@@ -172,6 +176,8 @@ try {
         Focus-Terminal
         Send-Line "printf '\033]7;file:///\007AFTER-%s\n' 43"
         $null = Wait-Text '(?m)^AFTER-43\s*$'
+        if (Test-ForwardListening $forward) { throw 'SSH reconnect silently reopened a local listener' }
+        Write-Output 'PASS local port conflict, retry, stop, Escape, Shell focus, per-pane ownership and release on disconnect'
         if ((Read-Terminal) -match '(?m)^(BEFORE-42|STALE-99)\s*$') { throw 'Old input or output leaked into the replacement shell' }
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'SFTP after reconnect'
@@ -242,7 +248,7 @@ try {
         Focus-Terminal
         Send-Line "printf 'RETURN-%s\n' 73"
         $null = Wait-Text '(?m)^RETURN-73\s*$'
-        Invoke-Button '关闭标签页'
+        Close-TabDuringForwardOpen
         $null = Wait-For { Find-Button '收起文件' } 'original key session with its file panel'
         Wait-SessionStatus $keyTitle
         Test-EditorDisconnect $directory $keyLink
@@ -321,6 +327,7 @@ try {
         Write-Output "PASS background key tab showed link loss in $dropMs ms while CMD completed pending input; key retry cleared the marker, remote shell exit reported code 23"
         Write-Output 'PASS cancelled edits, cancelled and failed retries, recovered shell and SFTP'
         Write-Output 'PASS fresh password after cancelled prompt, independent key tab, no replay of disconnected input'
+        Write-Output 'PASS forwarding conflict, late remote cancellation, channel isolation, disconnect and close during pending open'
         Write-Output 'PASS native upload interrupted in flight, actual partial file and its location visible after reconnect'
         Write-Output 'PASS removed remote directory escaped to its parent, file state isolated after changing account'
     } finally {
