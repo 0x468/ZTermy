@@ -11,7 +11,12 @@ use gpui_kit::{
     *,
 };
 
-use super::{Files, TransferNotice, byte_size, directory::display_path};
+use super::{
+    Files, TransferNotice,
+    columns::{self, Columns},
+    directory::{Entry, display_path},
+    sort::{Column, Key},
+};
 
 pub(super) fn side_label(name: &'static str, active: bool, cx: &App) -> impl IntoElement {
     Label::new(name)
@@ -29,11 +34,17 @@ pub(super) fn entry_button(
     id: (&'static str, usize),
     icon: IconName,
     name: SharedString,
-    size: Option<u64>,
+    columns: Columns,
+    key: Key<'_>,
     focus: Option<&FocusHandle>,
     cx: &App,
 ) -> Button {
     let muted = cx.theme().muted_foreground;
+    let label = if matches!(icon, IconName::ExternalLink) {
+        format!("{name} · 符号链接").into()
+    } else {
+        name.clone()
+    };
     let content = div()
         .w_full()
         .min_w_0()
@@ -47,16 +58,8 @@ pub(super) fn entry_button(
                 .flex_1()
                 .truncate()
                 .text_ellipsis_middle()
-                .child(name.clone()),
-        )
-        .when_some(size, |row, n| {
-            row.child(
-                Label::new(byte_size(n))
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(muted),
-            )
-        });
+                .child(name),
+        );
     Button::new(id)
         .ghost()
         .small()
@@ -65,12 +68,31 @@ pub(super) fn entry_button(
         .px_2()
         .selected(focus.is_some())
         .when_some(focus, |button, handle| button.track_focus(handle))
-        .accessibility_label(name.clone())
-        .tooltip(name)
-        .child(content)
+        .accessibility_label(label.clone())
+        .child(
+            columns
+                .details(content, key, cx)
+                .id("file-details")
+                .tooltip(columns::tooltip(label, key)),
+        )
 }
 
 impl Files {
+    fn sort_by(&mut self, column: Column, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigation.selected = self.columns.order.reorder(
+            column,
+            &mut self.entries,
+            Entry::key,
+            self.navigation.selected,
+        );
+        self.refilter(cx);
+        self.reveal_selection();
+        if !self.navigation.row.is_focused(window) {
+            self.focus_content(window, cx);
+        }
+        cx.notify();
+    }
+
     fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let selected_row = self.selected_row();
         let ready = !self.busy() && self.sftp.is_some();
@@ -88,21 +110,24 @@ impl Files {
                 };
                 let selected = selected_row == Some(row);
                 let enabled = ready && entry.can_open();
-                let size = entry.size.filter(|_| entry.kind.is_file());
                 let focus = selected.then_some(&self.navigation.row);
-                let button = entry_button(("file", index), icon, name.clone(), size, focus, cx)
-                    .when(entry.kind.is_symlink(), |button| {
-                        let label: SharedString = format!("{name} · 符号链接").into();
-                        button.accessibility_label(label.clone()).tooltip(label)
-                    })
-                    .disabled(!enabled)
-                    .on_click(cx.listener(move |files, _, window, cx| {
-                        if files.workspace.is_some() && files.entries[index].kind.is_file() {
-                            files.focus_row(row, window, cx);
-                        } else {
-                            files.open(index, window, cx);
-                        }
-                    }));
+                let button = entry_button(
+                    ("file", index),
+                    icon,
+                    name,
+                    self.columns,
+                    entry.key(),
+                    focus,
+                    cx,
+                )
+                .disabled(!enabled)
+                .on_click(cx.listener(move |files, _, window, cx| {
+                    if files.workspace.is_some() && files.entries[index].kind.is_file() {
+                        files.focus_row(row, window, cx);
+                    } else {
+                        files.open(index, window, cx);
+                    }
+                }));
                 let line = div()
                     .h(self.navigation.list.height)
                     .w_full()
@@ -168,6 +193,15 @@ impl Render for Files {
         }
         let panel = panel
             .child(self.header(window, cx))
+            .when(!self.entries.is_empty(), |panel| {
+                panel.child(self.columns.header(
+                    "远端",
+                    self.can_write(),
+                    |files| &mut files.columns,
+                    Self::sort_by,
+                    cx,
+                ))
+            })
             .when_some(self.listing_error.clone(), |panel, text| {
                 panel.child(
                     LiveRegion::new("file-path-error", text)

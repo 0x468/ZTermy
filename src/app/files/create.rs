@@ -11,7 +11,7 @@ use russh_sftp::{
     protocol::{SftpString, StatusCode},
 };
 
-use super::{Files, directory::Directory};
+use super::{Files, directory::Directory, sort::Order};
 
 pub(super) struct NewFolder {
     pub field: Entity<InputState>,
@@ -26,9 +26,9 @@ enum Creation {
     Unconfirmed,
 }
 
-async fn create(sftp: &SftpSession, path: SftpString) -> Creation {
+async fn create(sftp: &SftpSession, path: SftpString, order: Order) -> Creation {
     match sftp.create_dir(&path).await {
-        Ok(()) => match Directory::read(sftp, path).await {
+        Ok(()) => match Directory::read(sftp, path, order).await {
             Ok(dir) => Creation::Opened(dir),
             Err(_) => Creation::Unreadable,
         },
@@ -148,7 +148,10 @@ impl Files {
         let path = self.path.join(name.as_bytes());
         self.listing_error = None;
         window.focus(&self.navigation.panel, cx);
-        let job = self.runtime.spawn(async move { create(&sftp, path).await });
+        let order = self.columns.order;
+        let job = self
+            .runtime
+            .spawn(async move { create(&sftp, path, order).await });
         // Hiding the panel cancels directory reads, never a submitted write.
         let owner = self.owner.clone();
         folder.pending = Some(cx.spawn_in(window, async move |view, cx| {

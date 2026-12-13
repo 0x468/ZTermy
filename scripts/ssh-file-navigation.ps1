@@ -107,7 +107,15 @@ function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sampl
     Wait-FileFilter
     [TerminalWindowInput]::Text($handle, 'PART-1')
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '10 / 38')) } 'ten of thirty-eight entries'
+    Click-VisibleButton '远端按名称排序'
+    Wait-FileFilter
     [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-FileRow 'part-19.log'
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-FileRow 'part-18.log'
+    Click-VisibleButton '远端按名称排序'
+    Wait-FileRow 'part-18.log'
+    [TerminalWindowInput]::PressKeys($handle, 36)
     Wait-FileRow 'part-10.log'
     [TerminalWindowInput]::PressKeys($handle, 34)
     $null = Wait-For {
@@ -244,6 +252,16 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Wait-FileRow 'build outputs'
         Invoke-Button 'build outputs'
         Wait-FileRow 'nightly'
+        Invoke-Button 'nightly'
+        Wait-FileRow 'part-00.log'
+        Invoke-Button '远端按名称排序'
+        Wait-FileRow $last
+        Invoke-Button '远端按大小排序'
+        Wait-FileRow $report
+        Invoke-Button '远端按名称排序'
+        Wait-FileRow 'part-00.log'
+        [TerminalWindowInput]::Chord($handle, @(18,37))
+        Wait-FileRow 'nightly'
         (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
         Focus-Terminal
         [TerminalWindowInput]::Chord($handle, @(18,37))
@@ -291,12 +309,16 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Test-FileHistoryPosition
         [TerminalWindowInput]::PressKeys($handle, 35)
         Wait-FileRow $last
+        Invoke-Button '远端按大小排序'
+        Wait-FileRow $last
         Edit-RemoteAddress
         $Link.HoldReplies()
         try {
             Submit-RemoteAddress $report
             Wait-FileRow $report
         } finally { $Link.ResumeReplies() }
+        Invoke-Button '远端按名称排序'
+        Wait-FileRow $report
         Test-FileBreadcrumbs "$RemoteHome/$Directory" $report
         Edit-RemoteAddress
         $Link.HoldReplies()

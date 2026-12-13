@@ -67,7 +67,10 @@ impl Files {
 
     pub(super) fn selected_row(&self) -> Option<usize> {
         let selected = self.navigation.selected;
-        self.matches().map_or(selected, |m| m.selected(selected))
+        match self.matches() {
+            Some(matches) => matches.selected(selected),
+            None => selected.or_else(|| self.entries.iter().position(Entry::can_open)),
+        }
     }
 
     pub(super) fn refilter(&mut self, cx: &App) {
@@ -129,6 +132,7 @@ mod tests {
             name: name.into(),
             kind,
             size: None,
+            modified: None,
         };
         let files = [
             entry(b"events.log", FileType::Other),

@@ -1,5 +1,6 @@
 mod breadcrumbs;
 mod center;
+mod columns;
 mod create;
 mod directory;
 mod filter;
@@ -10,6 +11,7 @@ mod local;
 mod menu;
 mod navigation;
 mod progress;
+mod sort;
 mod transfers;
 mod view;
 mod workspace;
@@ -83,6 +85,7 @@ pub(super) struct Files {
     runtime: Handle,
     path: SftpString,
     entries: Vec<Entry>,
+    columns: columns::Columns,
     navigation: Navigation,
     listing: Option<Listing>,
     new_folder: Option<NewFolder>,
@@ -107,6 +110,7 @@ impl Files {
             runtime,
             path: ".".into(),
             entries: Vec::new(),
+            columns: columns::Columns::default(),
             navigation: Navigation::new(window, cx),
             listing: None,
             new_folder: None,
@@ -177,13 +181,14 @@ impl Files {
         let session = self.sftp.clone();
         let connection = self.connection.clone();
         let opening_link = matches!(target, Target::OpenLink(_));
+        let order = self.columns.order;
         self.listing_error = None;
         let job = self.runtime.spawn(async move {
             let sftp = match session {
                 Some(sftp) => sftp,
                 None => Arc::new(connection.files().await?),
             };
-            let resolved = target.resolve(&sftp).await?;
+            let resolved = target.resolve(&sftp, order).await?;
             Ok::<_, anyhow::Error>((sftp, resolved))
         });
         let worker = job.abort_handle();

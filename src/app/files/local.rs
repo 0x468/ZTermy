@@ -3,6 +3,7 @@ mod view;
 use std::{
     ffi::OsString,
     fs, io,
+    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -11,7 +12,11 @@ use gpui_kit::{
     *,
 };
 
-use super::FileWindow;
+use super::{
+    FileWindow,
+    columns::Columns,
+    sort::{Key, Order},
+};
 use crate::app::{input::rebind_input, row_list::RowList};
 
 pub(super) struct Upload(pub PathBuf);
@@ -20,9 +25,21 @@ impl EventEmitter<Upload> for LocalFiles {}
 struct Entry {
     name: OsString,
     size: Option<u64>,
+    modified: u64,
 }
 
-fn read_directory(path: Option<PathBuf>) -> io::Result<(PathBuf, Vec<Entry>)> {
+impl Entry {
+    fn key(&self) -> Key<'_> {
+        Key {
+            name: self.name.as_encoded_bytes(),
+            directory: self.size.is_none(),
+            size: self.size,
+            modified: Some(self.modified),
+        }
+    }
+}
+
+fn read_directory(path: Option<PathBuf>, order: Order) -> io::Result<(PathBuf, Vec<Entry>)> {
     let path = path
         .or_else(std::env::home_dir)
         .ok_or_else(|| io::Error::other("找不到用户目录"))?;
@@ -35,10 +52,11 @@ fn read_directory(path: Option<PathBuf>) -> io::Result<(PathBuf, Vec<Entry>)> {
             entries.push(Entry {
                 name: entry.file_name(),
                 size: meta.is_file().then_some(meta.len()),
+                modified: meta.last_write_time(),
             });
         }
     }
-    entries.sort_unstable_by(|a, b| (a.size.is_some(), &a.name).cmp(&(b.size.is_some(), &b.name)));
+    order.apply(&mut entries, Entry::key);
     Ok((path, entries))
 }
 
@@ -46,6 +64,7 @@ pub(super) struct LocalFiles {
     owner: FileWindow,
     path: Option<PathBuf>,
     entries: Vec<Entry>,
+    columns: Columns,
     selected: Option<usize>,
     list: RowList,
     pub(super) panel: FocusHandle,
@@ -87,6 +106,7 @@ impl LocalFiles {
             owner,
             path: None,
             entries: Vec::new(),
+            columns: Columns::default(),
             selected: None,
             list: RowList::new(px(34.), window, cx),
             panel: cx.focus_handle(),
@@ -124,9 +144,10 @@ impl LocalFiles {
 
     fn load(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
+        let order = self.columns.order;
         let job = cx
             .background_executor()
-            .spawn(async move { read_directory(path) });
+            .spawn(async move { read_directory(path, order) });
         let owner = self.owner.clone();
         self.pending = Some(cx.spawn_in(window, async move |view, cx| {
             let result = job.await;

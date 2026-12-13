@@ -65,7 +65,7 @@ impl Files {
         }
         let owner = cx.weak_entity();
         let path = self.path.clone();
-        let restore = if self.navigation.selected.is_some() {
+        let restore = if self.selected_row().is_some() {
             self.navigation.row.clone()
         } else {
             self.navigation.location.clone()

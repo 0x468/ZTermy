@@ -12,9 +12,24 @@ use gpui_kit::{
     *,
 };
 
-use super::{super::view::entry_button, LocalFiles};
+use super::{
+    super::{sort::Column, view::entry_button},
+    Entry, LocalFiles,
+};
 
 impl LocalFiles {
+    fn sort_by(&mut self, column: Column, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected =
+            self.columns
+                .order
+                .reorder(column, &mut self.entries, Entry::key, self.selected);
+        if self.selected.is_none() {
+            self.list.reset();
+        }
+        self.focus(window, cx);
+        cx.notify();
+    }
+
     fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let toolbar = div()
             .id("local-file-toolbar")
@@ -112,7 +127,8 @@ impl LocalFiles {
                     ("local-file", index),
                     icon,
                     entry.name.to_string_lossy().into_owned().into(),
-                    entry.size,
+                    self.columns,
+                    entry.key(),
                     (self.selected == Some(index)).then_some(&self.row),
                     cx,
                 )
@@ -153,6 +169,15 @@ impl Render for LocalFiles {
             .capture_key_down(cx.listener(Self::key))
             .bg(cx.theme().background)
             .child(self.header(window, cx))
+            .when(!self.entries.is_empty(), |panel| {
+                panel.child(self.columns.header(
+                    "本机",
+                    self.directory().is_some(),
+                    |files| &mut files.columns,
+                    Self::sort_by,
+                    cx,
+                ))
+            })
             .when_some(self.error.clone(), |panel, text| {
                 panel.child(
                     LiveRegion::new("local-path-error", text)

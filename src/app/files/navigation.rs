@@ -5,7 +5,7 @@ use gpui_kit::{
 
 use super::{
     DismissFiles, Files, TransferNotice,
-    directory::{Directory, Entry, Target, child_toward, file_index, input_path},
+    directory::{Directory, Target, child_toward, file_index, input_path},
     filter::NameFilter,
     history::{History, Selection},
 };
@@ -21,6 +21,7 @@ pub(super) struct Navigation {
     pub field: Entity<InputState>,
     pub editing: bool,
     pub filter: Option<NameFilter>,
+    // Explicit target only. The default highlight follows the first available row.
     pub selected: Option<usize>,
 }
 
@@ -85,7 +86,7 @@ impl Files {
             window.focus(&nav.field.focus_handle(cx), cx);
         } else if let Some(filter) = &nav.filter {
             window.focus(&filter.field.focus_handle(cx), cx);
-        } else if nav.selected.is_some() && self.sftp.is_some() && !self.busy() {
+        } else if self.selected_row().is_some() && self.sftp.is_some() && !self.busy() {
             self.reveal_selection();
             window.focus(&nav.row, cx);
         } else if self.busy() {
@@ -200,7 +201,7 @@ impl Files {
         if let (Some(index), Some(previous)) = (matched, selection) {
             nav.list.restore_row_top(index, previous.top);
         }
-        nav.selected = matched.or_else(|| dir.entries.iter().position(Entry::can_open));
+        nav.selected = matched;
         if self.path != dir.path || dir.file.is_some() {
             nav.filter = None;
         }

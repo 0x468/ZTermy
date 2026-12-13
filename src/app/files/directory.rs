@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 
+use super::sort::{Key, Order};
+
 use anyhow::{Context, Result, ensure};
 use russh_sftp::{
     client::{SftpSession, error::Error as SftpError},
@@ -10,9 +12,19 @@ pub(super) struct Entry {
     pub name: SftpString,
     pub kind: FileType,
     pub size: Option<u64>,
+    pub modified: Option<u64>,
 }
 
 impl Entry {
+    pub fn key(&self) -> Key<'_> {
+        Key {
+            name: self.name.as_bytes(),
+            directory: self.kind.is_dir(),
+            size: self.size.filter(|_| self.kind.is_file()),
+            modified: self.modified,
+        }
+    }
+
     pub fn can_open(&self) -> bool {
         !self.kind.is_other()
     }
@@ -66,16 +78,9 @@ pub(super) fn input_path(directory: &SftpString, input: &str) -> SftpString {
 }
 
 pub(super) fn file_index(entries: &[Entry], name: &[u8]) -> Option<usize> {
-    let index = entries
-        .binary_search_by(|entry| {
-            if entry.kind.is_dir() {
-                std::cmp::Ordering::Less
-            } else {
-                entry.name.as_bytes().cmp(name)
-            }
-        })
-        .ok()?;
-    entries[index].kind.is_file().then_some(index)
+    entries
+        .iter()
+        .position(|entry| entry.kind.is_file() && entry.name.as_bytes() == name)
 }
 
 pub(super) fn split_parent(path: &SftpString) -> (SftpString, &[u8]) {
@@ -123,7 +128,7 @@ pub(super) fn read_error(error: &anyhow::Error, opening_link: bool) -> String {
 }
 
 impl Target {
-    pub async fn resolve(self, sftp: &SftpSession) -> Result<Resolved> {
+    pub async fn resolve(self, sftp: &SftpSession, order: Order) -> Result<Resolved> {
         let opening_link = matches!(self, Self::OpenLink(_));
         let (path, file) = match self {
             Self::Directory(path) => (sftp.canonicalize(path).await?, None),
@@ -148,7 +153,7 @@ impl Target {
                 }
             }
         };
-        let mut directory = Directory::read(sftp, path).await?;
+        let mut directory = Directory::read(sftp, path, order).await?;
         if let Some(name) = file {
             let index = file_index(&directory.entries, name.as_bytes())
                 .context("文件已移走，请重新定位")?;
@@ -159,26 +164,60 @@ impl Target {
 }
 
 impl Directory {
-    pub async fn read(sftp: &SftpSession, path: SftpString) -> Result<Self> {
+    pub async fn read(sftp: &SftpSession, path: SftpString, order: Order) -> Result<Self> {
+        // Convert SFTP v3 Unix seconds to the same 100 ns FILETIME ticks as local entries.
+        const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
         let mut entries: Vec<_> = sftp
             .read_dir(&path)
             .await?
-            .map(|e| Entry {
-                name: e.file_name(),
-                kind: e.file_type(),
-                size: e.metadata().size,
+            .map(|e| {
+                let meta = e.metadata();
+                Entry {
+                    name: e.file_name(),
+                    kind: meta.file_type(),
+                    size: meta.size,
+                    modified: meta.mtime.map(|t| UNIX_EPOCH + u64::from(t) * 10_000_000),
+                }
             })
             .collect();
-        entries.sort_by(|a, b| {
-            b.kind
-                .is_dir()
-                .cmp(&a.kind.is_dir())
-                .then_with(|| a.name.cmp(&b.name))
-        });
+        order.apply(&mut entries, Entry::key);
         Ok(Self {
             path,
             entries,
             file: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Entry, FileType, Order, file_index};
+    use crate::app::files::sort::Column;
+
+    #[test]
+    fn reordering_keeps_exact_names_and_places_unknown_sizes_after_empty_files() {
+        let item = |name: &[u8], kind, size| Entry {
+            name: name.into(),
+            kind,
+            size,
+            modified: None,
+        };
+        let mut entries = [
+            item(b"logs", FileType::Dir, Some(4096)),
+            item(b"a", FileType::File, None),
+            item(b"b", FileType::File, Some(0)),
+            item(b"log-\xfe", FileType::File, Some(12)),
+            item(b"log-\xff", FileType::File, Some(31)),
+        ];
+        let mut order = Order::default();
+        let selected = order.reorder(Column::Size, &mut entries, Entry::key, Some(4));
+        assert_eq!(selected, Some(1));
+        assert_eq!(file_index(&entries, b"log-\xff"), selected);
+        assert_eq!(file_index(&entries, b"b"), Some(3));
+        let selected = order.reorder(Column::Size, &mut entries, Entry::key, selected);
+        assert_eq!(selected, Some(3));
+        assert_eq!(file_index(&entries, b"log-\xff"), selected);
+        assert_eq!(file_index(&entries, b"b"), Some(1));
+        assert_eq!(file_index(&entries, b"a"), Some(4));
     }
 }

@@ -89,8 +89,8 @@ impl Files {
             .when_some(self.terminal.clone(), |row, target| {
                 self.drag_row(row, index, target, cx).on_action(cx.listener(
                     move |files, _: &InsertPath, window, cx| {
-                        let index = files.navigation.selected.unwrap_or(index);
-                        files.return_to_terminal(Some(index), window, cx);
+                        let selected = files.selected_row().map(|row| files.entry_index(row));
+                        files.return_to_terminal(selected, window, cx);
                     },
                 ))
             })

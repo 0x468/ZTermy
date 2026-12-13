@@ -69,6 +69,14 @@ function Wait-SftpConflict([string]$Side) {
     } "no overwrite on $Side"
 }
 
+function Wait-SftpRowOrder([string]$First, [string]$Second) {
+    $null = Wait-For {
+        $a = Find-Button $First
+        $b = Find-Button $Second
+        $a -and $b -and $a.Current.BoundingRectangle.Top -lt $b.Current.BoundingRectangle.Top
+    } "file '$First' above '$Second'"
+}
+
 function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
     $name = '构建 产物.bin'
     $send = [IO.Directory]::CreateDirectory((Join-Path $stage 'send')).FullName
@@ -82,6 +90,9 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         Set-SftpLocalDirectory $send
         Invoke-Button 'before.txt'
         Wait-FileRow 'before.txt'
+        Invoke-Button '本机按大小排序'
+        Wait-SftpRowOrder $name 'before.txt'
+        Wait-FileRow 'before.txt'
         [TerminalWindowInput]::PressKeys($handle, 117)
         [TerminalWindowInput]::Chord($handle, @(17,76))
         $null = Wait-RemoteAddress
@@ -89,7 +100,7 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         Wait-FileRow 'before.txt'
         $TransferLink.HoldReplies()
         try {
-            [TerminalWindowInput]::PressKeys($handle, @(40,13))
+            [TerminalWindowInput]::PressKeys($handle, @(38,13))
             $null = Wait-For { $TransferLink.HoldingReply -and (Find-Button '取消传输') } 'pending SFTP upload'
             Invoke-Button '关闭标签页'
             Invoke-Button '取消'
@@ -126,6 +137,7 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         $null = Wait-For {
             $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2 -and (Find-Button '上传').Current.IsEnabled
         } 'uploaded file in both panes and the same local selection'
+        Invoke-Button '远端按修改时间排序'
         [IO.File]::WriteAllText($source, 'keep-local')
         Invoke-Button '上传'
         Wait-SftpConflict '远端'
@@ -137,6 +149,10 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
 
         Set-SftpLocalDirectory $receive
         Invoke-Button 'anchor.txt'
+        Wait-FileRow 'anchor.txt'
+        Wait-SftpRowOrder $name 'anchor.txt'
+        Invoke-Button '远端按修改时间排序'
+        Wait-SftpRowOrder 'anchor.txt' $name
         Wait-FileRow 'anchor.txt'
         [TerminalWindowInput]::PressKeys($handle, @(40,13))
         $null = Wait-For {
@@ -187,7 +203,7 @@ function Test-SftpWorkspace {
     $origin = Accept-TestLink
     $remote = "$directory/standalone"
     try {
-        Invoke-FixtureCommand "mkdir -- '$remote' '$remote/sidebar' && touch '$remote/anchor.txt' '$remote/sidebar/other.txt'"
+        Invoke-FixtureCommand "mkdir -- '$remote' '$remote/sidebar' && touch -t 200001010000 '$remote/anchor.txt' '$remote/sidebar/other.txt'"
         Wait-Tab "$keyTitle · 2"
         Wait-SessionStatus $keyTitle
         Invoke-Button '远端文件'
