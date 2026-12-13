@@ -1,4 +1,4 @@
-use std::{collections::HashSet, path::Path, rc::Rc};
+use std::{collections::HashSet, path::Path};
 
 use anyhow::Result;
 use gpui_kit::Context;
@@ -54,9 +54,9 @@ impl Access {
         count != self.pinned.len() + self.recent.len()
     }
 
-    pub(super) fn load(directory: &Path, entries: &[Login]) -> Result<Self> {
+    pub(super) fn load(directory: &Path, entries: Option<&[Login]>) -> Result<Self> {
         let mut access: Self = preferences::read(directory, FILE)?;
-        if access.retain(entries) {
+        if entries.is_some_and(|entries| access.retain(entries)) {
             // Only prune after rechecking both files under the cross-process lock.
             return Self::write(directory, None);
         }
@@ -93,20 +93,10 @@ impl SavedConnections {
     pub(super) fn update_access(&mut self, update: Update, cx: &mut Context<Self>) {
         self.enqueue(
             move |directory| Access::write(directory, Some(update)),
-            Self::set_access,
+            |model, access| model.replace(None, access),
             cx,
         )
         .detach();
-    }
-
-    pub(super) fn set_access(&mut self, result: Result<Access>) -> bool {
-        self.access_error = result.is_err();
-        if let Ok(access) = result
-            && *self.access != access
-        {
-            self.access = Rc::new(access);
-        }
-        !self.access_error
     }
 }
 

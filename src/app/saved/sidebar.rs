@@ -115,7 +115,7 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
             return;
         }
         let work = self.saved().update(cx, |saved, cx| {
-            saved.run(move |dir| profiles::write(dir, change), cx)
+            saved.write(move |dir| profiles::write(dir, change), cx)
         });
         cx.spawn_in(window, async move |owner, cx| {
             if work.await {

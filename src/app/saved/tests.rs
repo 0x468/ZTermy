@@ -28,11 +28,11 @@ fn bookmarking_a_live_session_respects_a_later_rename() {
     saved.name = "华东".into();
     saved.group = "部署".into();
     saved.tags.push("生产".into());
-    catalog.entries = [saved.clone()].into();
-    assert!(matches!(catalog.bookmark_change(&session).1, Change::Remove(entry) if entry == saved));
+    catalog.replace(Some(vec![saved.clone()].into()), Ok(Default::default()));
+    assert!(matches!(catalog.bookmark_change(&session), Change::Remove(entry) if entry == saved));
 
     session.terminal.utf8_locale = !session.terminal.utf8_locale;
-    let (_, Change::Edit { before, after }) = catalog.bookmark_change(&session) else {
+    let Change::Edit { before, after } = catalog.bookmark_change(&session) else {
         panic!("expected a terminal settings update");
     };
     assert_eq!(before, saved);
@@ -49,9 +49,9 @@ fn retry_does_not_replay_a_different_password_for_the_same_account() {
     session
         .prepare("new".to_owned().into(), stored.protected.as_ref())
         .unwrap();
-    catalog.entries = [stored].into();
+    catalog.replace(Some(vec![stored].into()), Ok(Default::default()));
     assert!(catalog.retry_login(&session).requires_secret());
-    catalog.entries = [session.clone()].into();
+    catalog.replace(Some(vec![session.clone()].into()), Ok(Default::default()));
     assert!(!catalog.retry_login(&session).requires_secret());
     catalog.entries = Default::default();
     assert!(catalog.retry_login(&session).requires_secret());
@@ -72,8 +72,7 @@ fn reordering_recent_hosts_during_a_click_cannot_open_the_replacement(cx: &mut T
     };
     let saved = cx.new(|_| {
         let mut saved = SavedConnections::new(Ok(std::env::temp_dir()));
-        saved.entries = [first, next].into();
-        saved.access = Rc::new(access);
+        saved.replace(Some(vec![first, next].into()), Ok(access));
         saved
     });
     let (hosts, ui) = cx.add_window_view(|window, cx| Hosts::new(saved.clone(), window, cx));
@@ -98,7 +97,7 @@ fn reordering_recent_hosts_during_a_click_cannot_open_the_replacement(cx: &mut T
             recent: saved.access.recent.iter().rev().cloned().collect(),
             ..Access::default()
         };
-        saved.access = Rc::new(access);
+        saved.replace(None, Ok(access));
         cx.notify();
     });
     ui.run_until_parked();
@@ -121,7 +120,10 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
     cx.add_empty_window().update(|window, cx| {
         let saved = cx.new(|_| {
             let mut catalog = SavedConnections::new(Ok(std::env::temp_dir()));
-            catalog.entries = [first.clone(), second.clone()].into();
+            catalog.replace(
+                Some(vec![first.clone(), second.clone()].into()),
+                Ok(Default::default()),
+            );
             catalog
         });
         let transfers = cx.new(crate::app::files::TransferCenter::new);
@@ -156,8 +158,9 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
             assert!(pane.form.secret.read(cx).value().is_empty());
 
             pane.choose_saved(&second, false, window, cx);
-            pane.saved
-                .update(cx, |saved, _| saved.entries = [first.clone()].into());
+            pane.saved.update(cx, |saved, _| {
+                saved.replace(Some(vec![first.clone()].into()), Ok(Default::default()));
+            });
             pane.connect(window, cx);
             assert!(pane.pending.is_none());
             assert!(matches!(pane.saved_view, super::SavedView::List));

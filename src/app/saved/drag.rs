@@ -1,9 +1,8 @@
 use std::{cell::OnceCell, rc::Rc};
 
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
-use ztermy::ssh::profiles::Login;
 
-use super::{SavedList, sidebar::HostSidebar};
+use super::{Directory, SavedList, sidebar::HostSidebar};
 use crate::app::{
     edge_scroll::EdgeScroll,
     tab_order::{Marker, cancel_drag_on_escape, drag_label},
@@ -13,7 +12,7 @@ pub(super) struct HostDrag<V: HostSidebar>(OnceCell<Entity<Preview<V>>>);
 
 struct Preview<V: HostSidebar> {
     owner: WeakEntity<V>,
-    entries: Rc<[Login]>,
+    entries: Rc<Directory>,
     source: usize,
     label: SharedString,
     offset: Point<Pixels>,

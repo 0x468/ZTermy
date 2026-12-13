@@ -3,12 +3,13 @@ mod vault;
 
 use std::{
     fs::{self, File},
-    io::{ErrorKind, Write},
+    io::{BufWriter, ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::{Endpoint, TerminalOptions};
 pub use vault::Protected;
@@ -63,8 +64,10 @@ impl Login {
     }
 
     pub fn same_account(&self, other: &Self) -> bool {
-        self.endpoint.user == other.endpoint.user
-            && self.endpoint.authority() == other.endpoint.authority()
+        let (a, b) = (&self.endpoint, &other.endpoint);
+        a.port == b.port
+            && a.user == b.user
+            && (a.host == b.host || (!a.host.contains(':') && a.host.eq_ignore_ascii_case(&b.host)))
     }
 
     pub fn key_path(&self) -> Option<&Path> {
@@ -101,15 +104,40 @@ struct Document {
 }
 
 pub fn load(directory: &Path) -> Result<Vec<Login>> {
+    read(directory)?.map_or_else(|| Ok(Vec::new()), |bytes| decode(&bytes))
+}
+
+fn read(directory: &Path) -> Result<Option<Vec<u8>>> {
     match fs::read(directory.join("connections.json")) {
-        Ok(bytes) => {
-            let document: Document =
-                serde_json::from_slice(&bytes).context("connections.json 格式有误")?;
-            ensure!(document.version == 1, "当前程序不支持此版本的连接资料");
-            Ok(document.connections)
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).context("无法读取 connections.json"),
+    }
+}
+
+fn decode(bytes: &[u8]) -> Result<Vec<Login>> {
+    let document: Document = serde_json::from_slice(bytes).context("connections.json 格式有误")?;
+    ensure!(document.version == 1, "当前程序不支持此版本的连接资料");
+    Ok(document.connections)
+}
+
+// Compare actual content even if an external editor preserves the size and timestamps.
+#[derive(Clone, Copy, Default)]
+pub struct Revision(Option<[u8; 32]>);
+
+impl Revision {
+    pub fn reload(&mut self, directory: &Path) -> Result<Option<Vec<Login>>> {
+        let Some(bytes) = read(directory)? else {
+            self.0 = None;
+            return Ok(Some(Vec::new()));
+        };
+        let hash = Sha256::digest(&bytes).into();
+        if self.0 == Some(hash) {
+            return Ok(None);
+        }
+        let entries = decode(&bytes)?;
+        self.0 = Some(hash);
+        Ok(Some(entries))
     }
 }
 
@@ -183,8 +211,12 @@ pub fn write(directory: &Path, change: Change) -> Result<Vec<Login>> {
         version: 1,
         connections: entries,
     };
-    serde_json::to_writer_pretty(&mut temp, &document)?;
-    writeln!(temp)?;
+    {
+        let mut writer = BufWriter::new(&mut temp);
+        serde_json::to_writer_pretty(&mut writer, &document)?;
+        writeln!(writer)?;
+        writer.flush()?;
+    }
     temp.as_file().sync_all()?;
     temp.persist(directory.join("connections.json"))
         .context("无法保存连接资料")?;

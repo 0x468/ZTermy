@@ -237,7 +237,13 @@ impl Pane {
             );
         }
         if !pending && !secret && (session.files().is_some() || !session.connection.is_closed()) {
-            actions = actions.child(self.bookmark_button(&session.login, cx));
+            actions = actions.child(self.bookmark_button(&session.login, cx).on_click(
+                cx.listener(|pane, _, window, cx| {
+                    let login = &pane.session.as_ref().unwrap().login;
+                    let change = pane.saved.read(cx).bookmark_change(login);
+                    pane.write_saved(change, None, window, cx);
+                }),
+            ));
             actions = match &session.content {
                 Content::Terminal { .. } => actions.child(Self::file_toggle(self.files_open, cx)),
                 Content::Sftp {

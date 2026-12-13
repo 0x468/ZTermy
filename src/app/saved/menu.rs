@@ -10,9 +10,9 @@ use gpui_kit::{
     },
     *,
 };
-use ztermy::ssh::profiles::Login;
 
 use super::{
+    Directory,
     access::Update,
     catalog::{Row, Scope},
     sidebar::HostSidebar,
@@ -97,7 +97,7 @@ pub(super) fn with_menu<V: HostSidebar>(
 // A filtered row number can change while a menu is open. Keep its source snapshot.
 #[derive(Clone)]
 enum Subject {
-    Host(Rc<[Login]>, usize),
+    Host(Rc<Directory>, usize),
     Group(String),
 }
 
@@ -137,7 +137,7 @@ impl Subject {
 fn destinations<V: HostSidebar>(
     menu: PopupMenu,
     target: &WeakEntity<V>,
-    entries: &Rc<[Login]>,
+    entries: &Rc<Directory>,
     i: usize,
     groups: &[String],
 ) -> PopupMenu {

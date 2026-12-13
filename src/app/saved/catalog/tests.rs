@@ -5,7 +5,11 @@ use ztermy::ssh::{
     profiles::{Authentication, Login},
 };
 
-use super::{Access, Catalog, Row, Row::Host, Scope};
+use super::{Access, Directory, Records, Row, Row::Host, Scope};
+
+fn directory(entries: impl Into<Vec<Login>>, access: &Access) -> Directory {
+    Directory::new(Records::from(entries.into()).into(), access)
+}
 
 fn account(user: &str, group: &str, tags: &[&str]) -> Login {
     Login {
@@ -38,7 +42,13 @@ fn enter_prefers_the_actual_user_to_an_alias_or_a_different_case() {
     let mut access = Access::default();
     access.pinned.insert(entries[2].endpoint.clone());
     access.recent = entries.iter().map(|entry| entry.endpoint.clone()).collect();
-    let rows = |query, scope| Catalog::new(&entries, query, &HashSet::new(), scope, &access).rows;
+    let directory = directory(entries, &access);
+    let rows = |query, scope| {
+        directory
+            .view(query, &HashSet::new(), scope, &access)
+            .rows
+            .clone()
+    };
     assert_eq!(rows("", Scope::All), [Host(2), Host(0), Host(1)]);
     assert_eq!(
         rows("Ops@SERVER.invalid", Scope::All),
@@ -66,10 +76,11 @@ fn search_reaches_hidden_hosts_and_clearing_it_restores_the_folded_groups() {
     let collapsed = HashSet::from(["A".to_owned()]);
     let mut access = Access::default();
     access.pinned.insert(entries[3].endpoint.clone());
-    let catalog = Catalog::new(&entries, "#生产", &collapsed, Scope::All, &access);
+    let directory = directory(entries, &access);
+    let catalog = directory.view("#生产", &collapsed, Scope::All, &access);
     assert_eq!(catalog.rows, [Host(2)]);
     assert_eq!(catalog.matches, 1);
-    let catalog = Catalog::new(&entries, " ", &collapsed, Scope::All, &access);
+    let catalog = directory.view(" ", &collapsed, Scope::All, &access);
     assert_eq!(catalog.matches, 4);
     assert_eq!(
         catalog.rows,
@@ -102,7 +113,8 @@ fn scopes_keep_their_own_order_and_ignore_folds_and_deleted_logins() {
         entries[1].endpoint.clone(),
         entries[2].endpoint.clone(),
     ];
-    let catalog = |scope, query| Catalog::new(&entries, query, &collapsed, scope, &access);
+    let directory = directory(entries, &access);
+    let catalog = |scope, query| directory.view(query, &collapsed, scope, &access);
     let recent = catalog(Scope::Recent, "");
     assert!(recent.filtered);
     assert_eq!(recent.matches, 3);
@@ -121,15 +133,13 @@ fn tag_terms_are_exact_and_must_all_match_the_same_login() {
         account("dev", "华南", &["db"]),
         account("db", "", &[]),
     ];
+    let access = Access::default();
+    let directory = directory(entries, &access);
     let rows = |query| {
-        Catalog::new(
-            &entries,
-            query,
-            &HashSet::new(),
-            Scope::All,
-            &Access::default(),
-        )
-        .rows
+        directory
+            .view(query, &HashSet::new(), Scope::All, &access)
+            .rows
+            .clone()
     };
     assert_eq!(rows("#"), [Host(0), Host(1), Host(2)]);
     assert_eq!(rows("华东 DB"), [Host(0), Host(1)]);

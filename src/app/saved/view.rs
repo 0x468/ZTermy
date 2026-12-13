@@ -9,7 +9,7 @@ use gpui_kit::{
 use zeroize::Zeroizing;
 use ztermy::ssh::profiles::{self, Change, Login};
 
-use super::{SavedEdit, SavedView};
+use super::{SavedConnections, SavedEdit, SavedView};
 use crate::app::{landing::LandingSection, pane::Pane};
 
 impl Pane {
@@ -39,10 +39,22 @@ impl Pane {
             )
     }
 
-    pub(in crate::app) fn bookmark_button(&self, login: &Login, cx: &mut Context<Self>) -> Button {
+    pub(in crate::app) fn bookmark_button(&self, login: &Login, cx: &App) -> Button {
         let saved = self.saved.read(cx);
-        let (label, change) = saved.bookmark_change(login);
-        let matches = matches!(change, Change::Remove(_));
+        let (label, matches) = match saved.account(login) {
+            None => ("保存连接", false),
+            Some(stored) if SavedConnections::bookmark_matches(stored, login) => {
+                ("取消保存连接", true)
+            }
+            Some(_) => ("更新保存的连接", false),
+        };
+        let tooltip: SharedString = if matches {
+            label.into()
+        } else if login.key_path().is_some() {
+            format!("{label} · 导入私钥").into()
+        } else {
+            format!("{label} · 记住密码").into()
+        };
         Button::new("bookmark-session")
             .ghost()
             .small()
@@ -52,17 +64,8 @@ impl Pane {
                 IconName::Star
             })
             .accessibility_label(label)
-            .tooltip(if matches {
-                label.to_owned()
-            } else if login.key_path().is_some() {
-                format!("{label} · 导入私钥")
-            } else {
-                format!("{label} · 记住密码")
-            })
+            .tooltip(tooltip)
             .disabled(saved.busy)
-            .on_click(cx.listener(move |pane, _, window, cx| {
-                pane.write_saved(change.clone(), None, window, cx);
-            }))
     }
 
     pub(in crate::app) fn choose_saved(
@@ -132,7 +135,7 @@ impl Pane {
         }
     }
 
-    fn write_saved(
+    pub(in crate::app) fn write_saved(
         &mut self,
         mut change: Change,
         secret: Option<Zeroizing<String>>,
@@ -149,7 +152,7 @@ impl Pane {
         };
         let adding = secret.is_some() && matches!(change, Change::Save(_));
         let work = self.saved.update(cx, |saved, cx| {
-            saved.run(
+            saved.write(
                 move |directory| {
                     match (&mut change, secret) {
                         (Change::Save(login), Some(secret)) => login.save_fields(None, secret)?,

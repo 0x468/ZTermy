@@ -18,10 +18,11 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, anyhow, ensure};
 use gpui_kit::*;
 use tokio::sync::oneshot;
-use ztermy::ssh::profiles::{self, Change, Login};
+use ztermy::ssh::profiles::{Change, Login, Revision};
 
 use crate::app::form::Form;
 use access::Access;
+use catalog::{Directory, Records, Row};
 pub(super) use hosts::{Hosts, OpenHost};
 pub(super) use list::SavedList;
 
@@ -39,7 +40,8 @@ pub(super) fn data_directory() -> Result<PathBuf> {
 
 pub(super) struct SavedConnections {
     directory: Result<PathBuf, String>,
-    entries: Rc<[Login]>,
+    entries: Rc<Directory>,
+    revision: Revision,
     access: Rc<Access>,
     access_error: bool,
     pending: Option<oneshot::Receiver<()>>,
@@ -52,6 +54,7 @@ impl SavedConnections {
         Self {
             directory: directory.map_err(|error| error.to_string()),
             entries: Rc::default(),
+            revision: Revision::default(),
             access: Rc::default(),
             access_error: false,
             pending: None,
@@ -75,7 +78,15 @@ impl SavedConnections {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if !self.busy {
-            self.run(profiles::load, cx).detach();
+            let mut revision = self.revision;
+            self.run(
+                move |dir| {
+                    let entries = revision.reload(dir)?;
+                    Ok((revision, entries))
+                },
+                cx,
+            )
+            .detach();
         }
     }
 
@@ -84,36 +95,43 @@ impl SavedConnections {
     }
 
     pub(super) fn groups(&self) -> Vec<String> {
-        let mut names: Vec<_> = self
-            .entries
+        self.entries
+            .all
+            .rows
             .iter()
-            .map(|entry| &entry.group)
-            .filter(|name| !name.is_empty())
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        names.into_iter().cloned().collect()
+            .filter_map(|row| match row {
+                Row::Group { name, .. } if !name.is_empty() => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
-    fn bookmark_change(&self, login: &Login) -> (&'static str, Change) {
+    fn bookmark_matches(stored: &Login, login: &Login) -> bool {
+        stored.endpoint == login.endpoint
+            && stored.terminal == login.terminal
+            && stored.auth == login.auth
+            && stored.protected == login.protected
+    }
+
+    pub(in crate::app) fn bookmark_change(&self, login: &Login) -> Change {
         let Some(stored) = self.account(login) else {
-            return ("保存连接", Change::Save(login.clone()));
+            return Change::Save(login.clone());
         };
+        if Self::bookmark_matches(stored, login) {
+            return Change::Remove(stored.clone());
+        }
         // A running session must not undo later changes in the host directory.
-        let mut after = login.clone();
-        after.name.clone_from(&stored.name);
-        after.group.clone_from(&stored.group);
-        after.tags.clone_from(&stored.tags);
-        if after == *stored {
-            ("取消保存连接", Change::Remove(after))
-        } else {
-            (
-                "更新保存的连接",
-                Change::Edit {
-                    before: stored.clone(),
-                    after,
-                },
-            )
+        Change::Edit {
+            before: stored.clone(),
+            after: Login {
+                name: stored.name.clone(),
+                group: stored.group.clone(),
+                tags: stored.tags.clone(),
+                endpoint: login.endpoint.clone(),
+                terminal: login.terminal,
+                auth: login.auth.clone(),
+                protected: login.protected.clone(),
+            },
         }
     }
 
@@ -131,9 +149,42 @@ impl SavedConnections {
         retry
     }
 
-    fn run(
+    fn replace(&mut self, records: Option<Records>, result: Result<Access>) -> bool {
+        self.access_error = result.is_err();
+        let mut reorder = false;
+        match result {
+            Ok(access) if *self.access != access => {
+                reorder = self.access.pinned != access.pinned;
+                self.access = Rc::new(access);
+            }
+            Ok(_) => {}
+            // The next refresh must retry pruning removed accounts after a failed write.
+            Err(_) => self.revision = Revision::default(),
+        }
+        if let Some(records) = records
+            && self.entries[..] != records.entries
+        {
+            self.entries = Rc::new(Directory::new(records.into(), &self.access));
+        } else if reorder {
+            self.entries = Rc::new(self.entries.reorder(&self.access));
+        }
+        !self.access_error
+    }
+
+    fn write(
         &mut self,
         operation: impl FnOnce(&Path) -> Result<Vec<Login>> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        self.run(
+            move |dir| Ok((Revision::default(), Some(operation(dir)?))),
+            cx,
+        )
+    }
+
+    fn run(
+        &mut self,
+        operation: impl FnOnce(&Path) -> Result<(Revision, Option<Vec<Login>>)> + Send + 'static,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         self.busy = true;
@@ -141,18 +192,16 @@ impl SavedConnections {
         cx.notify();
         self.enqueue(
             move |directory| {
-                let entries = operation(directory)?;
-                let access = Access::load(directory, &entries);
-                Ok((entries, access))
+                let (revision, entries) = operation(directory)?;
+                let access = Access::load(directory, entries.as_deref());
+                Ok((revision, entries.map(Records::from), access))
             },
             |model, result| {
                 model.busy = false;
                 match result {
-                    Ok((entries, access)) => {
-                        if model.entries.as_ref() != entries {
-                            model.entries = entries.into();
-                        }
-                        model.set_access(access);
+                    Ok((revision, entries, access)) => {
+                        model.revision = revision;
+                        model.replace(entries, access);
                         true
                     }
                     Err(error) => {

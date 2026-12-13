@@ -9,7 +9,7 @@ use ztermy::ssh::profiles::Login;
 use super::{
     SavedConnections,
     access::Access,
-    catalog::{Catalog, Row, Scope},
+    catalog::{Catalog, Directory, Row, Scope},
     rows::ROW_HEIGHT,
     sidebar::HostSidebar,
 };
@@ -20,13 +20,12 @@ pub(in crate::app) struct SavedList {
     pub(super) rows: RowList,
     pub(super) focus: FocusHandle,
     pub(super) field: Entity<InputState>,
-    pub(super) entries: Rc<[Login]>,
+    pub(super) entries: Rc<Directory>,
     pub(super) access: Rc<Access>,
     pub(super) scope: Scope,
-    pub(super) catalog: Catalog,
+    pub(super) catalog: Rc<Catalog>,
     pub(super) selected: Option<usize>,
     pub(super) collapsed: HashSet<String>,
-    pub(super) has_tags: bool,
 }
 
 impl SavedList {
@@ -45,10 +44,8 @@ impl SavedList {
             let saved = saved.read(cx);
             let new_entries = !Rc::ptr_eq(&saved.entries, &list.entries);
             let new_access = !Rc::ptr_eq(&saved.access, &list.access);
-            let reorder = new_access
-                && (list.scope == Scope::Recent || list.access.pinned != saved.access.pinned);
             list.access = saved.access.clone();
-            if new_entries || reorder {
+            if new_entries || (new_access && list.scope == Scope::Recent) {
                 list.replace(saved.entries.clone(), cx);
             }
             cx.notify();
@@ -79,8 +76,7 @@ impl SavedList {
             rows: RowList::new(ROW_HEIGHT, window, cx),
             focus: cx.focus_handle(),
             field,
-            has_tags: entries.iter().any(|entry| !entry.tags.is_empty()),
-            catalog: Catalog::new(&entries, "", &collapsed, scope, &access),
+            catalog: entries.all.clone(),
             entries,
             scope,
             access,
@@ -100,10 +96,9 @@ impl SavedList {
         });
     }
 
-    fn replace(&mut self, entries: Rc<[Login]>, cx: &App) {
+    fn replace(&mut self, entries: Rc<Directory>, cx: &App) {
         let previous = std::mem::replace(&mut self.entries, entries);
         let selected = self.selected.take().map(|i| self.catalog.rows[i].clone());
-        self.has_tags = self.entries.iter().any(|entry| !entry.tags.is_empty());
         self.rebuild(cx);
         // A save in another tab may insert or move rows before the focused account.
         self.selected = match selected {
@@ -120,8 +115,7 @@ impl SavedList {
     }
 
     pub(super) fn rebuild(&mut self, cx: &App) {
-        self.catalog = Catalog::new(
-            &self.entries,
+        self.catalog = self.entries.view(
             &self.field.read(cx).value(),
             &self.collapsed,
             self.scope,

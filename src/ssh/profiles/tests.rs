@@ -77,6 +77,61 @@ fn account(user: &str) -> Login {
 }
 
 #[test]
+fn account_matching_folds_only_dns_host_case() {
+    let saved = account("Ops");
+    let mut login = saved.clone();
+    login.endpoint.host = "HOST.EXAMPLE".into();
+    assert!(saved.same_account(&login));
+    login.endpoint.user = "ops".into();
+    assert!(!saved.same_account(&login));
+    login.endpoint.user = "Ops".into();
+    login.endpoint.port = 22;
+    assert!(!saved.same_account(&login));
+
+    let mut scoped = account("Ops");
+    scoped.endpoint.host = "fe80::1%eth0".into();
+    let mut other = scoped.clone();
+    other.endpoint.host = "fe80::1%ETH0".into();
+    assert!(!scoped.same_account(&other));
+}
+
+#[test]
+fn refresh_observes_same_size_edits_and_rejects_each_read_of_a_broken_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path();
+    let path = directory.join("connections.json");
+    let mut revision = Revision::default();
+    let original = account("ops");
+    write(directory, Change::Save(original.clone())).unwrap();
+    let before = path.metadata().unwrap();
+    let first = revision.reload(directory).unwrap().unwrap();
+    assert!(revision.reload(directory).unwrap().is_none());
+
+    let changed = account("dev");
+    write(
+        directory,
+        Change::Edit {
+            before: original,
+            after: changed.clone(),
+        },
+    )
+    .unwrap();
+    let file = File::options().write(true).open(&path).unwrap();
+    file.set_modified(before.modified().unwrap()).unwrap();
+    drop(file);
+    assert_eq!(path.metadata().unwrap().len(), before.len());
+    assert_eq!(revision.reload(directory).unwrap().unwrap(), [changed]);
+
+    fs::write(&path, "{").unwrap();
+    assert!(revision.reload(directory).is_err());
+    assert!(revision.reload(directory).is_err());
+    fs::remove_file(path).unwrap();
+    assert!(revision.reload(directory).unwrap().unwrap().is_empty());
+    write(directory, Change::Save(first[0].clone())).unwrap();
+    assert_eq!(revision.reload(directory).unwrap().unwrap(), first);
+}
+
+#[test]
 fn simultaneous_saves_keep_both_accounts_and_edits_preserve_the_other_login() {
     let temp = tempfile::tempdir().unwrap();
     let directory = temp.path();

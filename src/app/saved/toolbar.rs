@@ -78,7 +78,7 @@ pub(super) fn toolbar<V: HostSidebar>(
                 })),
         );
     }
-    if list.has_tags {
+    if !list.entries.tags().is_empty() {
         tools = tools.child(tag_filter(list, disabled, &query));
     }
     tools = tools.child(scope_filter(list, disabled, cx));
@@ -213,16 +213,12 @@ fn tag_filter(list: &SavedList, disabled: bool, query: &str) -> impl IntoElement
         .tooltip("筛选标签")
         .disabled(disabled)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-            let mut tags = std::collections::BTreeMap::new();
-            for tag in entries.iter().flat_map(|entry| &entry.tags) {
-                tags.entry(tag.to_lowercase()).or_insert(tag);
-            }
             let query = field.read(cx).value();
             let mut menu = menu
                 .min_w(px(148.))
                 .scrollable(true)
                 .accessibility_label("标签");
-            for (key, tag) in tags {
+            for (key, tag) in entries.tags() {
                 let field = field.clone();
                 let token = format!("#{tag}");
                 let normalized = format!("#{key}");

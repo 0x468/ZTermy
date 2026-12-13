@@ -32,6 +32,12 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 单独运行 `scripts/saved-list-window.ps1 -Executable <exe> -Clipboard` 可验证粘贴 SSH 地址和焦点去向。此开关会将测试地址写入系统剪贴板。
 
+大目录性能复测在 Windows 桌面运行。脚本使用独立的合成主机目录，测量搜索、新建与切换标签、保存改名和进程私有内存。输出 JSON，包含每次搜索与切回的原始样本。
+
+```powershell
+powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./target/x86_64-pc-windows-msvc/release/ztermy.exe -Count 30000 -Rounds 50
+```
+
 配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
