@@ -1,7 +1,6 @@
 mod breadcrumbs;
 mod center;
 mod columns;
-mod create;
 mod directory;
 mod drag;
 mod editor;
@@ -15,6 +14,7 @@ mod insert;
 mod job;
 mod local;
 mod menu;
+mod name;
 mod navigation;
 mod picker;
 mod progress;
@@ -33,10 +33,10 @@ use tokio::runtime::Handle;
 use ztermy::ssh::{Connection, transfer};
 
 pub(super) use center::TransferCenter;
-use create::NewFolder;
 use directory::{Entry, Resolved, Target, split_parent};
 use follow::Follow;
 pub(super) use insert::{DraggedPath, GoToTerminal};
+use name::NameEdit;
 use navigation::Navigation;
 use progress::ActiveTransfer;
 use workspace::FileWorkspace;
@@ -110,7 +110,7 @@ pub(super) struct Files {
     navigation: Navigation,
     incoming: Option<super::edge_scroll::EdgeScroll>,
     listing: Option<Listing>,
-    new_folder: Option<NewFolder>,
+    name_edit: Option<NameEdit>,
     transfer: Option<Entity<ActiveTransfer>>,
     listing_error: Option<String>,
     transfer_message: Option<TransferNotice>,
@@ -138,7 +138,7 @@ impl Files {
             navigation: Navigation::new(window, cx),
             incoming: None,
             listing: None,
-            new_folder: None,
+            name_edit: None,
             transfer: None,
             listing_error: None,
             transfer_message: None,
@@ -156,7 +156,7 @@ impl Files {
         self.follow = None;
         self.terminal = None;
         self.listing = None;
-        self.new_folder = None;
+        self.name_edit = None;
         self.navigation.editing = false;
         self.navigation.filter = None;
         self.navigation.marks.clear();
@@ -181,7 +181,7 @@ impl Files {
 
     fn busy(&self) -> bool {
         self.listing.is_some()
-            || self.new_folder.is_some()
+            || self.name_edit.is_some()
             || self.transfer.is_some()
             || self.connection.is_closed()
     }

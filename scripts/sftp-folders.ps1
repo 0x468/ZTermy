@@ -25,15 +25,36 @@ function Test-SftpFolderPicker {
                 Invoke-Button '取消传输'
             }
         } finally { $origin.ResumeReplies() }
-        Invoke-FixtureCommand "cd '$remote/$name' && touch ORIGINAL.txt"
+        Invoke-FixtureCommand "cd '$remote/$name' && printf second > ORIGINAL.txt"
         Invoke-SftpExport -Row $name -Reject
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'Windows 路径重名，请先重命名')) } 'Windows name collision'
-        Invoke-FixtureCommand "unlink '$remote/$name/ORIGINAL.txt'"
-        Write-Output 'PASS cancelled a blocked listing and rejected a Windows path collision before streaming'
+        Invoke-ButtonDoubleClick $name
+        $null = Wait-For { Find-Button 'ORIGINAL.txt' } 'case-sensitive remote names'
+        Click-VisibleButton 'ORIGINAL.txt'
+        Wait-FileRow 'ORIGINAL.txt'
+        [TerminalWindowInput]::PressKeys($handle, 113)
+        Wait-RenameField
+        [TerminalWindowInput]::TypeAndConfirm($handle, 'original')
+        $null = Wait-For {
+            $field = Find-Control '新名称' ([System.Windows.Automation.ControlType]::Edit)
+            $field.Current.HasKeyboardFocus -and
+                $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -ceq 'original.txt' -and
+                $window.FindFirst($tree::Descendants, (Named '名称已存在'))
+        } 'F2 preserved the extension and kept the conflicting name editable'
+        Set-Field '新名称' '副本.txt'
+        Invoke-Button '重命名'
+        Wait-FileRow '副本.txt'
+        if ($window.FindFirst($tree::Descendants, (Named 'Windows 路径重名，请先重命名'))) {
+            throw 'Stale Windows name collision after a successful rename'
+        }
+        [TerminalWindowInput]::Chord($handle, @(18,38))
+        Wait-FileRow $name
+        Write-Output 'PASS cancelled a blocked listing and resolved a Windows path collision without overwriting the original'
         Invoke-FixtureCommand "cd '$remote/$name' && printf expected | cmp - original.txt && test ! -e junction && touch empty.txt && mkdir link && printf blocked > link/surprise.txt"
         Invoke-SftpExport -Row $name -Expected @{
             $name = $null
             "$name\empty.txt" = [byte[]]::new(0)
+            "$name\副本.txt" = [Text.Encoding]::UTF8.GetBytes('second')
             "$name\original.txt" = [Text.Encoding]::UTF8.GetBytes('expected')
             "$name\link" = $null
             "$name\link\surprise.txt" = [Text.Encoding]::UTF8.GetBytes('blocked')
@@ -55,6 +76,12 @@ function Test-SftpFolderPicker {
         $path = (Resolve-Path -LiteralPath $case).ProviderPath
         if ($path -eq (Join-Path $stage 'folder-picker')) { [IO.Directory]::Delete($path, $true) }
     }
+}
+
+function Wait-RenameField {
+    $null = Wait-For {
+        (Find-Control '新名称' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
+    } 'focused remote rename field'
 }
 
 function Test-SftpFolders([string]$Row) {
@@ -158,6 +185,21 @@ function Test-SftpFolders([string]$Row) {
             }
         }
         Write-Output 'PASS mixed Windows drop, folder drag and buttons both ways, empty folders, skipped links, cancelled merge, retry and exact nested file'
+
+        Click-VisibleButton 'sidecar.txt'
+        [TerminalWindowInput]::Chord($handle, @(17,70))
+        Wait-FileFilter
+        [TerminalWindowInput]::Text($handle, 'sidecar')
+        $null = Wait-For { !(Find-Button 'late.txt') } 'filtered remote document'
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow 'sidecar.txt'
+        [TerminalWindowInput]::PressKeys($handle, 113)
+        Wait-RenameField
+        [TerminalWindowInput]::TypeAndConfirm($handle, '附加')
+        Wait-FileRow '附加.txt'
+        if (!(Find-Button 'late.txt')) { throw 'Rename left the new file hidden by its old filter' }
+        Invoke-FixtureCommand "cd '$remote/targets' && test ! -e sidecar.txt && printf loose | cmp - 附加.txt"
+        Write-Output 'PASS standalone F2 cleared the obsolete filter and focused the renamed remote file'
     } finally {
         $path = (Resolve-Path -LiteralPath $case).ProviderPath
         if ($path -eq (Join-Path $stage 'sftp-tree')) { [IO.Directory]::Delete($path, $true) }

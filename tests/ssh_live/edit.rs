@@ -49,7 +49,6 @@ pub(super) async fn exercise(
         }
         _ => anyhow::bail!("simultaneous saves did not produce one winner and one conflict"),
     };
-    second.close().await?;
     ensure!(
         edit::save(connection, sftp, &path, &saved, b"stale".to_vec())
             .await
@@ -77,13 +76,28 @@ pub(super) async fn exercise(
             .is_err_and(|e| e.to_string().contains("1 MiB")),
         "oversized write accepted"
     );
-    sftp.remove_file(&path).await?;
+    // Start saving in one window before another window renames the same file.
+    let moved = SftpString::from(format!("{remote}.new").as_str());
+    let (save, rename) = tokio::join!(
+        biased;
+        edit::save(connection, sftp, &path, &empty, b"last edit".to_vec()),
+        edit::rename(connection, &second, &path, &moved)
+    );
+    rename?;
+    let moved_bytes = sftp.read(&moved).await;
+    sftp.remove_file(&moved).await?;
+    second.close().await?;
+    let saved = save?;
     ensure!(
-        edit::save(connection, sftp, &path, &empty, b"stale".to_vec())
+        moved_bytes? == b"last edit",
+        "rename lost a concurrent save"
+    );
+    ensure!(
+        edit::save(connection, sftp, &path, &saved, b"stale".to_vec())
             .await
             .is_err_and(|e| e.to_string().contains("远端文件已变化"))
             && !sftp.try_exists(&path).await?,
-        "save recreated a deleted file"
+        "save recreated the original name"
     );
     sftp.create(&path).await?.close().await?;
     sftp.set_metadata(

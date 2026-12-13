@@ -62,6 +62,22 @@
         Invoke-FixtureCommand "test ! -e '$root/stable/discard' && test ! -e '$root/discard' && printf kept | cmp - '$root/$name' && echo '$hash  $root/$folder/$name' | sha256sum -c --status"
         [TerminalWindowInput]::Chord($handle, @(18,38))
         Wait-FileRow $folder
+        [TerminalWindowInput]::PressKeys($handle, 113)
+        Set-Field '新名称' 'discard'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Wait-FileRow $folder
+        Open-FileMenu $folder
+        Click-VisibleControl (Find-Control '重命名' ([System.Windows.Automation.ControlType]::MenuItem))
+        $null = Wait-For {
+            (Find-Control '新名称' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
+        } 'rename from the folder menu'
+        [TerminalWindowInput]::TypeAndConfirm($handle, '发布 目录')
+        Wait-FileRow '发布 目录'
+        [TerminalWindowInput]::Chord($handle, @(18,37))
+        Wait-FileRow $name
+        [TerminalWindowInput]::Chord($handle, @(18,39))
+        Wait-FileRow '发布 目录'
+        Write-Output 'PASS cancelled F2, renamed a directory from its menu and revisited its file through Back and Forward'
         Edit-RemoteAddress
         Submit-RemoteAddress '~'
         $null = Wait-For { Find-Button $Directory } 'account home before removing the new folder'

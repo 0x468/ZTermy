@@ -34,6 +34,31 @@ impl History {
         };
         entry.map(|entry| &entry.path)
     }
+
+    pub(super) fn renamed(
+        &mut self,
+        parent: &SftpString,
+        before: &SftpString,
+        after: &SftpString,
+        directory: bool,
+    ) {
+        let subtree = directory.then(|| parent.join(before));
+        for location in self.back.iter_mut().chain(&mut self.forward) {
+            if &location.path == parent
+                && let Some(row) = &mut location.selected
+                && &row.name == before
+            {
+                row.name.clone_from(after);
+            } else if let Some(root) = &subtree
+                && let Some(tail) = location.path.as_bytes().strip_prefix(root.as_bytes())
+                && (tail.is_empty() || tail.starts_with(b"/"))
+            {
+                let mut path = parent.join(after);
+                path.push_str(tail);
+                location.path = path;
+            }
+        }
+    }
 }
 
 impl Files {
@@ -73,5 +98,54 @@ impl Files {
             }
         };
         next.and_then(|location| location.selected)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::px;
+
+    fn location(path: &[u8]) -> Location {
+        Location {
+            path: path.into(),
+            selected: Some(Selection {
+                name: "logs".into(),
+                top: px(64.),
+            }),
+        }
+    }
+
+    #[test]
+    fn directory_rename_retargets_both_stacks_at_component_boundaries() {
+        let mut history = History {
+            back: [location(b"/"), location(b"/logs")].into(),
+            forward: vec![location(b"/logs-old"), location(b"/logs/\xff/day")],
+        };
+        history.renamed(&"/".into(), &"logs".into(), &"archive".into(), true);
+
+        assert_eq!(history.destination(Back).unwrap().as_bytes(), b"/archive");
+        assert_eq!(
+            history.destination(Forward).unwrap().as_bytes(),
+            b"/archive/\xff/day"
+        );
+        assert_eq!(history.forward[0].path.as_bytes(), b"/logs-old");
+        let row = history.back[0].selected.as_ref().unwrap();
+        assert_eq!(row.name.as_bytes(), b"archive");
+        assert_eq!(row.top, px(64.));
+        let child = history.back[1].selected.as_ref().unwrap();
+        assert_eq!(child.name.as_bytes(), b"logs");
+    }
+
+    #[test]
+    fn file_rename_preserves_history_of_a_previous_directory_at_that_path() {
+        let mut history = History {
+            back: [location(b"/tmp/logs")].into(),
+            forward: vec![location(b"/tmp")],
+        };
+        history.renamed(&"/tmp".into(), &"logs".into(), &"report".into(), false);
+        assert_eq!(history.destination(Back).unwrap().as_bytes(), b"/tmp/logs");
+        let row = history.forward[0].selected.as_ref().unwrap();
+        assert_eq!(row.name.as_bytes(), b"report");
     }
 }

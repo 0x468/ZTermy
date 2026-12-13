@@ -78,7 +78,7 @@ impl Files {
     }
 
     pub(in crate::app) fn editing_field(&self) -> bool {
-        self.navigation.editing || self.navigation.filter.is_some() || self.new_folder.is_some()
+        self.navigation.editing || self.navigation.filter.is_some() || self.name_edit.is_some()
     }
 
     pub(super) fn reveal_selection(&self) {
@@ -89,11 +89,11 @@ impl Files {
 
     pub(in crate::app) fn focus_content(&self, window: &mut Window, cx: &mut App) {
         let nav = &self.navigation;
-        if let Some(folder) = &self.new_folder {
-            if folder.pending() {
+        if let Some(edit) = &self.name_edit {
+            if edit.pending() {
                 window.focus(&nav.panel, cx);
             } else {
-                window.focus(&folder.field.focus_handle(cx), cx);
+                window.focus(&edit.field.focus_handle(cx), cx);
             }
         } else if nav.editing {
             window.focus(&nav.field.focus_handle(cx), cx);
@@ -162,14 +162,10 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .new_folder
-            .as_ref()
-            .is_some_and(|folder| folder.pending())
-        {
+        if self.name_edit.as_ref().is_some_and(|edit| edit.pending()) {
             return;
         }
-        self.new_folder = None;
+        self.name_edit = None;
         self.navigation.filter = None;
         self.navigation.editing = true;
         self.navigation.field.update(cx, |field, cx| {
@@ -263,13 +259,13 @@ impl Files {
             return;
         }
         let key = &event.keystroke;
-        if let Some(folder) = &self.new_folder {
+        if let Some(edit) = &self.name_edit {
             if key.key == "escape"
                 && key.modifiers == Modifiers::default()
-                && !folder.field.read(cx).is_composing()
+                && !edit.field.read(cx).is_composing()
             {
-                if !folder.pending() {
-                    self.cancel_folder(window, cx);
+                if !edit.pending() {
+                    self.cancel_name(window, cx);
                 } else if self.workspace.is_none() {
                     cx.emit(DismissFiles);
                 }

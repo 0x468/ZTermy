@@ -51,8 +51,8 @@ impl Files {
         if let Some(filter) = &self.navigation.filter {
             rebind_input(&filter.field, window, cx);
         }
-        if let Some(folder) = &self.new_folder {
-            rebind_input(&folder.field, window, cx);
+        if let Some(edit) = &self.name_edit {
+            rebind_input(&edit.field, window, cx);
         }
         if let Some(workspace) = &mut self.workspace {
             workspace

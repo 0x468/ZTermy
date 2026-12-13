@@ -12,6 +12,8 @@ SSH 文件栏和独立 SFTP 共用一个入口。打开时固定 SFTP 通道和�
 
 打开时记录内容、权限和归属。同一进程内按对端 IP、端口和远端路径串行保存，使两个窗口同时写入时也能识别冲突。保存复用上传的同目录独占暂存与失败清理。先以 0600 创建并写入，再逐字节核对目标，检查模式、UID 和 GID。目标被删除、内容或属性已变化时保留草稿。重新载入前确认放弃修改，读取失败保留旧稿。
 
+[远端改名](0009-sftp-workspace.md#远端重命名)与原路径上的保存共用这把锁。先保存时改名带走最新内容，先改名时编辑器保留原路径和草稿，下次保存若找不到原文件则报告冲突。锁只协调本进程对同一路径的操作。
+
 通过 [russh-sftp](https://docs.rs/russh-sftp/4.0.0/russh_sftp/client/struct.SftpSession.html#method.posix_rename) 调用 [OpenSSH 的 posix-rename 扩展](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL#L383-L398) 替换文件。缺少扩展、原文件带特殊权限、无法复原常规权限或归属时停止。断线导致结果未确认时给出暂存路径。核对和替换之间仍有竞争窗口。替换会改变文件节点，不保留硬链接关系、ACL 和扩展属性。
 
 ## 外部程序

@@ -73,7 +73,7 @@ impl Files {
                     .accessibility_label("筛选文件名")
                     .tooltip("筛选文件名 · Ctrl+F")
                     .toggled(nav.filter.is_some())
-                    .disabled(self.new_folder.is_some() || !self.can_filter())
+                    .disabled(self.name_edit.is_some() || !self.can_filter())
                     .on_click(cx.listener(|files, _, window, cx| {
                         if files.navigation.filter.is_some() {
                             files.close_filter(window, cx);
@@ -209,8 +209,8 @@ impl Files {
             .border_color(cx.theme().border)
             .child(self.toolbar(window, cx))
             .child(self.address(window, cx));
-        if let Some(folder) = &self.new_folder {
-            return header.child(folder.editor(!self.connection.is_closed(), cx));
+        if let Some(edit) = &self.name_edit {
+            return header.child(edit.editor(!self.connection.is_closed(), cx));
         }
         header.when_some(self.navigation.filter.as_ref(), |bar, filter| {
             let count = self.row_count();

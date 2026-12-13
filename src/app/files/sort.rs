@@ -32,7 +32,7 @@ impl Order {
         self.column = column;
     }
 
-    fn compare(self, a: Key<'_>, b: Key<'_>) -> Ordering {
+    pub(super) fn compare(self, a: Key<'_>, b: Key<'_>) -> Ordering {
         let directed = |order: Ordering| {
             if self.descending {
                 order.reverse()

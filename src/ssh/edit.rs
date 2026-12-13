@@ -116,7 +116,7 @@ async fn prepare(
 }
 
 // Two editor windows can have different SFTP sessions to the same server.
-// Only overlapping saves need a shared lock. Idle entries retain no paths.
+// Saves and renames of the same file share a lock. Idle entries retain no paths.
 struct Writer {
     peer: SocketAddr,
     path: SftpString,
@@ -144,6 +144,19 @@ impl Writer {
         active.push(Arc::downgrade(&writer));
         writer
     }
+}
+
+/// Serialize with a save's final check and replacement so a save cannot
+/// recreate the original name. Standard SFTP rename rejects existing targets.
+pub async fn rename(
+    connection: &Connection,
+    sftp: &SftpSession,
+    source: &SftpString,
+    destination: &SftpString,
+) -> Result<(), SftpError> {
+    let writer = Writer::for_file(connection.peer, source).await;
+    let _write = writer.lock.lock().await;
+    sftp.rename(source, destination).await
 }
 
 /// POSIX rename replaces the destination atomically. SFTP has no conditional
