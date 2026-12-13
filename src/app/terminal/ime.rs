@@ -129,7 +129,7 @@ impl Terminal {
         let anchor = preview.range_bounds(0..0);
         if self.ime.anchor != Some(anchor) {
             self.ime.anchor = Some(anchor);
-            window.invalidate_character_coordinates();
+            window.defer_character_coordinates(cx);
         }
     }
 }

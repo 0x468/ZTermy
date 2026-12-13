@@ -7709,14 +7709,22 @@ impl Window {
 
     /// Updates the IME panel position suggestions for languages like japanese, chinese.
     pub fn invalidate_character_coordinates(&self) {
-        self.on_next_frame(|window, cx| {
-            if let Some(mut input_handler) = window.platform_window.take_input_handler() {
-                if let Some(bounds) = input_handler.selected_bounds(window, cx) {
-                    window.platform_window.update_ime_position(bounds);
-                }
-                window.platform_window.set_input_handler(input_handler);
+        self.on_next_frame(Self::update_character_coordinates);
+    }
+
+    /// ztermy patch: publish the new IME anchor after this draw installs its
+    /// input handler, before another composition event can overtake the update.
+    pub fn defer_character_coordinates(&self, cx: &mut App) {
+        self.defer(cx, Self::update_character_coordinates);
+    }
+
+    fn update_character_coordinates(&mut self, cx: &mut App) {
+        if let Some(mut input_handler) = self.platform_window.take_input_handler() {
+            if let Some(bounds) = input_handler.selected_bounds(self, cx) {
+                self.platform_window.update_ime_position(bounds);
             }
-        });
+            self.platform_window.set_input_handler(input_handler);
+        }
     }
 
     /// Present a platform dialog.

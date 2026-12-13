@@ -1,6 +1,9 @@
 ﻿#Requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Executable)
+param(
+    [Parameter(Mandatory)][string]$Executable,
+    [uint32]$RapidResizes = 6
+)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
@@ -55,6 +58,64 @@ function Commit-Candidate($Panel, [int]$Index, [string]$Variable) {
     $null = Wait-Text ('(?m)^' + $Variable + '=' + [regex]::Escape($choice) + '$')
 }
 
+function Test-CompositionResize([int]$Trial) {
+    $variable = "ZTERMY_IME_B$Trial"
+    $prompt = "IME-B$Trial>"
+    Send-Line ('for /L %i in (1,1,80) do @echo IME-HISTORY-' + $Trial + '-%i')
+    $null = Wait-Text "(?m)^IME-HISTORY-$Trial-80\s*$"
+    Start-Reading $variable $prompt
+    $liveTop = (Start-Pinyin).Current.BoundingRectangle.Top
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled live-row reference closes'
+    $area = $document.Current.BoundingRectangle
+    [ImeKeyboard]::ScrollUp($handle, [int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
+    $null = Wait-For {
+        $screen = Read-Terminal
+        $screen.Contains("IME-HISTORY-$Trial-") -and !$screen.Contains($prompt)
+    } 'history with the input line offscreen'
+
+    if ($Trial -eq 0) {
+        $first = (Start-Pinyin).Current.BoundingRectangle.Top
+        if ([math]::Abs($first - $liveTop) -gt 2) {
+            throw "First candidate opened at y=$first, live input row was y=$liveTop"
+        }
+        $null = Wait-Text "(?m)^$prompt$" 3
+    } else {
+        # Waiting for the candidate list here would miss the last preedit updates.
+        $delay = 10 + ($Trial % 12) * 2
+        [TerminalWindowInput]::PressKeys($handle, [int[]][char[]]'NIHAO')
+        Start-Sleep -Milliseconds $delay
+    }
+    [TerminalWindowInput]::Resize($handle, [int]($frame.Width - 100), [int]($frame.Height - 135))
+    $positions = [Collections.Generic.HashSet[int]]::new()
+    try {
+        $panel = Wait-For {
+            $current = Get-CandidatePanel
+            if ($current) {
+                $top = $current.Current.BoundingRectangle.Top
+                $null = $positions.Add([int]$top)
+                if (($liveTop - $top) -gt 70 -and $current.FindFirst($tree::Descendants, (Named '你好'))) { $current }
+            }
+        } 'candidate following the live input line after resize'
+    } catch {
+        throw "$($_.Exception.Message). Trial $Trial, before y=$liveTop, after y=[$($positions -join ', ')]."
+    }
+    $moved = $panel.Current.BoundingRectangle.Top
+    if ($Trial -gt 0) {
+        # ConPTY may reflow the prompt by a row. Compare on that same prompt.
+        $null = Wait-Text "(?m)^$prompt$" 3
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For { -not (Get-CandidatePanel) } 'cancel after resizing'
+        $panel = Start-Pinyin
+        $reference = $panel.Current.BoundingRectangle.Top
+        if ([math]::Abs($moved - $reference) -gt 2) {
+            throw "Trial $Trial, delay $delay ms, candidate y=$moved, fresh candidate y=$reference"
+        }
+    }
+    Commit-Candidate $panel 0 $variable
+    Write-Output "PASS Pinyin resize $Trial from scrollback, candidate y=$liveTop to y=$moved"
+}
+
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
@@ -94,42 +155,14 @@ try {
     [TerminalWindowInput]::Chord($handle, [int[]](17,48))
     Write-Output "PASS Ctrl+wheel during real Pinyin: next composition at x=$zoomed (original $left), Escape, corrected spelling and exact committed value"
 
-    Send-Line 'for /L %i in (1,1,80) do @echo IME-HISTORY-%i'
-    $null = Wait-Text '(?m)^IME-HISTORY-80\s*$'
-    Start-Reading ZTERMY_IME_B 'IME-B>'
-    $liveTop = (Start-Pinyin).Current.BoundingRectangle.Top
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-For { -not (Get-CandidatePanel) } 'cancelled live-row reference closes'
-    $area = $document.Current.BoundingRectangle
-    [ImeKeyboard]::ScrollUp($handle, [int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
-    $null = Wait-For {
-        $screen = Read-Terminal
-        $screen -match 'IME-HISTORY-' -and $screen -notmatch '(?m)^IME-B>$'
-    } 'history with the input line offscreen'
-    $panel = Start-Pinyin
-    $beforeCandidate = $panel.Current.BoundingRectangle
-    if ([math]::Abs($beforeCandidate.Top - $liveTop) -gt 2) {
-        throw "First candidate opened at y=$($beforeCandidate.Top), live input row was y=$liveTop"
-    }
-    $null = Wait-Text '(?m)^IME-B>$' 3
     $frame = $window.Current.BoundingRectangle
-    [TerminalWindowInput]::Resize($handle, [int]($frame.Width - 100), [int]($frame.Height - 135))
-    $positions = [Collections.Generic.HashSet[int]]::new()
-    try {
-        $panel = Wait-For {
-            $current = Get-CandidatePanel
-            if ($current) {
-                $top = $current.Current.BoundingRectangle.Top
-                $null = $positions.Add([int]$top)
-                if (($beforeCandidate.Top - $top) -gt 70) { $current }
-            }
-        } 'candidate following the live input line after resize'
-    } catch {
-        throw "$($_.Exception.Message). Candidate top before resize $($beforeCandidate.Top), after resize [$($positions -join ', ')]."
+    $height = $document.Current.BoundingRectangle.Height
+    Test-CompositionResize 0
+    for ($trial = 1; $trial -le $RapidResizes; $trial++) {
+        [TerminalWindowInput]::Resize($handle, [int]$frame.Width, [int]$frame.Height)
+        $null = Wait-For { $document.Current.BoundingRectangle.Height -eq $height } 'original terminal height'
+        Test-CompositionResize $trial
     }
-    $afterCandidate = $panel.Current.BoundingRectangle
-    Commit-Candidate $panel 0 ZTERMY_IME_B
-    Write-Output "PASS composition returns from scrollback; resizing moves candidate from y=$($beforeCandidate.Top) to y=$($afterCandidate.Top)"
 
     Send-Line 'powershell.exe -NoProfile -NonInteractive -Command "[Console]::WriteLine(''GRID-{0}'',[Console]::WindowWidth)"'
     $width = [int](Wait-Text '(?m)^GRID-(\d+)\s*$').Groups[1].Value
