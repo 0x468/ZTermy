@@ -85,8 +85,11 @@ function Test-SshPaneZoom {
     } 'expanded key session'
     $expanded = Read-RemoteColumns 'FULL'
     if ($expanded -le $before) { throw "Zoom left the remote PTY at $expanded columns" }
-    Send-Line 'printf "\033]7;file://%s\007" "$PWD"'
+    Send-Line 'printf "\033]7;file:///\007"'
     $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'key pane reported its shell directory'
+    Switch-DirectoryFollow
+    (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
+    Focus-Terminal
     [TerminalWindowInput]::Chord($handle, @(17,18,39))
     Wait-SessionStatus $passwordTitle
     $null = Wait-For {
@@ -98,9 +101,15 @@ function Test-SshPaneZoom {
     (Get-SplitPanes)[0].SetFocus()
     Confirm-SplitPane 0 $keyTitle '/' -Resume
     $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'returning to the key pane restored its directory action'
+    Send-Line 'printf "\033]7;file://%s\007" "$PWD"'
+    $null = Wait-For { (Find-Button '上一级').Current.IsEnabled } 'only the key pane kept following after switching accounts'
+    Switch-DirectoryFollow
+    Invoke-Button '后退'
+    $null = Wait-For { !(Find-Button '上一级').Current.IsEnabled -and (Find-Button '上传').Current.IsEnabled } 'key pane back at root'
+    (Get-SplitPanes)[0].SetFocus()
     $after = Read-RemoteColumns 'BACK'
     if ($after -ne $before) { throw "Restored PTY has $after columns instead of $before" }
-    Write-Output "PASS SSH zoom switched accounts, restored both directories and PTY columns $before -> $expanded -> $after"
+    Write-Output "PASS SSH zoom isolated directory follow between accounts, restored both directories and PTY columns $before -> $expanded -> $after"
 }
 
 function Test-SshPaneKeys {

@@ -161,12 +161,16 @@ try {
         Wait-SessionStatus $keyTitle
         Wait-Tab $keyTitle
         Focus-Terminal
-        Send-Line "printf '\033]7;file:///tmp\007AFTER-%s\n' 43"
+        Send-Line "printf '\033]7;file:///\007AFTER-%s\n' 43"
         $null = Wait-Text '(?m)^AFTER-43\s*$'
         if ((Read-Terminal) -match '(?m)^(BEFORE-42|STALE-99)\s*$') { throw 'Old input or output leaked into the replacement shell' }
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'SFTP after reconnect'
         $null = Wait-For { Find-Button '定位终端目录' } 'directory reported before opening the panel'
+        Switch-DirectoryFollow
+        $null = Wait-For { !(Find-Button '上一级').Current.IsEnabled -and (Find-Button '上传').Current.IsEnabled } 'followed the shell to root'
+        Invoke-Button '后退'
+        $null = Wait-For { (Find-Button $directory).Current.IsEnabled } 'manual navigation before a disconnect'
         $part = Test-InterruptedUpload $link $directory $payload
         Invoke-Button '重新连接'
         $link = Accept-TestLink

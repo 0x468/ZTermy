@@ -35,7 +35,7 @@ function Test-InsertDirectory([string]$Directory, [string]$Selected) {
     Write-Output 'PASS inserted quoted cd preserved the draft, waited for Enter and changed only the attached Shell directory'
 }
 
-function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$Selected) {
+function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$Selected, [SshTestLink]$Link) {
     $jump = '定位终端目录'
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
     Focus-Terminal
@@ -43,8 +43,17 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
     Send-Line ('cd -- "$HOME/{0}" && printf "\033]7;file://%s/gone\007" "${{PWD// /%20}}"' -f $Parent)
     $null = Wait-For { Find-Button $jump } 'OSC 7 enabled directory navigation'
     Return-ToFileRow $Selected $false
-    if ((Find-Button '编辑远端路径').Current.BoundingRectangle.Right -gt (Find-Button $jump).Current.BoundingRectangle.Left) {
-        throw 'Remote breadcrumb overlaps the terminal directory action'
+    $width = Get-DockRange '远端文件面板宽度'
+    $original = $width.Current.Value
+    foreach ($size in $width.Current.Minimum,$original) {
+        $width.SetValue($size)
+        $null = Wait-For { $width.Current.Value -eq $size } 'file panel at requested width'
+        $right = 0
+        foreach ($action in '编辑远端路径',$jump,'终端目录选项','插入 cd 命令','在独立 SFTP 中打开') {
+            $rect = (Find-Button $action).Current.BoundingRectangle
+            if ($rect.Width -le 0 -or $rect.Left -lt $right) { throw "Overlapping or missing file action '$action' at $size" }
+            $right = $rect.Right
+        }
     }
     Invoke-Button $jump
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '路径不存在')) } 'stale shell directory reported'
@@ -71,6 +80,7 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
     Confirm-RemoteDirectory "$RemoteHome/$Parent"
     Invoke-Button '后退'
     Wait-FileRow $Selected
+    Test-FollowDirectory $Selected $Link
 
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
     Focus-Terminal
@@ -80,6 +90,124 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
     $null = Wait-For { !(Find-Button $jump) } 'another host invalidated the prior directory'
     Return-ToFileRow $Selected $false
     Write-Output 'PASS OSC 7 ignored a foreign host, kept the selected file on failure and restored it after a manual directory jump'
+}
+
+function Switch-DirectoryFollow {
+    Click-VisibleButton '终端目录选项'
+    $role = [System.Windows.Automation.ControlType]::MenuItem
+    Click-VisibleControl (Wait-For { Find-Control '跟随终端目录' $role } 'follow directory menu item')
+    $null = Wait-For { !(Find-Control '跟随终端目录' $role) } 'directory menu closed'
+}
+
+function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
+    # Each prompt comes after the Bash hook and only changes if the command succeeded.
+    function Send-FollowStep([string]$Command, [string]$Prompt) {
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Focus-Terminal
+        [TerminalWindowInput]::TypeAndConfirm($handle, ('{0} && PS1="{1}>"' -f $Command,$Prompt))
+        $null = Wait-Text "(?m)^$Prompt>\s*\z"
+    }
+
+    Switch-DirectoryFollow
+    Wait-FileRow 'nightly'
+    Invoke-Button '后退'
+    Wait-FileRow $Selected
+    Send-FollowStep ':' 'SAME'
+    Return-ToFileRow $Selected $false
+
+    Invoke-Button '收起文件'
+    $null = Wait-For { !(Find-Button '上传') } 'file panel hidden'
+    Focus-Terminal
+    Send-Line 'cd .. && PS1="PARENT>"'
+    $null = Wait-Text '(?m)^PARENT>\s*\z'
+    Invoke-Button '远端文件'
+    Wait-FileRow 'build outputs'
+    Invoke-Button '后退'
+    Wait-FileRow $Selected
+
+    Edit-RemoteAddress
+    Set-Field '远端路径' 'unfinished/path'
+    Send-FollowStep 'cd "build outputs"' 'FIRST'
+    Send-Line 'cd .. && PS1="LATEST>"'
+    $null = Wait-Text '(?m)^LATEST>\s*\z'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    $field = Wait-RemoteAddress
+    if ($field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -cne 'unfinished/path') {
+        throw 'A directory report replaced the address draft'
+    }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-FileRow 'build outputs'
+    Invoke-Button '后退'
+    Wait-FileRow $Selected
+
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-FileFilter
+    Set-Field '筛选文件名' '汇总.log'
+    $one = Named '1 / 38'
+    $null = Wait-For { $window.FindFirst($tree::Descendants, $one) } 'one matching report'
+    Send-FollowStep 'cd "build outputs"' 'FILTER'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Wait-FileFilter
+    if (!$window.FindFirst($tree::Descendants, $one) -or !(Find-Button $Selected)) {
+        throw 'A directory report disturbed the filtered list'
+    }
+    [TerminalWindowInput]::PressKeys($handle, @(27,27))
+    Wait-FileRow 'nightly'
+    Invoke-Button '后退'
+    Wait-FileRow $Selected
+
+    # Leave one directory read outstanding while the next prompt is in transit.
+    # Back must return directly to the original list, skipping the late result.
+    function Start-SlowFollow([string]$Command) {
+        Send-FollowStep $Command 'SLOW'
+        $null = Wait-For {
+            $locate = Find-Button '定位终端目录'
+            $locate -and !$locate.Current.IsEnabled -and (Find-Button $Selected).Current.IsEnabled
+        } 'directory request in flight with the previous list still usable'
+    }
+    $Link.PacketDelayMs = 110
+    try {
+        Start-SlowFollow 'cd ..'
+        Send-Line 'cd "build outputs" && PS1="FAST>"'
+        $null = Wait-Text '(?m)^FAST>\s*\z'
+        $null = Wait-For { (Find-Button 'nightly').Current.IsEnabled } 'latest directory won the delayed read'
+        Focus-Terminal
+        Invoke-Button '后退'
+        Wait-FileRow $Selected
+        Start-SlowFollow 'cd ..'
+        $Link.HoldReplies()
+        $null = Wait-For { $Link.HoldingReply } 'directory reply behind the context menu'
+        Open-FileRowMenu $Selected
+        $Link.ResumeReplies()
+        $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'deferred follow while the row menu owns focus'
+        if (!(Find-Control '插入路径' ([System.Windows.Automation.ControlType]::MenuItem)) -or !(Find-Button $Selected)) {
+            throw 'A late directory reply replaced the context menu target'
+        }
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Wait-FileRow 'build outputs'
+        Invoke-Button '后退'
+        Wait-FileRow $Selected
+        Start-SlowFollow 'cd "build outputs"'
+        $Link.HoldReplies()
+        $null = Wait-For { $Link.HoldingReply } 'delayed directory reply before turning follow off'
+        Return-ToFileRow $Selected $false
+        [TerminalWindowInput]::Chord($handle, @(17,16,76))
+        Switch-DirectoryFollow
+    } finally {
+        $Link.PacketDelayMs = 0
+        $Link.ResumeReplies()
+    }
+    Wait-FileRow $Selected
+    Send-FollowStep 'cd ..' 'OFF'
+    Return-ToFileRow $Selected $false
+    Write-Output 'PASS follow respected Back, shell focus, address draft, filter, row menu, superseded and cancelled reads'
+}
+
+function Open-FileRowMenu([string]$Name) {
+    $row = (Find-Button $Name).Current.BoundingRectangle
+    [TerminalWindowInput]::MovePointer($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+    [TerminalWindowInput]::RightClick()
+    $null = Wait-For { Find-Control '插入路径' ([System.Windows.Automation.ControlType]::MenuItem) } 'file row menu'
 }
 
 function Test-FileTerminal([string]$Path, [string]$Method) {
@@ -114,10 +242,8 @@ function Test-FileTerminal([string]$Path, [string]$Method) {
             # Cancel over a valid target, then insert from the menu. Only one path should appear.
             Move-FileToTerminal $name $bounds -Cancel
             Wait-FileRow $name
-            $row = (Find-Button $name).Current.BoundingRectangle
-            [TerminalWindowInput]::MovePointer($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
-            [TerminalWindowInput]::RightClick()
-            Click-VisibleControl (Wait-For { Find-Control '插入路径' ([System.Windows.Automation.ControlType]::MenuItem) } 'insert path')
+            Open-FileRowMenu $name
+            Click-VisibleControl (Find-Control '插入路径' ([System.Windows.Automation.ControlType]::MenuItem))
         }
     }
     Focus-Terminal

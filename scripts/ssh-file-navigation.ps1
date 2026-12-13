@@ -304,7 +304,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
         Test-FileListResize $wide $last $report
         Test-InsertDirectory "$RemoteHome/$logs" $report
-        Test-ReportedDirectory $RemoteHome $root $report
+        Test-ReportedDirectory $RemoteHome $root $report $Link
         Test-FileTerminal $reportPath 'DROP'
         Test-FileTerminal $reportPath 'MENU'
         Test-RejectedFilePath $report

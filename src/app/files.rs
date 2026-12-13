@@ -5,6 +5,7 @@ mod create;
 mod directory;
 mod drag;
 mod filter;
+mod follow;
 mod header;
 mod history;
 mod insert;
@@ -30,6 +31,7 @@ use ztermy::ssh::{Connection, transfer};
 pub(super) use center::TransferCenter;
 use create::NewFolder;
 use directory::{Entry, Resolved, Target, split_parent};
+use follow::Follow;
 pub(super) use insert::{DraggedPath, GoToTerminal};
 use navigation::Navigation;
 use progress::ActiveTransfer;
@@ -67,6 +69,11 @@ struct Listing {
     worker: tokio::task::AbortHandle,
     _wait: Task<()>,
 }
+
+enum Read {
+    Navigate(Option<NavigationDirection>),
+    Follow,
+}
 impl Drop for Listing {
     fn drop(&mut self) {
         self.worker.abort();
@@ -87,6 +94,7 @@ struct AttachedTerminal {
 pub(super) struct Files {
     owner: FileWindow,
     terminal: Option<AttachedTerminal>,
+    follow: Option<Follow>,
     connection: Arc<Connection>,
     workspace: Option<FileWorkspace>,
     sftp: Option<Arc<SftpSession>>,
@@ -113,6 +121,7 @@ impl Files {
         Self {
             owner: FileWindow::new(window),
             terminal: None,
+            follow: None,
             connection,
             workspace: None,
             sftp: None,
@@ -138,6 +147,7 @@ impl Files {
     }
 
     pub fn reconnect(&mut self, connection: Arc<Connection>) {
+        self.follow = None;
         self.terminal = None;
         self.listing = None;
         self.new_folder = None;
@@ -155,6 +165,7 @@ impl Files {
     }
 
     pub(super) fn cancel_read(&mut self) {
+        self.pause_follow();
         self.listing = None;
     }
 
@@ -198,11 +209,28 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Reloading after an upload must not consume the latest Shell change.
+        if matches!(&target, Target::Directory(path) if path == &self.path) {
+            self.pause_follow();
+        } else {
+            self.keep_location();
+        }
+        self.listing_error = None;
+        self.listing = Some(self.read_target(target, Read::Navigate(step), window, cx));
+        cx.notify();
+    }
+
+    fn read_target(
+        &self,
+        target: Target,
+        source: Read,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Listing {
         let session = self.sftp.clone();
         let connection = self.connection.clone();
         let opening_link = matches!(target, Target::OpenLink(_));
         let order = self.columns.order;
-        self.listing_error = None;
         let job = self.runtime.spawn(async move {
             let sftp = match session {
                 Some(sftp) => sftp,
@@ -216,7 +244,20 @@ impl Files {
         let wait = cx.spawn_in(window, async move |view, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             owner.update(view, cx, |files, window, cx| {
-                files.listing = None;
+                let step = match source {
+                    Read::Navigate(step) => {
+                        files.listing = None;
+                        step
+                    }
+                    Read::Follow => {
+                        if !files.finish_follow(window, cx) {
+                            cx.notify();
+                            return;
+                        }
+                        files.listing_error = None;
+                        None
+                    }
+                };
                 match result {
                     Ok((sftp, Resolved::Directory(directory))) => {
                         let selection = files.leave_directory(&directory.path, step);
@@ -241,11 +282,10 @@ impl Files {
                 cx.notify();
             });
         });
-        self.listing = Some(Listing {
+        Listing {
             worker,
             _wait: wait,
-        });
-        cx.notify();
+        }
     }
 }
 

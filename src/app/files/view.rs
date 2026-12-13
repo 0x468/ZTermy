@@ -79,6 +79,7 @@ pub(super) fn entry_button(
 
 impl Files {
     fn sort_by(&mut self, column: Column, window: &mut Window, cx: &mut Context<Self>) {
+        self.pause_follow();
         let names = self.marked_names();
         self.navigation.selected = self.columns.order.reorder(
             column,
@@ -189,11 +190,13 @@ impl Files {
 
 impl Render for Files {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_when_visible(window, cx);
         let mut panel = div()
             .size_full()
             .flex()
             .flex_col()
             .track_focus(&self.navigation.panel)
+            .on_action(cx.listener(Self::toggle_follow))
             .capture_key_down(cx.listener(Self::panel_key))
             .bg(cx.theme().background);
         for direction in [Back, Forward] {

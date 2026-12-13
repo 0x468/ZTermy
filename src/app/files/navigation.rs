@@ -2,7 +2,6 @@ use gpui_kit::{
     component::input::{InputEvent, InputState},
     *,
 };
-use russh_sftp::protocol::SftpString;
 
 use super::{
     DismissFiles, Files, TransferNotice,
@@ -133,6 +132,7 @@ impl Files {
             self.navigation.editing = false;
             self.listing_error = None;
             self.navigation.marks.clear();
+            self.keep_location();
             self.focus_row(index, window, cx);
         } else {
             self.open_target(Target::Address(path), window, cx);
@@ -145,21 +145,6 @@ impl Files {
         self.navigation.editing = false;
         if self.navigation.refresh_after_edit {
             self.open_target(Target::Directory(self.path.clone()), window, cx);
-        }
-    }
-
-    pub(super) fn terminal_directory<'a>(&self, cx: &'a App) -> Option<&'a SftpString> {
-        self.terminal.as_ref()?.directory.read(cx).0.as_ref()
-    }
-
-    pub(super) fn locate_terminal_directory(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(path) = self.terminal_directory(cx).cloned() {
-            window.focus(&self.navigation.panel, cx);
-            self.open_target(Target::Directory(path), window, cx);
         }
     }
 
@@ -327,6 +312,7 @@ impl Files {
                 if m == Modifiers::control_shift()
                     && !self.navigation.editing
                     && !self.busy()
+                    && !self.reading_follow()
                     && self.terminal.is_some() =>
             {
                 if !event.is_held {

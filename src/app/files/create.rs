@@ -161,6 +161,7 @@ impl Files {
                 cx.notify();
                 let message = match result {
                     Creation::Opened(dir) => {
+                        files.keep_location();
                         let selection = files.leave_directory(&dir.path, None);
                         files.show_directory(dir, selection, window, cx);
                         return;
