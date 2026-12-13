@@ -39,8 +39,8 @@ function Read-PasswordRecord {
     $record.protected
 }
 
-function Confirm-ManualDraft([string]$User, [int]$Port) {
-    foreach ($entry in @{'主机'='127.0.0.1'; '端口'="$Port"; '用户名'=$User}.GetEnumerator()) {
+function Confirm-ManualDraft([string]$User, [int]$Port, [string]$Name) {
+    foreach ($entry in @{'主机'='127.0.0.1'; '端口'="$Port"; '用户名'=$User; '连接名称'=$Name}.GetEnumerator()) {
         $field = Find-Control $entry.Key $edit
         if (!$field -or $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -cne $entry.Value) {
             throw "Saving changed the manual field '$($entry.Key)'"
@@ -56,6 +56,7 @@ try {
     $port = $listener.LocalEndpoint.Port
     $other = $alternate.LocalEndpoint.Port
     $title = "reader@127.0.0.1:$port"
+    $ops = "ops@127.0.0.1:$port"
     $initial = [guid]::NewGuid().ToString('N')
     $replacement = [guid]::NewGuid().ToString('N')
 
@@ -63,17 +64,26 @@ try {
     Set-Field '主机' '127.0.0.1'
     Set-Field '端口' "$port"
     Set-Field '用户名' 'reader'
+    Set-Field '连接名称' '测试 DB'
     Enter-Secret $initial
     Click-VisibleButton '保存连接'
-    $null = Wait-For { Find-Button $title } 'first saved account alongside the form'
-    Confirm-ManualDraft 'reader' $port
+    $null = Wait-For { Find-Button "测试 DB · $title" } 'first saved account alongside the form'
+    Confirm-ManualDraft 'reader' $port '测试 DB'
     $before = Read-PasswordRecord
     Close-LoginWindow
 
     Open-LoginWindow
+    Invoke-Button "编辑 测试 DB · $title"
+    $null = Wait-For { Find-Button '保存更改' } 'named account editor after restart'
+    Set-Field '连接名称' ''
+    Click-VisibleButton '保存更改'
+    $null = Wait-For { Find-Button $title } 'original account label after clearing its name'
+    if ((Read-PasswordRecord) -cne $before) { throw 'Clearing a name changed the encrypted password' }
     Invoke-Button "编辑 $title"
-    $null = Wait-For { Find-Button '保存更改' } 'saved account editor after restart'
+    $null = Wait-For { Find-Button '保存更改' } 'saved account editor'
     Enter-Secret $replacement
+    Set-Field '连接名称' $ops
+    $title = "$ops · $title"
     Click-VisibleButton '保存更改'
     $null = Wait-For { Find-Button $title } 'saved account after replacing the password'
     if ((Read-PasswordRecord) -ceq $before) { throw 'Password change left the original encrypted record intact' }
@@ -81,27 +91,44 @@ try {
     Set-Field '主机' '127.0.0.1'
     Set-Field '端口' "$other"
     Set-Field '用户名' 'reader'
+    Set-Field '连接名称' '测试 DB'
+    Enter-Secret $initial
     Click-VisibleButton '保存连接'
-    $null = Wait-For { (Find-Button $title) -and (Find-Button "reader@127.0.0.1:$other") } 'separate logins on two ports'
+    $otherTitle = "测试 DB · reader@127.0.0.1:$other"
+    $null = Wait-For { (Find-Button $title) -and (Find-Button $otherTitle) } 'separate logins on two ports'
     $size = (Get-Item -LiteralPath $catalog).Length
 
     [TerminalWindowInput]::Resize($handle, 455, 420)
     Select-TabItem '新建 SSH'
     Set-Field '端口' "$port"
     Set-Field '用户名' 'ops'
+    Assert-VisibleControl (Find-Control '连接名称' $edit)
     Assert-VisibleControl (Find-Button '连接')
     Click-VisibleButton '保存连接'
     $null = Wait-For { (Get-Item -LiteralPath $catalog).Length -gt $size } 'second user saved at minimum size'
-    Confirm-ManualDraft 'ops' $port
+    Confirm-ManualDraft 'ops' $port '测试 DB'
+    $record = ([IO.File]::ReadAllText($catalog) | ConvertFrom-Json).connections | Where-Object { $_.endpoint.user -eq 'ops' }
+    if ($record.protected) { throw 'A new account inherited the previous password' }
     Select-TabItem '已保存的连接'
-    Invoke-Button "ops@127.0.0.1:$port"
+    Set-Field '筛选已保存的连接' 'db'
+    $opsTitle = "测试 DB · $ops"
+    $null = Wait-For { (Find-Button $otherTitle) -and (Find-Button $opsTitle) -and !(Find-Button $title) } 'both accounts with the same name'
+    Set-Field '筛选已保存的连接' 'db ops@127'
+    $null = Wait-For { (Find-Button $opsTitle) -and !(Find-Button $otherTitle) } 'narrowed by name and account'
+    Set-Field '筛选已保存的连接' $ops
+    $null = Wait-For { (Find-Button $opsTitle) -and (Find-Button $title) } 'account and conflicting name both matched'
+    if ((Find-Button $opsTitle).Current.BoundingRectangle.Top -gt (Find-Button $title).Current.BoundingRectangle.Top) {
+        throw 'A display name took precedence over the exact login'
+    }
+    (Find-Control '筛选已保存的连接' $edit).SetFocus()
+    [TerminalWindowInput]::Enter($handle)
     $null = Wait-For {
         $field = Find-Control '密码' $edit
         (Find-Button '返回') -and $field.Current.IsPassword -and $field.Current.HasKeyboardFocus
     } 'an account saved without a password prompts on open'
     Close-LoginWindow
     if ($listener.Pending() -or $alternate.Pending()) { throw 'Saving an offline connection opened a network socket' }
-    Write-Output 'PASS offline save, protected password replacement across restart, separate users and ports, narrow prompt without stored password'
+    Write-Output 'PASS offline save, credential isolation, renaming, narrow search and exact login ahead of a conflicting name'
 } finally {
     $listener.Stop()
     $alternate.Stop()

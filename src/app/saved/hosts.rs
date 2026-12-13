@@ -129,7 +129,7 @@ impl Hosts {
                     .selected
                     .as_ref()
                     .is_some_and(|login| login.same_account(entry));
-                let title = entry.title();
+                let title = entry.display_title();
                 let files_label = format!("SFTP · {title}");
                 let ssh = login_button(index, entry, title, false, cx)
                     .when(selected, |button| button.track_focus(&self.row))

@@ -110,9 +110,6 @@ impl Pane {
                 field.replace_all(user.to_owned(), window, cx)
             });
         }
-        if self.form.secret.read(cx).text().len() != 0 {
-            self.reset_secret(window, cx);
-        }
         if self.form.user.read(cx).value().trim().is_empty() {
             window.focus(&self.form.user.focus_handle(cx), cx);
         } else if !matches!(self.saved_view, SavedView::Edit(_)) {

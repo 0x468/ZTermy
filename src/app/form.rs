@@ -31,6 +31,7 @@ pub(super) struct Form {
     pub host: Entity<InputState>,
     pub port: Entity<InputState>,
     pub user: Entity<InputState>,
+    name: Entity<InputState>,
     pub secret: Entity<InputState>,
     pub key: Entity<InputState>,
     pub key_auth: bool,
@@ -39,9 +40,16 @@ pub(super) struct Form {
 }
 
 impl Form {
+    fn plain_fields(&self) -> [&Entity<InputState>; 5] {
+        [&self.host, &self.port, &self.user, &self.name, &self.key]
+    }
+
+    pub(super) fn fields(&self) -> impl Iterator<Item = &Entity<InputState>> {
+        self.plain_fields().into_iter().chain([&self.secret])
+    }
+
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
-        [&self.host, &self.port, &self.user, &self.key, &self.secret]
-            .iter()
+        self.fields()
             .any(|field| field.focus_handle(cx).is_focused(window))
     }
 
@@ -53,6 +61,7 @@ impl Form {
             host: cx.new(|cx| InputState::new(window, cx).placeholder("粘贴 user@host")),
             port: cx.new(|cx| InputState::new(window, cx).default_value("22")),
             user: cx.new(|cx| InputState::new(window, cx)),
+            name: cx.new(|cx| InputState::new(window, cx).placeholder("可选")),
             secret: Self::new_secret(window, cx),
             key: cx.new(|cx| {
                 InputState::new(window, cx).default_value(key.to_string_lossy().into_owned())
@@ -64,7 +73,7 @@ impl Form {
     }
 
     pub(super) fn move_to_window(&self, window: &mut Window, cx: &mut App) {
-        for field in [&self.host, &self.port, &self.user, &self.key] {
+        for field in self.plain_fields() {
             super::input::rebind_input(field, window, cx);
         }
         super::input::rebind_input_with(&self.secret, window, cx, |input| input.masked(true));
@@ -92,6 +101,7 @@ impl Form {
             Authentication::Password
         };
         Ok(Login {
+            name: self.name.read(cx).value().trim().to_owned(),
             endpoint,
             auth,
             protected: None,
@@ -102,6 +112,7 @@ impl Form {
     pub fn load(&mut self, login: &Login, window: &mut Window, cx: &mut App) {
         let endpoint = &login.endpoint;
         for (field, value) in [
+            (&self.name, login.name.clone()),
             (&self.host, endpoint.host.clone()),
             (&self.port, endpoint.port.to_string()),
             (&self.user, endpoint.user.clone()),
@@ -182,6 +193,33 @@ impl Pane {
                 pane.update(cx, |pane, cx| pane.paste_address(item, window, cx))
             });
         let port = div().w(px(72.)).child(input(&form.port, "端口"));
+        let user = input(&form.user, "用户名")
+            .content_type(InputContentType::Username)
+            .when(stacked, |field| field.prefix(prefix(IconName::UserRound)));
+        let name = input(&form.name, "连接名称");
+        let account = if stacked {
+            div()
+                .flex()
+                .gap_3()
+                .child(div().flex_1().min_w_0().child(layout.field("用户名", user)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(layout.field("连接名称", name)),
+                )
+        } else {
+            layout.field(
+                "用户名",
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(user))
+                    .child(Label::new("名称").text_sm())
+                    .child(div().flex_1().min_w_0().child(name)),
+            )
+        };
         let mut body = div()
             .w_full()
             .flex()
@@ -218,14 +256,7 @@ impl Pane {
                             .child(port)
                     }),
             )
-            .child(
-                layout.field(
-                    "用户名",
-                    input(&form.user, "用户名")
-                        .content_type(InputContentType::Username)
-                        .when(stacked, |field| field.prefix(prefix(IconName::UserRound))),
-                ),
-            )
+            .child(account)
             .child(self.authentication_fields(layout, busy, window, cx));
         if form.key_auth {
             let key = form.key.clone();

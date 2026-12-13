@@ -18,7 +18,7 @@ impl SessionTab {
         } else {
             self.profile(cx).icon_on(true, theme.muted_foreground)
         };
-        let task = self.custom_name.as_ref().filter(|_| show_name);
+        let task = self.alias().filter(|_| show_name);
         div()
             .min_w_0()
             .flex_1()
@@ -37,7 +37,7 @@ impl SessionTab {
                     })
                     .truncate()
                     .text_ellipsis_middle()
-                    .child(self.default_name()),
+                    .child(self.source_name()),
             )
             .when_some(self.source_number(), |row, number| {
                 row.child(div().flex_shrink_0().child(format!("· {number}")))
@@ -88,9 +88,7 @@ impl Workspace {
             } else {
                 &task.sessions
             };
-            let distinct_names = visible
-                .iter()
-                .any(|s| s.custom_name != task.current().custom_name);
+            let distinct_names = visible.iter().any(|s| s.alias() != task.current().alias());
             let colors = theme::terminal(cx);
             let (background, ring) = (colors.background, colors.ring);
             for (session, (id, rect)) in visible.iter().zip(layout.panes) {

@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use gpui_kit::*;
-use ztermy::ssh::profiles::{self, Login};
+use ztermy::ssh::profiles::{self, Change, Login};
 
 use crate::app::form::Form;
 pub(super) use hosts::{Hosts, OpenHost};
@@ -60,6 +60,23 @@ impl SavedConnections {
 
     pub fn account(&self, login: &Login) -> Option<&Login> {
         self.entries.iter().find(|entry| entry.same_account(login))
+    }
+
+    fn bookmark_change(&self, login: &Login) -> Change {
+        let Some(stored) = self.account(login) else {
+            return Change::Save(login.clone());
+        };
+        // An older session must not undo a rename in the catalog.
+        let mut after = login.clone();
+        after.name.clone_from(&stored.name);
+        if after == *stored {
+            Change::Remove(after)
+        } else {
+            Change::Edit {
+                before: stored.clone(),
+                after,
+            }
+        }
     }
 
     pub fn has_current_credentials(&self, login: &Login) -> bool {

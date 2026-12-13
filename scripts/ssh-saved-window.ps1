@@ -11,6 +11,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'terminal-find.ps1')
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
+. (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 . (Join-Path $PSScriptRoot 'sftp-window.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
@@ -18,7 +19,9 @@ $fingerprints = @(Get-LabFingerprints $fixture (Join-Path $Lab 'known_hosts'))
 $credential = Import-Clixml -LiteralPath (Join-Path $Lab 'password.clixml')
 $authority = if ([int]$fixture.port -eq 22) { $fixture.host } else { "$($fixture.host):$($fixture.port)" }
 $keyTitle = "$($fixture.key_user)@$authority"
-$passwordTitle = "$($fixture.password_user)@$authority"
+$passwordAccount = "$($fixture.password_user)@$authority"
+$passwordName = '部署 Stage'
+$passwordTitle = "$passwordName · $passwordAccount"
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
@@ -123,6 +126,7 @@ try {
     [IO.File]::Delete($keyCopy)
     Invoke-Button '新建标签页'
     Fill-Login $fixture.password_user
+    Set-Field '连接名称' '预发布'
     Enter-Secret ($credential.GetNetworkCredential().Password)
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
@@ -153,7 +157,7 @@ try {
     if ($entries.Count -ne 2) { throw 'Both users must be saved separately' }
     foreach ($entry in $entries) {
         # The lab password may equal the username. Check its storage field, not the entire JSON.
-        $fields = if ($entry.endpoint.user -eq $fixture.key_user) { 'auth,endpoint,protected,utf8_locale' } else { 'auth,endpoint,protected' }
+        $fields = if ($entry.endpoint.user -eq $fixture.key_user) { 'auth,endpoint,protected,utf8_locale' } else { 'auth,endpoint,name,protected' }
         if ($entry.protected -notmatch '^(?:[0-9a-f]{2})+$' -or
             ($entry.psobject.Properties.Name | Sort-Object) -join ',' -ne $fields -or
             ($entry.endpoint.psobject.Properties.Name | Sort-Object) -join ',' -ne 'host,port,user') {
@@ -171,7 +175,8 @@ try {
     $pinHash = (Get-FileHash -LiteralPath $pins[0].FullName).Hash
     Open-TestWindow
     $null = Wait-For { Find-Button $keyTitle } 'saved key account after restart'
-    Open-Editor $passwordTitle
+    Open-Editor "预发布 · $passwordAccount"
+    Set-Field '连接名称' $passwordName
     Enable-TerminalOption '使用 ztermy-sixel 终端描述'
     Invoke-Button '保存更改'
     $null = Wait-For { Find-Button $passwordTitle } 'graphics profile saved'
@@ -185,10 +190,35 @@ try {
     Test-SessionNames $keyTitle
     Write-Output 'PASS saved key logged in after restart without its source file'
 
+    Invoke-LayoutItem '主机目录'
+    Set-Field '筛选主机' "stage $passwordAccount"
+    $null = Wait-For { (Find-Button $passwordTitle) -and !(Find-Button $keyTitle) } 'host dock filtered by name and account'
+    Invoke-Button $passwordTitle
+    Confirm-Account $fixture.password_user
+    Wait-Tab $passwordName
+    $null = Edit-SessionName
+    Set-Field '标签页名称' '临时任务'
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Wait-Tab '临时任务'
+    $null = Edit-SessionName
+    Set-Field '标签页名称' ''
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Wait-Tab $passwordName
+    $null = Wait-For { $window.Current.Name -ceq "$passwordAccount · $passwordName — ztermy" } 'Windows title identifies the account after clearing a temporary name'
+    Invoke-Button '关闭标签页'
+    Wait-Tab $keyTitle
+    Invoke-Button "SFTP · $passwordTitle"
+    Wait-SftpWorkspace $passwordName
+    Invoke-Button '关闭标签页'
+    Wait-Tab $keyTitle
+    Invoke-LayoutItem '主机目录'
+    Focus-Terminal
+    Write-Output 'PASS host dock opened renamed SSH and SFTP sessions; clearing a temporary tab name restored the saved name'
+
     [TerminalWindowInput]::Chord($handle, @(17,16,83))
     Wait-Tab 'SFTP 连接'
     Invoke-Button $passwordTitle
-    Wait-SftpWorkspace $passwordTitle
+    Wait-SftpWorkspace $passwordName
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
     Write-Output 'PASS standalone SFTP listed files with the saved password after restart'
@@ -204,10 +234,11 @@ try {
     if ((Read-RemoteCharmap) -ne $passwordCharmap) { throw 'Saved password account changed its character environment' }
     Send-Line 'printf "SAVED-TERM-%s\n" "$TERM"'
     $null = Wait-Text '(?m)^SAVED-TERM-ztermy-sixel\s*$'
-    Test-SecondTerminal $passwordTitle
+    Test-SecondTerminal $passwordName
     Send-Line 'exit'
     Invoke-Button '重新连接'
-    Wait-SessionStatus $passwordTitle
+    Wait-SessionStatus $passwordAccount
+    Wait-Tab $passwordName
     Confirm-Account $fixture.password_user
     Write-Output "PASS Bash UTF-8 input and Backspace on first login, reconnect and after restart; password account kept $passwordCharmap"
     Write-Output 'PASS saved password survived terminal option edits and reconnected without a prompt in a narrow window'
@@ -230,7 +261,7 @@ try {
     Invoke-Button $keyTitle
     Confirm-Account $fixture.key_user
     Invoke-Button '关闭标签页'
-    Wait-Tab $passwordTitle
+    Wait-Tab $passwordName
     Invoke-Button '新建标签页'
     Write-Output 'PASS failed key replacement left the imported key usable without the original file'
 
@@ -267,7 +298,7 @@ try {
     Set-Field '主机' 'saved-edit.invalid'
     Set-Field '端口' '2222'
     Invoke-Button '保存更改'
-    $offlineTitle = "$($fixture.password_user)@saved-edit.invalid:2222"
+    $offlineTitle = "$passwordName · $($fixture.password_user)@saved-edit.invalid:2222"
     $null = Wait-For { Find-Button $offlineTitle } 'offline edit without contacting the host'
     Close-TestWindow -Terminals $running
     $renamed = ([IO.File]::ReadAllText($catalog) | ConvertFrom-Json).connections |

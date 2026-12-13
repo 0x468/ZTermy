@@ -14,6 +14,7 @@ use super::{
 pub(super) struct SessionTab {
     pub content: TabContent,
     pub custom_name: Option<SharedString>,
+    connection_name: Option<SharedString>,
     opener: Option<Opener>,
     pub focus: FocusHandle,
     _bindings: Vec<Subscription>,
@@ -101,7 +102,7 @@ impl Workspace {
     }
 
     pub(super) fn pane_changed(&mut self, pane: &Entity<Pane>, window: &Window, cx: &App) {
-        let source = pane.read(cx).title();
+        let (source, connection_name) = pane.read(cx).tab_labels();
         let Some(index) = self.task_index(pane.entity_id()) else {
             return;
         };
@@ -113,6 +114,7 @@ impl Workspace {
             group.sync_files(pane.read(cx).files_open, window);
         }
         let session = &mut group.sessions[pos];
+        session.connection_name = connection_name;
         if session.identity.source == source {
             session.connecting = None;
             return;
@@ -164,9 +166,9 @@ impl Workspace {
                 .map(|task| Opener::LoginForm(task.current().id())),
             (None, TabContent::Local(_)) => None,
         };
-        let source = match &content {
-            TabContent::Ssh(pane) => pane.read(cx).title(),
-            TabContent::Local(tab) => Some(tab.read(cx).shell.name().into()),
+        let (source, connection_name) = match &content {
+            TabContent::Ssh(pane) => pane.read(cx).tab_labels(),
+            TabContent::Local(tab) => (Some(tab.read(cx).shell.name().into()), None),
         };
         let focus = cx.focus_handle();
         let bindings = content.bind(&focus, window, cx);
@@ -178,6 +180,7 @@ impl Workspace {
             connecting: None,
             opener,
             custom_name: None,
+            connection_name,
         }
     }
 

@@ -50,7 +50,8 @@ impl Pane {
         self.reset_secret(window, cx);
         let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
         let initial = GridSize::new(80, 24);
-        let name = self.purpose.title(&login);
+        let title = self.purpose.title(&login);
+        let connection_name = login.name.clone();
         let purpose = self.purpose;
         let options = login.terminal;
         let previous = self
@@ -113,7 +114,8 @@ impl Pane {
             });
         });
         self.pending = Some(Pending {
-            name,
+            title,
+            connection_name,
             cancel: cx.focus_handle(),
             question: None,
             abort,

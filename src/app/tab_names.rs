@@ -41,8 +41,8 @@ impl EditingName {
 impl Workspace {
     fn window_caption(&self) -> Option<SharedString> {
         let tab = self.tabs[self.active].current();
-        match (tab.custom_name.as_ref(), tab.source()) {
-            (Some(name), Some(source)) => Some(format!("{source} · {name}").into()),
+        match (tab.alias(), tab.source()) {
+            (Some(name), Some(source)) => Some(format!("{source} · {}", tab.numbered(name)).into()),
             (None, None) if tab.number().is_none() => None,
             _ => Some(tab.numbered(&tab.name())),
         }

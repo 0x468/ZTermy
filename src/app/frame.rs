@@ -48,7 +48,7 @@ impl Workspace {
         let wide = width >= px(760.);
         // Reserve a draggable gap after the last menu even at minimum width.
         let search_width = (width * 0.35).min(width - px(364.)).min(px(410.)).floor();
-        let show_source = current.custom_name.is_some()
+        let show_source = current.alias().is_some()
             && current.source().is_some()
             && (self.tabs[self.active].sessions.len() == 1 || self.shown_tool().is_some());
         let caption = if show_source {

@@ -1,7 +1,7 @@
 use gpui_kit::{AppContext, TestAppContext};
 use ztermy::ssh::{
     Endpoint,
-    profiles::{Authentication, Login},
+    profiles::{Authentication, Change, Login},
 };
 
 use super::SavedConnections;
@@ -9,11 +9,46 @@ use crate::app::{pane::Pane, theme};
 
 fn account(user: &str) -> Login {
     Login {
+        name: String::new(),
         endpoint: Endpoint::new("server.invalid", "22", user).unwrap(),
         auth: Authentication::Password,
         protected: None,
         terminal: Default::default(),
     }
+}
+
+#[test]
+fn enter_prefers_the_actual_user_to_an_alias_or_a_different_case() {
+    let mut named = account("reader");
+    named.name = "ops@server.invalid".into();
+    let entries = [named, account("Ops"), account("ops")];
+    assert_eq!(
+        super::list::matching_rows(&entries, "Ops@SERVER.invalid"),
+        [1, 2, 0]
+    );
+    assert_eq!(
+        super::list::matching_rows(&entries, "ops@server.invalid:22"),
+        [2, 1]
+    );
+}
+
+#[test]
+fn bookmarking_a_live_session_respects_a_later_rename() {
+    let mut catalog = SavedConnections::new(Ok(std::env::temp_dir()));
+    let mut session = account("ops");
+    session.name = "原名称".into();
+    let mut saved = session.clone();
+    saved.name = "华东".into();
+    catalog.entries = [saved.clone()].into();
+    assert!(matches!(catalog.bookmark_change(&session), Change::Remove(entry) if entry == saved));
+
+    session.terminal.utf8_locale = !session.terminal.utf8_locale;
+    let Change::Edit { before, after } = catalog.bookmark_change(&session) else {
+        panic!("expected a terminal settings update");
+    };
+    assert_eq!(before, saved);
+    assert_eq!(after.name, saved.name);
+    assert_eq!(after.terminal, session.terminal);
 }
 
 #[test]

@@ -24,6 +24,36 @@ pub(in crate::app) struct SavedList {
     matches: Option<Vec<usize>>,
 }
 
+pub(super) fn matching_rows(entries: &[Login], input: &str) -> Vec<usize> {
+    let query = input.to_lowercase();
+    let words: Vec<_> = query.split_whitespace().collect();
+    let mut rows = Vec::new();
+    let mut full_matches = 0;
+    for (index, login) in entries.iter().enumerate() {
+        let endpoint = &login.endpoint;
+        let address = format!("{}@{}", endpoint.user, endpoint.authority()).to_lowercase();
+        // Enter should prefer the actual login, including the case of the username.
+        if address == query || address.strip_suffix(":22") == Some(&query) {
+            let position = if input.starts_with(&endpoint.user) {
+                0
+            } else {
+                full_matches
+            };
+            rows.insert(position, index);
+            full_matches += 1;
+            continue;
+        }
+        let name = login.name.to_lowercase();
+        if words
+            .iter()
+            .all(|word| address.contains(word) || name.contains(word))
+        {
+            rows.push(index);
+        }
+    }
+    rows
+}
+
 impl SavedList {
     pub(super) fn bind<V: 'static>(
         saved: &Entity<SavedConnections>,
@@ -33,7 +63,7 @@ impl SavedList {
     ) -> Self {
         let field = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("账号、主机或端口")
+                .placeholder("名称、账号、主机或端口")
                 .clean_on_escape()
         });
         cx.observe(saved, move |owner, saved, cx| {
@@ -95,23 +125,9 @@ impl SavedList {
     }
 
     fn filter(&mut self, cx: &App) {
-        let text = self.field.read(cx).value().to_lowercase();
-        let words: Vec<_> = text.split_whitespace().collect();
-        self.matches = (!words.is_empty()).then(|| {
-            self.entries
-                .iter()
-                .enumerate()
-                .filter_map(|(index, login)| {
-                    let endpoint = &login.endpoint;
-                    let address =
-                        format!("{}@{}", endpoint.user, endpoint.authority()).to_lowercase();
-                    words
-                        .iter()
-                        .all(|word| address.contains(word))
-                        .then_some(index)
-                })
-                .collect()
-        });
+        let text = self.field.read(cx).value();
+        let query = text.trim();
+        self.matches = (!query.is_empty()).then(|| matching_rows(&self.entries, query));
     }
 
     pub(super) fn len(&self) -> usize {

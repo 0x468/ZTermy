@@ -30,6 +30,14 @@ pub(super) fn login_button(
         (false, true) => (IconName::LockKeyhole, "密码已保存"),
         (false, false) => (IconName::LockKeyhole, "连接时输入密码"),
     };
+    let (primary, secondary) = if entry.name.is_empty() {
+        (entry.host_label(), entry.endpoint.user.clone())
+    } else {
+        (
+            entry.name.clone(),
+            format!("{}@{}", entry.endpoint.user, entry.host_label()),
+        )
+    };
     let identity = div()
         .flex_1()
         .min_w_0()
@@ -41,7 +49,7 @@ pub(super) fn login_button(
                 .w_full()
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(entry.host_label()),
+                .child(primary),
         )
         .child(
             div()
@@ -51,12 +59,7 @@ pub(super) fn login_button(
                 .gap_2()
                 .text_xs()
                 .text_color(muted)
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(entry.endpoint.user.clone()),
-                )
+                .child(div().min_w_0().truncate().child(secondary))
                 .when(entry.endpoint.port != 22, |line| {
                     line.child(
                         div()
@@ -97,7 +100,7 @@ impl Pane {
                 let entry = self.saved_list.row(index);
                 let login = entry.clone();
                 let edit = entry.clone();
-                let title = entry.title();
+                let title = entry.display_title();
                 let edit_label = format!("编辑 {title}");
                 let selected = matches!(
                     &self.saved_view,

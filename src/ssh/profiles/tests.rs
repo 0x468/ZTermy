@@ -66,6 +66,7 @@ fn encrypted_key_and_passphrase_survive_removal_of_the_source_file() {
 
 fn account(user: &str) -> Login {
     Login {
+        name: String::new(),
         endpoint: Endpoint::new("host.example", "2244", user).unwrap(),
         auth: Authentication::Password,
         protected: None,

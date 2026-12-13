@@ -93,10 +93,8 @@ impl SessionTab {
             .source_number()
             .map(|n| SearchLabel::new(format!("· {n}").into(), words));
         let source = self
-            .custom_name
-            .as_ref()
-            .and(self.source())
-            .map(|text| SearchLabel::new(text.clone(), words));
+            .source_detail()
+            .map(|text| SearchLabel::new(text, words));
         let reason = self
             .end_reason(cx)
             .map(|text| SearchLabel::new(text.to_owned().into(), words));

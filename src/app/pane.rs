@@ -28,7 +28,8 @@ use super::{
 };
 
 pub(super) struct Pending {
-    name: SharedString,
+    title: SharedString,
+    connection_name: String,
     cancel: FocusHandle,
     question: Option<HostQuestion>,
     abort: AbortHandle,
@@ -146,7 +147,7 @@ impl Pane {
 
     pub(super) fn new_form(window: &mut Window, cx: &mut Context<Self>) -> Form {
         let form = Form::new(window, cx);
-        for field in [&form.host, &form.port, &form.user, &form.secret, &form.key] {
+        for field in form.fields() {
             Self::listen_enter(field, window, cx);
         }
         form
@@ -160,19 +161,30 @@ impl Pane {
     }
 
     fn listen_enter(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
-        cx.subscribe_in(field, window, |this, _, event, window, cx| match event {
-            InputEvent::PressEnter { .. } if matches!(this.saved_view, SavedView::Edit(_)) => {
-                this.save_form(window, cx);
-            }
-            InputEvent::PressEnter { .. } => this.connect(window, cx),
-            InputEvent::Change => {
-                this.activate_manual_form();
-                if this.error.take().is_some() {
-                    cx.notify();
+        cx.subscribe_in(
+            field,
+            window,
+            |this, field, event, window, cx| match event {
+                InputEvent::PressEnter { .. } if matches!(this.saved_view, SavedView::Edit(_)) => {
+                    this.save_form(window, cx);
                 }
-            }
-            _ => {}
-        })
+                InputEvent::PressEnter { .. } => this.connect(window, cx),
+                InputEvent::Change => {
+                    this.activate_manual_form();
+                    let form = &this.form;
+                    if [&form.host, &form.port, &form.user].contains(&field)
+                        && form.secret.read(cx).text().len() != 0
+                    {
+                        form.secret
+                            .update(cx, |input, cx| input.set_value("", window, cx));
+                    }
+                    if this.error.take().is_some() {
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            },
+        )
         .detach();
     }
 
@@ -181,15 +193,19 @@ impl Pane {
         Self::listen_enter(&self.form.secret, window, cx);
     }
 
-    pub(super) fn title(&self) -> Option<SharedString> {
-        match &self.pending {
-            Some(pending) => Some(pending.name.clone()),
-            None => self
-                .session
-                .as_ref()
-                .map(|s| s.title.clone())
-                .or_else(|| (self.purpose == Purpose::Sftp).then(|| "SFTP 连接".into())),
-        }
+    pub(super) fn tab_labels(&self) -> (Option<SharedString>, Option<SharedString>) {
+        let (source, name) = if let Some(pending) = &self.pending {
+            (&pending.title, &pending.connection_name)
+        } else if let Some(session) = &self.session {
+            (&session.title, &session.login.name)
+        } else {
+            let source = (self.purpose == Purpose::Sftp).then(|| "SFTP 连接".into());
+            return (source, None);
+        };
+        (
+            Some(source.clone()),
+            (!name.is_empty()).then(|| name.clone().into()),
+        )
     }
 
     pub(super) fn connection_for(&self, purpose: Purpose) -> Option<(&Login, &Arc<Connection>)> {

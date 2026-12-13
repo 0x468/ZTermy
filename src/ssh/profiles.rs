@@ -15,6 +15,8 @@ pub use vault::Protected;
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Login {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     pub endpoint: Endpoint,
     pub auth: Authentication,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -31,6 +33,14 @@ pub enum Authentication {
 }
 
 impl Login {
+    pub fn display_title(&self) -> String {
+        if self.name.is_empty() {
+            self.title()
+        } else {
+            format!("{} · {}", self.name, self.title())
+        }
+    }
+
     pub fn title(&self) -> String {
         let host = if self.endpoint.port == 22 {
             self.host_label()
@@ -72,6 +82,7 @@ impl Login {
     }
 }
 
+#[derive(Clone)]
 pub enum Change {
     Save(Login),
     Edit { before: Login, after: Login },
@@ -141,7 +152,7 @@ pub fn write(directory: &Path, change: Change) -> Result<Vec<Login>> {
             }
         }
     }
-    entries.sort_by_cached_key(Login::title);
+    entries.sort_by_cached_key(Login::display_title);
     let mut temp = tempfile::NamedTempFile::new_in(directory).context("无法写入连接资料")?;
     let document = Document {
         version: 1,

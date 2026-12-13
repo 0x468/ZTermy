@@ -41,16 +41,13 @@ impl Pane {
 
     pub(in crate::app) fn bookmark_button(&self, login: &Login, cx: &mut Context<Self>) -> Button {
         let saved = self.saved.read(cx);
-        let existing = saved.account(login).cloned();
-        let matches = existing.as_ref() == Some(login);
-        let label = if matches {
-            "取消保存连接"
-        } else if existing.is_some() {
-            "更新保存的连接"
-        } else {
-            "保存连接"
+        let change = saved.bookmark_change(login);
+        let label = match change {
+            Change::Remove(_) => "取消保存连接",
+            Change::Edit { .. } => "更新保存的连接",
+            Change::Save(_) => "保存连接",
         };
-        let login = login.clone();
+        let matches = matches!(change, Change::Remove(_));
         Button::new("bookmark-session")
             .ghost()
             .small()
@@ -69,17 +66,7 @@ impl Pane {
             })
             .disabled(saved.busy)
             .on_click(cx.listener(move |pane, _, window, cx| {
-                let change = if matches {
-                    Change::Remove(login.clone())
-                } else if let Some(before) = existing.clone() {
-                    Change::Edit {
-                        before,
-                        after: login.clone(),
-                    }
-                } else {
-                    Change::Save(login.clone())
-                };
-                pane.write_saved(change, None, window, cx);
+                pane.write_saved(change.clone(), None, window, cx);
             }))
     }
 
