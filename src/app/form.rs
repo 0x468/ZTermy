@@ -8,7 +8,6 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
-        checkbox::Checkbox,
         input::{Input, InputContentType, InputState},
         label::Label,
         live_region::LiveRegion,
@@ -95,6 +94,7 @@ impl Form {
         Ok(Login {
             endpoint,
             auth,
+            protected: None,
             terminal: self.terminal,
         })
     }
@@ -255,36 +255,24 @@ impl Pane {
                         ),
                 ),
             );
-            if let SavedView::Edit(edit) = &self.saved_view {
-                body = body.child(
-                    Checkbox::new("prompt-for-passphrase")
-                        .label("连接时询问私钥口令")
-                        .checked(edit.ask_passphrase)
-                        .disabled(busy)
-                        .on_click(cx.listener(|pane, checked: &bool, _, cx| {
-                            if let SavedView::Edit(edit) = &mut pane.saved_view {
-                                edit.ask_passphrase = *checked;
-                                cx.notify();
-                            }
-                        })),
-                );
-            }
         }
-        if !editing {
-            let secret = if form.key_auth {
-                "私钥口令（可选）"
-            } else {
-                "密码"
-            };
-            body = body.child(
-                layout.field(
-                    secret,
-                    input(&form.secret, secret)
-                        .content_type(InputContentType::Password)
-                        .when(stacked, |field| field.prefix(prefix(IconName::LockKeyhole))),
-                ),
-            );
-        }
+        let secret = if form.key_auth {
+            "私钥口令（可选）"
+        } else {
+            "密码"
+        };
+        let label = match &self.saved_view {
+            SavedView::Edit(edit) => edit.secret_label(form, cx).unwrap_or(secret),
+            _ => secret,
+        };
+        body = body.child(
+            layout.field(
+                label,
+                input(&form.secret, secret)
+                    .content_type(InputContentType::Password)
+                    .when(stacked, |field| field.prefix(prefix(IconName::LockKeyhole))),
+            ),
+        );
         if let Some(error) = &self.error {
             body = body.child(login_error(error, cx));
         }
@@ -324,7 +312,23 @@ impl Pane {
                     .child(connect),
             )
         } else {
-            body.child(connect)
+            body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new("save-login")
+                            .icon(IconName::Star)
+                            .label("保存连接")
+                            .tooltip("保存到当前 Windows 账户，包括已填写的凭据")
+                            .disabled(self.saved_busy(cx))
+                            .on_click(
+                                cx.listener(|pane, _, window, cx| pane.save_form(window, cx)),
+                            ),
+                    )
+                    .child(connect.flex_1()),
+            )
         }
     }
 

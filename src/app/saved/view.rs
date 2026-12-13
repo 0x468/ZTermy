@@ -1,12 +1,13 @@
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, IconName, Sizable,
+        ActiveTheme, Disableable, IconName, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         label::Label,
     },
     *,
 };
-use ztermy::ssh::profiles::{Change, Login};
+use zeroize::Zeroizing;
+use ztermy::ssh::profiles::{self, Change, Login};
 
 use super::{SavedEdit, SavedView};
 use crate::app::{landing::LandingSection, pane::Pane};
@@ -40,8 +41,8 @@ impl Pane {
 
     pub(in crate::app) fn bookmark_button(&self, login: &Login, cx: &mut Context<Self>) -> Button {
         let saved = self.saved.read(cx);
-        let existing = saved.entries.iter().find(|entry| entry.same_account(login));
-        let matches = existing == Some(login);
+        let existing = saved.account(login).cloned();
+        let matches = existing.as_ref() == Some(login);
         let label = if matches {
             "取消保存连接"
         } else if existing.is_some() {
@@ -59,15 +60,26 @@ impl Pane {
                 IconName::Star
             })
             .accessibility_label(label)
-            .tooltip(label)
+            .tooltip(if matches {
+                label.to_owned()
+            } else if login.key_path().is_some() {
+                format!("{label} · 导入私钥")
+            } else {
+                format!("{label} · 记住密码")
+            })
             .disabled(saved.busy)
             .on_click(cx.listener(move |pane, _, window, cx| {
                 let change = if matches {
                     Change::Remove(login.clone())
+                } else if let Some(before) = existing.clone() {
+                    Change::Edit {
+                        before,
+                        after: login.clone(),
+                    }
                 } else {
                     Change::Save(login.clone())
                 };
-                pane.write_saved(change, window, cx);
+                pane.write_saved(change, None, window, cx);
             }))
     }
 
@@ -94,7 +106,6 @@ impl Pane {
             self.saved_view = SavedView::Edit(SavedEdit {
                 original: login.clone(),
                 draft: std::mem::replace(&mut self.form, editor),
-                ask_passphrase: login.key_path().is_some() && login.requires_secret(),
             });
             window.focus(&self.form.host.focus_handle(cx), cx);
         } else {
@@ -108,19 +119,25 @@ impl Pane {
         cx.notify();
     }
 
-    pub(in crate::app) fn save_edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let SavedView::Edit(edit) = &self.saved_view else {
-            return;
+    pub(in crate::app) fn save_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let original = match &self.saved_view {
+            SavedView::Edit(edit) => Some(&edit.original),
+            _ => None,
         };
-        match self.form.login(edit.ask_passphrase, cx) {
-            Ok(after) => self.write_saved(
-                Change::Edit {
-                    before: edit.original.clone(),
-                    after,
-                },
-                window,
-                cx,
-            ),
+        let secret = Zeroizing::new(self.form.secret.read(cx).text().to_string());
+        let passphrase = !secret.is_empty()
+            || original.is_some_and(|old| old.key_path().is_some() && old.needs_input());
+        match self.form.login(passphrase, cx) {
+            Ok(after) => {
+                let change = match original {
+                    Some(before) => Change::Edit {
+                        before: before.clone(),
+                        after,
+                    },
+                    None => Change::Save(after),
+                };
+                self.write_saved(change, Some(secret), window, cx);
+            }
             Err(error) => {
                 self.error = Some(error.to_string());
                 cx.notify();
@@ -128,7 +145,13 @@ impl Pane {
         }
     }
 
-    fn write_saved(&mut self, change: Change, window: &mut Window, cx: &mut Context<Self>) {
+    fn write_saved(
+        &mut self,
+        mut change: Change,
+        secret: Option<Zeroizing<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.saved_busy(cx) {
             return;
         }
@@ -137,19 +160,38 @@ impl Pane {
             Change::Edit { after, .. } => Some(after.clone()),
             _ => None,
         };
-        let work = self
-            .saved
-            .update(cx, |saved, cx| saved.run(Some(change), cx));
-        if matches!(self.saved_view, SavedView::Edit(_)) {
+        let adding = secret.is_some() && matches!(change, Change::Save(_));
+        let work = self.saved.update(cx, |saved, cx| {
+            saved.run(
+                move |directory| {
+                    match (&mut change, secret) {
+                        (Change::Save(login), Some(secret)) => login.save_fields(None, secret)?,
+                        (Change::Edit { before, after }, Some(secret)) => {
+                            after.save_fields(Some(before), secret)?
+                        }
+                        _ => {}
+                    }
+                    profiles::write(directory, change)
+                },
+                cx,
+            )
+        });
+        if adding || matches!(self.saved_view, SavedView::Edit(_)) {
             cx.spawn_in(window, async move |pane, cx| {
                 if work.await {
                     let _ = pane.update_in(cx, |pane, window, cx| {
-                        let selected = selected.or_else(|| pane.saved_list.first().cloned());
-                        pane.leave_editor(selected);
-                        if pane.active {
-                            pane.focus_content(window, cx);
+                        if adding {
+                            if pane.active {
+                                window.push_notification("连接已保存", cx);
+                            }
+                        } else {
+                            let selected = selected.or_else(|| pane.saved_list.first().cloned());
+                            pane.leave_editor(selected);
+                            if pane.active {
+                                pane.focus_content(window, cx);
+                            }
+                            cx.notify();
                         }
-                        cx.notify();
                     });
                 }
             })
@@ -195,7 +237,12 @@ impl Pane {
                     .disabled(busy)
                     .on_click(cx.listener(|pane, _, window, cx| {
                         if let SavedView::Edit(edit) = &pane.saved_view {
-                            pane.write_saved(Change::Remove(edit.original.clone()), window, cx);
+                            pane.write_saved(
+                                Change::Remove(edit.original.clone()),
+                                None,
+                                window,
+                                cx,
+                            );
                         }
                     })),
             )
@@ -218,7 +265,7 @@ impl Pane {
                             .label("保存更改")
                             .disabled(busy)
                             .on_click(
-                                cx.listener(|pane, _, window, cx| pane.save_edited(window, cx)),
+                                cx.listener(|pane, _, window, cx| pane.save_form(window, cx)),
                             ),
                     ),
             )

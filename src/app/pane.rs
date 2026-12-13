@@ -162,7 +162,7 @@ impl Pane {
     fn listen_enter(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         cx.subscribe_in(field, window, |this, _, event, window, cx| match event {
             InputEvent::PressEnter { .. } if matches!(this.saved_view, SavedView::Edit(_)) => {
-                this.save_edited(window, cx);
+                this.save_form(window, cx);
             }
             InputEvent::PressEnter { .. } => this.connect(window, cx),
             InputEvent::Change => {

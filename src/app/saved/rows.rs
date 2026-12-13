@@ -24,10 +24,11 @@ pub(super) fn login_button(
     cx: &App,
 ) -> Button {
     let muted = cx.theme().muted_foreground;
-    let (icon, method) = if entry.key_path().is_some() {
-        (IconName::KeyRound, "私钥登录")
-    } else {
-        (IconName::LockKeyhole, "密码登录")
+    let (icon, method) = match (entry.key_path().is_some(), entry.protected.is_some()) {
+        (true, true) => (IconName::KeyRound, "私钥已导入"),
+        (true, false) => (IconName::KeyRound, "私钥文件"),
+        (false, true) => (IconName::LockKeyhole, "密码已保存"),
+        (false, false) => (IconName::LockKeyhole, "连接时输入密码"),
     };
     let identity = div()
         .flex_1()

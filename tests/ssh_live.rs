@@ -23,18 +23,20 @@ mod interruption;
 #[path = "ssh_live/throughput.rs"]
 mod throughput;
 
+fn lab_key() -> Result<Credentials> {
+    let path = env::var_os("ZTERMY_LAB_KEY").context("missing lab key")?;
+    Ok(Credentials::Key(
+        russh::keys::load_secret_key(path, None)?.into(),
+    ))
+}
+
 async fn connect_key(
     endpoint: &Endpoint,
     fingerprints: &[String],
     pins: &Path,
 ) -> Result<Connection> {
     let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
-    let key = Credentials::Key {
-        path: env::var_os("ZTERMY_LAB_KEY")
-            .context("missing lab key")?
-            .into(),
-        passphrase: None,
-    };
+    let key = lab_key()?;
     let verify = async {
         let question = questions.recv().await.context("missing host identity")?;
         ensure!(
@@ -77,15 +79,7 @@ async fn password_and_key_complete_the_same_terminal_and_file_workflow() -> Resu
             env::var("ZTERMY_LAB_PASSWORD_USER")?,
             Credentials::Password(env::var("ZTERMY_LAB_PASSWORD")?.into()),
         ),
-        (
-            env::var("ZTERMY_LAB_KEY_USER")?,
-            Credentials::Key {
-                path: env::var_os("ZTERMY_LAB_KEY")
-                    .context("missing key path")?
-                    .into(),
-                passphrase: None,
-            },
-        ),
+        (env::var("ZTERMY_LAB_KEY_USER")?, lab_key()?),
     ];
     for (index, (user, credentials)) in accounts.into_iter().enumerate() {
         let endpoint = Endpoint::new(&host, &port, &user)?;

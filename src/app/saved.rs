@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use gpui_kit::*;
-use ztermy::ssh::profiles::{self, Change, Login};
+use ztermy::ssh::profiles::{self, Login};
 
 use crate::app::form::Form;
 pub(super) use hosts::{Hosts, OpenHost};
@@ -54,21 +54,40 @@ impl SavedConnections {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if !self.busy {
-            self.run(None, cx).detach();
+            self.run(profiles::load, cx).detach();
         }
     }
 
-    fn run(&mut self, change: Option<Change>, cx: &mut Context<Self>) -> Task<bool> {
+    pub fn account(&self, login: &Login) -> Option<&Login> {
+        self.entries.iter().find(|entry| entry.same_account(login))
+    }
+
+    pub fn has_current_credentials(&self, login: &Login) -> bool {
+        self.account(login)
+            .is_some_and(|stored| stored.auth == login.auth && stored.protected == login.protected)
+    }
+
+    // A manual login can have a newer password than the saved account.
+    pub fn retry_login(&self, login: &Login) -> Login {
+        let mut retry = login.clone();
+        if !self.has_current_credentials(login) {
+            retry.protected = None;
+        }
+        retry
+    }
+
+    fn run(
+        &mut self,
+        operation: impl FnOnce(&Path) -> Result<Vec<Login>> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
         self.busy = true;
         self.error = None;
         cx.notify();
         let directory = self.directory.clone();
         let worker = cx.background_executor().spawn(async move {
             let directory = directory.map_err(anyhow::Error::msg)?;
-            match change {
-                Some(change) => profiles::write(&directory, change),
-                None => profiles::load(&directory),
-            }
+            operation(&directory)
         });
         cx.spawn(async move |model, cx| {
             let result = worker.await;
@@ -92,7 +111,22 @@ impl SavedConnections {
 pub(super) struct SavedEdit {
     original: Login,
     pub(super) draft: Form,
-    pub ask_passphrase: bool,
+}
+
+impl SavedEdit {
+    pub fn secret_label(&self, form: &Form, cx: &App) -> Option<&'static str> {
+        let old = &self.original;
+        old.protected.as_ref()?;
+        let current = form.login(old.needs_input(), cx).ok()?;
+        if current.endpoint != old.endpoint || current.auth != old.auth {
+            return None;
+        }
+        match (form.key_auth, old.needs_input()) {
+            (false, _) => Some("密码 · 已保存"),
+            (true, true) => Some("口令 · 已保存"),
+            (true, false) => None,
+        }
+    }
 }
 
 pub(super) enum SavedView {

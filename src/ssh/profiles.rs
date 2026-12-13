@@ -1,3 +1,6 @@
+mod protection;
+mod vault;
+
 use std::{
     fs::{self, File},
     io::{ErrorKind, Write},
@@ -6,14 +9,16 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroizing;
 
-use super::{Credentials, Endpoint, TerminalOptions};
+use super::{Endpoint, TerminalOptions};
+pub use vault::Protected;
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Login {
     pub endpoint: Endpoint,
     pub auth: Authentication,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protected: Option<Protected>,
     #[serde(flatten)]
     pub terminal: TerminalOptions,
 }
@@ -56,19 +61,13 @@ impl Login {
     }
 
     pub fn requires_secret(&self) -> bool {
+        self.protected.is_none() && self.needs_input()
+    }
+
+    pub fn needs_input(&self) -> bool {
         match self.auth {
             Authentication::Password => true,
             Authentication::Key { ask_passphrase, .. } => ask_passphrase,
-        }
-    }
-
-    pub fn credentials(&self, secret: Zeroizing<String>) -> Credentials {
-        match &self.auth {
-            Authentication::Password => Credentials::Password(secret),
-            Authentication::Key { path, .. } => Credentials::Key {
-                path: path.clone(),
-                passphrase: (!secret.is_empty()).then_some(secret),
-            },
         }
     }
 }
@@ -112,7 +111,10 @@ pub fn write(directory: &Path, change: Change) -> Result<Vec<Login>> {
     let mut entries = load(directory)?;
     match change {
         Change::Save(login) => {
-            entries.retain(|entry| !entry.same_account(&login));
+            ensure!(
+                !entries.iter().any(|entry| entry.same_account(&login)),
+                "该账号已保存，请从列表编辑"
+            );
             entries.push(login);
         }
         Change::Edit { before, after } => {

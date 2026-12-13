@@ -96,7 +96,7 @@ impl Pane {
         else {
             return;
         };
-        if login.requires_secret() && *view == RetryView::Screen {
+        if *view == RetryView::Screen && self.saved.read(cx).retry_login(login).requires_secret() {
             *view = RetryView::Secret;
             self.error = None;
             self.focus_content(window, cx);

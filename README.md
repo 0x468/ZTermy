@@ -86,9 +86,10 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 查找终端内容 | Ctrl+Shift+F、Ctrl+Shift+F3 或点击放大镜。Enter 或 F3 下一个，加 Shift 上一个。Ctrl+Shift+C 复制匹配原文。各窗格独立查找，Escape 只退出当前查找。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | 调整当前终端字号 | Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 恢复默认。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
-| SSH 断线后继续 | 标签名前的圆圈斜线表示会话已结束，悬停可看原因。切回该标签点击“重新连接”。无口令私钥直接连接，密码或私钥口令每次重输。取消或失败后仍可查看断线前的输出。 |
+| SSH 断线后继续 | 切回断线标签点击“重新连接”。已保存凭据的账号可直接重连。未保存的密码或私钥口令需重新输入。取消或失败后仍可查看断线前的输出。 |
 | 粘贴 SSH 地址 | 在空白或全选的主机框粘贴 `user@host:2222`、`host:2222` 或 `ssh://user@[2001:db8::1]:2222`。核对回填的账号和端口后连接。 |
-| 下次使用同一 SSH 账号 | 连接成功后点击底部星标。在新建页按 Ctrl+F 筛选账号、主机或端口，Enter 打开首个匹配，↓ 进入结果。按 F2 或点击悬停时出现的铅笔编辑，Escape 返回原行。 |
+| 保存 SSH 或 SFTP 连接 | 填好资料点“保存连接”，也可以登录后点底部星标。保存密码或导入私钥及口令后可直接登录。只想保存地址和账号时，选择密码登录并留空密码。 |
+| 打开或编辑已保存的连接 | 在新建页按 Ctrl+F 筛选账号、主机或端口，Enter 打开首个匹配，↓ 进入结果。按 F2 或点击铅笔编辑。原账号的密码栏留空保留原密码，填入新值可替换。 |
 | 登录前改选账号 | 宽窗可直接点击左栏其他账号，或按 Ctrl+F 回到筛选框。更换账号时清空口令。Escape 返回所选行。 |
 | 浏览长连接列表或远端目录 | 拖动滚动条定位。列表内用 Page Up / Page Down 翻页，Home / End 到首尾。滚动后按 ↑ 或 ↓ 从原选中项继续。 |
 | 找最新或最大的文件 | 在文件栏点击“修改时间”或“大小”，再点一次反向排序。目录始终在前。悬停查看完整文件名、本机时间和字节数。 |
@@ -118,7 +119,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 同一 SSH 连接上的终端会一起断网。需要独立连接时，用 Ctrl+Shift+T 另行登录。服务器拒绝打开更多终端时，可在新标签点击“重新连接”单独登录。
 
-主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
+主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。主机、账号、私钥来源路径和终端选项可读，密码、私钥内容和口令由 [Windows 当前用户加密保护](https://learn.microsoft.com/en-us/uwp/api/windows.security.cryptography.dataprotection.dataprotectionprovider)。导入后不再依赖原私钥文件。换 Windows 账号需重新填写凭据。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离配置。
 
 如果远端 Shell 编辑中文时丢字，运行 `locale charmap` 查看字符集。若显示 `ANSI_X3.4-1968`，在 SSH 连接表单展开“终端选项”，勾选“请求 UTF-8 字符环境”再连接。服务器接受 `LC_CTYPE` 且支持 `C.UTF-8` 时，`locale charmap` 应返回 `UTF-8`。保存连接后下次会沿用此选项。[OpenSSH 环境变量设置](https://man.openbsd.org/sshd_config#AcceptEnv)
 

@@ -14,12 +14,20 @@ impl Pane {
         if self.pending.is_some() {
             return;
         }
+        if let SavedView::Open(login) = &self.saved_view
+            && !self.saved.read(cx).has_current_credentials(login)
+        {
+            self.cancel(window, cx);
+            return;
+        }
         self.activate_manual_form();
         let secret: zeroize::Zeroizing<String> =
             self.form.secret.read(cx).text().to_string().into();
         let login = match (&self.saved_view, &self.session) {
             (SavedView::Open(login), _) => Ok(login.clone()),
-            (_, Some(session)) if !self.editing_connection() => Ok(session.login.clone()),
+            (_, Some(session)) if !self.editing_connection() => {
+                Ok(self.saved.read(cx).retry_login(&session.login))
+            }
             _ => self.form.login(!secret.is_empty(), cx),
         };
         let (login, pins) = match login.and_then(|login| {
@@ -39,21 +47,31 @@ impl Pane {
             }
         };
         self.error = None;
-        let credentials = login.credentials(secret);
         self.reset_secret(window, cx);
         let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
         let initial = GridSize::new(80, 24);
         let name = self.purpose.title(&login);
         let purpose = self.purpose;
-        let endpoint = login.endpoint.clone();
         let options = login.terminal;
+        let previous = self
+            .saved
+            .read(cx)
+            .account(&login)
+            .and_then(|old| old.protected.clone());
         let mut worker = self.runtime.spawn(async move {
-            let connection = Connection::connect(&endpoint, credentials, pins, ask).await?;
+            let (login, credentials) = tokio::task::spawn_blocking(move || {
+                let mut login = login;
+                login
+                    .prepare(secret, previous.as_ref())
+                    .map(|credentials| (login, credentials))
+            })
+            .await??;
+            let connection = Connection::connect(&login.endpoint, credentials, pins, ask).await?;
             let shell = match purpose {
                 Purpose::Terminal => Some(connection.shell(initial, options).await?),
                 Purpose::Sftp => None,
             };
-            Ok::<_, anyhow::Error>((Arc::new(connection), shell))
+            Ok::<_, anyhow::Error>((login, Arc::new(connection), shell))
         });
         let abort = worker.abort_handle();
         let wait = cx.spawn_in(window, async move |view, cx| {
@@ -77,8 +95,8 @@ impl Pane {
             let _ = view.update_in(cx, |pane, window, cx| {
                 pane.pending = None;
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
-                    Ok((connection, None)) => pane.open_sftp(login, connection, ".".into(), window, cx),
-                    Ok((connection, Some(shell))) => {
+                    Ok((login, connection, None)) => pane.open_sftp(login, connection, ".".into(), window, cx),
+                    Ok((login, connection, Some(shell))) => {
                         let terminal = cx.new(|cx| Terminal::ssh(
                             std::future::ready(Ok(shell)), &login.endpoint.host, connection.clone(),
                             &pane.runtime, initial, window, cx,

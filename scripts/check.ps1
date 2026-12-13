@@ -36,6 +36,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Native terminal search failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'saved-list-window.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Saved connection filter checks failed ($LASTEXITCODE)" }
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'save-login-window.ps1') -Executable $exe
+        if ($LASTEXITCODE -ne 0) { throw "Offline connection save checks failed ($LASTEXITCODE)" }
         if ($Ime) {
             & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ime-window.ps1') -Executable $exe
             if ($LASTEXITCODE -ne 0) { throw "Native IME checks failed ($LASTEXITCODE)" }

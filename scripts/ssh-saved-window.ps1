@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'terminal-find.ps1')
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
+. (Join-Path $PSScriptRoot 'sftp-window.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $fingerprints = @(Get-LabFingerprints $fixture (Join-Path $Lab 'known_hosts'))
 $credential = Import-Clixml -LiteralPath (Join-Path $Lab 'password.clixml')
@@ -97,8 +98,10 @@ function Wait-SecretFocus([string]$Name) {
 }
 
 try {
+    $keyCopy = Join-Path $stage 'import-key'
+    [IO.File]::Copy($fixture.private_key, $keyCopy)
     Open-TestWindow
-    Fill-Login $fixture.key_user $fixture.private_key
+    Fill-Login $fixture.key_user $keyCopy
     Enable-TerminalOption '请求 UTF-8 字符环境'
     Invoke-Button '连接'
     $null = Wait-For { Find-Button '信任并连接' } 'first-use identity prompt'
@@ -117,6 +120,7 @@ try {
     if ([IO.File]::Exists($catalog)) { throw 'Connecting silently saved the login' }
     Invoke-Button '保存连接'
     $null = Wait-For { Find-Button '取消保存连接' } 'key login saved'
+    [IO.File]::Delete($keyCopy)
     Invoke-Button '新建标签页'
     Fill-Login $fixture.password_user
     Enter-Secret ($credential.GetNetworkCredential().Password)
@@ -139,22 +143,26 @@ try {
     $null = Wait-For { Find-Button '取消保存连接' } 'password login saved'
     Close-TestWindow -Terminals 2
 
-    $document = [IO.File]::ReadAllText($catalog) | ConvertFrom-Json
+    $json = [IO.File]::ReadAllText($catalog)
+    if ($json.Contains('PRIVATE KEY-----')) { throw 'Private key in the catalog' }
+    $document = $json | ConvertFrom-Json
     if ($document.version -ne 1 -or ($document.psobject.Properties.Name | Sort-Object) -join ',' -ne 'connections,version') {
         throw 'Unexpected saved connections format'
     }
     $entries = $document.connections
     if ($entries.Count -ne 2) { throw 'Both users must be saved separately' }
     foreach ($entry in $entries) {
-        $fields = if ($entry.endpoint.user -eq $fixture.key_user) { 'auth,endpoint,utf8_locale' } else { 'auth,endpoint' }
-        if (($entry.psobject.Properties.Name | Sort-Object) -join ',' -ne $fields -or
+        # The lab password may equal the username. Check its storage field, not the entire JSON.
+        $fields = if ($entry.endpoint.user -eq $fixture.key_user) { 'auth,endpoint,protected,utf8_locale' } else { 'auth,endpoint,protected' }
+        if ($entry.protected -notmatch '^(?:[0-9a-f]{2})+$' -or
+            ($entry.psobject.Properties.Name | Sort-Object) -join ',' -ne $fields -or
             ($entry.endpoint.psobject.Properties.Name | Sort-Object) -join ',' -ne 'host,port,user') {
             throw 'Unexpected persisted connection fields'
         }
         $names = ($entry.auth.psobject.Properties.Name | Sort-Object) -join ','
         if ($entry.endpoint.user -eq $fixture.key_user) {
             if ($entry.utf8_locale -ne $true -or $names -ne 'ask_passphrase,method,path' -or $entry.auth.method -ne 'key' -or
-                $entry.auth.path -ne $fixture.private_key -or $entry.auth.ask_passphrase) { throw 'Incorrect saved key settings' }
+                $entry.auth.path -ne $keyCopy -or $entry.auth.ask_passphrase) { throw 'Incorrect saved key settings' }
         } elseif ($entry.endpoint.user -ne $fixture.password_user -or $names -ne 'method' -or $entry.auth.method -ne 'password') {
             throw 'Unexpected persisted authentication data'
         }
@@ -175,48 +183,34 @@ try {
     Confirm-Account $fixture.key_user
     Test-RemoteChinese 'saved'
     Test-SessionNames $keyTitle
-    Invoke-Button '新建标签页'
+    Write-Output 'PASS saved key logged in after restart without its source file'
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,83))
+    Wait-Tab 'SFTP 连接'
     Invoke-Button $passwordTitle
-    Wait-SecretFocus '密码'
-    Invoke-Button $keyTitle
-    Confirm-Account $fixture.key_user
+    Wait-SftpWorkspace $passwordTitle
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
-    Write-Output 'PASS switched directly from password prompt to the saved key account and verified the remote user'
+    Write-Output 'PASS standalone SFTP listed files with the saved password after restart'
 
     Invoke-Button '新建标签页'
     [TerminalWindowInput]::Resize($handle, 600, 510)
     $null = Wait-For { $window.Current.BoundingRectangle.Width -lt 710 } 'narrow saved list'
     Select-TabItem '新建 SSH'
-    Enter-Secret ($credential.GetNetworkCredential().Password)
+    Enter-Secret 'discarded-manual-draft'
     Select-TabItem '已保存的连接'
     Invoke-Button $passwordTitle
-    Wait-SecretFocus '密码'
-    $frame = $window.Current.BoundingRectangle
-    $field = $element::FocusedElement.Current.BoundingRectangle
-    if ($field.Top -lt $frame.Top -or $field.Bottom -gt $frame.Bottom -or (Find-Control '主机' ([System.Windows.Automation.ControlType]::Edit))) {
-        throw "Saved password prompt geometry: field $field, window $frame, host editor present: $([bool](Find-Control '主机' ([System.Windows.Automation.ControlType]::Edit)))"
-    }
-    [TerminalWindowInput]::Enter($handle)
-    $null = Wait-For {
-        $window.FindFirst($tree::Descendants, (Named '身份验证失败，请检查用户名和凭据'))
-    } 'previously typed password cleared on account selection'
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-For {
-        $button = Find-Button $passwordTitle
-        $button -and $button.Current.HasKeyboardFocus
-    } 'Escape restored the selected saved account'
-    [TerminalWindowInput]::PressKeys($handle, 13)
-    Wait-SecretFocus '密码'
-    Enter-Secret ($credential.GetNetworkCredential().Password)
-    [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
     if ((Read-RemoteCharmap) -ne $passwordCharmap) { throw 'Saved password account changed its character environment' }
     Send-Line 'printf "SAVED-TERM-%s\n" "$TERM"'
     $null = Wait-Text '(?m)^SAVED-TERM-ztermy-sixel\s*$'
     Test-SecondTerminal $passwordTitle
+    Send-Line 'exit'
+    Invoke-Button '重新连接'
+    Wait-SessionStatus $passwordTitle
+    Confirm-Account $fixture.password_user
     Write-Output "PASS Bash UTF-8 input and Backspace on first login, reconnect and after restart; password account kept $passwordCharmap"
-    Write-Output 'PASS two saved accounts after restart, filtered Enter authenticates with the key, fresh password in narrow window'
+    Write-Output 'PASS saved password survived terminal option edits and reconnected without a prompt in a narrow window'
 
     Invoke-Button '新建标签页'
     Open-Editor $keyTitle
@@ -225,38 +219,43 @@ try {
     if ($option.Current.ToggleState -ne 'On' -or $save.Bottom -gt $window.Current.BoundingRectangle.Bottom) {
         throw 'Narrow key editor lost the saved UTF-8 choice or clipped the save button'
     }
+    (Find-Button '终端选项').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Set-Field '私钥文件' (Join-Path $stage 'absent-key')
     Invoke-Button '保存更改'
+    $null = Wait-For {
+        $window.FindFirst($tree::Descendants, (Named '无法读取私钥，请检查文件或口令')) -and (Find-Button '取消').Current.IsEnabled
+    } 'missing replacement key kept the editor open'
+    Invoke-Button '取消'
+    $null = Wait-For { Find-Button $keyTitle } 'key entry after cancelling the failed replacement'
     Invoke-Button $keyTitle
-    $null = Wait-For { $button = Find-Button '重试'; $button -and $button.Current.HasKeyboardFocus } 'retry focused after a missing key'
-    if (Find-Control '私钥口令' ([System.Windows.Automation.ControlType]::Edit)) { throw 'An unencrypted missing key prompted for a passphrase' }
-    Invoke-Button '返回'
-    Open-Editor $keyTitle
-    Set-Field '私钥文件' $fixture.private_key
-    Invoke-Button '保存更改'
-    $null = Wait-For { Find-Button $keyTitle } 'original key location restored'
-    Write-Output 'PASS missing unencrypted key offers retry without requesting a passphrase'
+    Confirm-Account $fixture.key_user
+    Invoke-Button '关闭标签页'
+    Wait-Tab $passwordTitle
+    Invoke-Button '新建标签页'
+    Write-Output 'PASS failed key replacement left the imported key usable without the original file'
 
     $running = 2
     if ($ProtectedKey) {
-        Fill-Login $fixture.key_user $ProtectedKey
+        $protectedCopy = Join-Path $stage 'import-encrypted-key'
+        [IO.File]::Copy($ProtectedKey, $protectedCopy)
+        Select-TabItem '新建 SSH'
+        Fill-Login $fixture.key_user $protectedCopy
         Enter-Secret ($protected.GetNetworkCredential().Password) '私钥口令（可选）'
         [TerminalWindowInput]::Enter($handle)
         Confirm-Account $fixture.key_user
         Invoke-Button '更新保存的连接'
         $null = Wait-For { Find-Button '取消保存连接' } 'protected key settings saved'
         Close-TestWindow -Terminals 3
-        if ([IO.File]::ReadAllText($catalog).Contains($protected.GetNetworkCredential().Password)) {
-            throw 'Passphrase found in the catalog'
+        [IO.File]::Delete($protectedCopy)
+        $json = [IO.File]::ReadAllText($catalog)
+        if ($json.Contains('PRIVATE KEY-----') -or $json.Contains($protected.GetNetworkCredential().Password)) {
+            throw 'Private key or passphrase found in the catalog'
         }
         Open-TestWindow
         Invoke-Button $keyTitle
-        Wait-SecretFocus '私钥口令'
-        Enter-Secret ($protected.GetNetworkCredential().Password) '私钥口令'
-        [TerminalWindowInput]::Enter($handle)
         Confirm-Account $fixture.key_user
         $running = 1
-        Write-Output 'PASS protected key saved, restarted, prompted for a fresh passphrase and authenticated'
+        Write-Output 'PASS protected key authenticated after restart without the key file or another passphrase prompt'
         Invoke-Button '新建标签页'
     }
 
@@ -271,7 +270,17 @@ try {
     $offlineTitle = "$($fixture.password_user)@saved-edit.invalid:2222"
     $null = Wait-For { Find-Button $offlineTitle } 'offline edit without contacting the host'
     Close-TestWindow -Terminals $running
+    $renamed = ([IO.File]::ReadAllText($catalog) | ConvertFrom-Json).connections |
+        Where-Object { $_.endpoint.host -eq 'saved-edit.invalid' }
+    if (!$renamed -or $renamed.protected) { throw 'Changing the host retained the previous password' }
     Open-TestWindow
+    [TerminalWindowInput]::Resize($handle, 600, 510)
+    $null = Wait-For { Find-Tab '已保存的连接' } 'narrow list after changing the host'
+    Invoke-Button $offlineTitle
+    Wait-SecretFocus '密码'
+    Assert-VisibleControl $element::FocusedElement
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { (Find-Button $offlineTitle).Current.HasKeyboardFocus } 'Escape restored the selected account'
     Open-Editor $offlineTitle
     Invoke-Button '移除连接'
     $null = Wait-For { (Find-Button $keyTitle) -and !(Find-Button $offlineTitle) } 'only chosen saved login removed'

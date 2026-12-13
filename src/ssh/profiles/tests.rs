@@ -1,11 +1,74 @@
 use std::{fs, sync::Barrier, thread};
 
 use super::*;
+use crate::ssh::Credentials;
+use zeroize::Zeroizing;
+
+#[test]
+fn saved_password_cannot_be_redirected_by_editing_the_catalog() {
+    let temp = tempfile::tempdir().unwrap();
+    let password = "示例 & sample\n123";
+    let mut login = account("ops");
+    login.save_fields(None, password.to_owned().into()).unwrap();
+    write(temp.path(), Change::Save(login)).unwrap();
+    let mut loaded = load(temp.path()).unwrap().remove(0);
+    let serialized = serde_json::to_string(&loaded).unwrap();
+    assert!(!serialized.contains("sample"));
+    let Credentials::Password(restored) = loaded.prepare(Zeroizing::default(), None).unwrap()
+    else {
+        panic!("expected password login")
+    };
+    assert!(restored.as_str() == password);
+    let mut manual = account("ops");
+    manual
+        .prepare(password.to_owned().into(), loaded.protected.as_ref())
+        .unwrap();
+    assert_eq!(manual, loaded);
+    loaded.endpoint.host = "another.invalid".into();
+    assert!(loaded.prepare(Zeroizing::default(), None).is_err());
+}
+
+#[test]
+fn encrypted_key_and_passphrase_survive_removal_of_the_source_file() {
+    use russh::keys::{PrivateKey, encode_pkcs8_pem_encrypted, ssh_key::private::Ed25519Keypair};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("sample.key");
+    let key = PrivateKey::from(Ed25519Keypair::from_seed(&[19; 32]));
+    let passphrase = "temporary test passphrase";
+    encode_pkcs8_pem_encrypted(
+        &key,
+        passphrase.as_bytes(),
+        32,
+        File::create(&path).unwrap(),
+    )
+    .unwrap();
+    let mut login = account("demo");
+    login.auth = Authentication::Key {
+        path: path.clone(),
+        ask_passphrase: true,
+    };
+    assert!(login.save_fields(None, "wrong".to_owned().into()).is_err());
+    login
+        .save_fields(None, passphrase.to_owned().into())
+        .unwrap();
+    write(temp.path(), Change::Save(login)).unwrap();
+    fs::remove_file(path).unwrap();
+    let mut loaded = load(temp.path()).unwrap().remove(0);
+    let serialized = serde_json::to_string(&loaded).unwrap();
+    assert!(!serialized.contains(passphrase) && !serialized.contains("PRIVATE KEY"));
+    assert!(!loaded.requires_secret());
+    let Credentials::Key(restored) = loaded.prepare(Zeroizing::default(), None).unwrap() else {
+        panic!("expected private key login")
+    };
+    assert_eq!(restored.public_key(), key.public_key());
+}
 
 fn account(user: &str) -> Login {
     Login {
         endpoint: Endpoint::new("host.example", "2244", user).unwrap(),
         auth: Authentication::Password,
+        protected: None,
         terminal: TerminalOptions::default(),
     }
 }

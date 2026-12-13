@@ -69,10 +69,7 @@ pub struct TerminalOptions {
 
 pub enum Credentials {
     Password(Zeroizing<String>),
-    Key {
-        path: PathBuf,
-        passphrase: Option<Zeroizing<String>>,
-    },
+    Key(Arc<russh::keys::PrivateKey>),
 }
 
 pub struct Connection {
@@ -119,12 +116,7 @@ impl Connection {
                         .authenticate_password(&endpoint.user, password.as_str())
                         .await?,
                 ),
-                Credentials::Key { path, passphrase } => {
-                    let key = tokio::task::spawn_blocking(move || {
-                        russh::keys::load_secret_key(path, passphrase.as_ref().map(|p| p.as_str()))
-                    })
-                    .await?
-                    .context("无法读取私钥，请检查文件或口令")?;
+                Credentials::Key(key) => {
                     let hash = if key.algorithm().is_rsa() {
                         handle.best_supported_rsa_hash().await?.flatten()
                     } else {
@@ -133,7 +125,7 @@ impl Connection {
                     Ok(handle
                         .authenticate_publickey(
                             &endpoint.user,
-                            PrivateKeyWithHashAlg::new(Arc::new(key), hash),
+                            PrivateKeyWithHashAlg::new(key, hash),
                         )
                         .await?)
                 }
