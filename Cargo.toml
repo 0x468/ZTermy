@@ -56,3 +56,5 @@ gpui-fast = { path = "vendor/gpui-fast-0.1.22" }
 gpui-fast-windows = { path = "vendor/gpui-fast-windows-0.1.22" }
 # Cancel the native OLE drag on right press or an Escape routed to GPUI.
 virtual-file-transfer = { path = "vendor/virtual-file-transfer-0.1.0" }
+# Keep directory handles cancellable and pipeline large listings on one channel.
+russh-sftp = { path = "vendor/russh-sftp-4.0.0" }

@@ -67,6 +67,8 @@ impl Files {
                     names.sort_unstable();
                     Ok::<_, anyhow::Error>(names)
                 });
+                let read = job.abort_handle();
+                cx.on_release(move |_, _| read.abort()).detach();
                 let parent = parent.clone();
                 load(
                     menu,
@@ -100,7 +102,6 @@ fn load(
             });
         });
     });
-    // Cancel the waiter with the popup. Let read_dir finish closing its server handle.
     cx.on_release(move |_, _| drop(wait)).detach();
     menu.item(PopupMenuItem::new("正在读取…").disabled(true))
 }

@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][string]$Lab,
     [switch]$NavigationOnly,
+    [switch]$DirectoryLoad,
     [switch]$SilentLink,
     [switch]$Vim
 )
@@ -53,7 +54,7 @@ try {
     $start.WorkingDirectory = $stage
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
     $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
-    if (!$NavigationOnly) { New-EditorFixture $start $stage }
+    if (!$NavigationOnly -and !$DirectoryLoad) { New-EditorFixture $start $stage }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-ForSshWindow
@@ -72,8 +73,13 @@ try {
         if (-not $verified) { throw 'Host fingerprint mismatch' }
         Invoke-Button '信任并连接'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
-        Test-FileNavigation $keyHome $directory $stage $link
-        if ($NavigationOnly) {
+        if ($DirectoryLoad) {
+            . (Join-Path $PSScriptRoot 'ssh-directory-load.ps1')
+            Test-DirectoryLoad $directory $link
+        } else {
+            Test-FileNavigation $keyHome $directory $stage $link
+        }
+        if ($NavigationOnly -or $DirectoryLoad) {
             if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
                 throw 'The file navigation window did not exit cleanly'
             }

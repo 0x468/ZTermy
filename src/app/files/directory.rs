@@ -1,10 +1,10 @@
-use std::{borrow::Cow, sync::Arc};
+use std::borrow::Cow;
 
 use super::sort::{Key, Order};
 
 use anyhow::{Context, Result, ensure};
 use russh_sftp::{
-    client::{SftpSession, error::Error as SftpError, fs::ReadDir},
+    client::{SftpSession, error::Error as SftpError},
     protocol::{FileType, SftpString, StatusCode},
 };
 
@@ -13,15 +13,6 @@ pub(super) struct RemoteItem {
     pub name: SftpString,
     pub size: Option<u64>,
     pub is_dir: bool,
-}
-
-// Let an in-flight request close its SFTP directory handle even if the
-// transfer stops waiting. Only this one listing can outlive cancellation.
-pub(super) async fn transfer_entries(sftp: &Arc<SftpSession>, path: SftpString) -> Result<ReadDir> {
-    let session = sftp.clone();
-    tokio::spawn(async move { session.read_dir(path).await })
-        .await?
-        .context("无法读取远端文件夹")
 }
 
 pub(super) struct Entry {

@@ -5,3 +5,4 @@ packaging/windows/conpty/* -text !eol whitespace=cr-at-eol
 vendor/gpui-fast-0.1.22/** -text !eol linguist-vendored
 vendor/gpui-fast-windows-0.1.22/** -text !eol linguist-vendored
 vendor/virtual-file-transfer-0.1.0/** -text !eol whitespace=cr-at-eol linguist-vendored
+vendor/russh-sftp-4.0.0/** -text !eol whitespace=cr-at-eol linguist-vendored

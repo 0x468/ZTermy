@@ -42,7 +42,13 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
-`-Saved` 验证保存两个账号、离线编辑与移除、重启后分别连接 SSH 和独立 SFTP。已有加密测试私钥时，可运行 `scripts/ssh-saved-window.ps1`，另外传入 `-ProtectedKey` 与 `-PassphraseFile`。后者是当前用户用 `Export-Clixml` 保存的测试用 PSCredential。
+Linux 测试机使用独立 `sftp-server` 且 `/proc/<pid>/fd` 提供描述符计数时，可在 Release 构建后测量 3,000 项目录加载和取消后的资源释放。
+
+```powershell
+powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve-Path target/x86_64-pc-windows-msvc/release/ztermy.exe).Path -Lab (Resolve-Path .local/ssh-lab).Path -DirectoryLoad
+```
+
+`scripts/ssh-lab.ps1 -Saved` 验证保存两个账号、离线编辑与移除、重启后分别连接 SSH 和独立 SFTP。已有加密测试私钥时，可运行 `scripts/ssh-saved-window.ps1`，另外传入 `-ProtectedKey` 与 `-PassphraseFile`。后者是当前用户用 `Export-Clixml` 保存的测试用 PSCredential。
 
 用 Windows PowerShell 5.1 的 `-MTA` 运行 `scripts/native-smoke.ps1 -Executable <发行版路径> -CompareSaved`，交替测量空列表及一千条常用连接下的启动时间和空闲资源。
 

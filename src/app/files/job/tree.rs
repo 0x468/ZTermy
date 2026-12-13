@@ -1,7 +1,6 @@
 use std::{
     io,
     path::{Path, PathBuf},
-    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -16,7 +15,7 @@ use tokio::{
 };
 use ztermy::ssh::transfer;
 
-use super::super::directory::{display_path, transfer_entries};
+use super::super::directory::display_path;
 use super::{Transferred, download, name_taken, upload, windows_file_name};
 
 #[derive(Default)]
@@ -164,7 +163,7 @@ async fn remote_folder(sftp: &SftpSession, path: &SftpString) -> Result<Destinat
 impl Direction {
     async fn enter(
         self,
-        sftp: &Arc<SftpSession>,
+        sftp: &SftpSession,
         paths: Paths,
         counts: &mut Counts,
         cancel: &mut oneshot::Receiver<()>,
@@ -186,7 +185,7 @@ impl Direction {
                 let source = tokio::select! {
                     biased;
                     _ = cancel => bail!("传输已取消"),
-                    result = transfer_entries(sftp, paths.remote.clone()) => result?,
+                    result = sftp.read_dir(&paths.remote) => result.context("无法读取远端文件夹")?,
                 };
                 (Source::Remote(source), local_folder(&paths.local).await?)
             }
@@ -221,7 +220,7 @@ impl Direction {
 // returning the iterator, and each file owns its own staging/commit step.
 pub(super) async fn copy(
     direction: Direction,
-    sftp: &Arc<SftpSession>,
+    sftp: &SftpSession,
     local: PathBuf,
     remote: SftpString,
     mut cancel: oneshot::Receiver<()>,

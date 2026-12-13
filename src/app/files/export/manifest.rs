@@ -4,7 +4,7 @@ use russh_sftp::protocol::SftpString;
 use virtual_file_transfer::{VirtualFile, windows::FileGroup};
 
 use super::{RemoteItem, reader::Channel};
-use crate::app::files::{directory::transfer_entries, job::windows_file_name};
+use crate::app::files::job::windows_file_name;
 
 pub(super) struct Summary {
     pub total: Option<u64>,
@@ -82,7 +82,9 @@ impl Channel {
                 }
             }
             let prefix = format!("{}/", entry.name());
-            let children = transfer_entries(&self.sftp, remote)
+            let children = self
+                .sftp
+                .read_dir(remote)
                 .await
                 .map_err(|_| "无法读取远端文件夹")?;
             for child in children {
