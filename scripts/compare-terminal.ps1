@@ -5,6 +5,7 @@ param(
     [ValidateRange(1, 8)][int]$Pairs = 2,
     [string]$BaselineExecutable,
     [switch]$Ansi,
+    [ValidateRange(1, 1000)][int]$EchoSamples = 40,
     [switch]$Paced,
     [switch]$Stream,
     [ValidateRange(1, 200)][int]$StreamSamples = 12
@@ -123,7 +124,7 @@ function Compare-Window([string]$Name) {
             private_mib = [math]::Round($consoleProcess.PrivateMemorySize64 / 1MB, 2)
             working_set_mib = [math]::Round($consoleProcess.WorkingSet64 / 1MB, 2)
         }
-        $echo = Measure-Frames $Name 'key_to_tile' 0x76 $dedicated
+        $echo = Measure-Frames $Name 'key_to_tile' 0x76 $dedicated -Count $EchoSamples
         $burst = Measure-Frames $Name '2048_lines_to_tile' 0x77 $dedicated
         $result = [ordered]@{
             terminal = $Name; version = $process.MainModule.FileVersionInfo.ProductVersion; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash

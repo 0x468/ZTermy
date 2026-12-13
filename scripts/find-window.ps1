@@ -258,7 +258,15 @@ function Test-LiveFind {
         $null = Wait-Text '(?m)^LIVE-NEXT-B watch\[7\]\s*$'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Focus-Terminal
-        'PASS selected result during live output and text reflow'
+        Send-Line "'FIND-' + 'REOPENED'"
+        $null = Wait-Text '(?m)^FIND-REOPENED\s*$'
+        [TerminalWindowInput]::Chord($handle, @(17,16,114))
+        $null = Wait-FindField
+        Set-Field '查找终端内容' 'FIND-REOPENED'
+        Wait-FindCount '1 / 1'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        'PASS selected result during live output, reflow and reopening search after new output'
     } finally { $gate.Dispose() }
 }
 

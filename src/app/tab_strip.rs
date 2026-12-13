@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::{
     CloseTab, DetachTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Shell,
-    Workspace, profile_menu::Profile, tab_order::DraggedTab, theme,
+    Workspace, profile_menu::Profile, tab_order::DraggedTab, terminal::Terminal, theme,
 };
 
 const FIT_TAB_WIDTH: Pixels = px(164.);
@@ -23,6 +23,31 @@ pub(super) const TAB_STRIP_HEIGHT: Pixels = px(34.);
 type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
 impl Workspace {
+    fn active_find_bar(
+        &mut self,
+        terminal: Option<&Entity<Terminal>>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        // Reading the terminal on every frame makes the whole workspace depend
+        // on every output packet. A hidden bar only needs its opening event.
+        if let Some((id, _)) = &self.waiting_for_find
+            && terminal.is_some_and(|term| term.entity_id() == *id)
+        {
+            return None;
+        }
+        self.waiting_for_find = None;
+        let terminal = terminal?;
+        let bar = terminal.update(cx, |view, cx| view.find_toolbar(cx));
+        if bar.is_none() {
+            let opened = cx.subscribe(terminal, |this, _, _: &FindChanged, cx| {
+                this.waiting_for_find = None;
+                cx.notify();
+            });
+            self.waiting_for_find = Some((terminal.entity_id(), opened));
+        }
+        bar
+    }
+
     pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs[self.active].current();
         let terminal = if tab.ready(cx) && self.shown_tool().is_none() {
@@ -30,17 +55,7 @@ impl Workspace {
         } else {
             None
         };
-        if self.find_subscription.as_ref().map(|(id, _)| *id)
-            != terminal.as_ref().map(Entity::entity_id)
-        {
-            self.find_subscription = terminal.as_ref().map(|terminal| {
-                let subscription = cx.subscribe(terminal, |_, _, _: &FindChanged, cx| cx.notify());
-                (terminal.entity_id(), subscription)
-            });
-        }
-        let find = terminal
-            .as_ref()
-            .and_then(|terminal| terminal.update(cx, |view, cx| view.find_toolbar(cx)));
+        let find = self.active_find_bar(terminal.as_ref(), cx);
         // Leave room for the query beside the result count and three actions.
         let find_width = (window.viewport_size().width * 0.48).clamp(px(250.), px(410.));
         let tabs = self.tab_strip(cx);
