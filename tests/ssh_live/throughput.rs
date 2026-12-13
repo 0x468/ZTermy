@@ -85,6 +85,32 @@ async fn paste_samples(
     Ok(())
 }
 
+async fn small_downloads(link: &str, sftp: &SftpSession, data: &[u8]) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let remote = format!(".ztermy-small-{}.bin", Uuid::new_v4().simple());
+    let mut samples = Vec::new();
+    let mut source = sftp.create(&remote).await?;
+    let result = async {
+        source.write_all(data).await?;
+        source.shutdown().await?;
+        for i in 0..7 {
+            let dest = dir.path().join(i.to_string());
+            let (_keep, cancel) = oneshot::channel();
+            let start = Instant::now();
+            transfer::download(sftp, &remote, &dest, cancel, |_| {}).await?;
+            samples.push(start.elapsed().as_secs_f64() * 1000.);
+            ensure!(tokio::fs::read(dest).await? == data, "small file differs");
+        }
+        anyhow::Ok(())
+    }
+    .await;
+    let cleanup = sftp.remove_file(remote).await;
+    result?;
+    cleanup?;
+    println!("SFTP {link} bytes={} download_ms={samples:.1?}", data.len());
+    Ok(())
+}
+
 async fn sample(
     link: &str,
     connection: &Connection,
@@ -93,6 +119,7 @@ async fn sample(
     png: &[u8],
 ) -> Result<()> {
     let sftp = connection.files().await?;
+    small_downloads(link, &sftp, &payload[..4096]).await?;
     let channel = connection
         .shell(GridSize::new(80, 24), Default::default())
         .await?;

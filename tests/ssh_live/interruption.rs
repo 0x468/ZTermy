@@ -1,7 +1,10 @@
 use std::{net::Ipv4Addr, path::Path, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use russh_sftp::{client::SftpSession, protocol::SftpString};
+use russh_sftp::{
+    client::SftpSession,
+    protocol::{FileAttributes, SftpString},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -115,16 +118,80 @@ pub(super) async fn files(
     check.context("interrupted transfer did not finish in 90 s")?
 }
 
-fn cancel_at_end(size: u64) -> (oneshot::Receiver<()>, impl FnMut(u64)) {
-    let (stop, cancel) = oneshot::channel();
-    let mut stop = Some(stop);
-    (cancel, move |copied| {
-        if copied == size
-            && let Some(stop) = stop.take()
+fn signal_after(bytes: u64) -> (oneshot::Receiver<()>, impl FnMut(u64)) {
+    let (send, receive) = oneshot::channel();
+    let mut send = Some(send);
+    (receive, move |copied| {
+        if copied >= bytes
+            && let Some(send) = send.take()
         {
-            let _ = stop.send(());
+            let _ = send.send(());
         }
     })
+}
+
+async fn resize_sources(sftp: &SftpSession, directory: &str) -> Result<()> {
+    // Leave room for read-ahead and resize only after the first progress event.
+    const SIZE: u64 = 64 * 1024 * 1024;
+    let local = tempfile::tempdir()?;
+    let source = local.path().join("source.log");
+    tokio::fs::File::create(&source)
+        .await?
+        .set_len(SIZE)
+        .await?;
+
+    let (_keep, cancel) = oneshot::channel();
+    let (started, progress) = signal_after(1);
+    let target = format!("{directory}/upload.log");
+    let (upload, truncated) = tokio::join!(
+        transfer::upload(sftp, &source, target, cancel, progress),
+        async {
+            started.await?;
+            tokio::fs::File::create(&source).await?;
+            anyhow::Ok(())
+        }
+    );
+    truncated?;
+    ensure!(
+        upload.is_err() && sftp.read_dir(directory).await?.next().is_none(),
+        "truncated upload was published or left a staging file: {upload:?}"
+    );
+
+    let remote = format!("{directory}/source.log");
+    sftp.create(&remote).await?.close().await?;
+    let target = local.path().join("download.log");
+    let length = |n| FileAttributes {
+        size: Some(n),
+        ..FileAttributes::empty()
+    };
+    const LOG: u64 = 16 * 1024 * 1024;
+    for (before, after) in [(SIZE, 0), (LOG, LOG + 73)] {
+        sftp.set_metadata(&remote, length(before)).await?;
+        let (_keep, cancel) = oneshot::channel();
+        let (started, progress) = signal_after(1);
+        let (download, resized) = tokio::join!(
+            transfer::download(sftp, &remote, &target, cancel, progress),
+            async {
+                started.await?;
+                sftp.set_metadata(&remote, length(after)).await?;
+                anyhow::Ok(())
+            }
+        );
+        resized?;
+        if after < before {
+            ensure!(
+                download.is_err() && std::fs::read_dir(local.path())?.count() == 1,
+                "truncated download was published or left a staging file: {download:?}"
+            );
+        } else {
+            ensure!(
+                download? == after && tokio::fs::metadata(&target).await?.len() == after,
+                "download cut off a growing log"
+            );
+        }
+    }
+    sftp.remove_file(remote).await?;
+    Ok(())
 }
 
 async fn check_files(
@@ -133,6 +200,7 @@ async fn check_files(
     host: &Endpoint,
     fingerprints: &[String],
 ) -> Result<()> {
+    resize_sources(inspector, directory).await?;
     let local = tempfile::tempdir()?;
     let original = b"original destination";
     let local_dest = local.path().join("download.bin");
@@ -142,7 +210,7 @@ async fn check_files(
     existing.write_all(original).await?;
     existing.shutdown().await?;
 
-    let (cancel, progress) = cancel_at_end(original.len() as u64);
+    let (cancel, progress) = signal_after(original.len() as u64);
     let upload = transfer::upload(
         inspector,
         &local_dest,
@@ -151,7 +219,7 @@ async fn check_files(
         progress,
     )
     .await;
-    let (cancel, progress) = cancel_at_end(original.len() as u64);
+    let (cancel, progress) = signal_after(original.len() as u64);
     let download = transfer::download(
         inspector,
         remote_dest.as_str(),

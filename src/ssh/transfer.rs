@@ -5,14 +5,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use russh_sftp::{
-    client::{SftpSession, error::Error as SftpError},
+    client::{SftpSession, error::Error as SftpError, fs::File as RemoteFile},
     protocol::{OpenFlags, SftpString, StatusCode},
 };
 use tokio::{
     fs::File,
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     sync::oneshot,
 };
 use uuid::Uuid;
@@ -65,6 +65,11 @@ pub async fn upload(
     progress: impl FnMut(u64),
 ) -> Result<u64> {
     let source = File::open(local).await.context("无法打开本地文件")?;
+    let minimum = source
+        .metadata()
+        .await
+        .context("无法读取本地文件大小")?
+        .len();
     let remote = remote.into();
     let bytes = remote.as_bytes();
     let directory_end = bytes.iter().rposition(|&b| b == b'/').map_or(0, |n| n + 1);
@@ -83,7 +88,15 @@ pub async fn upload(
                 path: staging.clone(),
             }),
         })?;
-    let written = copy(source, &mut dest, UPLOAD_BUFFER, &mut cancel, progress).await;
+    let written = copy(
+        source,
+        &mut dest,
+        UPLOAD_BUFFER,
+        minimum,
+        &mut cancel,
+        progress,
+    )
+    .await;
     let closed = dest.shutdown().await;
     drop(dest);
     let result = async {
@@ -113,6 +126,21 @@ pub async fn upload(
     }
 }
 
+async fn prefetch_download(source: &mut BufReader<RemoteFile>) -> Result<u64> {
+    // Queue the first READ without waiting for its reply, so it can share a
+    // round trip with FSTAT. BufReader retains data even on immediate success.
+    tokio::select! {
+        biased;
+        first = source.fill_buf() => { first?; }
+        _ = std::future::ready(()) => {}
+    }
+    match source.get_ref().metadata().await {
+        Ok(attrs) => Ok(attrs.size.unwrap_or(0)),
+        Err(SftpError::Status(status)) if status.status_code == StatusCode::OpUnsupported => Ok(0),
+        Err(error) => Err(error).context("无法读取远端文件大小"),
+    }
+}
+
 pub async fn download(
     sftp: &SftpSession,
     remote: impl Into<SftpString>,
@@ -120,7 +148,12 @@ pub async fn download(
     mut cancel: oneshot::Receiver<()>,
     progress: impl FnMut(u64),
 ) -> Result<u64> {
-    let source = sftp.open(remote).await.context("无法打开远端文件")?;
+    let mut source = BufReader::new(sftp.open(remote).await.context("无法打开远端文件")?);
+    let minimum = tokio::select! {
+        biased;
+        _ = &mut cancel => bail!("传输已取消"),
+        size = prefetch_download(&mut source) => size?,
+    };
     let directory = local
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -129,7 +162,15 @@ pub async fn download(
         .prefix(".ztermy-")
         .tempfile_in(directory)?;
     let mut dest = File::from_std(stage.reopen()?);
-    let bytes = copy(source, &mut dest, 128 * 1024, &mut cancel, progress).await?;
+    let bytes = copy(
+        source,
+        &mut dest,
+        128 * 1024,
+        minimum,
+        &mut cancel,
+        progress,
+    )
+    .await?;
     dest.sync_all().await?;
     drop(dest);
     begin_commit(cancel)?;
@@ -160,6 +201,7 @@ async fn copy(
     mut read: impl AsyncRead + Unpin,
     mut write: impl AsyncWrite + Unpin,
     buffer_size: usize,
+    minimum: u64,
     cancel: &mut oneshot::Receiver<()>,
     mut progress: impl FnMut(u64),
 ) -> Result<u64> {
@@ -170,6 +212,8 @@ async fn copy(
         loop {
             let length = read.read(&mut buffer).await?;
             if length == 0 {
+                // Read appended log data through EOF, even beyond the starting size.
+                ensure!(copied >= minimum, "源文件提前结束，请检查后重试");
                 break;
             }
             write.write_all(&buffer[..length]).await?;
