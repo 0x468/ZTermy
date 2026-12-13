@@ -1,8 +1,9 @@
 use std::cell::OnceCell;
 
 use gpui_kit::{prelude::FluentBuilder, *};
+use russh_sftp::protocol::SftpString;
 
-use super::{Files, directory::display_path, menu::CopyFileText};
+use super::{Files, directory::display_path, export, menu::CopyFileText};
 use crate::app::{
     tab_order::{Marker, cancel_drag_on_escape, drag_label},
     terminal::Terminal,
@@ -16,6 +17,7 @@ pub(in crate::app) struct GoToTerminal(pub Option<String>);
 pub(in crate::app) struct DraggedPath {
     pub target: WeakEntity<Terminal>,
     argument: OnceCell<Result<String, &'static str>>,
+    file: OnceCell<(SftpString, export::Item)>,
 }
 
 struct Preview {
@@ -73,12 +75,18 @@ impl Files {
         let drag = DraggedPath {
             target,
             argument: OnceCell::new(),
+            file: OnceCell::new(),
         };
         row.on_drag(drag, move |drag, offset, window, cx| {
             // Freeze the argument at drag start. A refresh may reorder the rows before drop.
             let files = files.read(cx);
             let argument = drag.argument.get_or_init(|| files.argument(index));
-            let name = display_path(&files.entries[index].name).into_owned().into();
+            let entry = &files.entries[index];
+            if entry.kind.is_file() {
+                drag.file
+                    .get_or_init(|| (files.path.clone(), (entry.name.clone(), entry.size)));
+            }
+            let name = display_path(&entry.name).into_owned().into();
             cx.new(|cx| Preview {
                 target: argument.is_ok().then(|| drag.target.clone()),
                 source: window.window_handle(),
@@ -87,6 +95,25 @@ impl Files {
                 _cancel: cancel_drag_on_escape(cx),
             })
         })
+    }
+
+    pub(super) fn export_attached(
+        &mut self,
+        event: &DragMoveEvent<DraggedPath>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let drag = event.drag(cx);
+        if self
+            .terminal
+            .as_ref()
+            .is_some_and(|term| term.target == drag.target)
+            && let Some((path, file)) = drag.file.get()
+            && *path == self.path
+            && export::outside(&event.event, window)
+        {
+            self.export(vec![file.clone()], window, cx);
+        }
     }
 }
 

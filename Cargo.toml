@@ -36,7 +36,8 @@ sha2 = "0.11.3"
 tempfile = "3"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs", "macros"] }
 uuid = { version = "1", features = ["v4"] }
-windows = { version = "0.62.2", features = ["Security_Cryptography_DataProtection", "Storage_Streams"] }
+virtual-file-transfer = "0.1.0"
+windows = { version = "0.62.2", features = ["Security_Cryptography_DataProtection", "Storage_Streams", "System"] }
 winsafe = { version = "0.0.29", features = ["user"] }
 zeroize = { version = "1", features = ["serde"] }
 
@@ -53,3 +54,5 @@ unsafe_code = "forbid"
 [patch.crates-io]
 gpui-fast = { path = "vendor/gpui-fast-0.1.22" }
 gpui-fast-windows = { path = "vendor/gpui-fast-windows-0.1.22" }
+# Cancel the native OLE drag on right press or an Escape routed to GPUI.
+virtual-file-transfer = { path = "vendor/virtual-file-transfer-0.1.0" }

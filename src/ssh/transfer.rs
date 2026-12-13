@@ -134,9 +134,15 @@ async fn prefetch_download(source: &mut BufReader<RemoteFile>) -> Result<u64> {
         first = source.fill_buf() => { first?; }
         _ = std::future::ready(()) => {}
     }
-    match source.get_ref().metadata().await {
-        Ok(attrs) => Ok(attrs.size.unwrap_or(0)),
-        Err(SftpError::Status(status)) if status.status_code == StatusCode::OpUnsupported => Ok(0),
+    Ok(download_size(source.get_ref()).await?.unwrap_or(0))
+}
+
+pub async fn download_size(file: &RemoteFile) -> Result<Option<u64>> {
+    match file.metadata().await {
+        Ok(attrs) => Ok(attrs.size),
+        Err(SftpError::Status(status)) if status.status_code == StatusCode::OpUnsupported => {
+            Ok(None)
+        }
         Err(error) => Err(error).context("无法读取远端文件大小"),
     }
 }

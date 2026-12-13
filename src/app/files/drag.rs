@@ -7,14 +7,16 @@ use std::{
 use gpui_kit::{prelude::FluentBuilder, *};
 use russh_sftp::protocol::SftpString;
 
-use super::{Files, directory::display_path};
+use super::{
+    Files,
+    directory::display_path,
+    export::{self, Item as RemoteFile},
+};
 use crate::app::{
     edge_scroll::EdgeScroll,
     row_list::RowList,
     tab_order::{Marker, cancel_drag_on_escape, drag_label},
 };
-
-type RemoteFile = (SftpString, Option<u64>);
 
 enum Sources {
     Local(Vec<OsString>),
@@ -158,6 +160,25 @@ impl Drag {
 }
 
 impl Files {
+    fn export_selection(
+        &mut self,
+        event: &DragMoveEvent<FileDrag>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !export::outside(&event.event, window) {
+            return;
+        }
+        let preview = event.drag(cx).0.get().unwrap().clone();
+        let drag = &preview.read(cx).drag;
+        if drag.owner == cx.weak_entity()
+            && drag.remote == self.path
+            && let Sources::Remote(items) = &drag.sources
+        {
+            self.export(items.clone(), window, cx);
+        }
+    }
+
     fn upload_target(&self, mouse: Point<Pixels>) -> Option<Destination<&SftpString>> {
         destination(&self.navigation.list, mouse, |row| {
             if row >= self.row_count() {
@@ -180,6 +201,8 @@ impl Files {
         cx: &mut Context<Self>,
     ) -> Div {
         let mut list = list
+            .on_drag_move(cx.listener(Self::export_selection))
+            .on_drag_move(cx.listener(Self::export_attached))
             .on_drag_move(
                 cx.listener(|files, event: &DragMoveEvent<ExternalPaths>, _, _| {
                     if event.bounds.contains(&event.event.position) {

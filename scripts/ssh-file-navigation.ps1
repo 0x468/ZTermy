@@ -153,6 +153,7 @@ function Confirm-RemoteDirectory([string]$Path) {
     $value = $address.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
     if ($value -cne $Path) { throw "Expected remote directory '$Path', got '$value'" }
     [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { Find-Button '编辑远端路径' } 'return to remote breadcrumbs'
 }
 
 function Test-FileLinks([string]$RemoteHome, [string]$Directory, [string]$StagePath, [SshTestLink]$Link) {
@@ -390,7 +391,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Confirm-RemoteDirectory '/'
         Edit-RemoteAddress
         Submit-RemoteAddress '~'
-        $null = Wait-For { Find-Button $Directory } 'current account home'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named "远端目录 · $RemoteHome")) } 'current account home'
         Confirm-RemoteDirectory $RemoteHome
         [TerminalWindowInput]::PressKeys($handle, 27)
         $null = Wait-For { $doc = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document); $doc -and $doc.Current.HasKeyboardFocus } 'Escape returns to the SSH terminal'

@@ -5,6 +5,7 @@ mod create;
 mod directory;
 mod drag;
 mod entry;
+mod export;
 mod filter;
 mod follow;
 mod header;

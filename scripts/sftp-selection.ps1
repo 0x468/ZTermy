@@ -95,6 +95,16 @@ function Test-SftpSelection {
         Wait-FileFilter
         [TerminalWindowInput]::Text($handle, '.log')
         $null = Wait-For { !(Find-Button $b) -and (Find-Button '下载 (2)') } 'filter excludes the selected binary'
+        $export = @{ $a = [IO.File]::ReadAllBytes((Join-Path $send $a)); $c = [IO.File]::ReadAllBytes((Join-Path $send $c)) }
+        foreach ($cancel in 'Escape', 'Right') {
+            Invoke-SftpExport -Row $a -Expected $export -Cancel $cancel
+            $null = Wait-For { (Find-Button '下载 (2)').Current.IsEnabled } "selection after $cancel cancelled export"
+        }
+        Invoke-SftpExport -Row $c -Expected $export
+        $null = Wait-For { (Find-Button '下载 (2)').Current.IsEnabled } 'selection after virtual file export'
+        if ([IO.Directory]::GetFiles($receive).Length) { throw 'External drop copied to the internal local pane' }
+        Write-Output 'PASS filtered two-file OLE export by index, Escape and right-click cancellation'
+
         [IO.File]::WriteAllText((Join-Path $child $a), 'keep')
         Move-SftpFile $c 'into'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已下载 1 · 跳过同名 1')) } 'skip existing child file and continue'

@@ -185,6 +185,7 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
 }
 
 function Test-SftpWorkspace {
+    . (Join-Path $PSScriptRoot 'sftp-export.ps1')
     $keyTitle = "$($fixture.key_user)@127.0.0.1:$port"
     $passwordTitle = "$($fixture.password_user)@127.0.0.1:$port"
     [TerminalWindowInput]::Chord($handle, @(17,16,83))
@@ -237,6 +238,11 @@ function Test-SftpWorkspace {
         if ((Find-Button '后退').Current.IsEnabled) { throw 'Standalone tab inherited side panel history' }
         Select-TabItem "$keyTitle · 2"
         Wait-SessionStatus $keyTitle
+        Invoke-ButtonDoubleClick 'targets'
+        Invoke-SftpExport -Row '外部 文件.bin' -Expected @{ '外部 文件.bin' = [IO.File]::ReadAllBytes($payload) }
+        Invoke-Button '上一级'
+        $null = Wait-For { (Find-Button 'targets').Current.IsEnabled } 'parent after sidebar export'
+        Write-Output 'PASS SSH sidebar exported the original 2 MiB file under its Unicode name'
         Invoke-ButtonDoubleClick '远端上级目录'
         $null = Wait-For { (Find-Button 'standalone').Current.IsEnabled } 'parent in the SSH sidebar'
         Invoke-Button '关闭标签页'
@@ -248,7 +254,9 @@ function Test-SftpWorkspace {
         Test-SftpDrop
         Test-SftpRoundTrip $origin $keyTitle
 
-        $origin.Dispose()
+        $export = @{ '构建 产物.bin' = [IO.File]::ReadAllBytes($payload) }
+        Invoke-SftpExport -Row '构建 产物.bin' -Expected $export -Disconnect $origin
+        Write-Output 'PASS a connection lost after the first 64 KiB failed the Windows stream'
         Invoke-Button '重新连接'
         $origin = Accept-TestLink
         Wait-SftpWorkspace $keyTitle

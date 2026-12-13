@@ -38,7 +38,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./target/x86_64-pc-windows-msvc/release/ztermy.exe -Count 30000 -Rounds 50
 ```
 
-配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连和文件选择器。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
+配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返和中断传输。追加 `-Native` 验证桌面上的重连、文件选择器和原生拖放。测试接收窗口会核对文件名、内容、取消和中途断线。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
@@ -114,6 +114,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 | 双栏多选 | Ctrl+单击或 Ctrl+空格切换选中，Shift+单击或 Shift+方向键连续选择，Ctrl+A 选中本栏筛选范围内的普通文件。拖动选中项一起传输，拖动未选中项只传该文件。Esc 退出多选。 |
 | 双栏传输 | F6 换栏，Ctrl+L 编辑路径。选中文件按 Enter 或点击“上传”“下载”，复制到对侧当前目录。也可直接拖到对侧文件夹，拖到文件行或空白处则复制到当前目录。Esc 取消拖动。同名文件保留，右击远端文件可选“另存为…”。 |
 | 从 Windows 上传 | 从资源管理器拖入一个或多个文件，或在 SSH 文件栏点“上传”多选。框住文件夹时传入该文件夹，框住整列时传到当前目录。多选遇同名会跳过，取消或出错会停止后续文件，混入文件夹则整批不传。 |
+| 拖到资源管理器 | 从 SSH 文件栏拖出单个文件，或从独立 SFTP 远端栏拖出一个或多个文件。按 Esc 或点右键取消拖动。同名由资源管理器询问。暂不支持拖出文件夹。 |
 | 从 SSH 输出定位文件 | 按住 Ctrl，单击带下划线的绝对路径或 `~/` 路径。单引号或双引号内的路径可以含空格。无引号且含空格时，选中完整路径按 Ctrl+Shift+E。目录直接打开，文件定位到所在行，再按 Enter 选择下载位置。 |
 | 文件栏转到 Shell 目录 | 远端 Shell 报告目录后，点击“定位终端目录”，或在附属文件栏按 Ctrl+Shift+L。Alt+← 返回原位置。 |
 | 文件栏跟随 Shell | 点“定位终端目录”旁的箭头，选择“跟随终端目录”。只对当前窗格生效。手动浏览后，下次 Shell 换目录时再跟随。重连后需重新开启。 |

@@ -8902,6 +8902,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "virtual-file-transfer"
+version = "0.1.0"
+dependencies = [
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "vswhom"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10713,6 +10721,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "virtual-file-transfer",
  "windows 0.62.2",
  "winsafe",
  "zeroize",
