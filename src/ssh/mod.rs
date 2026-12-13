@@ -179,81 +179,65 @@ impl Connection {
         grid: crate::terminal::GridSize,
         options: TerminalOptions,
     ) -> Result<Channel<client::Msg>> {
-        let mut channel = self.transport.handle.channel_open_session().await?;
-        if let Err(error) = Self::start_shell(&mut channel, grid, options).await {
-            let _ = channel.close().await;
-            return Err(error);
-        }
-        Ok(channel)
-    }
-
-    async fn start_shell(
-        channel: &mut Channel<client::Msg>,
-        grid: crate::terminal::GridSize,
-        options: TerminalOptions,
-    ) -> Result<()> {
-        let (width, height) = grid.raster_size();
-        let term_type = if options.sixel_terminfo {
-            "ztermy-sixel"
-        } else {
-            crate::terminal::TERM_TYPE
-        };
-        channel
-            .request_pty(
-                true,
-                term_type,
-                grid.cols.into(),
-                grid.rows.into(),
-                width,
-                height,
-                &[],
-            )
-            .await?;
-        wait_for_accept(channel, "服务器拒绝分配终端").await?;
-        if options.utf8_locale {
-            channel.set_env(false, "LC_CTYPE", "C.UTF-8").await?;
-        }
-        channel.request_shell(true).await?;
-        wait_for_accept(channel, "服务器拒绝启动 Shell").await
+        self.session(async |channel| {
+            let (width, height) = grid.raster_size();
+            let term_type = if options.sixel_terminfo {
+                "ztermy-sixel"
+            } else {
+                crate::terminal::TERM_TYPE
+            };
+            channel
+                .request_pty(
+                    true,
+                    term_type,
+                    grid.cols.into(),
+                    grid.rows.into(),
+                    width,
+                    height,
+                    &[],
+                )
+                .await?;
+            wait_for_accept(channel, "服务器拒绝分配终端").await?;
+            if options.utf8_locale {
+                channel.set_env(false, "LC_CTYPE", "C.UTF-8").await?;
+            }
+            channel.request_shell(true).await?;
+            wait_for_accept(channel, "服务器拒绝启动 Shell").await
+        })
+        .await
     }
 
     pub async fn files(&self) -> Result<SftpSession> {
-        // Once OPEN is sent we must receive its confirmation, even if the
-        // directory request or image paste is cancelled in the meantime.
+        let channel = self
+            .session(async |channel| {
+                channel.request_subsystem(true, "sftp").await?;
+                wait_for_accept(channel, "服务器未提供 SFTP").await
+            })
+            .await?;
+        Ok(SftpSession::new(channel.into_stream()).await?)
+    }
+
+    async fn session(
+        &self,
+        start: impl AsyncFnOnce(&mut Channel<client::Msg>) -> Result<()>,
+    ) -> Result<Channel<client::Msg>> {
+        // Only OPEN needs to outlive its caller. A late confirmation supplies
+        // the channel id needed to send CLOSE on a still-shared connection.
         let transport = self.transport.clone();
-        let (mut reply, opened) = oneshot::channel();
+        let (reply, opened) = oneshot::channel();
         tokio::spawn(async move {
             if reply.is_closed() {
                 return;
             }
-            let opened = tokio::select! {
+            let result = tokio::select! {
                 _ = transport.released() => return,
                 result = transport.handle.channel_open_session() => result,
             };
-            let mut channel = match opened {
-                Ok(channel) => channel,
-                Err(error) => {
-                    let _ = reply.send(Err(error.into()));
-                    return;
-                }
-            };
-            let start = async {
-                channel.request_subsystem(true, "sftp").await?;
-                wait_for_accept(&mut channel, "服务器未提供 SFTP").await
-            };
-            let accepted = tokio::select! {
-                biased;
-                _ = reply.closed() => {
-                    let _ = channel.close().await;
-                    return;
-                }
-                result = start => result,
-            };
-            // The stream closes on drop, including a failed or abandoned hand-off.
-            let stream = channel.into_stream();
-            let _ = reply.send(accepted.map(|()| stream));
+            let _ = reply.send(result.map(|channel| OpeningChannel(Some(channel))));
         });
-        Ok(SftpSession::new(opened.await??).await?)
+        let mut pending = opened.await??;
+        start(pending.0.as_mut().unwrap()).await?;
+        Ok(pending.0.take().unwrap())
     }
 
     pub async fn disconnect(&self) -> Result<()> {
@@ -262,6 +246,22 @@ impl Connection {
             .handle
             .disconnect(russh::Disconnect::ByApplication, "", "")
             .await?)
+    }
+}
+
+// A raw russh Channel does not close on drop. Cover cancellation both during
+// delivery and while waiting for PTY, Shell or subsystem acceptance.
+struct OpeningChannel(Option<Channel<client::Msg>>);
+
+impl Drop for OpeningChannel {
+    fn drop(&mut self) {
+        if let Some(channel) = self.0.take() {
+            // Release the receive queue before waiting on the shared writer.
+            let (_, write) = channel.split();
+            tokio::spawn(async move {
+                let _ = write.close().await;
+            });
+        }
     }
 }
 

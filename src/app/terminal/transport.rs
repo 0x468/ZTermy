@@ -27,8 +27,14 @@ pub(super) fn start(
     let (send, mut input) = mpsc::unbounded_channel();
     let (output, receive) = mpsc::channel(OUTPUT_CAPACITY);
     runtime.spawn(async move {
-        // Finish opening even if the tab closed. The server still owns a channel until CLOSE.
-        let channel = match open.await {
+        // Initial login hands us an already-open channel. Take it first so
+        // the normal shutdown path closes it even if the tab just vanished.
+        let opened = tokio::select! {
+            biased;
+            result = open => result,
+            _ = output.closed() => return,
+        };
+        let channel = match opened {
             Ok(channel) => channel,
             Err(_) => {
                 let _ = output

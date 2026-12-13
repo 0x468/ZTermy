@@ -51,6 +51,14 @@ function Select-TabItem([string]$Name) {
     $select.Select()
 }
 
+function Read-Field([string]$Name) {
+    $field = Find-Control $Name ([System.Windows.Automation.ControlType]::Edit)
+    $pattern = $null
+    if ($field -and $field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Current.Value
+    }
+}
+
 function Set-Field([string]$Name, [string]$Value) {
     $field = Wait-For { Find-Control $Name ([System.Windows.Automation.ControlType]::Edit) } "input $Name"
     $pattern = $null

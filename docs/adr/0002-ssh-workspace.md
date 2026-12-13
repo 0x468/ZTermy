@@ -4,7 +4,9 @@
 
 2026-12-11。首个日常任务是在 Windows 上进入一台已知主机，交互运行命令，取回或发送文件。每个标签页拥有独立的终端与文件面板。文件面板使用该连接的 SFTP 子通道。
 
-2026-12-12。仅在显式选择“再开一个终端”时，复用来源标签已认证的 SSH 连接。新通道有独立 PTY，沿用该账号的终端选项，从远端 Shell 的默认目录开始。不会读取密码、复制输入或执行目录切换命令。普通新建、从常用连接打开和重连仍各自建立连接。关闭或退出单个 Shell 释放其通道，网络中断影响共享该连接的全部标签。服务器拒绝新通道时，在新标签提供单独重连。[SSH 会话通道](https://www.rfc-editor.org/rfc/rfc4254#section-6) · [OpenSSH MaxSessions](https://man.openbsd.org/sshd_config.5#MaxSessions)
+2026-12-12。显式选择“再开一个终端”或拆分 SSH 窗格时，复用来源标签已认证的 SSH 连接。新通道有独立 PTY，沿用该账号的终端选项，从远端 Shell 的默认目录开始。不会读取密码、复制输入或执行目录切换命令。普通新建、从常用连接打开和重连仍各自建立连接。关闭或退出单个 Shell 释放其通道，网络中断影响共享该连接的全部标签。服务器拒绝新通道时，在新标签提供单独重连。[SSH 会话通道](https://www.rfc-editor.org/rfc/rfc4254#section-6) · [OpenSSH MaxSessions](https://man.openbsd.org/sshd_config.5#MaxSessions)
+
+2026-12-14。取消正在打开的终端或 SFTP 时，立即停止后续请求。若同一连接上还有其他使用者，已发出的 OPEN 仍需接收确认，拿到远端通道号后[关闭通道](https://datatracker.ietf.org/doc/html/rfc4254#section-5.3)。等待确认的任务只持有传输层，不能延长连接所有者的生命周期。最后一个使用者关闭时，无需等待服务器回包。
 
 ## 用户可见的边界
 

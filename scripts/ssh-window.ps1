@@ -225,14 +225,13 @@ try {
             Write-Output "PASS healthy idle for 65 s, silent link loss observed in $lossSeconds s, last screen and directory recovered"
         }
         $keyLink = $link
-        $link = $null
-        Invoke-Button '新建标签页'
-        Set-Field '主机' '127.0.0.1'
-        Set-Field '端口' ([string]$port)
-        Set-Field '用户名' $fixture.password_user
         $credential = Import-Clixml -LiteralPath (Join-Path $Lab 'password.clixml')
-        Enter-Secret ($credential.GetNetworkCredential().Password)
-        [TerminalWindowInput]::Enter($handle)
+        Open-PasswordTab
+        $link = Accept-TestLink
+        Test-CancelOpeningShell $passwordTitle $link
+        Wait-SessionStatus $keyTitle
+
+        Open-PasswordTab
         $link = Accept-TestLink
         Wait-SessionStatus $passwordTitle
         Focus-Terminal

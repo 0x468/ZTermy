@@ -19,14 +19,6 @@ $first = 'ops@node-47.example.invalid:2222'
 $last = 'ops@node-48.example.invalid:2222'
 $query = 'oPs 2222 nOde-'
 
-function Read-Field([string]$Name) {
-    $field = Find-Control $Name $editRole
-    $pattern = $null
-    if ($field -and $field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-        $pattern.Current.Value
-    }
-}
-
 function Wait-Focused([string]$Name) {
     $focused = [System.Windows.Automation.PropertyCondition]::new($element::HasKeyboardFocusProperty, $true)
     $match = [System.Windows.Automation.AndCondition]::new((Named $Name), $focused)

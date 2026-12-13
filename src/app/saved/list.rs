@@ -26,6 +26,7 @@ pub(in crate::app) struct SavedList {
     pub(super) catalog: Rc<Catalog>,
     pub(super) selected: Option<usize>,
     pub(super) collapsed: HashSet<String>,
+    _directory_observer: Subscription,
 }
 
 impl SavedList {
@@ -39,7 +40,7 @@ impl SavedList {
                 .placeholder("搜索主机、分组或 #标签")
                 .clean_on_escape()
         });
-        cx.observe(saved, |owner, saved, cx| {
+        let directory_observer = cx.observe(saved, |owner, saved, cx| {
             let list = owner.list_mut();
             let saved = saved.read(cx);
             let new_entries = !Rc::ptr_eq(&saved.entries, &list.entries);
@@ -49,8 +50,7 @@ impl SavedList {
                 list.replace(saved.entries.clone(), cx);
             }
             cx.notify();
-        })
-        .detach();
+        });
         cx.subscribe_in(&field, window, |owner, _, event, window, cx| match event {
             InputEvent::Focus => owner.directory_active(),
             InputEvent::Change => {
@@ -82,6 +82,7 @@ impl SavedList {
             access,
             collapsed,
             selected: None,
+            _directory_observer: directory_observer,
         }
     }
 

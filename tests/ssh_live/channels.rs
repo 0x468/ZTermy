@@ -6,7 +6,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
     sync::{mpsc, oneshot},
 };
-use ztermy::ssh::Endpoint;
+use ztermy::{ssh::Endpoint, terminal::GridSize};
 
 // Hold the next server response until the client has abandoned the open.
 // No timing assumptions about how quickly the VM answers.
@@ -53,14 +53,25 @@ pub(super) async fn cancel_open(host: &Endpoint, fingerprints: &[String]) -> Res
         let session = super::connect_key(&endpoint, fingerprints, pins.path()).await?;
         let active = session.files().await?;
         let home = active.canonicalize(".").await?;
-        for attempt in 1..=20 {
+        // Exceed the server's session limit for each channel type.
+        for attempt in 1..=40 {
             let (arrived, blocked) = oneshot::channel();
             let (resume, release) = oneshot::channel();
             pause.send(Pause { arrived, release }).await?;
+            let open = async {
+                if attempt % 2 == 0 {
+                    session
+                        .shell(GridSize::new(80, 24), Default::default())
+                        .await?;
+                } else {
+                    session.files().await?;
+                }
+                anyhow::Ok(())
+            };
             tokio::select! {
-                result = session.files() => {
-                    result.with_context(|| format!("opening file channel {attempt}"))?;
-                    bail!("file channel opened before server reply")
+                result = open => {
+                    result.with_context(|| format!("opening channel {attempt}"))?;
+                    bail!("channel opened before server reply")
                 }
                 held = blocked => held?,
             }

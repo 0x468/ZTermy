@@ -43,6 +43,49 @@ function Enter-Secret([string]$Text, [string]$Name = '密码') {
     [TerminalWindowInput]::Text($handle, $Text)
 }
 
+function Open-PasswordTab {
+    Invoke-Button '新建标签页'
+    Set-Field '主机' '127.0.0.1'
+    Set-Field '端口' ([string]$port)
+    Set-Field '用户名' $fixture.password_user
+    Enter-Secret ($credential.GetNetworkCredential().Password)
+    [TerminalWindowInput]::Enter($handle)
+}
+
+function Close-PendingShell([string]$Title, $Link) {
+    [TerminalWindowInput]::Chord($handle, @(17,16,68))
+    Wait-Tab "$Title · 2"
+    $null = Wait-For { $Link.HoldingReply } 'pending SSH terminal reply'
+    Wait-SessionStatus $Title '正在打开终端…'
+    Invoke-Button '关闭标签页'
+    Wait-Tab $Title
+    Wait-SessionStatus $Title
+}
+
+function Test-CancelOpeningShell([string]$Title, $Link) {
+    Wait-SessionStatus $Title
+    Focus-Terminal
+    Send-Line "printf 'READY-%s\n' 33"
+    $null = Wait-Text '(?m)^READY-33\s*$'
+
+    # Let OPEN through, then OPEN and PTY, before holding the next reply.
+    foreach ($pass in 1, 2) {
+        $Link.HoldReplies($pass)
+        try { Close-PendingShell $Title $Link } finally { $Link.ResumeReplies() }
+        Focus-Terminal
+        Send-Line "printf 'ACTIVE-%s\n' $pass"
+        $null = Wait-Text "(?m)^ACTIVE-$pass\s*$"
+    }
+
+    $Link.HoldReplies()
+    try {
+        Close-PendingShell $Title $Link
+        Invoke-Button '关闭标签页'
+        $null = Wait-For { $Link.Completion.IsCompleted } 'last tab released SSH before OPEN confirmation' 3
+    } finally { $Link.ResumeReplies() }
+    Write-Output 'PASS cancelled SSH terminal during OPEN, PTY and shell startup, original Shell usable and last tab released the connection'
+}
+
 function Test-RevokedPasswordRetry {
     $original = [IO.File]::ReadAllText($catalog)
     $directory = $original | ConvertFrom-Json

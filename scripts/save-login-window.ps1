@@ -267,6 +267,9 @@ try {
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的连接')) } 'removed tag no longer matches'
     Set-Field $filter ''
     Write-Output 'PASS collapsed group and tags survived save and restart, search restored collapse state, regrouping kept the saved password'
+    Set-Field $filter 'reader'
+    Invoke-Button '新建标签页'
+    $null = Wait-For { (Read-Field $filter) -eq '' -and (Find-Button $title) } 'independent host list in the new tab'
     Invoke-Button "编辑 $title"
     $null = Wait-For { Find-Button '保存更改' } 'saved account editor'
     Enter-Secret $replacement
@@ -275,6 +278,9 @@ try {
     Click-VisibleButton '保存更改'
     $null = Wait-For { Find-Button $title } 'saved account after replacing the password'
     if ((Read-PasswordRecord) -ceq $before) { throw 'Password change left the original encrypted record intact' }
+    Invoke-Button '关闭标签页'
+    $null = Wait-For { (Read-Field $filter) -eq 'reader' -and (Find-Button $title) } 'renamed host in the original filtered list'
+    Set-Field $filter ''
 
     Set-Field '主机' '127.0.0.1'
     Set-Field '端口' "$other"
