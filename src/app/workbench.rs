@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use super::{
     SessionTab, TogglePaneZoom, Workspace,
-    splits::{Edge, Layout, Splits},
+    splits::{Edge, Layout, SavedTree, Splits},
     tab_order::DraggedTab,
     workspace_layout::{PanelLayout, Tool},
 };
@@ -35,15 +35,36 @@ pub(super) struct TaskTab {
 
 impl TaskTab {
     pub fn new(session: SessionTab, panels: PanelLayout) -> Self {
+        let tree = Splits::new(session.id());
+        Self::restored(vec![session], 0, tree, panels)
+    }
+
+    pub fn restored(
+        sessions: Vec<SessionTab>,
+        focused: usize,
+        tree: Splits,
+        panels: PanelLayout,
+    ) -> Self {
         Self {
-            tree: Splits::new(session.id()),
+            tree,
             zoomed: false,
-            sessions: vec![session],
-            focused: 0,
+            sessions,
+            focused,
             previous: None,
             panels,
             compact_tool: None,
             restore: None,
+        }
+    }
+
+    pub fn snapshot<T>(&self, mut save: impl FnMut(EntityId) -> Option<T>) -> Option<SavedTree<T>> {
+        self.tree.snapshot(&mut save)
+    }
+
+    pub fn replace_id(&mut self, old: EntityId, new: EntityId) {
+        self.tree.replace_id(old, new);
+        if self.previous == Some(old) {
+            self.previous = Some(new);
         }
     }
 
@@ -116,14 +137,14 @@ impl Workspace {
             )
             .unwrap()
         };
-        let panes = Some("SplitPanes > (Terminal || TerminalFind)");
+        let panes = Some("SplitPanes > (Terminal || TerminalFind || OfflinePane)");
         cx.bind_keys([
             split("alt-shift-=", Edge::Right),
             split("alt-shift--", Edge::Bottom),
             KeyBinding::new(
                 "ctrl-shift-enter",
                 TogglePaneZoom,
-                Some("(SplitPanes > (Terminal || TerminalFind)) || LayoutControls"),
+                Some("(SplitPanes > (Terminal || TerminalFind || OfflinePane)) || LayoutControls"),
             ),
             KeyBinding::new("ctrl-alt-left", FocusPane(Edge::Left), panes),
             KeyBinding::new("ctrl-alt-right", FocusPane(Edge::Right), panes),

@@ -15,7 +15,8 @@ use ztermy::terminal::GridSize;
 
 use super::transport::{Channels, Command, OUTPUT_CAPACITY, Output};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(in crate::app) enum Shell {
     PowerShell,
     Cmd,

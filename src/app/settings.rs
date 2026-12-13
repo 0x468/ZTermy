@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::path::Path;
 
 use gpui_kit::{
@@ -9,7 +12,7 @@ use gpui_kit::{
         menu::{PopupMenu, PopupMenuItem},
         switch::Switch,
     },
-    div,
+    div, px,
 };
 use serde::{Deserialize, Serialize};
 
@@ -32,10 +35,20 @@ const APPEARANCES: [(&str, Appearance); 3] = [
     ("深色", Appearance::Dark),
 ];
 
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Startup {
+    #[default]
+    Off,
+    Ask,
+    Restore,
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Preferences {
     pub(super) appearance: Appearance,
+    pub(super) startup: Startup,
     pub(super) follow_theme: bool,
     pub(super) close_on_exit: bool,
     pub(super) keep_output: bool,
@@ -46,6 +59,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             appearance: Appearance::System,
+            startup: Startup::Off,
             follow_theme: true,
             close_on_exit: false,
             keep_output: true,
@@ -113,24 +127,28 @@ fn change(
     cx: &mut App,
     edit: impl FnOnce(&mut Preferences),
 ) {
+    let previous_mode = preferences(cx).startup;
     edit(cx.global_mut::<Preferences>());
+    let values = preferences(cx);
+    if previous_mode != values.startup {
+        if !cx.has_global::<super::history::Journal>() {
+            cx.global_mut::<Preferences>().startup = previous_mode;
+            theme::warn::<Preferences>("此窗口无法更改工作区恢复设置", window, cx);
+            return;
+        }
+        super::history::mode_changed(values.startup, cx);
+    }
     theme::sync_appearance(window, cx);
     cx.refresh_windows();
 
-    let values = preferences(cx);
     let directory = saved.read(cx).directory().map(Path::to_owned);
     // All windows share the same file. Keep rapid choices in click order.
     let previous = cx.default_global::<PendingSave>().0.take();
     let handle = window.window_handle();
-    let worker = cx.background_executor().clone();
-    let next = cx.spawn(async move |cx| {
-        if let Some(previous) = previous {
-            previous.await;
-        }
-        let result = worker
-            .spawn(async move { storage::write(&directory?, FILE, &values) })
-            .await;
-        if result.is_err() {
+    let next = storage::enqueue(
+        previous,
+        move || storage::write(&directory?, FILE, &values),
+        move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 theme::warn::<Preferences>(
                     "设置未保存，仅本次生效。请检查数据目录后重试",
@@ -138,8 +156,9 @@ fn change(
                     cx,
                 )
             });
-        }
-    });
+        },
+        cx,
+    );
     cx.global_mut::<PendingSave>().0 = Some(next);
 }
 
@@ -151,8 +170,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let saved = self.shared.saved.clone();
-        self.workspace_dialog(window, cx, move |dialog, _, cx| {
+        self.workspace_dialog(window, cx, move |dialog, window, cx| {
             let prefs = preferences(cx);
+            let gap = if window.viewport_size().height < px(460.) {
+                px(4.)
+            } else {
+                px(8.)
+            };
+            let group = |title, icon| section(title, icon, cx).gap(gap);
             let keep_output = Switch::new("keep-output")
                 .small()
                 .accessibility_label("保留终端内容")
@@ -168,9 +193,9 @@ impl Workspace {
                 .title("设置")
                 .centered()
                 .entrance(DialogEntrance::FadeSlide)
-                .w(gpui_kit::px(478.))
+                .w(px(478.))
                 .child(
-                    section("外观", gpui_kit::assets::IconName::Palette, cx)
+                    group("常规", gpui_kit::assets::IconName::Settings)
                         .child(row(
                             "程序主题",
                             choices(
@@ -182,6 +207,24 @@ impl Workspace {
                             ),
                         ))
                         .child(row(
+                            "恢复工作区",
+                            choices(
+                                "startup",
+                                &saved,
+                                [
+                                    ("不恢复", Startup::Off),
+                                    ("询问", Startup::Ask),
+                                    ("自动恢复", Startup::Restore),
+                                ],
+                                prefs.startup,
+                                |prefs, value| prefs.startup = value,
+                            ),
+                        )),
+                )
+                .child(
+                    group("终端", gpui_kit::assets::IconName::SquareTerminal)
+                        .mt_3()
+                        .child(row(
                             "终端配色",
                             choices(
                                 "terminal-theme",
@@ -190,11 +233,7 @@ impl Workspace {
                                 prefs.follow_theme,
                                 |prefs, value| prefs.follow_theme = value,
                             ),
-                        )),
-                )
-                .child(
-                    section("终端", gpui_kit::assets::IconName::SquareTerminal, cx)
-                        .mt_3()
+                        ))
                         .child(row(
                             "会话结束后",
                             choices(
@@ -214,7 +253,7 @@ impl Workspace {
                         )),
                 )
                 .child(
-                    section("文件", gpui_kit::assets::IconName::Folder, cx)
+                    group("文件", gpui_kit::assets::IconName::Folder)
                         .mt_3()
                         .child(row(
                             "打开方式",
@@ -240,7 +279,7 @@ fn choices<T: Copy + PartialEq + 'static, const N: usize>(
 ) -> ButtonGroup {
     ButtonGroup::new(id)
         .small()
-        .w(gpui_kit::px(174.))
+        .w(px(196.))
         .children(choices.into_iter().map(|(label, value)| {
             let saved = saved.clone();
             Button::new(label)
@@ -254,7 +293,7 @@ fn choices<T: Copy + PartialEq + 'static, const N: usize>(
 }
 
 fn section(title: &'static str, icon: gpui_kit::assets::IconName, cx: &App) -> Div {
-    div().flex().flex_col().gap_2().child(
+    div().flex().flex_col().child(
         div()
             .flex()
             .items_center()
@@ -272,7 +311,7 @@ fn row(title: &'static str, control: impl IntoElement) -> Div {
         .flex()
         .items_center()
         .justify_between()
-        .h_8()
+        .h_7()
         .text_sm()
         .child(title)
         .child(control)

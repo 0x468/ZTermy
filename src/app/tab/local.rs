@@ -8,7 +8,7 @@ use tokio::runtime::Handle;
 use ztermy::terminal::GridSize;
 
 pub(in crate::app) struct LocalTab {
-    pub(super) shell: Shell,
+    pub(in crate::app) shell: Shell,
     runtime: Handle,
     pub(super) terminal: Entity<Terminal>,
     pub(super) ended: Option<String>,

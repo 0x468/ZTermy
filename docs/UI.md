@@ -44,6 +44,7 @@
 - 从 Windows 拖入文件时保留系统拖动图标，SSH 文件栏与独立 SFTP 远端列表共用上述目标框。多选上传在文件名前显示当前序号和总数，进度条对应当前文件。结束时在栏底汇总完成、跳过和剩余数量。混入目录时直接说明原因。[Motty 的外部文件投放](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/sftp_drop.go#L224-L250) · [Arke 的外部拖放反馈](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/explorer/dnd.rs#L1555-L1586)
 
 - [标题栏](adr/0011-window-frame.md)保留“会话”“标签页”“外观”三个菜单。中央切换入口随窗口连续缩放，已命名会话没有可见窗格标题时补充来源。最窄时菜单和切换入口之间仍可拖窗和右击。窄窗将布局开关收进菜单。左右侧栏和底部面板各自停靠，状态栏单独控制。底部面板承载可操作内容，状态栏显示当前会话信息。各区可以完全隐藏。收起所有辅助区时，标题栏仍能恢复布局。新窗口复用相同框架。参考 [VS Code 的布局控制](https://code.visualstudio.com/docs/configure/custom-layout)。
+- [恢复工作区](adr/0015-workspace-history.md)使用 Kit 确认框，显示会话数量和离线状态。Enter 恢复，Esc 跳过。各窗格沿用会话图标，标题优先显示自定义名称，下方显示来源，按钮在同一高度。点击标签或切换窗格只移动焦点。
 - 自绘标题栏须在 Windows 11 分别实测悬停最大化按钮和 Win+Z 唤起系统贴靠布局。拖动留白、点击菜单和拖动标签的命中区域分开验证。[Windows 贴靠布局验收依据](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)
 
 - 主机与分组行高均为 42 个逻辑像素。首行显示连接名称、前两个标签和其余标签的数量，次行显示账号和主机。未命名时首行显示主机，次行显示账号。长主机名从中间省略，次行保留非默认端口。宽窗选择已保存账号后，原行高亮，登录框在右侧打开。再次选择当前账号或折叠分组保留正在输入的口令，改选账号、返回或重新筛选时清空。连接中禁用目录。缩窄时若左侧筛选框被隐藏，焦点回到右侧凭据或重试按钮。[Motty 的主机行](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L3068-L3136) · [Arke 的认证切换](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/net_dialog.rs#L876-L938)

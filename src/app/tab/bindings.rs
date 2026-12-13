@@ -1,6 +1,6 @@
 use gpui_kit::*;
 
-use super::{SessionTab, TabContent, Workspace};
+use super::{Opener, SessionTab, TabContent, TabIdentity, Workspace};
 use crate::app::{
     files::OpenSftp,
     pane::{Purpose, TabChanged},
@@ -17,6 +17,10 @@ impl TabContent {
     ) -> Vec<Subscription> {
         let mut bindings = Vec::with_capacity(6);
         let id = match self {
+            Self::Offline(page) => {
+                bindings.push(cx.subscribe_in(page, window, Workspace::offline_decision));
+                page.entity_id()
+            }
             Self::Local(tab) => {
                 bindings.push(cx.subscribe_in(tab, window, Workspace::shell_ended));
                 bindings.push(cx.observe(tab, |this, _, cx| {
@@ -72,6 +76,32 @@ impl TabContent {
 }
 
 impl SessionTab {
+    pub(super) fn new(
+        content: TabContent,
+        opener: Option<Opener>,
+        identity: impl FnOnce(Option<SharedString>) -> TabIdentity,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
+        let (source, connection_name) = match &content {
+            TabContent::Ssh(pane) => pane.read(cx).tab_labels(),
+            TabContent::Local(tab) => (Some(tab.read(cx).shell.name().into()), None),
+            TabContent::Offline(page) => page.read(cx).target.labels(),
+        };
+        let focus = cx.focus_handle();
+        let bindings = content.bind(&focus, window, cx);
+        SessionTab {
+            content,
+            focus,
+            _bindings: bindings,
+            identity: identity(source),
+            connecting: None,
+            opener,
+            custom_name: None,
+            connection_name,
+        }
+    }
+
     pub(in crate::app) fn move_to_window(
         &mut self,
         window: &mut Window,

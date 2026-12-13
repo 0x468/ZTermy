@@ -53,5 +53,7 @@ if ($Native -or $SilentLink -or $Vim -or $Saved) {
     if ($Saved) {
         & powershell.exe @shellArgs -File (Join-Path $PSScriptRoot 'ssh-saved-window.ps1') -Executable $release -Lab $lab
         if ($LASTEXITCODE -ne 0) { throw 'Saved SSH window verification failed' }
+        & powershell.exe @shellArgs -File (Join-Path $PSScriptRoot 'ssh-history-window.ps1') -Executable $release -Lab $lab
+        if ($LASTEXITCODE -ne 0) { throw 'Offline SSH workspace verification failed' }
     }
 }

@@ -74,7 +74,7 @@ impl Default for PanelLayout {
 }
 
 impl PanelLayout {
-    pub(super) fn validate(&mut self) -> anyhow::Result<()> {
+    pub(in crate::app) fn validate(&mut self) -> anyhow::Result<()> {
         anyhow::ensure!(
             Tool::all()
                 .iter()

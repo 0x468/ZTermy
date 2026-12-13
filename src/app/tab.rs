@@ -1,11 +1,13 @@
 mod bindings;
 mod label;
 mod local;
+mod restore;
 use gpui_kit::*;
 use local::LocalTab;
 
 use super::{
     TaskTab, Workspace,
+    history::Offline,
     pane::{Pane, Purpose},
     profile_menu::Profile,
     saved::{HostAction, OpenHost},
@@ -37,6 +39,7 @@ struct TabIdentity {
 pub(super) enum TabContent {
     Ssh(Entity<Pane>),
     Local(Entity<LocalTab>),
+    Offline(Entity<Offline>),
 }
 
 pub(super) struct ShellEnded(pub Entity<Terminal>);
@@ -175,24 +178,15 @@ impl Workspace {
                 .tabs
                 .get(self.active)
                 .map(|task| Opener::LoginForm(task.current().id())),
-            (None, TabContent::Local(_)) => None,
+            (None, TabContent::Local(_) | TabContent::Offline(_)) => None,
         };
-        let (source, connection_name) = match &content {
-            TabContent::Ssh(pane) => pane.read(cx).tab_labels(),
-            TabContent::Local(tab) => (Some(tab.read(cx).shell.name().into()), None),
-        };
-        let focus = cx.focus_handle();
-        let bindings = content.bind(&focus, window, cx);
-        SessionTab {
+        SessionTab::new(
             content,
-            focus,
-            _bindings: bindings,
-            identity: self.next_identity(source),
-            connecting: None,
             opener,
-            custom_name: None,
-            connection_name,
-        }
+            |source| self.next_identity(source),
+            window,
+            cx,
+        )
     }
 
     fn local_tab(&self, shell: Shell, window: &mut Window, cx: &mut Context<Self>) -> TabContent {
@@ -214,6 +208,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<TabContent> {
         Some(match &self.tabs[index].current().content {
+            TabContent::Offline(_) => return None,
             TabContent::Local(tab) => self.local_tab(tab.read(cx).shell, window, cx),
             TabContent::Ssh(source) => {
                 let (login, connection) = source.read(cx).connection_for(Purpose::Terminal)?;
@@ -239,13 +234,18 @@ impl SessionTab {
     pub fn ssh(&self) -> Option<&Entity<Pane>> {
         match &self.content {
             TabContent::Ssh(pane) => Some(pane),
-            TabContent::Local(_) => None,
+            TabContent::Local(_) | TabContent::Offline(_) => None,
         }
     }
 
     pub fn ready(&self, cx: &App) -> bool {
-        self.ssh()
-            .is_none_or(|pane| pane.read(cx).has_terminal() && !pane.read(cx).editing_connection())
+        match &self.content {
+            TabContent::Offline(page) => !matches!(page.read(cx).profile(), Profile::Sftp),
+            TabContent::Local(_) => true,
+            TabContent::Ssh(pane) => {
+                pane.read(cx).has_terminal() && !pane.read(cx).editing_connection()
+            }
+        }
     }
 
     pub fn transferring(&self, cx: &App) -> bool {
@@ -265,6 +265,7 @@ impl SessionTab {
             TabContent::Ssh(_) if self.source().is_none() => Profile::Connect,
             TabContent::Ssh(_) => Profile::Ssh,
             TabContent::Local(tab) => Profile::Local(tab.read(cx).shell),
+            TabContent::Offline(page) => page.read(cx).profile(),
         }
     }
 
@@ -272,20 +273,27 @@ impl SessionTab {
         match &self.content {
             TabContent::Ssh(pane) => pane.entity_id(),
             TabContent::Local(tab) => tab.entity_id(),
+            TabContent::Offline(page) => page.entity_id(),
         }
     }
 
     pub fn can_duplicate(&self, cx: &App) -> bool {
         match &self.content {
+            TabContent::Offline(_) => false,
             TabContent::Local(_) => true,
             TabContent::Ssh(pane) => pane.read(cx).connection_for(Purpose::Terminal).is_some(),
         }
+    }
+
+    pub fn is_offline(&self) -> bool {
+        matches!(self.content, TabContent::Offline(_))
     }
 
     pub fn end_reason<'a>(&self, cx: &'a App) -> Option<&'a str> {
         match &self.content {
             TabContent::Ssh(pane) => pane.read(cx).end_reason(),
             TabContent::Local(tab) => tab.read(cx).ended.as_deref(),
+            TabContent::Offline(page) => Some(page.read(cx).state()),
         }
     }
 
@@ -293,19 +301,22 @@ impl SessionTab {
         match &self.content {
             TabContent::Ssh(pane) => pane.update(cx, |pane, cx| pane.select(true, window, cx)),
             TabContent::Local(tab) => window.focus(&tab.focus_handle(cx), cx),
+            TabContent::Offline(page) => window.focus(&page.read(cx).focus.clone(), cx),
         }
     }
 
-    pub fn view(&self) -> AnyView {
+    pub fn view(&self, window: &Window, cx: &App) -> AnyElement {
         match &self.content {
-            TabContent::Ssh(pane) => pane.clone().into(),
-            TabContent::Local(tab) => tab.clone().into(),
+            TabContent::Ssh(pane) => pane.clone().into_any_element(),
+            TabContent::Local(tab) => tab.clone().into_any_element(),
+            TabContent::Offline(page) => Offline::view(page, self, window, cx).into_any_element(),
         }
     }
 
     pub fn terminal_view(&self, cx: &App) -> Option<Entity<Terminal>> {
         match &self.content {
             TabContent::Local(tab) => Some(tab.read(cx).terminal.clone()),
+            TabContent::Offline(_) => None,
             TabContent::Ssh(pane) => pane.read(cx).terminal_view(),
         }
     }

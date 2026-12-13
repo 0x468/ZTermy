@@ -6,6 +6,7 @@ mod form;
 mod frame;
 mod grip;
 mod handoff;
+mod history;
 mod identity;
 mod input;
 mod landing;
@@ -16,6 +17,7 @@ mod row_list;
 mod saved;
 mod settings;
 mod splits;
+mod startup;
 mod tab;
 mod tab_names;
 mod tab_order;
@@ -101,6 +103,7 @@ impl Workspace {
     fn new(
         runtime: Handle,
         directory: anyhow::Result<std::path::PathBuf>,
+        defaults: PanelLayout,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -108,11 +111,10 @@ impl Workspace {
             runtime,
             saved: cx.new(|_| SavedConnections::new(directory)),
             transfers: cx.new(files::TransferCenter::new),
-            defaults: Rc::default(),
+            defaults: Rc::new(Cell::new(defaults)),
         };
         let mut workspace = Self::shell(shared, window, cx);
-        workspace.add(window, cx);
-        workspace.load_defaults(window, cx);
+        workspace.start_tabs(window, cx);
         workspace
     }
 
@@ -127,6 +129,7 @@ impl Workspace {
         )
         .detach();
         Self::watch_window_close(window, cx);
+        history::track(window, cx);
         Self {
             tabs: vec![],
             active: 0,
@@ -303,11 +306,9 @@ pub fn run() -> ExitCode {
     gpui_kit::application()
         .with_assets(assets::AppAssets)
         .run(move |cx| {
-            let loading = cx.background_executor().spawn(async {
-                let directory = saved::data_directory();
-                let preferences = settings::load(directory.as_deref().ok());
-                (directory, preferences)
-            });
+            let loading = cx
+                .background_executor()
+                .spawn(async { startup::Launch::load() });
             theme::init(cx);
             bind_keys(cx);
             cx.on_window_closed(|cx, _| {
@@ -316,15 +317,12 @@ pub fn run() -> ExitCode {
                 }
             })
             .detach();
-            let options =
-                handoff::window_options(WindowBounds::centered(None, size(px(940.), px(640.)), cx));
             cx.spawn(async move |cx| {
-                let (directory, preferences) = loading.await;
+                let launch = loading.await;
                 let opening = cx.update(|cx| {
+                    let options = handoff::window_options(launch.bounds(cx));
                     gpui_kit::open_window(options, cx, move |window, cx| {
-                        settings::restore(preferences, window, cx);
-                        handoff::prepare_window(window, cx);
-                        cx.new(|cx| Workspace::new(handle, directory, window, cx))
+                        launch.open(handle, window, cx)
                     })
                 });
                 if let Err(error) = opening.await {

@@ -1,6 +1,6 @@
 use gpui_kit::{App, SharedString};
 
-use super::{Purpose, SessionTab, TabContent, TabIdentity, Workspace};
+use super::{SessionTab, TabContent, TabIdentity, Workspace};
 
 impl Workspace {
     fn reserved_numbers(&self, source: &Option<SharedString>) -> impl Iterator<Item = usize> {
@@ -89,14 +89,14 @@ impl SessionTab {
 
     pub fn caption(&self, cx: &App) -> SharedString {
         let mut name = self.name();
+        if matches!(self.profile(cx), super::Profile::Sftp)
+            && self.custom_name.is_none()
+            && self.connection_name.is_some()
+        {
+            name = format!("SFTP · {name}").into();
+        }
         if let TabContent::Ssh(pane) = &self.content {
             let pane = pane.read(cx);
-            if pane.purpose == Purpose::Sftp
-                && self.custom_name.is_none()
-                && self.connection_name.is_some()
-            {
-                name = format!("SFTP · {name}").into();
-            }
             if pane.awaiting_identity() {
                 name = format!("待确认 · {name}").into();
             }

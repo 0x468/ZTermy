@@ -1,4 +1,7 @@
+mod saved;
+
 use gpui_kit::{Along, Axis, Bounds, EntityId, Pixels, Point, Size, px, size};
+pub(super) use saved::SavedTree;
 
 pub(super) const GAP: Pixels = px(6.);
 
@@ -130,6 +133,18 @@ impl Splits {
         successor
     }
 
+    pub fn replace_id(&mut self, old: EntityId, new: EntityId) {
+        // Ancestors cache their first leaf, also used as the divider's ID.
+        if self.first == old {
+            self.first = new;
+        }
+        if let Some(fork) = &mut self.fork {
+            for child in &mut fork.children {
+                child.replace_id(old, new);
+            }
+        }
+    }
+
     pub fn resize(&mut self, id: EntityId, ratio: f32) {
         let node = self
             .find(|node| node.fork.as_ref().is_some_and(|fork| fork.id() == id))
@@ -159,10 +174,7 @@ impl Splits {
             a.measure();
             b.measure();
             self.first = a.first;
-            let axis = fork.axis;
-            self.minimum = a.minimum.max(&b.minimum).apply_along(axis, |_| {
-                a.minimum.along(axis) + GAP + b.minimum.along(axis)
-            });
+            self.minimum = fork.minimum();
         }
     }
 
@@ -198,6 +210,13 @@ impl Splits {
 }
 
 impl Fork {
+    fn minimum(&self) -> Size<Pixels> {
+        let [a, b] = &self.children;
+        a.minimum.max(&b.minimum).apply_along(self.axis, |_| {
+            a.minimum.along(self.axis) + GAP + b.minimum.along(self.axis)
+        })
+    }
+
     // Each boundary precedes exactly one leaf in the layout's traversal order.
     fn id(&self) -> EntityId {
         self.children[1].first

@@ -108,6 +108,7 @@ impl Pane {
             }
         })
         .detach();
+        self.restoring = None;
         self.session = Some(Session {
             title: self.purpose.title(&login),
             imported_key: self.imported_key(&login, cx),
@@ -147,6 +148,7 @@ impl Pane {
             driver.closed().await;
             let _ = view.update(cx, |pane, cx| pane.ended("连接已断开".into(), cx));
         });
+        self.restoring = None;
         self.session = Some(Session {
             title: self.purpose.title(&login),
             imported_key: self.imported_key(&login, cx),

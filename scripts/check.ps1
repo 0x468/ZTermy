@@ -34,6 +34,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Terminal split checks failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'settings-window.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native settings checks failed ($LASTEXITCODE)" }
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'history-window.ps1') -Executable $exe
+        if ($LASTEXITCODE -ne 0) { throw "Workspace restore checks failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'find-window.ps1') -Executable $exe
         if ($LASTEXITCODE -ne 0) { throw "Native terminal search failed ($LASTEXITCODE)" }
         & powershell.exe -NoLogo -NoProfile -NonInteractive -MTA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'saved-list-window.ps1') -Executable $exe

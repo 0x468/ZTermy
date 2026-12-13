@@ -64,14 +64,15 @@ enum RetryView {
     Settings,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(super) enum Purpose {
     Terminal,
     Sftp,
 }
 
 impl Purpose {
-    fn title(self, login: &Login) -> SharedString {
+    pub(super) fn title(self, login: &Login) -> SharedString {
         match self {
             Self::Terminal => login.title().into(),
             Self::Sftp => format!("SFTP · {}", login.title()).into(),
@@ -85,6 +86,7 @@ pub(super) struct Pane {
     pub(super) resume_terminal: bool,
     runtime: Handle,
     session: Option<Session>,
+    pub(super) restoring: Option<Box<super::history::Remote>>,
     pub(super) files_open: bool,
     transfers: Entity<TransferCenter>,
     pub form: Form,
@@ -118,6 +120,7 @@ impl Pane {
             purpose,
             runtime,
             session: None,
+            restoring: None,
             files_open: false,
             transfers,
             pending: None,
@@ -211,6 +214,10 @@ impl Pane {
             Some(source.clone()),
             (!name.is_empty()).then(|| name.clone().into()),
         )
+    }
+
+    pub(super) fn session_login(&self) -> Option<&Login> {
+        self.session.as_ref().map(|session| &session.login)
     }
 
     pub(super) fn connection_for(&self, purpose: Purpose) -> Option<(&Login, &Arc<Connection>)> {

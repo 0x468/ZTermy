@@ -13,10 +13,11 @@ use crate::app::{SessionTab, TogglePaneZoom, Workspace, tab_order::DraggedTab, t
 impl SessionTab {
     fn pane_caption(&self, show_name: bool, cx: &App) -> Div {
         let theme = theme::terminal(cx);
-        let profile = if self.end_reason(cx).is_some() {
+        let profile = if !self.is_offline() && self.end_reason(cx).is_some() {
             Icon::new(IconName::Ban).small().text_color(theme.danger)
         } else {
-            self.profile(cx).icon_on(true, theme.muted_foreground)
+            self.profile(cx)
+                .icon_on(theme::terminal_is_dark(cx), theme.muted_foreground)
         };
         let task = self.alias().filter(|_| show_name);
         div()
@@ -121,7 +122,7 @@ impl Workspace {
                             .min_h_0()
                             .overflow_hidden()
                             .track_focus(&session.focus)
-                            .child(session.view()),
+                            .child(session.view(window, cx)),
                     );
                 body = body.child(cell);
             }
@@ -129,7 +130,7 @@ impl Workspace {
                 body = body.child(self.divider(divider, window, cx));
             }
         } else {
-            body = body.child(task.current().view());
+            body = body.child(task.current().view(window, cx));
         }
         if ready {
             body = self.docked(body.children(find), multiple, window, cx);

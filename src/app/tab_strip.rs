@@ -156,8 +156,11 @@ impl Workspace {
         let mut title = session.numbered(&label);
         let tooltip = session.details(title.clone(), "\n", cx);
         let profile = session.profile(cx);
-        let icon = if let Some(reason) = session.end_reason(cx) {
+        let reason = session.end_reason(cx);
+        if let Some(reason) = reason {
             title = format!("{title} · {reason}").into();
+        }
+        let icon = if reason.is_some() && !session.is_offline() {
             Icon::new(IconName::Ban)
                 .small()
                 .text_color(cx.theme().muted_foreground)

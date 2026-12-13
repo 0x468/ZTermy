@@ -26,7 +26,7 @@ pwsh -NoProfile -File ./scripts/check.ps1
 pwsh -NoProfile -File ./scripts/check.ps1 -Native
 ```
 
-第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、历史查找、退出码、重启和进程回收。
+第一条与 Windows CI 使用同一入口，检查源码大小、格式、Clippy、测试和 Release 构建。第二条在已登录的 Windows 桌面验收表单、独立标签页、本机 Shell 输入与尺寸、历史查找、退出码、多窗口离线恢复、异常退出和进程回收。
 
 安装微软拼音并启用中文模式的桌面可追加 `-Ime`。测试在前台专用窗口输入拼音，核对系统候选、取消、行末选词与缩放后的定位。
 
@@ -42,7 +42,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
-`-Saved` 验证保存两个账号、重开程序、离线编辑与移除。已有加密测试私钥时，可运行 `scripts/ssh-saved-window.ps1`，另外传入 `-ProtectedKey` 与 `-PassphraseFile`。后者是当前用户用 `Export-Clixml` 保存的测试用 PSCredential。
+`-Saved` 验证保存两个账号、离线编辑与移除、重启后分别连接 SSH 和独立 SFTP。已有加密测试私钥时，可运行 `scripts/ssh-saved-window.ps1`，另外传入 `-ProtectedKey` 与 `-PassphraseFile`。后者是当前用户用 `Export-Clixml` 保存的测试用 PSCredential。
 
 用 Windows PowerShell 5.1 的 `-MTA` 运行 `scripts/native-smoke.ps1 -Executable <发行版路径> -CompareSaved`，交替测量空列表及一千条常用连接下的启动时间和空闲资源。
 
@@ -67,6 +67,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 | 标题栏 | Ctrl+Shift+M 打开“会话”，用 ← → 在菜单间切换。Esc 返回原处。拖动空白处移动窗口，双击最大化或还原，右键可选择窗口操作。 |
 | 设置 | 标题栏齿轮或 Ctrl+, 打开，Esc 返回。应用可跟随系统或固定浅色、深色。终端默认跟随程序，也可始终深色。所有窗口立即同步。 |
 | 会话结束 | 本地 Shell 退出或 SSH 断开后默认保留窗格和可复制的内容。设置中可关闭内容保留，或改为自动关闭该窗格。最后一个自动关闭时回到连接页。 |
+| 恢复工作区 | “设置 → 常规 → 恢复工作区”默认关闭，可选询问或自动恢复。下次打开时，窗口、标签和分屏按原布局离线显示。点“启动”或“连接”只打开当前窗格。跳过或切回“不恢复”会清除记录。 |
 | 新建和关闭 | Ctrl+Shift+T 在末尾新建，登录前关闭可回到来源标签。Ctrl+Shift+W 关闭当前窗格，重命名时关闭正在编辑的标签。点击标签上的 ×、中键单击或从右键菜单关闭整个标签。多窗格或正在传输文件时先确认。 |
 | 关闭窗口 | Alt+F4 或点击窗口上的 ×。本窗口有多个运行中的终端或正在传输文件时先确认。Escape 取消。 |
 | 再开一个终端 | Ctrl+Shift+D，或右击来源标签选择“再开一个终端”。本机启动同类 Shell，SSH 复用当前连接，免重复登录。新标签有独立的输入和输出，关闭后回到来源标签。 |

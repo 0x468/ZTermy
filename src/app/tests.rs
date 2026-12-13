@@ -24,8 +24,15 @@ pub(super) fn workspace(cx: &mut TestAppContext) -> (Runtime, &mut VisualTestCon
     let (_, ui) = cx.add_window_view(|window, cx| {
         super::theme::sync_appearance(window, cx);
         let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let workspace =
-            cx.new(|cx| Workspace::new(runtime.handle().clone(), Ok(directory), window, cx));
+        let workspace = cx.new(|cx| {
+            Workspace::new(
+                runtime.handle().clone(),
+                Ok(directory),
+                Default::default(),
+                window,
+                cx,
+            )
+        });
         Root::new(workspace, window, cx)
     });
     ui.simulate_resize(size(px(940.), px(640.)));
