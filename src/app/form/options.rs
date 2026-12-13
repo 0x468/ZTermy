@@ -80,7 +80,15 @@ impl Pane {
             open,
             window,
             cx,
-            |cx| {
+            |revealed, cx| {
+                // UI Automation invokes a checkbox through its visible hitbox.
+                // MotionReveal measures it before that hitbox can be reached.
+                let option = |id: &'static str| {
+                    Checkbox::new(id)
+                        .disabled(busy)
+                        .tab_stop(open)
+                        .when(!revealed, |item| item.role(None))
+                };
                 div()
                     .flex()
                     .flex_wrap()
@@ -91,11 +99,10 @@ impl Pane {
                     )
                     .gap_y_2()
                     .child(
-                        Checkbox::new("utf8-locale")
+                        option("utf8-locale")
                             .label("请求 UTF-8 字符环境")
                             .tooltip("远端输入中文丢字或退格异常时启用")
                             .checked(self.form.terminal.utf8_locale)
-                            .disabled(busy)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
                                 pane.activate_manual_form();
                                 pane.form.terminal.utf8_locale = *checked;
@@ -103,11 +110,10 @@ impl Pane {
                             })),
                     )
                     .child(
-                        Checkbox::new("sixel-terminfo")
+                        option("sixel-terminfo")
                             .label("使用 ztermy-sixel 终端描述")
                             .tooltip("用于显示终端图片，需先在远端安装对应的终端描述")
                             .checked(self.form.terminal.sixel_terminfo)
-                            .disabled(busy)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
                                 pane.activate_manual_form();
                                 pane.form.terminal.sixel_terminfo = *checked;

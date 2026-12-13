@@ -42,7 +42,7 @@ impl LoginLayout {
         open: bool,
         window: &mut Window,
         cx: &mut Context<Pane>,
-        fields: impl FnOnce(&mut Context<Pane>) -> Div,
+        fields: impl FnOnce(bool, &mut Context<Pane>) -> Div,
     ) -> Div {
         let progress = spring(
             id,
@@ -57,7 +57,7 @@ impl LoginLayout {
             .flex_col()
             .child(row)
             .when(open || progress != 0., |body| {
-                let content = fields(cx).w_full().when_else(
+                let content = fields(open && progress >= 1., cx).w_full().when_else(
                     self == Self::Compact,
                     |row| row.pt_2(),
                     |row| row.pt_3(),
@@ -240,7 +240,7 @@ impl Pane {
             form.organization_open,
             window,
             cx,
-            |_| organization(),
+            |_, _| organization(),
         )
     }
 }

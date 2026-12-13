@@ -253,11 +253,19 @@ try {
     Set-Field '主机' ''
     Select-TabItem '私钥登录'
     $null = Wait-For { (Find-Button '浏览') -and (Read-Field '主机') -ceq '' } 'key login with no host'
-    (Find-Button '终端选项').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $trigger = Find-Button '终端选项'
+    $trigger.SetFocus()
+    Wait-Focused '终端选项'
+    $toggle = [System.Windows.Automation.TogglePattern]::Pattern
+    [TerminalWindowInput]::PressKeys($handle, 32)
+    $null = Wait-For { $trigger.GetCurrentPattern($toggle).Current.ToggleState -eq 'On' } 'terminal options opening'
+    [TerminalWindowInput]::PressKeys($handle, 9)
+    Wait-Focused '请求 UTF-8 字符环境'
+    [TerminalWindowInput]::PressKeys($handle, 32)
     $null = Wait-For {
         $item = Find-Control '请求 UTF-8 字符环境' ([System.Windows.Automation.ControlType]::CheckBox)
-        $item -and $item.Current.IsEnabled
-    } 'expanded terminal options'
+        $item -and $item.GetCurrentPattern($toggle).Current.ToggleState -eq 'On'
+    } 'Tab and Space toggled the first option during expansion'
     Click-VisibleButton '连接'
     $message = Wait-For { $window.FindFirst($tree::Descendants, (Named '请输入主机地址')) } 'missing host prompt'
     Assert-VisibleControl $message
