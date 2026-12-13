@@ -21,6 +21,15 @@ use uuid::Uuid;
 // A full 128 KiB of payload needs a fifth, nearly empty request.
 const UPLOAD_BUFFER: usize = 4 * 31 * 1024;
 
+#[derive(Debug)]
+pub struct NameTaken;
+
+impl fmt::Display for NameTaken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("远端已有同名文件")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct UnconfirmedUpload {
     pub path: SftpString,
@@ -72,9 +81,15 @@ pub async fn upload(
         let bytes = copy(source, &mut dest, UPLOAD_BUFFER, cancel, progress).await?;
         dest.shutdown().await?;
         // SFTP v3 RENAME rejects an existing destination.
-        sftp.rename(&staging, remote)
-            .await
-            .context("无法保存远端文件，请检查目标名称和权限")?;
+        if let Err(error) = sftp.rename(&staging, &remote).await {
+            // A name may appear after listing. Only classify a confirmed refusal,
+            // never an interrupted reply to a potentially successful rename.
+            if matches!(error, SftpError::Status(_)) && sftp.symlink_metadata(&remote).await.is_ok()
+            {
+                return Err(anyhow::Error::new(error).context(NameTaken));
+            }
+            return Err(error).context("无法保存远端文件，请检查目标名称和权限");
+        }
         Ok(bytes)
     }
     .await;

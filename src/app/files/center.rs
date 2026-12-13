@@ -11,14 +11,17 @@ use gpui_kit::{
     *,
 };
 
-use super::{ActiveTransfer, Files, TransferNotice};
+use super::{ActiveTransfer, Files};
 use crate::app::theme::text_tooltip;
 
 const RECENT_LIMIT: usize = 12;
 
 pub(super) enum TransferEvent {
     Started(Entity<ActiveTransfer>),
-    Finished(TransferNotice),
+    Finished {
+        status: SharedString,
+        selection: Option<SharedString>,
+    },
 }
 impl EventEmitter<TransferEvent> for Files {}
 
@@ -38,19 +41,14 @@ impl Files {
                     TransferEvent::Started(active) => {
                         center.start(source, title.clone(), active, cx)
                     }
-                    TransferEvent::Finished(notice) => {
-                        let status = match notice {
-                            TransferNotice::Completed(_) => "已完成".into(),
-                            TransferNotice::Error(message) => message.clone().into(),
-                            TransferNotice::CheckStaging(staging) => staging.to_string().into(),
-                        };
-                        center.finish(source, status, cx);
+                    TransferEvent::Finished { status, selection } => {
+                        center.finish(source, status.clone(), selection.clone(), cx);
                     }
                 },
             )
             .detach();
             cx.observe_release(&files, move |center, _, cx| {
-                center.finish(source, "来源已关闭".into(), cx);
+                center.finish(source, "来源已关闭".into(), None, cx);
             })
             .detach();
         });
@@ -157,7 +155,13 @@ impl TransferCenter {
         cx.notify();
     }
 
-    fn finish(&mut self, source: EntityId, status: SharedString, cx: &mut Context<Self>) {
+    fn finish(
+        &mut self,
+        source: EntityId,
+        status: SharedString,
+        selection: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(index) = self
             .active
             .iter()
@@ -167,11 +171,12 @@ impl TransferCenter {
         };
         let row = self.active.remove(index);
         let task = row.read(cx);
+        let title = selection.unwrap_or_else(|| task.title.clone());
         self.recent.push_front(Record {
             id: row.entity_id(),
             host: task.host.clone(),
-            title: task.title.clone(),
-            summary: format!("{status} · {}", task.label).into(),
+            summary: format!("{status} · {} · {title}", task.host).into(),
+            title,
             status,
         });
         self.recent.truncate(RECENT_LIMIT);

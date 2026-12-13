@@ -8,6 +8,7 @@ mod filter;
 mod header;
 mod history;
 mod insert;
+mod job;
 mod local;
 mod menu;
 mod navigation;
@@ -70,7 +71,6 @@ impl Drop for Listing {
     }
 }
 
-#[derive(Clone)]
 enum TransferNotice {
     Completed(String),
     Error(String),

@@ -249,7 +249,7 @@ impl Render for Files {
                             .text_sm()
                             .text_color(cx.theme().muted_foreground),
                     ),
-                    TransferNotice::Error(text) => footer.child(Label::new(text.clone())),
+                    TransferNotice::Error(text) => footer.child(Label::new(text.clone()).text_sm()),
                     TransferNotice::CheckStaging(staging) => {
                         let actions = div()
                             .flex()

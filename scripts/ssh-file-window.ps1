@@ -45,15 +45,58 @@ function Find-StagingNotice([string]$Directory) {
     }
 }
 
+function Test-MultiFilePicker([SshTestLink]$Link, [string]$Directory, [string]$StagePath) {
+    $names = @('清单 一.txt', '清单 二.txt')
+    $paths = foreach ($name in $names) { Join-Path $StagePath $name }
+    try {
+        [IO.File]::WriteAllText($paths[0], 'first')
+        [IO.File]::WriteAllText($paths[1], 'second')
+        $document = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)
+        $document.SetFocus()
+        Focus-Terminal
+        $bounds = $document.Current.BoundingRectangle
+        $pad = 10 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+        Send-Line ('printf "\033[2J\033[H%s\n" "~/{0}/missing"' -f $Directory)
+        $null = Wait-Text ("\A~/" + [regex]::Escape($Directory))
+        $Link.HoldReplies()
+        try {
+            Select-Upload ('"{0}" "{1}"' -f $paths)
+            $null = Wait-For { $Link.HoldingReply -and (Find-Button '取消传输') } 'first picker item awaiting a reply'
+            [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + $pad + 2), [int]($bounds.Top + $pad + 4))
+            $null = Wait-RemoteAddress
+        } finally { $Link.ResumeReplies() }
+        $null = Wait-For {
+            $window.FindFirst($tree::Descendants, (Named '路径不存在')) -and
+                $window.FindFirst($tree::Descendants, (Named '已上传 2 个文件'))
+        } 'terminal path lookup neither interrupts nor redirects the batch'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For {
+            (Find-Button $names[0]).Current.IsEnabled -and (Find-Button $names[1]).Current.IsEnabled
+        } 'native multi-file picker upload and refreshed remote list'
+        Invoke-FixtureCommand ("cd '$Directory' && printf first | cmp - '{0}' && printf second | cmp - '{1}'" -f $names)
+    } finally {
+        foreach ($path in $paths) { [IO.File]::Delete($path) }
+        Invoke-FixtureCommand ("cd '$Directory' && rm -f -- '{0}' '{1}'" -f $names)
+    }
+}
+
 function Test-InterruptedUpload([SshTestLink]$Link, [string]$Directory, [string]$LocalPath) {
     Invoke-Button $Directory
     $null = Wait-For {
         $upload = Find-Button '上传'
         $upload -and $upload.Current.IsEnabled -and -not (Find-Button $Directory)
     } 'isolated remote directory'
-    $Link.CutUploadAfter(256KB)
-    Select-Upload $LocalPath
-    $null = Wait-For { Find-Button '重新连接' } 'link cut during a real upload'
+    Test-MultiFilePicker $Link $Directory (Split-Path -Parent $LocalPath)
+    $pending = Join-Path (Split-Path -Parent $LocalPath) 'z-pending.txt'
+    try {
+        [IO.File]::WriteAllText($pending, 'must not transfer')
+        $Link.CutUploadAfter(256KB)
+        Select-Upload ('"{0}" "{1}"' -f $LocalPath, $pending)
+        $null = Wait-For { Find-Button '重新连接' } 'link cut during the first file of a batch'
+        Invoke-FixtureCommand "test ! -e '$Directory/z-pending.txt'"
+    } finally {
+        [IO.File]::Delete($pending)
+    }
     if (-not $Link.Completion.Wait(3000)) { throw 'File transfer test link did not close' }
     $null = Wait-For { Find-Button '复制暂存路径' } 'copy action for the exact staging path'
     Wait-For { Find-StagingNotice $Directory } 'remote staging file in the transfer error'

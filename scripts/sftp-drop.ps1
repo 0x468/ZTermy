@@ -122,20 +122,65 @@ function Test-ExternalSftp {
     $row = '外部 文件.bin'
     $null = Wait-For { Find-Button $row } 'previous sidebar upload'
     $folder = [IO.Directory]::CreateDirectory((Join-Path $stage 'folder')).FullName
+    $collision = Join-Path $folder $row
+    $late = Join-Path $folder 'late.txt'
+    $tail = Join-Path $folder 'last.txt'
     try {
         Send-FileToRow $folder $row
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '暂不支持上传文件夹')) } 'directory rejected'
         Send-FileToRow @($payload, $folder) $row
-        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '请一次拖入一个文件')) } 'multiple items rejected'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '所选项目含文件夹，未上传')) } 'mixed selection rejected'
         Invoke-FixtureCommand "cd '$remote/targets' && test ! -e folder && test ! -e payload.bin"
-        Send-FileToRow $payload $row
-        $null = Wait-For { (Find-Button 'payload.bin').Current.IsEnabled } 'OLE upload to the current SFTP directory'
+
+        [IO.File]::WriteAllText($tail, 'last in batch')
+        $origin.HoldReplies()
+        try {
+            Send-FileToRow @($payload, $tail) $row
+            $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'first batch upload awaiting a reply'
+            Invoke-Button '取消传输'
+            $null = Wait-For { !(Find-Button '取消传输').Current.IsEnabled } 'batch cancellation requested'
+        } finally { $origin.ResumeReplies() }
+        $null = Wait-For { !(Find-Button '取消传输') } 'batch cancellation finished'
+        Invoke-FixtureCommand "cd '$remote/targets' && test ! -e payload.bin && test ! -e last.txt && test `$(find . -name '.ztermy-*.part' | wc -l) -eq 0"
+
+        [IO.File]::WriteAllText($late, 'removed after preflight')
+        $origin.HoldReplies()
+        try {
+            Send-FileToRow @($payload, $late, $tail) $row
+            $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'validated all sources'
+            [IO.File]::Delete($late)
+        } finally { $origin.ResumeReplies() }
+        $null = Wait-For { (Find-Button 'payload.bin').Current.IsEnabled } 'partial success refreshed the directory'
+        Invoke-FixtureCommand "cd '$remote/targets' && test ! -e last.txt && test ! -e late.txt && printf remote > late.txt"
+
+        # One completed file, one listed conflict and one name created after the listing.
+        [IO.File]::WriteAllText($late, 'local')
+        [IO.File]::WriteAllText($collision, 'must not overwrite')
+        Send-FileToRow @($payload, $collision, $late, $tail) $row
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已上传 1 · 跳过同名 3')) } 'retry skips listed and late conflicts'
+        $null = Wait-For { (Find-Button 'last.txt').Current.IsEnabled } 'remote listing refreshed after the last upload'
+        Select-TabItem $keyTitle
+        Wait-SessionStatus $keyTitle
+        Invoke-LayoutItem '文件传输'
+        $summary = "$keyTitle · 上传"
+        $null = Wait-For {
+            $window.FindFirst($tree::Descendants, (Named "所选项目含文件夹，未上传 · $summary 2 个项目 · $keyHome/$remote/targets")) -and
+            $window.FindFirst($tree::Descendants, (Named "已跳过同名文件 · $summary 3/4 · $keyHome/$remote/targets/late.txt")) -and
+                $window.FindFirst($tree::Descendants, (Named "已完成 · $summary 4/4 · $keyHome/$remote/targets/last.txt"))
+        } 'transfer history identifies the skipped file and the next completed one'
+        Invoke-LayoutItem '文件传输'
+        Select-TabItem "SFTP · $keyTitle"
+        Wait-SftpWorkspace $keyTitle
         $hash = (Get-FileHash -LiteralPath $payload).Hash
-        Invoke-FixtureCommand "cd '$remote/targets' && test ! -e folder && echo '$hash  payload.bin' | sha256sum --check --status"
+        $tailHash = (Get-FileHash -LiteralPath $tail).Hash
+        Invoke-FixtureCommand "cd '$remote/targets' && printf remote | cmp - late.txt && test `$(find . -name '.ztermy-*.part' | wc -l) -eq 0 && printf '%s\n' '$hash  payload.bin' '$hash  $row' '$tailHash  last.txt' | sha256sum --check --status"
         Invoke-Button '上一级'
         $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'SFTP parent after OLE upload'
-        Write-Output 'PASS Windows file drop into standalone SFTP, directory and multi-item rejection, retry and byte equality'
+        Write-Output 'PASS standalone SFTP multi-drop, mixed selection rejected, cancellation, partial refresh, retry, late collision and byte equality'
     } finally {
+        [IO.File]::Delete($collision)
+        [IO.File]::Delete($late)
+        [IO.File]::Delete($tail)
         [IO.Directory]::Delete($folder)
     }
 }

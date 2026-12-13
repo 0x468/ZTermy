@@ -14,21 +14,6 @@ use super::{byte_size, center::ActiveRow};
 use crate::app::theme::text_tooltip;
 
 #[derive(Clone, Copy)]
-pub(super) enum Direction {
-    Upload,
-    Download(Option<u64>),
-}
-
-impl Direction {
-    pub fn size_hint(self) -> Option<u64> {
-        match self {
-            Self::Upload => None,
-            Self::Download(size) => size,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
 pub(super) struct Transferred {
     copied: u64,
     total: Option<u64>,
@@ -54,20 +39,20 @@ impl ActiveTransfer {
     pub fn new(
         name: &str,
         remote: &str,
-        direction: Direction,
+        action: &str,
         bytes: Transferred,
         stop: oneshot::Sender<()>,
     ) -> Self {
-        let action = match direction {
-            Direction::Upload => "上传",
-            Direction::Download(_) => "下载",
-        };
         Self {
             local_title: format!("{action} {name}").into(),
             remote_title: format!("{action} {remote}").into(),
             bytes,
             stop: Some(stop),
         }
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.stop.is_none()
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {

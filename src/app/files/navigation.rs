@@ -20,6 +20,7 @@ pub(super) struct Navigation {
     pub history: History,
     pub field: Entity<InputState>,
     pub editing: bool,
+    pub refresh_after_edit: bool,
     pub filter: Option<NameFilter>,
     // Explicit target only. The default highlight follows the first available row.
     pub selected: Option<usize>,
@@ -57,6 +58,7 @@ impl Navigation {
             history: History::default(),
             field,
             editing: false,
+            refresh_after_edit: false,
             filter: None,
             selected: None,
         }
@@ -119,7 +121,8 @@ impl Files {
     fn submit_address(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.listing = None;
         let path = input_path(&self.path, value);
-        if self.sftp.is_some()
+        if !self.navigation.refresh_after_edit
+            && self.sftp.is_some()
             && let Some(name) = path.as_bytes().strip_prefix(self.path.join("").as_bytes())
             && let Some(index) = file_index(&self.entries, name)
         {
@@ -128,6 +131,15 @@ impl Files {
             self.focus_row(index, window, cx);
         } else {
             self.open_target(Target::Address(path), window, cx);
+        }
+    }
+
+    pub(super) fn cancel_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.listing = None;
+        self.listing_error = None;
+        self.navigation.editing = false;
+        if self.navigation.refresh_after_edit {
+            self.open_target(Target::Directory(self.path.clone()), window, cx);
         }
     }
 
@@ -213,6 +225,7 @@ impl Files {
         self.path = dir.path;
         self.entries = dir.entries;
         nav.editing = false;
+        nav.refresh_after_edit = false;
         self.refilter(cx);
         self.reveal_selection();
         if restore_focus {
@@ -286,9 +299,7 @@ impl Files {
             }
             ("escape", m) if m == Modifiers::default() => {
                 if self.navigation.editing {
-                    self.listing = None;
-                    self.listing_error = None;
-                    self.navigation.editing = false;
+                    self.cancel_address(window, cx);
                     self.focus_content(window, cx);
                     cx.notify();
                 } else if let Some(field) = filter {

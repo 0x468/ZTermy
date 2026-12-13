@@ -81,8 +81,7 @@ impl Files {
 
     pub(super) fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.navigation.editing {
-            self.navigation.editing = false;
-            self.listing_error = None;
+            self.cancel_address(window, cx);
         }
         let filter = self.navigation.filter.get_or_insert_with(|| {
             let field = cx.new(|cx| InputState::new(window, cx).placeholder("筛选文件名"));

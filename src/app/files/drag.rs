@@ -184,10 +184,8 @@ impl Files {
     ) -> Div {
         let mut list = list
             .on_drag_move(
-                cx.listener(|files, event: &DragMoveEvent<ExternalPaths>, _, cx| {
-                    if event.bounds.contains(&event.event.position)
-                        && event.drag(cx).paths().len() == 1
-                    {
+                cx.listener(|files, event: &DragMoveEvent<ExternalPaths>, _, _| {
+                    if event.bounds.contains(&event.event.position) {
                         files.incoming.get_or_insert_default();
                     }
                 }),
@@ -228,12 +226,9 @@ impl Files {
         if !self.can_write() {
             return self.upload_error("当前目录暂时无法上传", cx);
         }
-        let [path] = paths.paths() else {
-            return self.upload_error("请一次拖入一个文件", cx);
-        };
         let parent = self.upload_parent(folder);
         self.incoming = None;
-        self.upload_file(&parent, path.clone(), window, cx);
+        self.upload_files(parent, paths.paths().to_vec(), window, cx);
     }
 
     pub(super) fn drop_file(
@@ -250,7 +245,7 @@ impl Files {
         match drag.target(self, window, cx) {
             Some((_, CopyTo::Remote(name, folder))) => {
                 let parent = self.upload_parent(folder);
-                self.upload_file(&parent, drag.local.join(name), window, cx);
+                self.upload_files(parent, vec![drag.local.join(name)], window, cx);
             }
             Some((_, CopyTo::Local(name, size, folder))) => {
                 self.download_file(name.clone(), size, folder.map(OsStr::to_owned), window, cx);
