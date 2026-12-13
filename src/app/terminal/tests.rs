@@ -1,3 +1,5 @@
+mod colors;
+mod exit;
 mod find;
 mod resize;
 mod selection;
@@ -69,6 +71,7 @@ fn previous_terminal_cannot_take_text_between_focus_change_and_paint(cx: &mut Te
 fn incomplete_synchronized_frame_is_presented_and_replies_even_when_the_pty_goes_quiet(
     cx: &mut TestAppContext,
 ) {
+    cx.update(theme::init);
     let (input, mut replies) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
     let terminal = cx.add_empty_window().update(|window, cx| {
@@ -109,6 +112,7 @@ fn input_bytes(commands: &mut mpsc::UnboundedReceiver<Command>) -> Vec<u8> {
 fn background_exit_flushes_the_last_synchronized_frame_and_replies_in_order(
     cx: &mut TestAppContext,
 ) {
+    cx.update(theme::init);
     let (input, mut replies) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(4);
     let view = cx.add_empty_window().update(|window, cx| {

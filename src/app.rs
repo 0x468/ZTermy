@@ -1,4 +1,5 @@
 mod assets;
+mod dialog;
 mod edge_scroll;
 mod files;
 mod form;
@@ -13,6 +14,7 @@ mod preferences;
 mod profile_menu;
 mod row_list;
 mod saved;
+mod settings;
 mod splits;
 mod tab;
 mod tab_names;
@@ -31,7 +33,7 @@ use gpui_kit::{component::ActiveTheme, *};
 use pane::Pane;
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
-use tab::{SessionTab, TabContent};
+use tab::SessionTab;
 use tab_names::EditingName;
 use terminal::{FindChanged, Shell};
 use tokio::runtime::{Builder, Handle};
@@ -42,6 +44,7 @@ actions!(
     workspace,
     [
         OpenMenu,
+        OpenSettings,
         NewTab,
         NewSftp,
         ChooseProfile,
@@ -183,6 +186,7 @@ impl Render for Workspace {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
             .on_drag_move(cx.listener(Self::drag_across))
             .on_action(cx.listener(Self::open_menu))
+            .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(|this, _: &DetachTab, window, cx| {
                 this.detach_tab(this.target_tab(), window, cx);
             }))
@@ -263,6 +267,7 @@ fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-alt-shift-n", DetachTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-m", OpenMenu, Some("Workspace")),
+        KeyBinding::new("ctrl-,", OpenSettings, Some("Workspace")),
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-s", NewSftp, Some("Workspace")),
         KeyBinding::new("ctrl-shift-d", DuplicateTab, Some("Workspace")),
@@ -300,8 +305,8 @@ pub fn run() -> ExitCode {
         .run(move |cx| {
             let loading = cx.background_executor().spawn(async {
                 let directory = saved::data_directory();
-                let appearance = theme::load(directory.as_deref().ok());
-                (directory, appearance)
+                let preferences = settings::load(directory.as_deref().ok());
+                (directory, preferences)
             });
             theme::init(cx);
             bind_keys(cx);
@@ -314,10 +319,10 @@ pub fn run() -> ExitCode {
             let options =
                 handoff::window_options(WindowBounds::centered(None, size(px(940.), px(640.)), cx));
             cx.spawn(async move |cx| {
-                let (directory, appearance) = loading.await;
+                let (directory, preferences) = loading.await;
                 let opening = cx.update(|cx| {
                     gpui_kit::open_window(options, cx, move |window, cx| {
-                        theme::restore(appearance, window, cx);
+                        settings::restore(preferences, window, cx);
                         handoff::prepare_window(window, cx);
                         cx.new(|cx| Workspace::new(handle, directory, window, cx))
                     })

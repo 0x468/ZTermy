@@ -15,9 +15,10 @@ impl TabContent {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Vec<Subscription> {
-        let mut bindings = Vec::with_capacity(5);
+        let mut bindings = Vec::with_capacity(6);
         let id = match self {
             Self::Local(tab) => {
+                bindings.push(cx.subscribe_in(tab, window, Workspace::shell_ended));
                 bindings.push(cx.observe(tab, |this, _, cx| {
                     this.tab_scroll.scroll_to_item(this.active);
                     cx.notify();
@@ -47,6 +48,7 @@ impl TabContent {
                     },
                 ));
                 if pane.read(cx).purpose == Purpose::Terminal {
+                    bindings.push(cx.subscribe_in(pane, window, Workspace::shell_ended));
                     bindings.push(cx.subscribe_in(
                         pane,
                         window,

@@ -12,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Pane, SessionTab, TabContent, Workspace, tab_strip::TAB_STRIP_HEIGHT};
+use super::{Pane, SessionTab, Workspace, tab_strip::TAB_STRIP_HEIGHT};
 
 const MAP_WIDTH: Pixels = px(24.);
 const MAP_HEIGHT: Pixels = px(14.);
@@ -192,17 +192,12 @@ impl Workspace {
     }
 
     pub(super) fn switch_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.prepare_overlay(window, cx);
         let owner = cx.entity();
         let positions = self.pane_positions(window.viewport_size());
-        let connecting = match &self.tabs[self.active].current().content {
-            TabContent::Ssh(pane) if pane.read(cx).pending.is_some() => Some(pane.clone()),
-            _ => None,
-        };
         let state = cx.new(|cx| CommandState::new(window, cx));
         let opening = Cell::new(true);
         let filtered = Cell::new(false);
-        window.open_dialog(cx, move |dialog, window, cx| {
+        self.workspace_dialog(window, cx, move |dialog, window, cx| {
             let first = opening.replace(false);
             if first {
                 window.focus(&state.focus_handle(cx), cx);
@@ -276,17 +271,6 @@ impl Workspace {
                 .close_button(false)
                 .entrance(DialogEntrance::FadeSlide)
                 .margin_top(top)
-                .when_some(connecting.clone(), |dialog, pane| {
-                    dialog.on_close(move |_, window, cx| {
-                        // The login can replace the control that opened this dialog.
-                        if pane.read(cx).pending.is_none() {
-                            let pane = pane.clone();
-                            window.defer(cx, move |window, cx| {
-                                pane.update(cx, |pane, cx| pane.focus_after_login(window, cx));
-                            });
-                        }
-                    })
-                })
                 .w(px(540.))
                 .p_0()
                 .child(list)

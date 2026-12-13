@@ -1,102 +1,24 @@
-use std::{
-    cell::OnceCell,
-    path::{Path, PathBuf},
-    rc::Rc,
-    time::Duration,
-};
+use std::{cell::OnceCell, rc::Rc, time::Duration};
 
+use super::settings::{self, Appearance};
 use gpui_kit::{
-    AnyView, App, Div, Entity, Global, IntoElement, SharedString, Styled, Task, Window,
+    AnyView, App, Div, Global, IntoElement, SharedString, Styled, Window,
     component::{
         ActiveTheme, Theme, ThemeColor, ThemeConfig, ThemeMode, ThemeRegistry, WindowExt,
         live_region::LiveRegion,
-        menu::{PopupMenu, PopupMenuItem},
         notification::{Notification, NotificationType},
         tooltip::Tooltip,
     },
     div,
 };
-use serde::{Deserialize, Serialize};
-
-use super::{SavedConnections, preferences};
-
-const FILE: &str = "appearance.json";
-
-#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Appearance {
-    #[default]
-    System,
-    Light,
-    Dark,
-}
 
 #[derive(Default)]
 struct State {
-    selected: Appearance,
     applied: Option<ThemeMode>,
-    pending: Option<Task<()>>,
     terminal: OnceCell<ThemeColor>,
 }
 
 impl Global for State {}
-
-pub(super) fn load(directory: Option<&Path>) -> anyhow::Result<Appearance> {
-    match directory {
-        Some(directory) => preferences::read(directory, FILE),
-        None => Ok(Appearance::System),
-    }
-}
-
-pub(super) fn restore(result: anyhow::Result<Appearance>, window: &mut Window, cx: &mut App) {
-    match result {
-        Ok(mode) => cx.global_mut::<State>().selected = mode,
-        Err(_) => window.defer(cx, |window, cx| {
-            warn::<Appearance>("无法读取外观设置，已跟随系统", window, cx)
-        }),
-    }
-}
-
-pub(super) fn menu(mut menu: PopupMenu, saved: &Entity<SavedConnections>, cx: &App) -> PopupMenu {
-    let current = cx.global::<State>().selected;
-    for (title, mode) in [
-        ("跟随系统", Appearance::System),
-        ("浅色", Appearance::Light),
-        ("深色", Appearance::Dark),
-    ] {
-        let saved = saved.clone();
-        menu = menu.item(PopupMenuItem::new(title).checked(current == mode).on_click(
-            move |_, window, cx| {
-                cx.global_mut::<State>().selected = mode;
-                sync_appearance(window, cx);
-                let directory = saved.read(cx).directory().map(Path::to_owned);
-                save(mode, directory, window, cx);
-            },
-        ));
-    }
-    menu
-}
-
-fn save(mode: Appearance, directory: anyhow::Result<PathBuf>, window: &Window, cx: &mut App) {
-    // All windows share the same file. Keep rapid choices in click order.
-    let previous = cx.global_mut::<State>().pending.take();
-    let handle = window.window_handle();
-    let worker = cx.background_executor().clone();
-    let next = cx.spawn(async move |cx| {
-        if let Some(previous) = previous {
-            previous.await;
-        }
-        let result = worker
-            .spawn(async move { preferences::write(&directory?, FILE, &mode) })
-            .await;
-        if result.is_err() {
-            let _ = handle.update(cx, |_, window, cx| {
-                warn::<Appearance>("外观未保存，仅本次生效。请检查数据目录后重试", window, cx)
-            });
-        }
-    });
-    cx.global_mut::<State>().pending = Some(next);
-}
 
 pub(super) fn warn<T: 'static>(reason: &'static str, window: &mut Window, cx: &mut App) {
     window.push_notification(
@@ -142,15 +64,7 @@ fn monospace(installed: &[String]) -> &'static str {
 
 pub(super) fn init(cx: &mut App) {
     cx.set_global(State::default());
-    cx.on_app_quit(|cx| {
-        let pending = cx.global_mut::<State>().pending.take();
-        async move {
-            if let Some(task) = pending {
-                task.await;
-            }
-        }
-    })
-    .detach();
+    settings::init(cx);
     // Kit checks its default mono font against a nonexistent family. On Windows
     // each missing candidate can force DirectWrite to refresh the collection.
     cx.default_global::<Theme>().mono_font_family = ".SystemUIFont".into();
@@ -168,12 +82,12 @@ pub(super) fn sync_appearance(window: &mut Window, cx: &mut App) {
 }
 
 fn sync(system: ThemeMode, cx: &mut App) {
-    let state = cx.global_mut::<State>();
-    let mode = match state.selected {
+    let mode = match settings::preferences(cx).appearance {
         Appearance::System => system,
         Appearance::Light => ThemeMode::Light,
         Appearance::Dark => ThemeMode::Dark,
     };
+    let state = cx.global_mut::<State>();
     if state.applied != Some(mode) {
         state.applied = Some(mode);
         apply(mode, cx);
@@ -186,9 +100,12 @@ fn config(mode: ThemeMode, cx: &App) -> Rc<ThemeConfig> {
     config
 }
 
-// Terminal surfaces keep their dark palette independent of window appearance.
+pub(super) fn terminal_is_dark(cx: &App) -> bool {
+    cx.theme().is_dark() || !settings::preferences(cx).follow_theme
+}
+
 pub(super) fn terminal(cx: &App) -> &ThemeColor {
-    if cx.theme().is_dark() {
+    if cx.theme().is_dark() || settings::preferences(cx).follow_theme {
         return &cx.theme().colors;
     }
     cx.global::<State>().terminal.get_or_init(|| {
@@ -270,9 +187,21 @@ mod tests {
             Theme::global_mut(cx).mono_font_family = "Cascadia Mono".into();
             sync(ThemeMode::Light, cx);
             let light = Theme::global(cx).background;
+            assert_eq!(terminal(cx).background, light);
+            assert_eq!(terminal(cx).background, cx.theme().tab_active);
+            assert!(!terminal_is_dark(cx));
+            cx.set_global(settings::Preferences {
+                appearance: Appearance::Light,
+                follow_theme: false,
+                ..Default::default()
+            });
             let terminal_background = terminal(cx).background;
+            assert!(terminal_is_dark(cx));
             // A detached window and Windows appearance events must respect a pinned choice.
-            cx.global_mut::<State>().selected = Appearance::Dark;
+            cx.set_global(settings::Preferences {
+                appearance: Appearance::Dark,
+                ..Default::default()
+            });
             sync(ThemeMode::Light, cx);
             let dark = Theme::global(cx).background;
             assert_ne!(dark, light);
@@ -284,7 +213,7 @@ mod tests {
                 base::Theme::global(cx).tokens,
                 Theme::global(cx).semantic_tokens()
             );
-            cx.global_mut::<State>().selected = Appearance::System;
+            cx.set_global(settings::Preferences::default());
             sync(ThemeMode::Light, cx);
             assert_eq!(Theme::global(cx).background, light);
             assert_eq!(

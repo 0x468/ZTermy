@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::{
     CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NextTab, OpenMenu,
-    PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
+    OpenSettings, PreviousTab, RenameTab, SeparatePane, SwitchTab, Workspace,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -126,9 +126,27 @@ impl Workspace {
                             .left((width - search_width) * 0.5)
                             .child(search),
                     )
-                    .when(ready, |bar| {
-                        bar.child(self.layout_controls(wide, cx).occlude().mr_2())
-                    }),
+                    .child(
+                        div()
+                            .occlude()
+                            .flex()
+                            .items_center()
+                            .gap_0p5()
+                            .mr_2()
+                            .when(ready, |row| row.child(self.layout_controls(wide, cx)))
+                            .child(
+                                Button::new("settings")
+                                    .small()
+                                    .ghost()
+                                    .tab_stop(false)
+                                    .icon(gpui_kit::assets::IconName::Settings)
+                                    .accessibility_label("设置")
+                                    .tooltip("设置 · Ctrl+,")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_settings(&OpenSettings, window, cx);
+                                    })),
+                            ),
+                    ),
             );
         // Let the title bar handle dragging first. Its native buttons must not
         // transfer keyboard focus to the workspace underneath.
@@ -264,7 +282,7 @@ impl Workspace {
             let menu = menu.action_context(previous.clone());
             match section {
                 Section::Appearance => {
-                    super::theme::menu(menu.accessibility_label("外观"), &self.shared.saved, cx)
+                    super::settings::menu(menu.accessibility_label("外观"), &self.shared.saved, cx)
                 }
                 Section::Session => menu
                     .accessibility_label("会话")

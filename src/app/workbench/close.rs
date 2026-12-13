@@ -1,6 +1,8 @@
+mod session;
+
 use std::{collections::HashSet, rc::Rc};
 
-use crate::app::{CloseTab, SessionTab, TaskTab, Workspace};
+use crate::app::{CloseTab, TaskTab, Workspace};
 use gpui_kit::{
     component::{
         WindowExt,
@@ -180,7 +182,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TaskTab {
-        self.finish_rename(window, cx);
+        if let Some(edit) = &mut self.editing_name
+            && edit.index != index
+            && self.active != index
+        {
+            edit.index -= usize::from(index < edit.index);
+        } else {
+            self.finish_rename(window, cx);
+        }
         let removed = self.tabs.remove(index);
         let active = (index != self.active).then(|| self.active - usize::from(index < self.active));
         self.after_removal(active, removed.current().opener(cx), window, cx);
@@ -208,46 +217,6 @@ impl Workspace {
         }
     }
 
-    pub(in crate::app) fn close_pane(
-        &mut self,
-        id: EntityId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let task = &self.tabs[self.active];
-        if task.sessions[task.position(id)].transferring(cx) {
-            self.confirm_close(
-                "中断文件传输并关闭会话？".into(),
-                true,
-                window,
-                cx,
-                move |this, window, cx| {
-                    this.take_pane(id, window, cx);
-                },
-            );
-        } else {
-            self.take_pane(id, window, cx);
-        }
-    }
-
-    pub(in crate::app) fn take_pane(
-        &mut self,
-        id: EntityId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> SessionTab {
-        cx.stop_active_drag(window);
-        self.commit_tab_name(window, cx);
-        let task = &mut self.tabs[self.active];
-        let was_active = task.current().id() == id;
-        let removed = task.take(id);
-        if was_active {
-            self.select_pane(self.active, window, cx);
-        }
-        cx.notify();
-        removed
-    }
-
     fn confirm_close(
         &self,
         title: String,
@@ -257,6 +226,7 @@ impl Workspace {
         close: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let owner = cx.weak_entity();
+        let restore = self.dialog_return(window, cx);
         // A menu restores its previous focus after running the action. Let the
         // dialog remember that input target instead of the disappearing menu.
         window.defer(cx, move |window, cx| {
@@ -264,9 +234,14 @@ impl Workspace {
             window.open_dialog(cx, move |dialog, _, _| {
                 let owner = owner.clone();
                 let close = close.clone();
-                let cancel = Button::new("cancel-close")
-                    .label("取消")
-                    .on_click(|_, window, cx| window.close_dialog(cx));
+                let cancel_focus = restore.clone();
+                let cancel =
+                    Button::new("cancel-close")
+                        .label("取消")
+                        .on_click(move |event, window, cx| {
+                            window.close_dialog(cx);
+                            cancel_focus(event, window, cx);
+                        });
                 let confirm = Button::new("close-all")
                     .danger()
                     .label(if transferring {
@@ -280,6 +255,7 @@ impl Workspace {
                     });
                 dialog
                     .title(title.clone())
+                    .on_close(restore.clone())
                     .entrance(DialogEntrance::FadeSlide)
                     .w(px(360.))
                     .close_button(false)

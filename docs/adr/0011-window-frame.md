@@ -14,7 +14,7 @@
 
 “外观”默认跟随系统，也能固定浅色或深色。同一进程共享选项和 Kit 主题。固定后，Windows 外观变化及新建窗口均沿用所选配色。切回跟随系统时立即读取当前外观。[Arke 的外观选择](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/look.rs#L66-L82) · [Motty 的外观验证](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/appearance_test.go)
 
-数据目录的 `appearance.json` 只保存 `"system"`、`"light"` 或 `"dark"`。程序初始化期间后台读取，首窗显示前应用。文件缺失按默认值启动，读取失败时提示并跟随系统。选择立即生效，后台按点击顺序原子替换文件。保存失败保留本次选择，可以再次点击重试。切换外观不会保存当前面板布局。
+外观现与其他偏好一同写入 [工作区设置](0014-settings.md)。切换外观不会保存当前面板布局。
 
 ## Windows 边界
 

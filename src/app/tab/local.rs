@@ -18,8 +18,11 @@ impl LocalTab {
     pub fn new(shell: Shell, runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let terminal =
             cx.new(|cx| Terminal::local(shell, &runtime, GridSize::new(80, 24), window, cx));
-        cx.subscribe(&terminal, |tab, _, event: &Exited, cx| {
-            tab.ended = Some(event.0.clone());
+        cx.subscribe(&terminal, |tab, terminal, event: &Exited, cx| {
+            tab.ended = Some(event.message.clone());
+            if event.opened {
+                cx.emit(super::ShellEnded(terminal.clone()));
+            }
             cx.notify();
         })
         .detach();

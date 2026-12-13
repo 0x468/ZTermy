@@ -93,6 +93,7 @@ impl EventListener for Replies {
 
 pub struct Screen {
     pub term: Term<Replies>,
+    pub palette: &'static palette::Palette,
     parser: Processor,
     redraw: Option<redraw::Redraw>,
     replies: Replies,
@@ -110,6 +111,7 @@ impl Screen {
         let replies = Replies::default();
         Self {
             term: Term::new(config, &grid, replies.clone()),
+            palette: &palette::DARK,
             parser: Processor::new(),
             redraw: None,
             replies,
@@ -176,9 +178,7 @@ impl Screen {
                     cell_height: self.size.cell_height,
                 })),
                 Event::ColorRequest(index, format) => {
-                    let rgb =
-                        self.term.colors()[index].unwrap_or_else(|| palette::default_rgb(index));
-                    reply(format(rgb));
+                    reply(format(self.palette.indexed(index, self.term.colors())));
                 }
                 _ => {}
             }

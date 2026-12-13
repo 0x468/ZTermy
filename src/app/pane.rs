@@ -267,6 +267,7 @@ impl Pane {
             }
             self.focus_content(window, cx);
             if let Some(pending) = &mut self.pending
+                && !window.has_active_dialog(cx)
                 && let Some(question) = pending.question.take()
             {
                 pending.identity = Some(identity::confirm(question, window, cx));

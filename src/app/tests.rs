@@ -11,7 +11,7 @@ use ztermy::ssh::HostQuestion;
 
 use super::{Workspace, bind_keys, identity};
 
-fn workspace(cx: &mut TestAppContext) -> (Runtime, &mut VisualTestContext) {
+pub(super) fn workspace(cx: &mut TestAppContext) -> (Runtime, &mut VisualTestContext) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -106,7 +106,7 @@ function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
 
 function Test-FrameHitTargets($Caption) {
     # Keep the pointer stationary. Windows may ask about any point before delivering a mouse move.
-    foreach ($name in '外观菜单', '切换标签页', '自定义布局') {
+    foreach ($name in '外观菜单', '切换标签页', '自定义布局', '设置') {
         $bounds = (Find-Button $name).Current.BoundingRectangle
         $x = [int]($bounds.Left + $bounds.Width / 2)
         $y = [int]($bounds.Top + $bounds.Height / 2)
@@ -273,7 +273,7 @@ $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 # A failed assertion can close the window before the shell PID is known.
 # Keep its working directory separate from the disposable appearance settings.
 $start.WorkingDirectory = [IO.Path]::GetTempPath()
-$appearance = Join-Path $stage 'appearance.json'
+$settings = Join-Path $stage 'settings.json'
 try {
     $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
@@ -313,7 +313,7 @@ try {
         if (!$shell.WaitForExit(5000)) { throw 'Caption close left the shell running' }
         $shell.Dispose()
     }
-    [IO.File]::Delete($appearance)
+    [IO.File]::Delete($settings)
     [IO.Directory]::Delete($stage)
 }
 Write-Output 'PASS caption close protected both live terminals, then ignored the exited shell and empty form'

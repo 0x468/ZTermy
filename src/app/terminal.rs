@@ -38,6 +38,7 @@ struct Remote {
 }
 
 pub(super) struct Terminal {
+    state: State,
     screen: output::SessionScreen,
     graphics: graphics::Graphics,
     input: mpsc::UnboundedSender<Command>,
@@ -59,10 +60,19 @@ pub(super) struct Terminal {
     _events: Task<()>,
 }
 
+enum State {
+    Opening,
+    Running,
+    Ended,
+}
+
 pub(super) struct ShellOpened;
 impl EventEmitter<ShellOpened> for Terminal {}
 
-pub(super) struct Exited(pub String);
+pub(super) struct Exited {
+    pub message: String,
+    pub opened: bool,
+}
 impl EventEmitter<Exited> for Terminal {}
 
 #[derive(Clone)]
@@ -121,6 +131,7 @@ impl Terminal {
         let (focus, focus_events) = Self::window_focus(window, cx);
         let terminal = cx.weak_entity();
         Self {
+            state: State::Opening,
             screen: output::SessionScreen::new(Screen::new(initial)),
             graphics: Default::default(),
             input,
@@ -208,7 +219,7 @@ impl Terminal {
         if !focused {
             self.echo_window = None;
         }
-        if self.screen.term.mode().contains(TermMode::FOCUS_IN_OUT) {
+        if self.input_mode().contains(TermMode::FOCUS_IN_OUT) {
             let report = if focused { b"\x1b[I" } else { b"\x1b[O" };
             let _ = self.input.send(Command::Input(report.to_vec()));
         }
@@ -218,6 +229,14 @@ impl Terminal {
         self.remote
             .as_ref()
             .is_some_and(|remote| !remote.connection.is_closed())
+    }
+
+    // A disconnected full-screen program can leave mouse reporting enabled.
+    fn input_mode(&self) -> TermMode {
+        match self.state {
+            State::Ended => TermMode::empty(),
+            _ => *self.screen.term.mode(),
+        }
     }
 
     fn set_font_size(&mut self, size: i32, cx: &mut Context<Self>) {
@@ -240,6 +259,9 @@ impl Terminal {
     }
 
     fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) -> bool {
+        if matches!(self.state, State::Ended) {
+            return false;
+        }
         if let Some(remote) = &mut self.remote {
             remote.prompt.input(&bytes, *self.screen.term.mode());
         }
@@ -270,7 +292,7 @@ impl Render for Terminal {
         self.schedule_find_refresh(cx);
         let entity = cx.entity();
         let layout = entity.clone();
-        let tracking_mouse = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
+        let tracking_mouse = self.input_mode().intersects(TermMode::MOUSE_MODE);
         let modifiers = window.modifiers();
         let remote_links = !tracking_mouse && self.has_remote_files();
         let linking = remote_links && modifiers == Modifiers::control();
@@ -345,12 +367,14 @@ impl Render for Terminal {
                     move |bounds, _, window, cx| {
                         Self::listen_for_selection_drag(&entity, window);
                         let view = entity.read(cx);
-                        let focus = view.focus.clone();
-                        window.handle_input(
-                            &focus,
-                            ElementInputHandler::new(bounds, entity.clone()),
-                            cx,
-                        );
+                        if !matches!(view.state, State::Ended) {
+                            let focus = view.focus.clone();
+                            window.handle_input(
+                                &focus,
+                                ElementInputHandler::new(bounds, entity.clone()),
+                                cx,
+                            );
+                        }
                         entity.update(cx, |view, cx| view.paint(bounds, link, window, cx));
                     },
                 )

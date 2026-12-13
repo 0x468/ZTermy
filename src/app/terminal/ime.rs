@@ -5,7 +5,6 @@ use alacritty_terminal::{
     vte::ansi::{Color, NamedColor},
 };
 use gpui_kit::{component::ActiveTheme, *};
-use ztermy::terminal::palette;
 
 use super::{Terminal, paint};
 
@@ -62,7 +61,7 @@ impl Terminal {
         if !self.ime.active() {
             return None;
         }
-        let foreground = paint::ink(palette::resolve(
+        let foreground = paint::ink(self.screen.palette.resolve(
             Color::Named(NamedColor::Foreground),
             self.screen.term.colors(),
         ));

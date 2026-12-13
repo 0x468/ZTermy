@@ -6,11 +6,13 @@ use std::{
 };
 
 use bytes::Bytes;
-use gpui_kit::{App, ClipboardItem, Context, Task};
+use gpui_kit::{App, ClipboardItem, Context, Task, Window};
 use tokio::sync::mpsc;
 use ztermy::terminal::Screen;
 
-use super::{Command, Exited, Output, ShellOpened, Terminal, transport::OUTPUT_CAPACITY};
+use super::{
+    Command, Exited, FindChanged, Output, ShellOpened, State, Terminal, transport::OUTPUT_CAPACITY,
+};
 
 const OFFLOAD_BYTES: usize = 8 * 1024;
 const BATCH_BYTES: usize = 128 * 1024;
@@ -114,6 +116,8 @@ impl Terminal {
                 let Ok(worker) = view.update(cx, |term, cx| {
                     // A query can take over a queued batch before the worker returns.
                     if !data.is_empty() {
+                        // Hidden tabs can receive OSC colour queries without a layout pass.
+                        term.screen.palette = super::paint::palette(cx);
                         term.find_output_changed();
                         if let Some(remote) = &mut term.remote {
                             remote.prompt.output(&data);
@@ -154,7 +158,10 @@ impl Terminal {
 
     fn finish_output(&mut self, event: Option<Output>, cx: &mut Context<Self>) {
         match event {
-            Some(Output::Opened) => cx.emit(ShellOpened),
+            Some(Output::Opened) => {
+                self.state = State::Running;
+                cx.emit(ShellOpened);
+            }
             Some(Output::Directory(directory)) => {
                 let remote = self.remote.as_mut().unwrap();
                 remote.prompt.reported = directory.0.is_some();
@@ -176,14 +183,34 @@ impl Terminal {
                 }
                 self.cancel_image_paste(cx);
                 if self.screen.sync_deadline().is_some() {
-                    self.finish_sync();
+                    self.finish_sync(cx);
                 }
-                cx.emit(Exited(message));
+                let opened = matches!(self.state, State::Running);
+                self.state = State::Ended;
+                self.ime = Default::default();
+                cx.emit(Exited { message, opened });
             }
             _ => {}
         }
         self.schedule_sync_timeout(cx);
         self.present_output(cx);
+    }
+
+    pub(in crate::app) fn discard_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = self.find.take() {
+            if find.has_focus(window, cx) {
+                window.focus(&self.focus, cx);
+            }
+            cx.emit(FindChanged);
+        }
+        self.history.read(cx).discard_request();
+        self.history_trim = Default::default();
+        self.pointer = Default::default();
+        self.graphics.drop_tiles(cx);
+        self.graphics = Default::default();
+        self.screen = SessionScreen::new(Screen::new(self.screen.size()));
+        self.screen.term.is_focused = self.has_input_focus(window);
+        cx.notify();
     }
 
     fn schedule_sync_timeout(&mut self, cx: &mut Context<Self>) {
@@ -199,7 +226,7 @@ impl Terminal {
                 timer.await;
                 let _ = view.update(cx, |terminal, cx| {
                     terminal.sync_timer = None;
-                    terminal.finish_sync();
+                    terminal.finish_sync(cx);
                     terminal.present_output(cx);
                 });
             });
@@ -207,8 +234,9 @@ impl Terminal {
         });
     }
 
-    fn finish_sync(&mut self) {
+    fn finish_sync(&mut self, cx: &App) {
         self.find_output_changed();
+        self.screen.palette = super::paint::palette(cx);
         self.screen.finish_sync(|reply| {
             let _ = self.input.send(Command::Input(reply.into_bytes()));
         });

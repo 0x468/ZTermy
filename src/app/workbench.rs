@@ -86,7 +86,9 @@ impl TaskTab {
     }
 
     fn take(&mut self, id: EntityId) -> SessionTab {
-        self.zoomed = false;
+        if self.sessions.len() == 2 || self.current().id() == id {
+            self.zoomed = false;
+        }
         let successor = self.tree.remove(id, self.previous);
         let index = self.position(id);
         let removed = self.sessions.remove(index);

@@ -342,11 +342,26 @@ try {
     $null = Wait-For { (Get-FileWidthControl).Current.Value -eq $width } 'divider reset to user default'
     Write-Output 'PASS terminal-only mode, new SSH tab defaults, restart and reset to the saved width'
     Test-SshWindowTransfer
+    Write-Output 'PASS Ctrl+Alt+Shift+N retained the live SSH shell and verified a fresh SFTP download after closing the original window'
+    (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
+    Focus-Terminal
+    Send-Line 'exit 23'
+    Wait-SessionStatus $keyTitle 'Shell 已退出 · 23'
+    $null = Wait-Text '(?m)^WINDOW-AFTER-\d+\s*$'
+    Invoke-Button '重新连接'
+    Wait-SessionStatus $keyTitle
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(17,188))
+    Click-VisibleButton '关闭窗格'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    Send-Line 'exit'
+    $null = Wait-For { (Find-Button '连接') -and !(Find-Tab $keyTitle) } 'last SSH exit returned the detached window to the home page'
     [WorkspaceWindows]::Close($handle, $process.Id)
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'The restored SSH window did not close cleanly'
     }
-    Write-Output 'PASS Ctrl+Alt+Shift+N retained the live SSH shell and verified a fresh SFTP download after closing the original window'
+    Write-Output 'PASS detached SSH retained output after exit, reconnected, and returned home on automatic close'
 } finally {
     if ($process) {
         if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }

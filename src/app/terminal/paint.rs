@@ -1,15 +1,27 @@
+mod colors;
+
 use alacritty_terminal::{
     selection::SelectionRange,
     term::cell::Flags,
-    vte::ansi::{Color, CursorShape, NamedColor, Rgb},
+    vte::ansi::{CursorShape, Rgb},
 };
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 use ztermy::terminal::{GridSize, palette};
 
 use super::{Terminal, transport::Command};
+use crate::app::theme;
+use colors::{CellColors, match_ink};
 
 pub(super) const PADDING: Pixels = px(10.);
+
+pub(super) fn palette(cx: &App) -> &'static palette::Palette {
+    if theme::terminal_is_dark(cx) {
+        &palette::DARK
+    } else {
+        &palette::LIGHT
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Geometry {
@@ -38,24 +50,6 @@ impl Geometry {
 
 pub(super) fn ink(color: Rgb) -> Hsla {
     rgb(u32::from_be_bytes([0, color.r, color.g, color.b])).into()
-}
-
-fn match_ink(background: Hsla) -> Hsla {
-    let linear = |c: f32| {
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let color = background.to_rgb();
-    let luminance = 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b);
-    // At this luminance black and white have equal WCAG contrast.
-    if luminance > 0.17913 {
-        black()
-    } else {
-        white()
-    }
 }
 
 pub(super) fn text_run(family: &SharedString, len: usize, color: Hsla, flags: Flags) -> TextRun {
@@ -193,6 +187,7 @@ impl Terminal {
             }
             let _ = self.input.send(Command::Resize(grid));
         }
+        self.screen.palette = palette(cx);
         self.update_history_layout(cx);
     }
 
@@ -213,11 +208,16 @@ impl Terminal {
         cx: &mut App,
     ) {
         let family = cx.theme().mono_font_family.clone();
-        let background = ink(palette::background(self.screen.term.colors()));
+        let inks = CellColors::new(&self.screen, cx);
+        let background = inks.background;
+        let cursor = inks.cursor;
+        let colors = theme::terminal(cx);
+        let selected_bg = background.blend(colors.selection);
+        let selected_fg = match_ink(selected_bg);
         let focused = self.has_input_focus(window);
         let find = self.find.as_mut().filter(|find| find.has_focus(window, cx));
         let find_colors = find.as_ref().map(|_| {
-            let current = cx.theme().warning;
+            let current = colors.warning;
             let other = background.blend(current.opacity(0.32));
             (match_ink(current), current, match_ink(other), other)
         });
@@ -226,12 +226,8 @@ impl Terminal {
             .iter()
             .peekable();
         let content = self.screen.term.renderable_content();
-        let cursor = ink(palette::resolve(
-            Color::Named(NamedColor::Cursor),
-            content.colors,
-        ));
         window.paint_quad(fill(bounds, background));
-        let shape = if self.ime.active() {
+        let shape = if self.ime.active() || matches!(self.state, super::State::Ended) {
             CursorShape::Hidden
         } else if content.cursor.shape != CursorShape::Hidden && !focused {
             CursorShape::HollowBlock
@@ -254,18 +250,7 @@ impl Terminal {
             } else {
                 1
             };
-            let foreground = if let Color::Named(name) = item.fg
-                && item.flags.contains(Flags::DIM)
-            {
-                Color::Named(name.to_dim())
-            } else {
-                item.fg
-            };
-            let mut fg = ink(palette::resolve(foreground, content.colors));
-            let mut bg = ink(palette::resolve(item.bg, content.colors));
-            if item.flags.contains(Flags::INVERSE) {
-                std::mem::swap(&mut fg, &mut bg);
-            }
+            let (mut fg, mut bg) = inks.pair(item.cell);
             let selected = content.selection.is_some_and(|s| s.contains(point));
             if let Some((active_fg, active_bg, other_fg, other_bg)) = find_colors {
                 while matches.peek().is_some_and(|hit| *hit.end() < point) {
@@ -279,7 +264,8 @@ impl Terminal {
                     bg = other_bg;
                 }
             } else if selected {
-                bg = rgb(0x364d70).into();
+                fg = selected_fg;
+                bg = selected_bg;
             }
             if point == content.cursor.point && shape != CursorShape::Hidden {
                 caret = Some(Bounds::new(
@@ -287,7 +273,7 @@ impl Terminal {
                     size(self.geometry.width * cells as f32, self.geometry.height),
                 ));
                 if shape == CursorShape::Block {
-                    fg = background;
+                    fg = match_ink(cursor);
                     bg = cursor;
                 }
             }

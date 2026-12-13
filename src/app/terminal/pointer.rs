@@ -178,7 +178,7 @@ impl Terminal {
         };
         self.focus_body(window, cx);
         let cell = self.cell_at(ev.position);
-        let tracking = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
+        let tracking = self.input_mode().intersects(TermMode::MOUSE_MODE);
         if matches!(button, Button::Left)
             && ev.modifiers == Modifiers::control()
             && !tracking
@@ -245,7 +245,7 @@ impl Terminal {
                 self.pointer.edge_scroll = None;
                 self.extend_selection(ev.position, cx);
             }
-            PressOwner::Application if self.screen.term.mode().intersects(TermMode::MOUSE_MODE) => {
+            PressOwner::Application if self.input_mode().intersects(TermMode::MOUSE_MODE) => {
                 let mut cell = self.cell_at(ev.position);
                 cell.line.0 = cell.line.0.max(0);
                 self.report(Report::Release(button), cell, ev.modifiers);
@@ -260,7 +260,7 @@ impl Terminal {
         _: &mut Window,
         _: &mut Context<Self>,
     ) {
-        let mode = *self.screen.term.mode();
+        let mode = self.input_mode();
         if !mode.intersects(TermMode::MOUSE_MOTION | TermMode::MOUSE_DRAG) {
             return;
         }
@@ -279,7 +279,7 @@ impl Terminal {
     }
 
     pub(super) fn scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let mode = *self.screen.term.mode();
+        let mode = self.input_mode();
         let target = WheelTarget::for_mode(mode, ev.modifiers);
         if target == WheelTarget::Zoom {
             cx.stop_propagation();

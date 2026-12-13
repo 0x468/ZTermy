@@ -39,6 +39,10 @@ pub(super) enum TabContent {
     Local(Entity<LocalTab>),
 }
 
+pub(super) struct ShellEnded(pub Entity<Terminal>);
+impl EventEmitter<ShellEnded> for LocalTab {}
+impl EventEmitter<ShellEnded> for Pane {}
+
 impl Workspace {
     fn new_pane(
         &self,

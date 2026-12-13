@@ -82,6 +82,7 @@ pub(super) fn start(shell: Shell, runtime: &Handle, size: GridSize) -> Channels 
                     .context("无法启动本机 Shell")
             })
             .await??;
+            let _ = output.send(Output::Opened).await;
             interact(session, input, &output).await
         };
         let reason = tokio::select! {

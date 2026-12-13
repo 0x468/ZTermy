@@ -9,7 +9,6 @@ use gpui_kit::{
     component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode},
     *,
 };
-use ztermy::terminal::palette;
 
 use super::{
     Terminal,
@@ -93,9 +92,7 @@ impl Terminal {
     pub(super) fn history_key(&self, key: &Keystroke) -> Option<Scroll> {
         if key.modifiers != Modifiers::control_shift()
             || self
-                .screen
-                .term
-                .mode()
+                .input_mode()
                 .intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE)
         {
             return None;
@@ -134,7 +131,7 @@ impl Terminal {
             line_height: height,
             history,
             top: history - grid.display_offset(),
-            foreground: ink(palette::resolve(
+            foreground: ink(self.screen.palette.resolve(
                 Color::Named(NamedColor::Foreground),
                 self.screen.term.colors(),
             )),

@@ -101,8 +101,11 @@ impl Pane {
             }
         })
         .detach();
-        cx.subscribe(&terminal, |pane, _, event: &Exited, cx| {
-            pane.ended(event.0.clone(), cx);
+        cx.subscribe(&terminal, |pane, terminal, event: &Exited, cx| {
+            pane.ended(event.message.clone(), cx);
+            if event.opened {
+                cx.emit(crate::app::tab::ShellEnded(terminal.clone()));
+            }
         })
         .detach();
         self.session = Some(Session {
