@@ -8,7 +8,6 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         menu::PopupMenuItem,
         tab::{Tab, TabBar},
-        tooltip::Tooltip,
     },
     prelude::FluentBuilder,
     *,
@@ -16,7 +15,7 @@ use gpui_kit::{
 
 use super::{
     CloseTab, DetachTab, DuplicateTab, FindChanged, MoveTabLeft, MoveTabRight, RenameTab, Shell,
-    Workspace, profile_menu::Profile, tab_order::DraggedTab,
+    Workspace, profile_menu::Profile, tab_order::DraggedTab, theme,
 };
 
 const FIT_TAB_WIDTH: Pixels = px(164.);
@@ -121,6 +120,8 @@ impl Workspace {
             .icon(IconName::Close)
             .accessibility_label(label)
             .tooltip(tooltip)
+            // A press on the button must not arm the tab's click or drag.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 // Keep the next close target under a stationary pointer.
                 this.hold_tab_slots =
@@ -167,6 +168,8 @@ impl Workspace {
         let active = index == self.active;
         let hovered = self.hovered_tab == Some(index);
         let caption = div()
+            .id(("tab-caption", session.id()))
+            .tooltip(theme::text_tooltip(tooltip))
             .flex()
             .flex_auto()
             .min_w_0()
@@ -204,7 +207,6 @@ impl Workspace {
         // Defer activation to click so starting a drag keeps the current input focus.
         .capture_any_mouse_down(|_, window, _| window.prevent_default())
         .aria_label(title)
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
             this.select(index, window, cx);
             if event.click_count() == 2 {

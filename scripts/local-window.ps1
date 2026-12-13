@@ -42,6 +42,10 @@ function Test-NaturalTabs {
     $short = (Find-Tab '新建连接 · 3').Current.BoundingRectangle.Width
     if ($wide -le 210 * $scale -or $wide -le $short) { throw "Long task clipped despite free space ($wide, $short)" }
     [TerminalWindowInput]::Resize($handle, [int](720 * $scale), $frame.Height)
+    $null = Wait-For {
+        $narrow = (Find-Tab $long).Current.BoundingRectangle.Width
+        $narrow -gt 0 -and $narrow -lt ($wide - 1)
+    } 'long tab contracted in the narrow layout'
     Wait-VisibleTabs $tabs
     [TerminalWindowInput]::Resize($handle, [int](900 * $scale), $frame.Height)
     $null = Wait-For {

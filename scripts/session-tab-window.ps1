@@ -29,10 +29,18 @@ function Close-AdjacentTabs([string]$First, [string]$Second) {
     $r = (Find-Tab $First).Current.BoundingRectangle
     [TerminalWindowInput]::MovePointer($handle, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
     $button = Wait-For { Find-Button "关闭 $First" } 'background close button'
+    Assert-VisibleControl $button
     $pos = $button.Current.BoundingRectangle
     $x = [int]($pos.Left + $pos.Width / 2)
     $y = [int]($pos.Top + $pos.Height / 2)
-    Click-VisibleButton "关闭 $First"
+    [TerminalWindowInput]::MovePointer($handle, $x, $y)
+    [TerminalWindowInput]::LeftButton($true)
+    try {
+        # A slight movement during the press must not activate or drag the tab.
+        $x++
+        [TerminalWindowInput]::MovePointer($handle, $x, $y)
+        Start-Sleep -Milliseconds 100
+    } finally { [TerminalWindowInput]::LeftButton($false) }
     $null = Wait-For {
         $next = (Find-Button "关闭 $Second").Current.BoundingRectangle
         $next -and $next.Contains($x, $y)

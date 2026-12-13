@@ -76,6 +76,26 @@ fn a_new_tab_does_not_inherit_or_erase_the_previous_connection_error(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn pressing_an_unpainted_close_slot_selects_the_tab(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    let slot = ui.update(|window, cx| {
+        window.click("connect", cx);
+        window.render_frame(cx);
+        let slot = window.find("close-tab").bounds().center();
+        window.click("new-tab", cx);
+        window.render_frame(cx);
+        slot
+    });
+
+    // No hover frame between entering the background tab and pressing.
+    ui.simulate_click(slot, Default::default());
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("login-error").visible());
+    });
+}
+
+#[gpui_kit::test]
 fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContext) {
     let (_runtime, ui) = workspace(cx);
     let original = ui.update(|window, cx| {
