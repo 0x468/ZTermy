@@ -102,6 +102,9 @@ impl Files {
                 MouseButton::Right,
                 cx.listener(move |files, _, window, cx| {
                     // Kit restores this focus on dismiss. Keep the row under the pointer.
+                    if !files.navigation.marks.contains(index) {
+                        files.navigation.marks.clear();
+                    }
                     files.navigation.selected = Some(index);
                     window.focus(&files.navigation.row, cx);
                     cx.notify();

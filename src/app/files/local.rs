@@ -1,3 +1,4 @@
+mod selection;
 mod view;
 
 use std::{
@@ -15,11 +16,12 @@ use gpui_kit::{
 use super::{
     FileWindow, Files,
     columns::Columns,
+    selection::Marks,
     sort::{Key, Order},
 };
 use crate::app::{input::rebind_input, row_list::RowList};
 
-pub(super) struct Upload(pub PathBuf);
+pub(super) struct Upload(pub Vec<PathBuf>);
 impl EventEmitter<Upload> for LocalFiles {}
 
 struct Entry {
@@ -66,11 +68,13 @@ pub(super) struct LocalFiles {
     entries: Vec<Entry>,
     columns: Columns,
     selected: Option<usize>,
+    marks: Marks,
     pub(super) list: RowList,
     pub(super) panel: FocusHandle,
     row: FocusHandle,
     field: Entity<InputState>,
     editing: bool,
+    refresh_after_edit: bool,
     pending: Option<Task<()>>,
     error: Option<String>,
     upload_target: Option<WeakEntity<Files>>,
@@ -108,11 +112,13 @@ impl LocalFiles {
             entries: Vec::new(),
             columns: Columns::default(),
             selected: None,
+            marks: Marks::default(),
             list: RowList::new(px(34.), window, cx),
             panel: cx.focus_handle(),
             row: cx.focus_handle(),
             field,
             editing: false,
+            refresh_after_edit: false,
             pending: None,
             error: None,
             upload_target: None,
@@ -146,6 +152,21 @@ impl LocalFiles {
         self.load(self.path.clone(), window, cx);
     }
 
+    pub(super) fn after_download(
+        &mut self,
+        directory: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path.as_deref() == Some(directory) {
+            if self.editing {
+                self.refresh_after_edit = true;
+            } else if self.pending.is_none() {
+                self.refresh(window, cx);
+            }
+        }
+    }
+
     fn load(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
         let order = self.columns.order;
@@ -160,6 +181,7 @@ impl LocalFiles {
                 match result {
                     Ok((path, entries)) => {
                         let same = files.path.as_ref() == Some(&path);
+                        let marks = if same { files.marked_names() } else { None };
                         let wanted = if same {
                             files.selected.map(|i| files.entries[i].name.as_os_str())
                         } else {
@@ -173,7 +195,9 @@ impl LocalFiles {
                             wanted.and_then(|name| entries.iter().position(|e| e.name == name));
                         files.path = Some(path);
                         files.entries = entries;
+                        files.restore_marks(marks);
                         files.editing = false;
+                        files.refresh_after_edit = false;
                         if files.panel.contains_focused(window, cx) {
                             files.focus(window, cx);
                         }
@@ -220,74 +244,8 @@ impl LocalFiles {
         }
     }
 
-    fn can_upload(&self) -> bool {
-        self.upload_target.is_some()
-            && self.directory().is_some()
-            && self
-                .selected
-                .is_some_and(|i| self.entries[i].size.is_some())
-    }
-
-    fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(base), Some(index)) = (self.directory(), self.selected) else {
-            return;
-        };
-        let entry = &self.entries[index];
-        if entry.size.is_none() {
-            self.load(Some(base.join(&entry.name)), window, cx);
-        } else if self.upload_target.is_some() {
-            cx.emit(Upload(base.join(&entry.name)));
-        }
-    }
-
-    fn row_key(
-        &mut self,
-        row: Option<usize>,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = &event.keystroke;
-        if key.modifiers != Modifiers::default()
-            || self.directory().is_none()
-            || self.entries.is_empty()
-        {
-            return;
-        }
-        let row = if self.row.is_focused(window) {
-            self.selected
-        } else {
-            row
-        };
-        if let Some(index) = row
-            && key.key == "enter"
-            && !self.list.focus.is_focused(window)
-        {
-            if !event.is_held {
-                self.selected = Some(index);
-                self.activate(window, cx);
-                cx.notify();
-            }
-        } else {
-            let index = match row {
-                Some(i) => self.list.target(key, i, self.entries.len(), |_| true),
-                None => match key.key.as_str() {
-                    "home" | "down" | "pagedown" => Some(0),
-                    "end" | "up" | "pageup" => Some(self.entries.len() - 1),
-                    _ => None,
-                },
-            };
-            let Some(index) = index else { return };
-            self.selected = Some(index);
-            self.focus(window, cx);
-            cx.notify();
-        }
-        window.prevent_default();
-        cx.stop_propagation();
-    }
-
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing && self.field.read(cx).is_composing() {
+        if window.default_prevented() || self.editing && self.field.read(cx).is_composing() {
             return;
         }
         let key = &event.keystroke;
@@ -300,6 +258,9 @@ impl LocalFiles {
                 self.pending = None;
                 self.editing = false;
                 self.error = None;
+                if self.refresh_after_edit {
+                    self.refresh(window, cx);
+                }
                 self.focus(window, cx);
                 cx.notify();
             }
@@ -315,8 +276,41 @@ impl LocalFiles {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileWindow, LocalFiles, fs};
+    use super::{FileWindow, LocalFiles, fs, read_directory};
     use gpui_kit::{AppContext, TestAppContext};
+
+    #[gpui_kit::test]
+    fn refresh_drops_replaced_files_without_retargeting_the_drag(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "b", "c", "d", "e"] {
+            fs::write(dir.path().join(name), name).unwrap();
+        }
+        let (path, entries) =
+            read_directory(Some(dir.path().to_owned()), Default::default()).unwrap();
+        fs::rename(path.join("b"), path.join("x")).unwrap();
+        fs::create_dir(path.join("b")).unwrap();
+        fs::rename(path.join("c"), path.join("y")).unwrap();
+
+        cx.update(crate::app::theme::init);
+        let files = cx.add_empty_window().update(|window, cx| {
+            cx.new(|cx| {
+                let mut files = LocalFiles::new(FileWindow::new(window), window, cx);
+                files.path = Some(path);
+                files.entries = entries;
+                files.selected = Some(2);
+                files.marks.replace([0, 1, 2, 4], files.selected);
+                files.refresh(window, cx);
+                files
+            })
+        });
+        cx.run_until_parked();
+        files.read_with(cx, |files, _| {
+            let focused = files.selected.unwrap();
+            assert_eq!(files.entries[focused].name, "a");
+            assert_eq!(files.dragged_names(focused), ["a", "e"]);
+            assert_eq!(files.dragged_names(2), ["d"]);
+        });
+    }
 
     #[gpui_kit::test]
     fn pending_directory_load_finishes_before_the_moved_panel_is_shown(cx: &mut TestAppContext) {

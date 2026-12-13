@@ -22,11 +22,17 @@ use uuid::Uuid;
 const UPLOAD_BUFFER: usize = 4 * 31 * 1024;
 
 #[derive(Debug)]
-pub struct NameTaken;
+pub enum NameTaken {
+    Local,
+    Remote,
+}
 
 impl fmt::Display for NameTaken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("远端已有同名文件")
+        f.write_str(match self {
+            Self::Local => "本机已有同名文件，请另存为",
+            Self::Remote => "远端已有同名文件",
+        })
     }
 }
 
@@ -86,7 +92,7 @@ pub async fn upload(
             // never an interrupted reply to a potentially successful rename.
             if matches!(error, SftpError::Status(_)) && sftp.symlink_metadata(&remote).await.is_ok()
             {
-                return Err(anyhow::Error::new(error).context(NameTaken));
+                return Err(anyhow::Error::new(error).context(NameTaken::Remote));
             }
             return Err(error).context("无法保存远端文件，请检查目标名称和权限");
         }
@@ -124,10 +130,18 @@ pub async fn download(
     let bytes = copy(source, &mut dest, 128 * 1024, cancel, progress).await?;
     dest.sync_all().await?;
     drop(dest);
-    stage
-        .persist_noclobber(local)
-        .context("无法保存本地文件，请检查目标名称和权限")?;
+    commit_download(stage, local)?;
     Ok(bytes)
+}
+
+fn commit_download(stage: tempfile::NamedTempFile, local: &Path) -> Result<()> {
+    match stage.persist_noclobber(local) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(error.error).context(NameTaken::Local)
+        }
+        Err(error) => Err(error.error).context("无法保存本地文件，请检查目标名称和权限"),
+    }
 }
 
 async fn copy(
@@ -161,5 +175,26 @@ async fn copy(
         biased;
         _ = &mut cancel => bail!("传输已取消"),
         result = stream => result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NameTaken, commit_download};
+
+    #[test]
+    fn download_does_not_replace_a_file_created_during_transfer() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("result.txt");
+        let stage = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        let staging = stage.path().to_owned();
+        std::fs::write(&local, b"original").unwrap();
+        let error = commit_download(stage, &local).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<NameTaken>(),
+            Some(NameTaken::Local)
+        ));
+        assert_eq!(std::fs::read(local).unwrap(), b"original");
+        assert!(!staging.exists());
     }
 }

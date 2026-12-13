@@ -2,7 +2,7 @@ use std::{ffi::OsStr, path::Path};
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Sizable,
+        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
         input::Input,
         label::Label,
@@ -23,10 +23,12 @@ use super::{
 
 impl LocalFiles {
     fn sort_by(&mut self, column: Column, window: &mut Window, cx: &mut Context<Self>) {
+        let marks = self.marked_names();
         self.selected =
             self.columns
                 .order
                 .reorder(column, &mut self.entries, Entry::key, self.selected);
+        self.restore_marks(marks);
         if self.selected.is_none() {
             self.list.reset();
         }
@@ -35,6 +37,10 @@ impl LocalFiles {
     }
 
     fn header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let upload: SharedString = match self.marks.len() {
+            0 | 1 => "上传".into(),
+            count => format!("上传 ({count})").into(),
+        };
         let toolbar = div()
             .id("local-file-toolbar")
             .role(Role::Toolbar)
@@ -71,7 +77,7 @@ impl LocalFiles {
             .child(
                 Button::new("local-upload")
                     .small()
-                    .label("上传")
+                    .label(upload)
                     .disabled(!self.can_upload())
                     .on_click(cx.listener(|files, _, window, cx| files.activate(window, cx))),
             );
@@ -146,16 +152,25 @@ impl LocalFiles {
                     (self.selected == Some(index)).then_some(&self.row),
                     cx,
                 )
+                .when(self.marks.active(), |button| {
+                    button.selected(self.marks.contains(index))
+                })
                 .disabled(self.directory().is_none())
-                .on_click(cx.listener(move |files, _, window, cx| {
-                    files.selected = Some(index);
-                    if files.entries[index].size.is_none() {
-                        files.activate(window, cx);
-                    } else {
-                        files.focus(window, cx);
-                        cx.notify();
-                    }
-                }));
+                .on_click(cx.listener(
+                    move |files, event: &ClickEvent, window, cx| {
+                        let modifiers = event.modifiers();
+                        if files.entries[index].size.is_none()
+                            && !modifiers.control
+                            && !modifiers.shift
+                        {
+                            files.marks.clear();
+                            files.selected = Some(index);
+                            files.activate(window, cx);
+                        } else {
+                            files.select_row(index, modifiers, window, cx);
+                        }
+                    },
+                ));
                 div()
                     .id(("local-row", index))
                     .h(self.list.height)
@@ -175,7 +190,7 @@ impl LocalFiles {
                         |row, target| {
                             let local = cx.entity();
                             drag::upload(row, target.clone(), move |cx| {
-                                local.read(cx).entries[index].name.clone()
+                                local.read(cx).dragged_names(index)
                             })
                         },
                     )

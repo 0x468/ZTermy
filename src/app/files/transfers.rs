@@ -13,7 +13,7 @@ use super::{
     Files, TransferNotice, byte_size,
     center::TransferEvent,
     directory::{Target, display_path},
-    job::{Item, Job, Outcome, Uploads, windows_file_name},
+    job::{Destination, Job, Outcome, windows_file_name},
     progress::{ActiveTransfer, Transferred},
 };
 
@@ -37,7 +37,7 @@ impl Files {
         .detach();
     }
 
-    pub(super) fn upload_error(&mut self, message: &str, cx: &mut Context<Self>) {
+    pub(super) fn transfer_error(&mut self, message: &str, cx: &mut Context<Self>) {
         self.transfer_message = Some(TransferNotice::Error(message.into()));
         cx.notify();
     }
@@ -53,9 +53,9 @@ impl Files {
             return;
         }
         let listing = (parent == self.path).then_some(self.entries.as_slice());
-        match Uploads::new(parent, paths, listing) {
-            Ok(batch) => self.start_transfer(Job::Upload(batch), window, cx),
-            Err(error) => self.upload_error(&error.to_string(), cx),
+        match Job::upload(parent, paths, listing) {
+            Ok(job) => self.start_transfer(job, window, cx),
+            Err(error) => self.transfer_error(&error.to_string(), cx),
         }
     }
 
@@ -81,6 +81,38 @@ impl Files {
         cx.notify();
     }
 
+    fn download_directory(&self, child: Option<OsString>, cx: &App) -> Option<PathBuf> {
+        let mut directory = self.local_directory(cx)?.to_owned();
+        if let Some(child) = child {
+            directory.push(child);
+        }
+        Some(directory)
+    }
+
+    pub(super) fn download_files(
+        &mut self,
+        items: Vec<(SftpString, Option<u64>)>,
+        child: Option<OsString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match items.as_slice() {
+            [] => return,
+            [(name, size)] => return self.download_file(name.clone(), *size, child, window, cx),
+            _ => {}
+        }
+        let Some(directory) = self.download_directory(child, cx) else {
+            return;
+        };
+        match Job::downloads(&self.path, directory, items) {
+            Ok(job) => self.start_transfer(job, window, cx),
+            Err(name) => self.transfer_error(
+                &format!("“{}”无法在 Windows 中保存，请单独另存", display_path(&name)),
+                cx,
+            ),
+        }
+    }
+
     pub(super) fn download_file(
         &mut self,
         name: SftpString,
@@ -90,24 +122,12 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         let remote = self.path.join(&name);
-        let Some(directory) = self.local_directory(cx) else {
+        let Some(mut directory) = self.download_directory(child, cx) else {
             return self.choose_download(remote, &name, size, window, cx);
         };
-        let mut directory = directory.to_owned();
-        if let Some(child) = child {
-            directory.push(child);
-        }
         if let Some(name) = windows_file_name(&name) {
             directory.push(name);
-            self.start_transfer(
-                Job::Download {
-                    remote,
-                    local: directory,
-                    size,
-                },
-                window,
-                cx,
-            );
+            self.start_transfer(Job::download(remote, directory, size), window, cx);
         } else {
             self.save_as(remote, None, size, &directory, window, cx);
         }
@@ -150,15 +170,7 @@ impl Files {
         cx.spawn_in(window, async move |view, cx| {
             if let Ok(Ok(Some(local))) = picker.await {
                 owner.update(view, cx, |files, window, cx| {
-                    files.start_transfer(
-                        Job::Download {
-                            remote,
-                            local,
-                            size,
-                        },
-                        window,
-                        cx,
-                    )
+                    files.start_transfer(Job::download(remote, local, size), window, cx)
                 });
             }
         })
@@ -179,23 +191,31 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Item {
-            name,
-            remote,
-            action,
-            size,
-        } = job.item();
+        let item = job.item();
+        let name = item
+            .local
+            .file_name()
+            .unwrap_or(item.local.as_os_str())
+            .to_string_lossy()
+            .into_owned();
         let (stop, cancel) = oneshot::channel();
-        let initial = Transferred::new(0, size);
+        let initial = Transferred::new(0, item.size);
         let (report, mut progress) = watch::channel(initial);
-        let active =
-            cx.new(|_| ActiveTransfer::new(&name, &display_path(&remote), &action, initial, stop));
+        let active = cx.new(|_| {
+            ActiveTransfer::new(
+                &name,
+                &display_path(&item.remote),
+                &item.action,
+                initial,
+                stop,
+            )
+        });
         let active_view = active.downgrade();
         self.transfer_message = None;
         cx.emit(TransferEvent::Started(active.clone()));
         self.transfer = Some(active);
         let mut worker = self.runtime.spawn(async move {
-            let result = job.run(&sftp, remote, cancel, report).await;
+            let result = job.run(&sftp, item, cancel, report).await;
             ((job, sftp), result)
         });
         let owner = self.owner.clone();
@@ -252,62 +272,60 @@ impl Files {
             TransferNotice::CheckStaging(staging) => staging.to_string().into(),
         };
         // A failed selection check belongs to the batch, not its first file.
-        let selection = match &job {
-            Some((Job::Upload(batch), _)) => batch.unchecked_count().map(|count| {
-                format!("上传 {count} 个项目 · {}", display_path(&batch.parent)).into()
-            }),
-            _ => None,
-        };
+        let selection = job
+            .as_ref()
+            .and_then(|(job, _)| job.unchecked_selection())
+            .map(|(count, parent)| {
+                format!("上传 {count} 个项目 · {}", display_path(parent)).into()
+            });
         cx.emit(TransferEvent::Finished { status, selection });
 
-        match job {
-            Some((Job::Upload(mut batch), sftp)) => {
-                if let Ok(outcome) = result {
-                    let more = batch.record(&outcome);
-                    // A cancellation during the final rename still stops the next item.
-                    if more
-                        && !cancelled
-                        && !self.connection.is_closed()
-                        && self
-                            .sftp
-                            .as_ref()
-                            .is_some_and(|current| Arc::ptr_eq(current, &sftp))
-                    {
-                        return self.run_item(Job::Upload(batch), sftp, window, cx);
-                    }
-                    if more {
-                        let reason = if cancelled {
-                            "传输已取消"
-                        } else {
-                            "连接已断开"
-                        };
-                        notice = TransferNotice::Error(format!("{reason} · {}", batch.summary()));
-                    } else if batch.multiple() {
-                        notice = TransferNotice::Completed(batch.summary());
-                    }
-                } else if batch.processed() > 0
-                    && let TransferNotice::Error(message) = &mut notice
+        if let Some((mut job, sftp)) = job {
+            if let Ok(outcome) = result {
+                let more = job.record(&outcome);
+                // A cancellation during the final rename still stops the next item.
+                if more
+                    && !cancelled
+                    && !self.connection.is_closed()
+                    && self
+                        .sftp
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &sftp))
                 {
-                    *message = format!("{message}\n{}", batch.summary());
+                    return self.run_item(job, sftp, window, cx);
                 }
-                if batch.uploaded > 0 && batch.parent == self.path {
+                if more {
+                    let reason = if cancelled {
+                        "传输已取消"
+                    } else {
+                        "连接已断开"
+                    };
+                    notice = TransferNotice::Error(format!("{reason} · {}", job.summary()));
+                } else if job.multiple() {
+                    notice = TransferNotice::Completed(job.summary());
+                }
+            } else if job.processed() > 0
+                && let TransferNotice::Error(message) = &mut notice
+            {
+                *message = format!("{message}\n{}", job.summary());
+            }
+            match job.destination() {
+                Some(Destination::Remote(parent)) if parent == &self.path => {
                     if self.navigation.editing {
                         self.navigation.refresh_after_edit = true;
                     } else if self.can_write() {
-                        self.open_target(Target::Directory(batch.parent), window, cx);
+                        self.open_target(Target::Directory(parent.clone()), window, cx);
                     }
                 }
-            }
-            Some((Job::Download { local, .. }, _)) if result.is_ok() => {
-                if let Some(workspace) = &self.workspace
-                    && workspace.local.read(cx).directory() == local.parent()
-                {
-                    workspace
-                        .local
-                        .update(cx, |local, cx| local.refresh(window, cx));
+                Some(Destination::Local(directory)) => {
+                    if let Some(workspace) = &self.workspace {
+                        workspace
+                            .local
+                            .update(cx, |local, cx| local.after_download(directory, window, cx));
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
         self.transfer_message = Some(notice);
         cx.notify();

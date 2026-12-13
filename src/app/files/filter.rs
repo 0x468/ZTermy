@@ -21,6 +21,14 @@ struct Matches {
     first_openable: Option<usize>,
 }
 
+impl NameFilter {
+    pub(super) fn includes(&self, index: usize) -> bool {
+        self.matches
+            .as_ref()
+            .is_none_or(|m| m.indices.binary_search(&index).is_ok())
+    }
+}
+
 impl Matches {
     fn find(entries: &[Entry], query: &str) -> Option<Self> {
         let query = query.trim().to_lowercase();
@@ -76,6 +84,7 @@ impl Files {
     pub(super) fn refilter(&mut self, cx: &App) {
         if let Some(filter) = &mut self.navigation.filter {
             filter.matches = Matches::find(&self.entries, &filter.field.read(cx).value());
+            self.navigation.marks.retain_visible(|i| filter.includes(i));
         }
     }
 
@@ -93,9 +102,7 @@ impl Files {
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } if !files.busy() => {
-                        if let Some(row) = files.selected_row() {
-                            files.open(files.entry_index(row), window, cx);
-                        }
+                        files.activate_selection(window, cx);
                     }
                     _ => {}
                 });

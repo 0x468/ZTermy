@@ -1,0 +1,99 @@
+﻿#Requires -Version 5.1
+
+function Test-SftpSelection {
+    $send = [IO.Directory]::CreateDirectory((Join-Path $stage 'multi-send')).FullName
+    $receive = [IO.Directory]::CreateDirectory((Join-Path $stage 'multi-receive')).FullName
+    $child = [IO.Directory]::CreateDirectory((Join-Path $receive 'into')).FullName
+    $a, $b, $c, $d = 'pack-a.log', 'pack-b.bin', 'pack-c.log', 'pack-d.bin'
+    try {
+        foreach ($name in $a, $b, $c, $d) { [IO.File]::WriteAllText((Join-Path $send $name), $name) }
+        Invoke-FixtureCommand "mkdir -p '$remote/multi/folder.log' && printf hidden > '$remote/multi/$b'"
+        Invoke-Button '刷新'
+        $null = Wait-For { (Find-Button 'multi').Current.IsEnabled } 'multi-file drop directory'
+        Set-SftpLocalDirectory $send
+        Invoke-Button $a
+        Wait-FileRow $a
+        $row = (Find-Button $c).Current.BoundingRectangle
+        [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        $null = Wait-For { Find-Button '上传 (2)' } 'Ctrl+click adds a nonadjacent local file'
+        Invoke-Button '本机按名称排序'
+        Wait-SftpRowOrder $d $a
+        Move-SftpFile $a 'multi'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已上传 2 个文件')) } 'dragging a selection after reversing the order'
+        Invoke-FixtureCommand "cd '$remote/multi' && printf '$a' | cmp - '$a' && printf '$c' | cmp - '$c' && printf hidden | cmp - '$b' && test ! -e '$d'"
+        Invoke-Button '本机按名称排序'
+        Wait-SftpRowOrder $a $d
+
+        Set-SftpLocalDirectory $receive
+        Invoke-Button 'multi'
+        Invoke-Button $a
+        Wait-FileRow $a
+        [TerminalWindowInput]::Chord($handle, @(16,35))
+        $null = Wait-For { Find-Button '下载 (3)' } 'Shift+End extends the remote selection'
+        [TerminalWindowInput]::Chord($handle, @(17,70))
+        Wait-FileFilter
+        [TerminalWindowInput]::Text($handle, '.log')
+        $null = Wait-For { !(Find-Button $b) -and (Find-Button '下载 (2)') } 'filter excludes the selected binary'
+        [IO.File]::WriteAllText((Join-Path $child $a), 'keep')
+        Move-SftpFile $c 'into'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已下载 1 · 跳过同名 1')) } 'skip existing child file and continue'
+        if ([IO.File]::ReadAllText((Join-Path $child $a)) -cne 'keep' -or
+            [IO.File]::ReadAllText((Join-Path $child $c)) -cne $c -or [IO.File]::Exists((Join-Path $child $b))) {
+            throw 'Filtered drag overwrote the original, omitted the next file or included a hidden file'
+        }
+
+        $invalid = 'z:stream.log'
+        Invoke-FixtureCommand "touch '$remote/multi/$invalid'"
+        Invoke-Button '刷新'
+        $null = Wait-For { (Find-Button $invalid).Current.IsEnabled -and (Find-Button '下载 (2)') } 'refresh kept the two visible selections'
+        Invoke-Button $a
+        Wait-FileRow $a
+        [TerminalWindowInput]::Chord($handle, @(17,70))
+        Wait-FileFilter
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow $a
+        [TerminalWindowInput]::Chord($handle, @(17,65))
+        $null = Wait-For { Find-Button '下载 (3)' } 'Ctrl+A selects matching files and skips the folder'
+        [TerminalWindowInput]::Enter($handle)
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '“z:stream.log”无法在 Windows 中保存，请单独另存')) } 'identified the incompatible name before writing'
+        if ([IO.Directory]::GetFiles($receive).Length) { throw 'Downloaded a prefix of an invalid selection' }
+
+        $row = (Find-Button $invalid).Current.BoundingRectangle
+        [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        $null = Wait-For { Find-Button '下载 (2)' } 'excluded focused file'
+        $origin.HoldReplies()
+        try {
+            [TerminalWindowInput]::Enter($handle)
+            $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'Enter started only the selected files'
+            Invoke-Button '取消传输'
+            $null = Wait-For { !(Find-Button '取消传输').Current.IsEnabled } 'cancelled the download batch'
+        } finally { $origin.ResumeReplies() }
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '传输已取消')) } 'finished cancellation'
+        if ([IO.Directory]::GetFiles($receive).Length) { throw 'Cancelled batch left a file or started the next download' }
+
+        $origin.HoldReplies()
+        try {
+            Invoke-Button '下载 (2)'
+            $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'retry in progress'
+            Invoke-Button "本机目录 · $receive"
+            Set-Field '本机路径' 'draft'
+        } finally { $origin.ResumeReplies() }
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已下载 2 个文件')) } 'downloaded both files into the original directory'
+        $address = Find-Control '本机路径' ([System.Windows.Automation.ControlType]::Edit)
+        if ($address.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'draft') { throw 'Download replaced a local path draft' }
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For { $window.FindAll($tree::Descendants, (Button-Condition $a)).Count -eq 2 } 'local list refreshed after Escape'
+        if ([IO.File]::ReadAllText((Join-Path $receive $a)) -cne $a -or
+            [IO.File]::ReadAllText((Join-Path $receive $c)) -cne $c -or [IO.File]::Exists((Join-Path $receive $b))) {
+            throw 'Ctrl+A transferred the wrong files'
+        }
+        Invoke-Button '上一级'
+        $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'parent directory after multi-selection'
+        Write-Output 'PASS SFTP multi-select, sort, filtered range, two-way drag, collision, invalid name, cancelled download and path draft'
+    } finally {
+        foreach ($folder in $send, $child, $receive) {
+            foreach ($name in $a, $b, $c, $d) { [IO.File]::Delete((Join-Path $folder $name)) }
+            [IO.Directory]::Delete($folder)
+        }
+    }
+}

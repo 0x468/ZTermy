@@ -16,12 +16,6 @@ use super::{
 };
 
 impl Files {
-    fn selected_file(&self) -> Option<usize> {
-        self.selected_row()
-            .map(|row| self.entry_index(row))
-            .filter(|&index| self.entries[index].kind.is_file())
-    }
-
     fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let busy = self.busy();
         let nav = &self.navigation;
@@ -112,18 +106,17 @@ impl Files {
                     .on_click(cx.listener(|files, _, window, cx| files.begin_folder(window, cx))),
             )
             .child(if self.workspace.is_some() {
+                let count = self.download_count();
                 Button::new("download")
                     .small()
-                    .label("下载")
-                    .disabled(
-                        !self.can_write()
-                            || self.selected_file().is_none()
-                            || self.local_directory(cx).is_none(),
-                    )
+                    .label(if count > 1 {
+                        format!("下载 ({count})")
+                    } else {
+                        "下载".into()
+                    })
+                    .disabled(!self.can_write() || count == 0 || self.local_directory(cx).is_none())
                     .on_click(cx.listener(|files, _, window, cx| {
-                        if let Some(index) = files.selected_file() {
-                            files.open(index, window, cx);
-                        }
+                        files.activate_selection(window, cx);
                     }))
             } else {
                 Button::new("upload")

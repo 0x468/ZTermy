@@ -13,6 +13,8 @@ mod local;
 mod menu;
 mod navigation;
 mod progress;
+mod remote_selection;
+mod selection;
 mod sort;
 mod transfers;
 mod view;
@@ -128,6 +130,7 @@ impl Files {
         self.new_folder = None;
         self.navigation.editing = false;
         self.navigation.filter = None;
+        self.navigation.marks.clear();
         self.sftp = None;
         self.connection = connection;
     }
@@ -165,6 +168,7 @@ impl Files {
             self.path = parent.clone();
             self.entries.clear();
             self.navigation.selected = None;
+            self.navigation.marks.clear();
         }
         self.navigation.editing = false;
         self.open_target(Target::Directory(parent), window, cx);

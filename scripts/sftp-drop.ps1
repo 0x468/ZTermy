@@ -16,7 +16,7 @@ public static class ExternalFileDrag {
         var point = new Point(x, y);
         var start = new Point(x - 270, y);
         var ready = new ManualResetEventSlim();
-        var dragging = new ManualResetEventSlim();
+        var pressed = new ManualResetEventSlim();
         var accepted = new ManualResetEventSlim();
         Exception error = null;
         DragDropEffects? result = null;
@@ -34,11 +34,12 @@ public static class ExternalFileDrag {
                         ready.Set();
                     };
                     source.MouseDown += (sender, e) => {
+                        // OLE may wait for pointer movement before the first GiveFeedback.
+                        pressed.Set();
                         result = source.DoDragDrop(new DataObject(DataFormats.FileDrop, paths), DragDropEffects.Copy);
                         source.Close();
                     };
                     source.GiveFeedback += (sender, e) => {
-                        dragging.Set();
                         if ((e.Effect & DragDropEffects.Copy) != 0) accepted.Set();
                     };
                     source.QueryContinueDrag += (sender, e) => {
@@ -58,7 +59,7 @@ public static class ExternalFileDrag {
             Cursor.Position = start;
             button(true);
             try {
-                if (!dragging.Wait(2000)) throw new TimeoutException("OLE drag did not start.");
+                if (!pressed.Wait(2000)) throw new TimeoutException("Drag source did not receive the mouse press.");
                 Cursor.Position = point;
                 if (!accepted.Wait(2000)) throw new TimeoutException("OLE drop target did not accept files.");
             } finally { button(false); }
@@ -68,7 +69,7 @@ public static class ExternalFileDrag {
                 if (!thread.Join(1000)) throw new TimeoutException("OLE drag did not finish.");
             }
             ready.Dispose();
-            dragging.Dispose();
+            pressed.Dispose();
             accepted.Dispose();
         }
         if (error != null) throw error;

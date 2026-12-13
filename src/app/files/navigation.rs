@@ -8,6 +8,7 @@ use super::{
     directory::{Directory, Target, child_toward, file_index, input_path},
     filter::NameFilter,
     history::{History, Selection},
+    selection::Marks,
 };
 use crate::app::row_list::RowList;
 
@@ -24,6 +25,7 @@ pub(super) struct Navigation {
     pub filter: Option<NameFilter>,
     // Explicit target only. The default highlight follows the first available row.
     pub selected: Option<usize>,
+    pub marks: Marks,
 }
 
 impl Navigation {
@@ -61,6 +63,7 @@ impl Navigation {
             refresh_after_edit: false,
             filter: None,
             selected: None,
+            marks: Marks::default(),
         }
     }
 }
@@ -128,6 +131,7 @@ impl Files {
         {
             self.navigation.editing = false;
             self.listing_error = None;
+            self.navigation.marks.clear();
             self.focus_row(index, window, cx);
         } else {
             self.open_target(Target::Address(path), window, cx);
@@ -192,6 +196,11 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let names = if self.path == dir.path && dir.file.is_none() {
+            self.marked_names()
+        } else {
+            None
+        };
         let nav = &mut self.navigation;
         // A path opened from the terminal can resolve before the panel's first paint.
         let restore_focus = nav.panel.contains_focused(window, cx)
@@ -226,6 +235,7 @@ impl Files {
         self.entries = dir.entries;
         nav.editing = false;
         nav.refresh_after_edit = false;
+        self.restore_marks(names);
         self.refilter(cx);
         self.reveal_selection();
         if restore_focus {
@@ -302,6 +312,12 @@ impl Files {
                     self.cancel_address(window, cx);
                     self.focus_content(window, cx);
                     cx.notify();
+                } else if self.navigation.marks.active()
+                    && (self.navigation.row.is_focused(window)
+                        || self.navigation.list.focus.is_focused(window))
+                {
+                    self.navigation.marks.clear();
+                    cx.notify();
                 } else if let Some(field) = filter {
                     if field.focus_handle(cx).is_focused(window)
                         && !field.read(cx).value().is_empty()
@@ -321,45 +337,5 @@ impl Files {
         }
         window.prevent_default();
         cx.stop_propagation();
-    }
-
-    pub(super) fn row_key(
-        &mut self,
-        index: usize,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy() {
-            return;
-        }
-        // Several keys can arrive before the selected row is painted again.
-        let index = if self.navigation.row.is_focused(window) {
-            self.selected_row().unwrap_or(index)
-        } else {
-            index
-        };
-        if event.keystroke.key == "enter"
-            && event.keystroke.modifiers == Modifiers::default()
-            && !self.navigation.list.focus.is_focused(window)
-        {
-            if !event.is_held {
-                self.open(self.entry_index(index), window, cx);
-            }
-            window.prevent_default();
-            cx.stop_propagation();
-            return;
-        }
-        if let Some(row) =
-            self.navigation
-                .list
-                .target(&event.keystroke, index, self.row_count(), |i| {
-                    self.entries[self.entry_index(i)].can_open()
-                })
-        {
-            self.focus_row(row, window, cx);
-            window.prevent_default();
-            cx.stop_propagation();
-        }
     }
 }

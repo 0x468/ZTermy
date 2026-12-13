@@ -1,4 +1,8 @@
-use std::{collections::HashMap, io, path::PathBuf};
+use std::{
+    collections::HashMap,
+    io,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, Result, bail};
 use russh_sftp::{
@@ -10,13 +14,24 @@ use ztermy::ssh::transfer;
 
 use super::{directory::Entry, progress::Transferred};
 
-pub(super) enum Job {
+mod download;
+use download::Download;
+pub(super) use download::windows_file_name;
+
+pub(super) struct Job {
+    plan: Plan,
+    copied: usize,
+    skipped: usize,
+}
+
+enum Plan {
     Upload(Uploads),
-    Download {
-        local: PathBuf,
-        remote: SftpString,
-        size: Option<u64>,
-    },
+    Download(Download),
+}
+
+pub(super) enum Destination<'a> {
+    Local(&'a Path),
+    Remote(&'a SftpString),
 }
 
 pub(super) enum Outcome {
@@ -25,7 +40,7 @@ pub(super) enum Outcome {
 }
 
 pub(super) struct Item {
-    pub name: String,
+    pub local: PathBuf,
     pub remote: SftpString,
     pub action: String,
     pub size: Option<u64>,
@@ -37,12 +52,10 @@ struct Source {
     check_name: bool,
 }
 
-pub(super) struct Uploads {
-    pub parent: SftpString,
+struct Uploads {
+    parent: SftpString,
     sources: Vec<Source>,
     checking_selection: bool,
-    pub uploaded: usize,
-    skipped: usize,
 }
 
 impl Source {
@@ -67,7 +80,7 @@ impl Source {
 }
 
 impl Uploads {
-    pub fn new(parent: SftpString, paths: Vec<PathBuf>, listing: Option<&[Entry]>) -> Result<Self> {
+    fn new(parent: SftpString, paths: Vec<PathBuf>, listing: Option<&[Entry]>) -> Result<Self> {
         let mut sources = Vec::with_capacity(paths.len());
         for path in paths {
             let name = path
@@ -108,47 +121,15 @@ impl Uploads {
             parent,
             checking_selection: sources.len() > 1,
             sources,
-            uploaded: 0,
-            skipped: 0,
         })
     }
 
-    pub fn processed(&self) -> usize {
-        self.uploaded + self.skipped
-    }
-
-    pub fn multiple(&self) -> bool {
-        self.sources.len() > 1
-    }
-
-    pub fn record(&mut self, outcome: &Outcome) -> bool {
-        match outcome {
-            Outcome::Copied(_) => self.uploaded += 1,
-            Outcome::Skipped => self.skipped += 1,
-        }
-        self.processed() < self.sources.len()
-    }
-
-    pub fn summary(&self) -> String {
-        let mut message = format!("已上传 {}", self.uploaded);
-        if self.skipped > 0 {
-            message.push_str(&format!(" · 跳过同名 {}", self.skipped));
-        } else if self.processed() == self.sources.len() {
-            message.push_str(" 个文件");
-        }
-        let remaining = self.sources.len() - self.processed();
-        if remaining > 0 {
-            message.push_str(&format!(" · 剩余 {remaining}"));
-        }
-        message
-    }
-
-    pub fn unchecked_count(&self) -> Option<usize> {
-        self.checking_selection.then_some(self.sources.len())
-    }
-
-    async fn prepare(&mut self, sftp: &SftpSession, remote: &SftpString) -> Result<Option<u64>> {
-        let current = self.processed();
+    async fn prepare(
+        &mut self,
+        current: usize,
+        sftp: &SftpSession,
+        remote: &SftpString,
+    ) -> Result<Option<u64>> {
         let source = &self.sources[current];
         let size = source.size(self.checking_selection).await?;
         if self.checking_selection {
@@ -159,7 +140,7 @@ impl Uploads {
         }
         if source.check_name {
             match sftp.symlink_metadata(remote).await {
-                Ok(_) if self.multiple() => return Ok(None),
+                Ok(_) if self.sources.len() > 1 => return Ok(None),
                 Ok(_) => bail!("远端已有同名文件"),
                 Err(SftpError::Status(status)) if status.status_code == StatusCode::NoSuchFile => {}
                 Err(error) => return Err(error).context("无法检查远端文件"),
@@ -170,145 +151,179 @@ impl Uploads {
 }
 
 impl Job {
+    fn new(plan: Plan) -> Self {
+        Self {
+            plan,
+            copied: 0,
+            skipped: 0,
+        }
+    }
+
+    pub fn upload(
+        parent: SftpString,
+        paths: Vec<PathBuf>,
+        listing: Option<&[Entry]>,
+    ) -> Result<Self> {
+        Ok(Self::new(Plan::Upload(Uploads::new(
+            parent, paths, listing,
+        )?)))
+    }
+
+    pub fn download(remote: SftpString, local: PathBuf, size: Option<u64>) -> Self {
+        Self::new(Plan::Download(Download::Single {
+            remote,
+            local,
+            size,
+        }))
+    }
+
+    pub fn downloads(
+        parent: &SftpString,
+        directory: PathBuf,
+        items: Vec<(SftpString, Option<u64>)>,
+    ) -> Result<Self, SftpString> {
+        let files = Download::selection(parent, directory, items)?;
+        Ok(Self::new(Plan::Download(files)))
+    }
+
+    fn count(&self) -> usize {
+        match &self.plan {
+            Plan::Upload(batch) => batch.sources.len(),
+            Plan::Download(files) => files.len(),
+        }
+    }
+
+    fn action(&self) -> &'static str {
+        match self.plan {
+            Plan::Upload(_) => "上传",
+            Plan::Download(_) => "下载",
+        }
+    }
+
+    pub fn unchecked_selection(&self) -> Option<(usize, &SftpString)> {
+        match &self.plan {
+            Plan::Upload(batch) if batch.checking_selection => Some((self.count(), &batch.parent)),
+            _ => None,
+        }
+    }
+
+    pub fn destination(&self) -> Option<Destination<'_>> {
+        if self.copied == 0 {
+            return None;
+        }
+        match &self.plan {
+            Plan::Upload(batch) => Some(Destination::Remote(&batch.parent)),
+            Plan::Download(files) => files.directory().map(Destination::Local),
+        }
+    }
+
+    pub fn processed(&self) -> usize {
+        self.copied + self.skipped
+    }
+
+    pub fn multiple(&self) -> bool {
+        self.count() > 1
+    }
+
+    pub fn record(&mut self, outcome: &Outcome) -> bool {
+        match outcome {
+            Outcome::Copied(_) => self.copied += 1,
+            Outcome::Skipped => self.skipped += 1,
+        }
+        self.processed() < self.count()
+    }
+
+    pub fn summary(&self) -> String {
+        let mut message = format!("已{} {}", self.action(), self.copied);
+        if self.skipped > 0 {
+            message.push_str(&format!(" · 跳过同名 {}", self.skipped));
+        } else if self.processed() == self.count() {
+            message.push_str(" 个文件");
+        }
+        let remaining = self.count() - self.processed();
+        if remaining > 0 {
+            message.push_str(&format!(" · 剩余 {remaining}"));
+        }
+        message
+    }
+
     pub fn item(&self) -> Item {
-        match self {
-            Self::Upload(batch) => {
-                let i = batch.processed();
+        let i = self.processed();
+        let action = if self.multiple() {
+            format!("{} {}/{} ·", self.action(), i + 1, self.count())
+        } else {
+            self.action().into()
+        };
+        match &self.plan {
+            Plan::Upload(batch) => {
                 let source = &batch.sources[i];
                 Item {
-                    name: source.name.clone(),
+                    local: source.path.clone(),
                     remote: batch.parent.join(source.name.as_str()),
-                    action: if batch.multiple() {
-                        format!("上传 {}/{} ·", i + 1, batch.sources.len())
-                    } else {
-                        "上传".into()
-                    },
+                    action,
                     size: None,
                 }
             }
-            Self::Download {
-                local,
-                remote,
-                size,
-            } => Item {
-                name: local
-                    .file_name()
-                    .unwrap_or(local.as_os_str())
-                    .to_string_lossy()
-                    .into_owned(),
-                remote: remote.clone(),
-                action: "下载".into(),
-                size: *size,
-            },
+            Plan::Download(files) => files.item(i, action),
         }
     }
 
     pub async fn run(
         &mut self,
         sftp: &SftpSession,
-        remote: SftpString,
+        item: Item,
         mut cancel: oneshot::Receiver<()>,
         report: watch::Sender<Transferred>,
     ) -> Result<Outcome> {
+        let Item {
+            local,
+            remote,
+            size,
+            ..
+        } = item;
         let update = |copied, size| {
             report.send_replace(Transferred::new(copied, size));
         };
-        let bytes = match self {
-            Self::Upload(batch) => {
+        let i = self.processed();
+        let result = match &mut self.plan {
+            Plan::Upload(batch) => {
                 let size = tokio::select! {
                     biased;
                     _ = &mut cancel => bail!("传输已取消"),
-                    size = batch.prepare(sftp, &remote) => size?,
+                    size = batch.prepare(i, sftp, &remote) => size?,
                 };
                 let Some(size) = size else {
                     return Ok(Outcome::Skipped);
                 };
                 update(0, Some(size));
-                let source = &batch.sources[batch.processed()];
-                let result = transfer::upload(sftp, &source.path, remote, cancel, |n| {
-                    update(n, Some(size))
-                })
-                .await;
-                match result {
-                    Err(error)
-                        if batch.multiple()
-                            && error.is::<transfer::NameTaken>()
-                            && !error.is::<transfer::UnconfirmedUpload>() =>
-                    {
-                        return Ok(Outcome::Skipped);
-                    }
-                    other => other?,
-                }
+                transfer::upload(sftp, &local, remote, cancel, |n| update(n, Some(size))).await
             }
-            Self::Download { local, size, .. } => {
-                if tokio::fs::symlink_metadata(&*local).await.is_ok() {
-                    bail!("本机已有同名文件，请另存为");
+            Plan::Download(files) => {
+                tokio::select! {
+                    biased;
+                    _ = &mut cancel => bail!("传输已取消"),
+                    check = download::exists(&local) => {
+                        if check? {
+                            if files.len() > 1 {
+                                return Ok(Outcome::Skipped);
+                            }
+                            bail!("本机已有同名文件，请另存为");
+                        }
+                    }
                 }
-                transfer::download(sftp, remote, local, cancel, |n| update(n, *size)).await?
+                transfer::download(sftp, remote, &local, cancel, |n| update(n, size)).await
             }
         };
-        Ok(Outcome::Copied(bytes))
-    }
-}
-
-// A server-supplied name must describe exactly one ordinary Windows file.
-pub(super) fn windows_file_name(remote: &SftpString) -> Option<&str> {
-    let name = remote.to_str().ok()?;
-    if name.is_empty()
-        || name.ends_with(['.', ' '])
-        || name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])
-        || name.contains(char::is_control)
-        || name.encode_utf16().count() > 255
-    {
-        return None;
-    }
-    let stem = name
-        .split('.')
-        .next()?
-        .trim_end_matches(' ')
-        .to_ascii_uppercase();
-    let device = matches!(
-        stem.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) || stem
-        .strip_prefix("COM")
-        .or_else(|| stem.strip_prefix("LPT"))
-        .is_some_and(|n| {
-            matches!(
-                n,
-                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-            )
-        });
-    (!device).then_some(name)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::windows_file_name;
-
-    #[test]
-    fn direct_download_never_interprets_remote_names_as_windows_paths_or_devices() {
-        for name in [
-            r"..\outside",
-            "/root",
-            r"C:\x",
-            "x:stream",
-            "name.",
-            "name ",
-            "..",
-            "report\n1",
-            "nUl.txt",
-            "aux .txt",
-            "cOm1",
-            "LPT².log",
-            "CONOUT$",
-        ] {
-            assert!(windows_file_name(&name.into()).is_none(), "{name}");
-        }
-        assert!(windows_file_name(&b"\xff".as_slice().into()).is_none());
-        assert!(windows_file_name(&"🌲".repeat(128).into()).is_none());
-        for name in ["普通文件.txt", ".env", "COM10.txt", "auxiliary"] {
-            assert_eq!(windows_file_name(&name.into()), Some(name));
+        match result {
+            Ok(n) => Ok(Outcome::Copied(n)),
+            Err(error)
+                if self.multiple()
+                    && error.is::<transfer::NameTaken>()
+                    && !error.is::<transfer::UnconfirmedUpload>() =>
+            {
+                Ok(Outcome::Skipped)
+            }
+            Err(error) => Err(error),
         }
     }
 }

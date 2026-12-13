@@ -14,9 +14,11 @@ use crate::app::{
     tab_order::{Marker, cancel_drag_on_escape, drag_label},
 };
 
-enum File {
-    Local(OsString),
-    Remote(SftpString, Option<u64>),
+type RemoteFile = (SftpString, Option<u64>);
+
+enum Sources {
+    Local(Vec<OsString>),
+    Remote(Vec<RemoteFile>),
 }
 
 struct Drag {
@@ -24,7 +26,7 @@ struct Drag {
     window: AnyWindowHandle,
     local: PathBuf,
     remote: SftpString,
-    file: File,
+    sources: Sources,
 }
 
 #[derive(Default)]
@@ -42,25 +44,24 @@ struct Preview {
 pub(super) fn upload(
     row: Stateful<Div>,
     owner: WeakEntity<Files>,
-    name: impl Fn(&App) -> OsString + 'static,
+    names: impl Fn(&App) -> Vec<OsString> + 'static,
 ) -> Stateful<Div> {
-    attach(row, owner, move |_, cx| File::Local(name(cx)))
+    attach(row, owner, move |_, cx| Sources::Local(names(cx)))
 }
 
 pub(super) fn download(row: Stateful<Div>, index: usize, cx: &Context<Files>) -> Stateful<Div> {
     attach(row, cx.weak_entity(), move |files, _| {
-        let entry = &files.entries[index];
-        File::Remote(entry.name.clone(), entry.size)
+        Sources::Remote(files.dragged_files(index))
     })
 }
 
 fn attach(
     row: Stateful<Div>,
     owner: WeakEntity<Files>,
-    source: impl Fn(&Files, &App) -> File + 'static,
+    source: impl Fn(&Files, &App) -> Sources + 'static,
 ) -> Stateful<Div> {
     row.on_drag(FileDrag::default(), move |payload, offset, window, cx| {
-        // Freeze the file and both directories only once the pointer starts a drag.
+        // Capture names and both directories once, when the pointer starts a drag.
         payload
             .0
             .get_or_init(|| {
@@ -72,20 +73,31 @@ fn attach(
                     window: window.window_handle(),
                     local: local.directory().unwrap().to_owned(),
                     remote: files.path.clone(),
-                    file: source(files, cx),
+                    sources: source(files, cx),
                 };
-                let (name, list) = match &drag.file {
-                    File::Local(name) => (name.to_string_lossy(), &files.navigation.list),
-                    File::Remote(name, _) => (display_path(name), &local.list),
+                let (name, list) = match &drag.sources {
+                    Sources::Local(names) => (
+                        match names.as_slice() {
+                            [name] => name.to_string_lossy().into_owned(),
+                            _ => format!("{} 个文件", names.len()),
+                        },
+                        &files.navigation.list,
+                    ),
+                    Sources::Remote(items) => (
+                        match items.as_slice() {
+                            [(name, _)] => display_path(name).into_owned(),
+                            _ => format!("{} 个文件", items.len()),
+                        },
+                        &local.list,
+                    ),
                 };
-                let name = name.into_owned().into();
                 let scroll = list.scroll_handle();
                 cx.new(|cx| {
                     cx.on_release(|view: &mut Preview, _| view.edge.restore())
                         .detach();
                     Preview {
                         drag,
-                        name,
+                        name: name.into(),
                         scroll,
                         offset,
                         edge: EdgeScroll::default(),
@@ -124,8 +136,8 @@ pub(super) fn destination<T>(
 }
 
 enum CopyTo<'a> {
-    Remote(&'a OsStr, Option<&'a SftpString>),
-    Local(&'a SftpString, Option<u64>, Option<&'a OsStr>),
+    Remote(&'a [OsString], Option<&'a SftpString>),
+    Local(&'a [RemoteFile], Option<&'a OsStr>),
 }
 
 impl Drag {
@@ -147,14 +159,14 @@ impl Drag {
             return None;
         }
         let mouse = window.mouse_position();
-        match &self.file {
-            File::Local(name) => {
+        match &self.sources {
+            Sources::Local(names) => {
                 let (marker, folder) = files.upload_target(mouse)?;
-                Some((marker, CopyTo::Remote(name, folder)))
+                Some((marker, CopyTo::Remote(names, folder)))
             }
-            File::Remote(name, size) => {
+            Sources::Remote(items) => {
                 let (marker, folder) = local.drop_directory(mouse)?;
-                Some((marker, CopyTo::Local(name, *size, folder)))
+                Some((marker, CopyTo::Local(items, folder)))
             }
         }
     }
@@ -224,7 +236,7 @@ impl Files {
             return;
         };
         if !self.can_write() {
-            return self.upload_error("当前目录暂时无法上传", cx);
+            return self.transfer_error("当前目录暂时无法上传", cx);
         }
         let parent = self.upload_parent(folder);
         self.incoming = None;
@@ -243,12 +255,13 @@ impl Files {
             return;
         }
         match drag.target(self, window, cx) {
-            Some((_, CopyTo::Remote(name, folder))) => {
+            Some((_, CopyTo::Remote(names, folder))) => {
                 let parent = self.upload_parent(folder);
-                self.upload_files(parent, vec![drag.local.join(name)], window, cx);
+                let paths = names.iter().map(|name| drag.local.join(name)).collect();
+                self.upload_files(parent, paths, window, cx);
             }
-            Some((_, CopyTo::Local(name, size, folder))) => {
-                self.download_file(name.clone(), size, folder.map(OsStr::to_owned), window, cx);
+            Some((_, CopyTo::Local(items, folder))) => {
+                self.download_files(items.to_vec(), folder.map(OsStr::to_owned), window, cx);
             }
             None => return,
         }

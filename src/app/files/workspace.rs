@@ -77,7 +77,7 @@ impl Files {
         });
         cx.subscribe_in(&local, window, |files, _, upload: &Upload, window, cx| {
             if files.can_write() {
-                files.upload_files(files.path.clone(), vec![upload.0.clone()], window, cx);
+                files.upload_files(files.path.clone(), upload.0.clone(), window, cx);
             }
         })
         .detach();

@@ -105,13 +105,23 @@ impl RowList {
         if key.modifiers != Modifiers::default() {
             return None;
         }
+        self.movement(&key.key, index, count, enabled)
+    }
+
+    pub fn movement(
+        &self,
+        key: &str,
+        index: usize,
+        count: usize,
+        enabled: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
         let last = count - 1;
         let page = || {
             (self.scroll.viewport_bounds().size.height / self.height)
                 .floor()
                 .max(1.) as usize
         };
-        let (target, forward) = match key.key.as_str() {
+        let (target, forward) = match key {
             "home" => (0, true),
             "end" => (last, false),
             "up" => (index.saturating_sub(1), false),

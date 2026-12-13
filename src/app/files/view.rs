@@ -79,12 +79,14 @@ pub(super) fn entry_button(
 
 impl Files {
     fn sort_by(&mut self, column: Column, window: &mut Window, cx: &mut Context<Self>) {
+        let names = self.marked_names();
         self.navigation.selected = self.columns.order.reorder(
             column,
             &mut self.entries,
             Entry::key,
             self.navigation.selected,
         );
+        self.restore_marks(names);
         self.refilter(cx);
         self.reveal_selection();
         if !self.navigation.row.is_focused(window) {
@@ -108,9 +110,8 @@ impl Files {
                 } else {
                     IconName::File
                 };
-                let selected = selected_row == Some(row);
                 let enabled = ready && entry.can_open();
-                let focus = selected.then_some(&self.navigation.row);
+                let focus = (selected_row == Some(row)).then_some(&self.navigation.row);
                 let button = entry_button(
                     ("file", index),
                     icon,
@@ -120,14 +121,25 @@ impl Files {
                     focus,
                     cx,
                 )
+                .when(self.navigation.marks.active(), |button| {
+                    button.selected(self.navigation.marks.contains(index))
+                })
                 .disabled(!enabled)
-                .on_click(cx.listener(move |files, _, window, cx| {
-                    if files.workspace.is_some() && files.entries[index].kind.is_file() {
-                        files.focus_row(row, window, cx);
-                    } else {
-                        files.open(index, window, cx);
-                    }
-                }));
+                .on_click(cx.listener(
+                    move |files, event: &ClickEvent, window, cx| {
+                        let modifiers = event.modifiers();
+                        if files.workspace.is_some()
+                            && (files.entries[index].kind.is_file()
+                                || modifiers.control
+                                || modifiers.shift)
+                        {
+                            files.select_remote(row, modifiers, window, cx);
+                        } else {
+                            files.navigation.marks.clear();
+                            files.open(index, window, cx);
+                        }
+                    },
+                ));
                 let line = div()
                     .h(self.navigation.list.height)
                     .w_full()

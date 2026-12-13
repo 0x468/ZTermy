@@ -1,4 +1,5 @@
 ﻿. (Join-Path $PSScriptRoot 'sftp-drop.ps1')
+. (Join-Path $PSScriptRoot 'sftp-selection.ps1')
 
 function Wait-SftpWorkspace([string]$Title) {
     Wait-Tab "SFTP · $Title"
@@ -227,6 +228,7 @@ function Test-SftpWorkspace {
         Confirm-RemoteDirectory "$keyHome/$remote"
         $terminalWindow = $handle
         Test-ExternalSftp
+        Test-SftpSelection
         Test-SftpDrop
         Test-SftpRoundTrip $origin $keyTitle
 
