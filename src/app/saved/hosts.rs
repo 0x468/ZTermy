@@ -51,6 +51,10 @@ impl Hosts {
 impl HostSidebar for Hosts {
     const DOCK: bool = true;
 
+    fn saved(&self) -> &Entity<SavedConnections> {
+        &self.saved
+    }
+
     fn list(&self) -> &SavedList {
         &self.list
     }

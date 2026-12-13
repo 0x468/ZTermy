@@ -49,6 +49,7 @@
 - 已保存连接和远端文件使用 Kit 纵向滚动条，与虚拟列表共用滚动位置，右侧预留拖动区。Page Up / Page Down 从当前行移动一屏的完整行数，方向键仅在需要时滚动。缩窗时保持焦点行可见。[Motty 的页长计算](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/sftp_window_ui.go#L515-L536) · [Arke 的选中行定位](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/explorer/selection.rs#L291-L323)
 - 新建页没有常用连接时直接填写主机。宽窗左栏有独立圆角边框，顶部固定主机数量和搜索，底部固定本机入口，中间的列表与右侧表单独立滚动。窄窗用分段控件切换目录和表单，焦点随内容移动。切换视图或打开本机 Shell 后保留草稿。[Motty 的主机工具栏](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L2059-L2104) · [Motty 的分栏宽度](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/host_side.go#L89-L130)
 - 主页和主机目录共用分组、标签菜单与键盘导航。点击组头或用左右键折叠和展开，主机行按左键回到组头。搜索平铺匹配项，清空时恢复分组。标签菜单可连续增减条件，保留已输入的关键词。窗口较矮时通过名称框中的标签按钮展开分组与标签。
+- 拖动已保存主机时，高亮不同组的组头或组内目标行，浮层显示来源和目标。上下边缘可连续滚动，取消后恢复滚动位置。放下后展开目标组并显示移入的主机。搜索结果通过右键换组，保留搜索词。主机右键在主页提供连接和编辑，在主机目录提供 SSH 和独立 SFTP。
 - 登录页按客户区高度安排标签和输入框。最小窗口展开终端选项后，私钥口令、错误和连接操作仍须完整可见。错误最多显示两行，悬停可读全文，编辑后清除。缩窄时保留进行中的手动连接与取消按钮，列表变矮时保持键盘选中的账号可见。[Arke 的连接表单](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/net_dialog.rs#L885-L904) · [Motty 的错误与操作区](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/paint.go#L3884-L3903)
 - 键盘可以通过 Tab 导航并激活主要动作。Escape 关闭最上层模态框，焦点返回触发控件。点击、键盘和辅助技术触发同一应用操作。
 - Kit 输入框聚焦、编辑或移动插入点后按默认节奏闪烁，静置 5 秒后插入点保持可见。终端网格的光标由会话单独绘制。

@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$Executable)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
@@ -47,6 +48,137 @@ function Confirm-ManualDraft([string]$User, [int]$Port, [string]$Name) {
             throw "Saving changed the manual field '$($entry.Key)'"
         }
     }
+}
+
+function Open-HostMenu([string]$Title, [string]$Choice) {
+    $target = Wait-For { Find-Button $Title } "context target $Title"
+    Invoke-ControlRightClick $target
+    $role = [System.Windows.Automation.ControlType]::MenuItem
+    Click-VisibleControl (Wait-For { Find-Control $Choice $role } "context action $Choice")
+}
+
+function Type-GroupName([string]$Name) {
+    $null = Wait-For { (Find-Control '分组名称' $edit).Current.HasKeyboardFocus } "group editor focused for $Name"
+    [TerminalWindowInput]::Text($handle, $Name)
+    $null = Wait-For {
+        $field = Find-Control '分组名称' $edit
+        $field -and $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -ceq $Name
+    } "replaced the selected group name with $Name"
+}
+
+function Test-HostGroupMenu([string]$Source, [string]$Peer, [string]$Protected) {
+    Open-LoginWindow
+    Open-HostMenu $Source '编辑连接'
+    $null = Wait-For { (Find-Button '保存更改') -and (Find-Control '主机' $edit).Current.HasKeyboardFocus } 'context edit focused the host'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+
+    # Hold the file without FileShare.Delete to make Windows reject atomic replacement.
+    $busy = [IO.File]::Open($catalog, 'Open', 'Read', 'ReadWrite')
+    try {
+        Open-HostMenu '折叠 运维' '重命名分组'
+        Type-GroupName '上海'
+        Click-VisibleButton '保存'
+        $null = Wait-For { (Find-Button '重新读取') -and (Find-Button '折叠 运维') } 'failed group change kept the original directory'
+    } finally {
+        $busy.Dispose()
+    }
+    Click-VisibleButton '重新读取'
+    $null = Wait-For { !(Find-Button '重新读取') -and (Find-Button '折叠 运维').Current.IsEnabled } 'retry after releasing the catalog'
+    Open-HostMenu '折叠 运维' '重命名分组'
+    Type-GroupName '上海'
+    Click-VisibleButton '保存'
+    $null = Wait-For { (Find-Button '折叠 上海') -and !(Find-Button '折叠 运维') } 'rename after restarting the directory'
+    Set-Field $filter '上海 #灰度'
+    $null = Wait-For { (Find-Button $Source) -and !(Find-Button $Peer) } 'renamed group with a tag filter'
+    Open-HostMenu $Source '移动到分组'
+    $role = [System.Windows.Automation.ControlType]::MenuItem
+    Click-VisibleControl (Wait-For { Find-Control '未分组' $role } 'ungroup from the filtered list')
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的连接')) } 'moved account left the results'
+    Set-Field $filter ''
+    Open-HostMenu '折叠 上海' '解散分组'
+    Click-VisibleButton '取消'
+    $null = Wait-For { !(Find-Button '解散') -and (Find-Button '折叠 上海') } 'cancel kept the named group'
+    Open-HostMenu '折叠 上海' '解散分组'
+    Click-VisibleButton '解散'
+    $null = Wait-For { !(Find-Button '折叠 上海') -and !(Find-Button '折叠 未分组') } 'last named group dissolved'
+    Set-Field $filter '#CI'
+    $null = Wait-For { Find-Button $Source } 'the original login remains searchable'
+    Close-LoginWindow
+    $entries = ([IO.File]::ReadAllText($catalog) | ConvertFrom-Json).connections
+    $login = $entries | Where-Object { $_.endpoint.user -eq 'reader' }
+    if ($entries.Count -ne 32 -or ($entries | Where-Object { $_.group }) -or $login.protected -cne $Protected) {
+        throw 'Group menu changed an unrelated record or lost a login'
+    }
+    Open-LoginWindow
+    Set-Field $filter '#CI'
+    Open-HostMenu $Source '移动到分组'
+    Click-VisibleControl (Wait-For { Find-Control '新建分组…' $role } 'create a destination from search')
+    Type-GroupName '未分组'
+    Click-VisibleButton '移动'
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '“未分组”是保留名称')) } 'invalid group name remains editable'
+    Type-GroupName '构建'
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-For { !(Find-Button '移动') -and (Find-Button $Source).Current.IsEnabled } 'new group accepted with Enter'
+    Set-Field $filter ''
+    $null = Wait-For { (Find-Button '折叠 构建') -and (Find-Button $Source) } 'first group created for a filtered account'
+    Close-LoginWindow
+    if ($listener.Pending() -or $alternate.Pending()) { throw 'Opening a context menu started SSH' }
+    Write-Output 'PASS context edit, failed group save, retry, rename, filtered move, dissolve and new group from search'
+}
+
+function Test-HostGroupDrag([string]$Protected) {
+    # Reuse the encrypted login created for this listener. An accidental click would connect.
+    $entries = @(
+        @{ name = '发布'; group = '研发'; tags = @('CI', '灰度'); protected = $Protected
+           endpoint = @{ host = '127.0.0.1'; port = $port; user = 'reader' }; auth = @{ method = 'password' } }
+        @{ group = '运维'; endpoint = @{ host = '127.0.0.1'; port = $other; user = 'ops' }; auth = @{ method = 'password' } }
+        foreach ($i in 1..30) {
+            @{ endpoint = @{ host = "node-$i.example.invalid"; port = 22; user = 'ops' }; auth = @{ method = 'password' } }
+        }
+    )
+    $data = @{ version = 1; connections = $entries } | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($catalog, $data)
+    Open-LoginWindow
+    $source = "发布 · reader@127.0.0.1:$port"
+    $peer = "ops@127.0.0.1:$other"
+    Click-VisibleButton '折叠 运维'
+    $target = Wait-For { Find-Button '展开 运维' } 'folded destination'
+    $from = (Find-Button $source).Current.BoundingRectangle
+    $to = $target.Current.BoundingRectangle
+    $x = $from.Left + $from.Width / 2
+    $y = $from.Top + $from.Height / 2
+    $tx = $to.Left + $to.Width / 2
+    $ty = $to.Top + $to.Height / 2
+    Move-SplitItem $x $y $tx $ty -Cancel
+
+    $viewport = (Find-Control '主机列表' ([System.Windows.Automation.ControlType]::List)).Current.BoundingRectangle
+    [TerminalWindowInput]::MovePointer($handle, $x, $y)
+    [TerminalWindowInput]::LeftButton($true)
+    try {
+        [TerminalWindowInput]::MovePointer($handle, $x + 30, $y)
+        [TerminalWindowInput]::MovePointer($handle, $x, $viewport.Bottom - 6)
+        $null = Wait-For { !(Find-Button $source) -and (Find-Button 'ops@node-20.example.invalid') } 'stationary host drag scrolled the list'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+    } finally {
+        [TerminalWindowInput]::LeftButton($false)
+    }
+    $null = Wait-For {
+        (Find-Button $source).Current.BoundingRectangle.Top -eq $from.Top -and
+        (Find-Button '展开 运维').Current.BoundingRectangle.Top -eq $to.Top
+    } 'Escape restored both the viewport and folded destination'
+    if ([IO.File]::ReadAllText($catalog) -cne $data) { throw 'Cancelled drag wrote to the saved hosts' }
+    Move-SplitItem $x $y $tx $ty
+    $null = Wait-For {
+        (Find-Button '折叠 运维') -and (Find-Button $source) -and (Find-Button $peer) -and !(Find-Button '折叠 研发')
+    } 'drop revealed both hosts in the destination group'
+    Close-LoginWindow
+    $moved = ([IO.File]::ReadAllText($catalog) | ConvertFrom-Json).connections | Where-Object { $_.endpoint.user -eq 'reader' }
+    if ($moved.group -cne '运维' -or $moved.protected -cne $Protected -or ($moved.tags -join ',') -cne 'CI,灰度') {
+        throw 'Group drop lost the login or changed its credentials or tags'
+    }
+    if ($listener.Pending()) { throw 'Dragging a saved host opened an SSH connection' }
+    Write-Output 'PASS cancelled host drag and edge scrolling, drop into a folded group kept tags and credentials without connecting'
+    Test-HostGroupMenu $source $peer $Protected
 }
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -167,6 +299,7 @@ try {
     Close-LoginWindow
     if ($listener.Pending() -or $alternate.Pending()) { throw 'Saving an offline connection opened a network socket' }
     Write-Output 'PASS offline save, credential isolation, exact login ahead of a conflicting name and focus after hiding the directory'
+    Test-HostGroupDrag $before
 } finally {
     $listener.Stop()
     $alternate.Stop()

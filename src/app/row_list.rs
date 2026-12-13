@@ -82,6 +82,28 @@ impl RowList {
         self.scroll.offset().y + self.height * row
     }
 
+    // Exclude the scrollbar. Clip partially visible targets to the list viewport.
+    pub fn drop_area<T>(
+        &self,
+        mouse: Point<Pixels>,
+        target: impl FnOnce(usize) -> Option<T>,
+    ) -> Option<(Bounds<Pixels>, Option<T>)> {
+        let mut area = self.scroll_handle().bounds();
+        area.size.width -= px(12.);
+        if !area.contains(&mouse) {
+            return None;
+        }
+        let row = ((mouse.y - area.top() - self.row_top(0)) / self.height).floor() as usize;
+        let child = target(row);
+        if child.is_some() {
+            let origin = point(area.left(), area.top() + self.row_top(row));
+            area = area.intersect(&Bounds::new(origin, size(area.size.width, self.height)));
+        }
+        area.origin.x += px(6.);
+        area.size.width -= px(10.);
+        Some((area, child))
+    }
+
     pub fn scroll_handle(&self) -> ScrollHandle {
         self.scroll.0.borrow().base_handle.clone()
     }

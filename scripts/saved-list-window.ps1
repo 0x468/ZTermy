@@ -48,8 +48,12 @@ function Wait-Draft {
     } 'the original manual draft'
 }
 
+function Get-HostViewport {
+    (Find-Control '主机列表' ([System.Windows.Automation.ControlType]::List)).Current.BoundingRectangle
+}
+
 function Test-PageNavigation {
-    $viewport = (Find-Control '主机列表' ([System.Windows.Automation.ControlType]::List)).Current.BoundingRectangle
+    $viewport = Get-HostViewport
     $role = [System.Windows.Automation.PropertyCondition]::new(
         $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
     $visible = @($window.FindAll($tree::Descendants, $role) | Where-Object {
@@ -100,14 +104,16 @@ try {
     [TerminalWindowInput]::PressKeys($handle, 40)
     Wait-Focused $top
     $full = Test-PageNavigation
+    $height = (Get-HostViewport).Height
     $frame = $window.Current.BoundingRectangle
     $step = (Find-Button 'reader@node-02.example.invalid').Current.BoundingRectangle.Top - (Find-Button $top).Current.BoundingRectangle.Top
     [TerminalWindowInput]::Resize($handle, $frame.Width, ($frame.Height - 2 * $step))
-    $null = Wait-For { $window.Current.BoundingRectangle.Height -lt $frame.Height } 'shorter catalog'
+    # UI Automation can publish the resized HWND before the list has been laid out.
+    $null = Wait-For { [Math]::Abs((Get-HostViewport).Height - $height + 2 * $step) -le 1 } 'shorter catalog'
     $short = Test-PageNavigation
     if ($short -ne $full - 2) { throw "Removing two row heights changed the visible count from $full to $short" }
     [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
-    $null = Wait-For { $window.Current.BoundingRectangle.Height -eq $frame.Height } 'restored catalog height'
+    $null = Wait-For { (Get-HostViewport).Height -eq $height } 'restored catalog height'
     Scroll-PastRow $top -ReturnToStart
     Wait-Focused $top
     Scroll-PastRow $top

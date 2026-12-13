@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use ztermy::ssh::profiles::Login;
 
-use super::{catalog::Row, sidebar::HostSidebar};
+use super::{catalog::Row, drag, menu, sidebar::HostSidebar};
 
 pub(super) const ROW_HEIGHT: Pixels = px(48.);
 
@@ -117,7 +117,7 @@ pub(super) fn directory_rows<V: HostSidebar>(
     owner: &V,
     range: Range<usize>,
     cx: &mut Context<V>,
-) -> Vec<Div> {
+) -> Vec<AnyElement> {
     let list = owner.list();
     let disabled = owner.disabled(cx);
     let muted = cx.theme().muted_foreground;
@@ -125,10 +125,13 @@ pub(super) fn directory_rows<V: HostSidebar>(
     range
         .map(|index| {
             let selected = list.selected == Some(index);
-            let row = login_row().group("saved-row").capture_key_down(cx.listener(
-                move |owner, event, window, cx| owner.sidebar_key(Some(index), event, window, cx),
-            ));
-            match &list.catalog.rows[index] {
+            let row = login_row()
+                .id(("saved-row", index))
+                .group("saved-row")
+                .capture_key_down(cx.listener(move |owner, event, window, cx| {
+                    owner.sidebar_key(Some(index), event, window, cx)
+                }));
+            let row = match &list.catalog.rows[index] {
                 Row::Group { name, count } => {
                     let collapsed = list.collapsed.contains(name);
                     let icon = if collapsed {
@@ -223,10 +226,21 @@ pub(super) fn directory_rows<V: HostSidebar>(
                         .on_click(cx.listener(move |owner, _, window, cx| {
                             owner.activate_host(&entries[i], true, window, cx)
                         }));
+                    let host = div()
+                        .id(("move-host", index))
+                        .flex_1()
+                        .min_w_0()
+                        .child(open)
+                        .when(grouped && !disabled, |host| drag::attach(host, i, list, cx));
                     row.when(grouped, |row| row.pl_5())
-                        .child(div().flex_1().min_w_0().child(open))
+                        .child(host)
                         .child(action)
                 }
+            };
+            if disabled {
+                row.into_any_element()
+            } else {
+                menu::with_menu(row, owner, index, cx)
             }
         })
         .collect()

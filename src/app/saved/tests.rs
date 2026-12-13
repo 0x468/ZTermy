@@ -29,10 +29,10 @@ fn bookmarking_a_live_session_respects_a_later_rename() {
     saved.group = "部署".into();
     saved.tags.push("生产".into());
     catalog.entries = [saved.clone()].into();
-    assert!(matches!(catalog.bookmark_change(&session), Change::Remove(entry) if entry == saved));
+    assert!(matches!(catalog.bookmark_change(&session).1, Change::Remove(entry) if entry == saved));
 
     session.terminal.utf8_locale = !session.terminal.utf8_locale;
-    let Change::Edit { before, after } = catalog.bookmark_change(&session) else {
+    let (_, Change::Edit { before, after }) = catalog.bookmark_change(&session) else {
         panic!("expected a terminal settings update");
     };
     assert_eq!(before, saved);
@@ -91,7 +91,9 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
             pane.toggle_group("运维", window, cx);
             assert_eq!(pane.form.secret.read(cx).value().as_str(), "sample");
             pane.toggle_group("运维", window, cx);
-            pane.choose_saved(&first, false, window, cx);
+            let mut moved = first.clone();
+            moved.group = "新组".into();
+            pane.choose_saved(&moved, false, window, cx);
             assert!(!pane.form.secret.read(cx).value().is_empty());
             pane.choose_saved(&second, false, window, cx);
             assert!(pane.form.secret.read(cx).value().is_empty());

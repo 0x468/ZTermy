@@ -91,6 +91,7 @@ pub enum Change {
     Save(Login),
     Edit { before: Login, after: Login },
     Remove(Login),
+    RenameGroup { from: String, to: String },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -154,6 +155,21 @@ pub fn write(directory: &Path, change: Change) -> Result<Vec<Login>> {
                 );
                 entries.remove(index);
             }
+        }
+        Change::RenameGroup { from, to } => {
+            ensure!(
+                !from.is_empty() && from != "未分组" && to != "未分组",
+                "“未分组”是保留名称"
+            );
+            let mut found = false;
+            for entry in &mut entries {
+                ensure!(to.is_empty() || entry.group != to, "分组名称已存在");
+                if entry.group == from {
+                    entry.group.clone_from(&to);
+                    found = true;
+                }
+            }
+            ensure!(found, "原分组已不存在");
         }
     }
     entries.sort_by_cached_key(Login::display_title);

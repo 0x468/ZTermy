@@ -131,6 +131,63 @@ fn simultaneous_saves_keep_both_accounts_and_edits_preserve_the_other_login() {
 }
 
 #[test]
+fn renaming_and_dissolving_a_group_preserves_logins_and_their_credentials() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut deploy = account("deploy");
+    deploy.group = "预发布".into();
+    deploy.tags = vec!["数据库".into(), "华东".into()];
+    deploy
+        .save_fields(None, "sample".to_owned().into())
+        .unwrap();
+    let mut ops = account("ops");
+    ops.group = deploy.group.clone();
+    ops.terminal.utf8_locale = true;
+    let reader = account("reader");
+    for entry in [&deploy, &ops, &reader] {
+        write(temp.path(), Change::Save(entry.clone())).unwrap();
+    }
+
+    for destination in ["测试", ""] {
+        let change = Change::RenameGroup {
+            from: deploy.group.clone(),
+            to: destination.into(),
+        };
+        write(temp.path(), change).unwrap();
+        deploy.group = destination.into();
+        ops.group = destination.into();
+        assert_eq!(
+            load(temp.path()).unwrap(),
+            [deploy.clone(), ops.clone(), reader.clone()]
+        );
+    }
+}
+
+#[test]
+fn conflicting_or_stale_group_changes_leave_the_catalog_intact() {
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path();
+    for (user, group) in [("deploy", "测试"), ("ops", "生产"), ("reader", "")] {
+        let mut entry = account(user);
+        entry.group = group.into();
+        write(directory, Change::Save(entry)).unwrap();
+    }
+    let original = load(directory).unwrap();
+    for (from, to) in [
+        ("测试", "生产"),
+        ("测试", "未分组"),
+        ("旧名", ""),
+        ("", "新组"),
+    ] {
+        let change = Change::RenameGroup {
+            from: from.into(),
+            to: to.into(),
+        };
+        assert!(write(directory, change).is_err());
+        assert_eq!(load(directory).unwrap(), original);
+    }
+}
+
+#[test]
 fn opening_a_damaged_or_newer_catalog_never_overwrites_it() {
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("connections.json");

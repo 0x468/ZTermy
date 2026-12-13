@@ -1,12 +1,12 @@
 use super::toolbar::toolbar;
-use super::{SavedList, SavedView, catalog::Row, rows::directory_rows};
+use super::{SavedConnections, SavedList, SavedView, catalog::Row, drag, rows::directory_rows};
 use crate::app::{landing::LandingSection, pane::Pane};
 use gpui_kit::{
     assets::IconName,
     component::{ActiveTheme, Icon, Sizable, live_region::LiveRegion},
     *,
 };
-use ztermy::ssh::profiles::Login;
+use ztermy::ssh::profiles::{self, Change, Login};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::app) enum Placement {
@@ -17,6 +17,7 @@ pub(in crate::app) enum Placement {
 
 pub(in crate::app) trait HostSidebar: Sized + 'static {
     const DOCK: bool;
+    fn saved(&self) -> &Entity<SavedConnections>;
     fn list(&self) -> &SavedList;
     fn list_mut(&mut self) -> &mut SavedList;
     fn disabled(&self, cx: &App) -> bool;
@@ -32,6 +33,84 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Self>,
     );
+
+    fn move_host(
+        &mut self,
+        login: &Login,
+        group: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut after = login.clone();
+        after.group.clone_from(&group);
+        let endpoint = login.endpoint.clone();
+        let change = Change::Edit {
+            before: login.clone(),
+            after,
+        };
+        self.organize(change, window, cx, move |list, cx| {
+            if list.collapsed.remove(&group) {
+                list.rebuild(cx);
+            }
+            list.catalog.rows.iter().position(
+                |row| matches!(row, Row::Host(i) if list.entries[*i].endpoint == endpoint),
+            )
+        });
+    }
+
+    fn rename_group(
+        &mut self,
+        from: String,
+        to: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let change = Change::RenameGroup {
+            from: from.clone(),
+            to: to.clone(),
+        };
+        self.organize(change, window, cx, move |list, cx| {
+            let folded = list.collapsed.remove(&from);
+            if folded && !to.is_empty() {
+                list.collapsed.insert(to.clone());
+                list.rebuild(cx);
+            } else if list.collapsed.remove(&to) {
+                list.rebuild(cx);
+            }
+            list.group_position(&to)
+                .or_else(|| (!list.catalog.rows.is_empty()).then_some(0))
+        });
+    }
+
+    fn organize(
+        &self,
+        change: Change,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        locate: impl FnOnce(&mut SavedList, &App) -> Option<usize> + 'static,
+    ) {
+        if self.disabled(cx) {
+            return;
+        }
+        let work = self.saved().update(cx, |saved, cx| {
+            saved.run(move |dir| profiles::write(dir, change), cx)
+        });
+        cx.spawn_in(window, async move |owner, cx| {
+            if work.await {
+                let _ = owner.update_in(cx, |owner, window, cx| {
+                    let list = owner.list_mut();
+                    list.selected = locate(list, cx);
+                    if let Some(row) = list.selected {
+                        list.rows.reveal(row);
+                    } else if list.panel.contains_focused(window, cx) {
+                        list.focus_filter(window, cx);
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
 
     fn toggle_group(&mut self, group: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.directory_active();
@@ -151,6 +230,7 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
                     .id("hosts-viewport")
                     .role(Role::List)
                     .aria_label("主机列表")
+                    .on_drop(cx.listener(drag::drop_host))
                     .on_key_down(cx.listener(|owner, event: &KeyDownEvent, window, cx| {
                         let list = owner.list();
                         // An off-screen selection can resume navigation, never activate a host.
@@ -178,6 +258,9 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
 
 impl HostSidebar for Pane {
     const DOCK: bool = false;
+    fn saved(&self) -> &Entity<SavedConnections> {
+        &self.saved
+    }
     fn list(&self) -> &SavedList {
         &self.saved_list
     }

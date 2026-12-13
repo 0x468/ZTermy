@@ -190,6 +190,8 @@ try {
     Confirm-Account $fixture.key_user
     Test-RemoteChinese 'saved'
     Test-SessionNames $keyTitle
+    Send-Line 'echo GROUP-BEFORE-$$'
+    $keyShell = (Wait-Text '(?m)^GROUP-BEFORE-(\d+)\s*$').Groups[1].Value
     Write-Output 'PASS saved key logged in after restart without its source file'
 
     Invoke-LayoutItem '主机目录'
@@ -197,7 +199,9 @@ try {
     $null = Wait-For { (Find-Button '展开 华东') -and !(Find-Button $passwordTitle) -and (Find-Button $keyTitle) } 'ungrouped host remained available'
     Set-Field '筛选主机' "stage $passwordAccount 华东 #nightly #灰度"
     $null = Wait-For { (Find-Button $passwordTitle) -and !(Find-Button $keyTitle) } 'host dock filtered by name, account, group and tags'
-    Invoke-Button $passwordTitle
+    Invoke-ControlRightClick (Find-Button $passwordTitle)
+    $menuRole = [System.Windows.Automation.ControlType]::MenuItem
+    Click-VisibleControl (Wait-For { Find-Control '打开 SSH' $menuRole } 'SSH from filtered host menu')
     Confirm-Account $fixture.password_user
     Wait-Tab $passwordName
     $null = Edit-SessionName
@@ -211,13 +215,22 @@ try {
     $null = Wait-For { $window.Current.Name -ceq "$passwordAccount · $passwordName — ztermy" } 'Windows title identifies the account after clearing a temporary name'
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
-    Invoke-Button "SFTP · $passwordTitle"
+    Invoke-ControlRightClick (Find-Button $passwordTitle)
+    Click-VisibleControl (Wait-For { Find-Control '打开 SFTP' $menuRole } 'standalone SFTP from filtered host menu')
     Wait-SftpWorkspace $passwordName
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
+    Set-Field '筛选主机' ''
+    Invoke-Button '展开 华东'
+    $peerRow = (Wait-For { Find-Button $passwordTitle } 'group member as a drop target').Current.BoundingRectangle
+    $keyRow = (Find-Button $keyTitle).Current.BoundingRectangle
+    Move-SplitItem ($keyRow.Left + $keyRow.Width / 2) ($keyRow.Top + $keyRow.Height / 2) ($peerRow.Left + $peerRow.Width / 2) ($peerRow.Top + $peerRow.Height / 2)
+    $null = Wait-For { !(Find-Button '折叠 未分组') -and (Find-Button $keyTitle) -and (Find-Button $passwordTitle) } 'both logins now in the same group'
     Invoke-LayoutItem '主机目录'
     Focus-Terminal
-    Write-Output 'PASS grouped SSH and SFTP opened from tag search, clearing a temporary tab name restored the saved name'
+    Send-Line 'echo GROUP-AFTER-$$'
+    $null = Wait-Text ('(?m)^GROUP-AFTER-' + $keyShell + '\s*$')
+    Write-Output 'PASS filtered SSH and SFTP from the menu, dragging the live key account onto a group member kept its shell'
 
     [TerminalWindowInput]::Chord($handle, @(17,16,83))
     Wait-Tab 'SFTP 连接'

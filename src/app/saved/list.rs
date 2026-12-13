@@ -103,7 +103,7 @@ impl SavedList {
         };
     }
 
-    fn rebuild(&mut self, cx: &App) {
+    pub(super) fn rebuild(&mut self, cx: &App) {
         self.catalog = Catalog::new(&self.entries, &self.field.read(cx).value(), &self.collapsed);
     }
 
@@ -112,6 +112,13 @@ impl SavedList {
             .rows
             .iter()
             .position(|row| matches!(row, Row::Group { name, .. } if name == group))
+    }
+
+    pub(super) fn group_at(&self, index: usize) -> Option<&str> {
+        Some(match self.catalog.rows.get(index)? {
+            Row::Group { name, .. } => name,
+            Row::Host(i) => &self.entries[*i].group,
+        })
     }
 
     pub(super) fn toggle(&mut self, group: &str, cx: &App) {

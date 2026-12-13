@@ -111,27 +111,12 @@ fn attach(
 
 pub(super) type Destination<T> = (Marker, Option<T>);
 
-// The list owns the scroll offset, including partially visible rows. The
-// scrollbar gutter is not a target, nor are the path editor and toolbars.
 pub(super) fn destination<T>(
     list: &RowList,
     mouse: Point<Pixels>,
     folder: impl FnOnce(usize) -> Option<T>,
 ) -> Option<Destination<T>> {
-    let mut area = list.scroll_handle().bounds();
-    area.size.width -= px(12.);
-    if !area.contains(&mouse) {
-        return None;
-    }
-    let row = ((mouse.y - area.top() - list.row_top(0)) / list.height).floor() as usize;
-    let child = folder(row);
-    if child.is_some() {
-        let origin = point(area.left(), area.top() + list.row_top(row));
-        let line = Bounds::new(origin, size(area.size.width, list.height));
-        area = area.intersect(&line);
-    }
-    area.origin.x += px(6.);
-    area.size.width -= px(10.);
+    let (area, child) = list.drop_area(mouse, folder)?;
     Some((Marker::Merge(area), child))
 }
 

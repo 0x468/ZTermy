@@ -41,12 +41,7 @@ impl Pane {
 
     pub(in crate::app) fn bookmark_button(&self, login: &Login, cx: &mut Context<Self>) -> Button {
         let saved = self.saved.read(cx);
-        let change = saved.bookmark_change(login);
-        let label = match change {
-            Change::Remove(_) => "取消保存连接",
-            Change::Edit { .. } => "更新保存的连接",
-            Change::Save(_) => "保存连接",
-        };
+        let (label, change) = saved.bookmark_change(login);
         let matches = matches!(change, Change::Remove(_));
         Button::new("bookmark-session")
             .ghost()
@@ -80,8 +75,12 @@ impl Pane {
         self.landing_section = LandingSection::Saved;
         if !edit
             && login.requires_secret()
-            && matches!(&self.saved_view, SavedView::Open(current) if current == login)
+            && let SavedView::Open(current) = &self.saved_view
+            && current.same_account(login)
+            && current.auth == login.auth
+            && current.requires_secret()
         {
+            self.saved_view = SavedView::Open(login.clone());
             self.focus_content(window, cx);
             return;
         }

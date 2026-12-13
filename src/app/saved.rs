@@ -1,6 +1,8 @@
 mod catalog;
+mod drag;
 mod hosts;
 mod list;
+mod menu;
 mod open;
 mod rows;
 mod sidebar;
@@ -77,9 +79,9 @@ impl SavedConnections {
         names.into_iter().cloned().collect()
     }
 
-    fn bookmark_change(&self, login: &Login) -> Change {
+    fn bookmark_change(&self, login: &Login) -> (&'static str, Change) {
         let Some(stored) = self.account(login) else {
-            return Change::Save(login.clone());
+            return ("保存连接", Change::Save(login.clone()));
         };
         // A running session must not undo later changes in the host directory.
         let mut after = login.clone();
@@ -87,12 +89,15 @@ impl SavedConnections {
         after.group.clone_from(&stored.group);
         after.tags.clone_from(&stored.tags);
         if after == *stored {
-            Change::Remove(after)
+            ("取消保存连接", Change::Remove(after))
         } else {
-            Change::Edit {
-                before: stored.clone(),
-                after,
-            }
+            (
+                "更新保存的连接",
+                Change::Edit {
+                    before: stored.clone(),
+                    after,
+                },
+            )
         }
     }
 
