@@ -210,11 +210,22 @@ impl Search {
         Some(block * STRIDE + before - 1)
     }
 
-    pub fn hit(&self, grid: &Grid<Cell>, index: usize) -> Option<Hit> {
+    fn hit_bytes(&self, index: usize) -> Option<Range<usize>> {
         let start = *self.checkpoints.get(index / STRIDE)?;
-        self.matches_from(start)
-            .nth(index % STRIDE)
-            .map(|hit| self.points(grid, hit))
+        self.matches_from(start).nth(index % STRIDE)
+    }
+
+    pub fn hit(&self, grid: &Grid<Cell>, index: usize) -> Option<Hit> {
+        self.hit_bytes(index).map(|hit| self.points(grid, hit))
+    }
+
+    /// Soft wraps preserve match order. If the count changed, keep the index
+    /// only when the hit still occupies the same byte range.
+    pub fn reflow(&mut self, grid: &Grid<Cell>, active: Option<usize>) -> Option<usize> {
+        let count = self.count;
+        let bytes = active.and_then(|index| self.hit_bytes(index));
+        self.rebuild(grid);
+        active.filter(|&index| self.count == count || self.hit_bytes(index) == bytes)
     }
 
     pub fn visible(&self, grid: &Grid<Cell>) -> Vec<Hit> {

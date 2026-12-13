@@ -318,7 +318,7 @@ impl Terminal {
                 return;
             }
             WheelTarget::History => {
-                self.screen.term.scroll_display(Scroll::Delta(lines));
+                self.scroll_history(Scroll::Delta(lines));
                 cx.notify();
                 return;
             }

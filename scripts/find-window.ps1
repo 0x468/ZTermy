@@ -102,11 +102,23 @@ function Test-NarrowFind {
     Wait-FindCount '7999 / 8000'
     Click-VisibleButton '下一个匹配'
     Wait-FindCount '8000 / 8000'
+    $bar = Get-HistoryBar
+    $bar.SetValue(4000)
+    $held = (Wait-Text '\ATRACE-[34]\d{3}\b').Value
+    [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
+    $null = Wait-For { $terminal.Current.BoundingRectangle -eq $original } 'terminal restored while reading'
+    # A stale viewport can look correct until the delayed search refresh runs.
+    Start-Sleep -Milliseconds 300
+    if ((Read-Terminal) -notmatch "(?m)^$held\b") { throw "Restoring the window left $held to reveal the match" }
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Wait-FindCount '1 / 8000'
+    $null = Wait-Text '(?m)^TRACE-1\b'
+    Click-VisibleButton '上一个匹配'
+    Wait-FindCount '8000 / 8000'
+    $null = Wait-Text '(?m)^TRACE-8000\b'
     Click-VisibleButton '关闭查找'
     Focus-Terminal
-    [TerminalWindowInput]::Resize($handle, $frame.Width, $frame.Height)
-    $null = Wait-For { $terminal.Current.BoundingRectangle -eq $original } 'terminal restored before the next search'
-    'PASS narrow search field, four-digit counter, navigation and return to terminal'
+    "PASS narrow four-digit count, held $held during resize, then wrapped both ways and resumed the terminal"
 }
 
 function Test-TabSwitcher {
@@ -258,8 +270,11 @@ try {
         if ($Measure) { Measure-HistoryFind }
         Test-HistoryReview
         Test-NarrowFind
+        # Start after both markers, then finish this draft after navigating the results.
+        [TerminalWindowInput]::Text($handle, 'echo BACK-')
+        $null = Wait-Text 'echo BACK-\s*$'
         Test-TerminalFindNavigation
-        Send-Line 'echo BACK-%PROCESSOR_ARCHITECTURE%'
+        Send-Line '%PROCESSOR_ARCHITECTURE%'
         $null = Wait-Text "(?m)^BACK-AMD64\s+^$cmdPrompt\z"
         $rows = (Read-Terminal) -split '\r?\n'
         $draft = "${cmdPrompt}echo DRAFT-%PROCESSOR_ARCHITECTURE%"

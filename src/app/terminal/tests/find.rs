@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, TestAppContext,
-    VisualTestContext, Window, base::Root, div, px, size, test::TestWindowExt,
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollDelta, ScrollEvent,
+    Styled, TestAppContext, VisualTestContext, Window, base::Root, div, point, px, size,
+    test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 
@@ -14,7 +15,12 @@ struct SearchView(Entity<Terminal>);
 impl Render for SearchView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bar = self.0.update(cx, |view, cx| view.find_toolbar(cx));
-        div().children(bar).child(self.0.clone())
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(bar)
+            .child(div().flex_1().min_h_0().child(self.0.clone()))
     }
 }
 
@@ -50,6 +56,15 @@ fn resize(ui: &mut VisualTestContext, width: f32) {
     ui.simulate_resize(size(px(width), px(350.)));
     ui.update(|window, cx| window.render_frame(cx));
     ui.run_until_parked();
+}
+
+fn wheel(terminal: &Entity<Terminal>, ui: &mut VisualTestContext, lines: f32) {
+    let geometry = terminal.read_with(ui, |view, _| view.geometry);
+    ui.simulate_event(ScrollEvent {
+        position: geometry.area.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), geometry.height * lines)),
+        ..Default::default()
+    });
 }
 
 #[gpui_kit::test]
@@ -99,6 +114,63 @@ fn stepping_after_screen_and_history_clear_updates_the_search_bar(cx: &mut TestA
     ui.simulate_keystrokes("f3");
     assert!(terminal.read_with(ui, |view, _| view.screen.term.selection.is_none()));
     assert!(changes.try_recv().is_ok());
+}
+
+#[gpui_kit::test]
+fn scrolling_away_keeps_context_until_the_next_explicit_jump(cx: &mut TestAppContext) {
+    let (terminal, _commands, output, ui) = open_query(cx);
+    resize(ui, 850.);
+    let rows = (1..=80)
+        .map(|row| format!("context-{row}"))
+        .collect::<Vec<_>>();
+    let log = format!(
+        "\r\n{}\r\nERROR\r\n{}",
+        "prefix ".repeat(350),
+        rows.join("\r\n")
+    );
+    output.try_send(Output::Data(log.into())).unwrap();
+    ui.run_until_parked();
+    ui.simulate_keystrokes("o r");
+    let visible =
+        |ui: &mut VisualTestContext| terminal.read_with(ui, |view, _| view.screen.visible_text());
+    assert!(visible(ui).contains("ERROR"));
+    wheel(&terminal, ui, -12.5);
+    let first = visible(ui);
+    wheel(&terminal, ui, -0.5);
+    let reading = visible(ui);
+    assert!(reading.starts_with("context-"));
+    assert_eq!(reading.lines().next(), first.lines().nth(1));
+    resize(ui, 680.);
+    ui.simulate_keystrokes("ctrl-shift-c");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "ERROR");
+    assert_eq!(visible(ui), reading);
+    ui.simulate_keystrokes("f3");
+    assert!(visible(ui).contains("ERROR"));
+    resize(ui, 280.);
+    ui.background_executor
+        .advance_clock(Duration::from_millis(120));
+    ui.run_until_parked();
+    assert!(visible(ui).contains("ERROR"));
+}
+
+#[gpui_kit::test]
+fn a_new_hit_during_reflow_does_not_replace_the_copied_match(cx: &mut TestAppContext) {
+    let (terminal, _commands, output, ui) = open_query(cx);
+    resize(ui, 850.);
+    let log = format!("{}\r\nERROR", "\r\nprevious line".repeat(50));
+    output.try_send(Output::Data(log.into())).unwrap();
+    ui.run_until_parked();
+    ui.simulate_keystrokes("o r");
+    wheel(&terminal, ui, 10.);
+    resize(ui, 560.);
+    output
+        .try_send(Output::Data(b"\r\nerror".as_slice().into()))
+        .unwrap();
+    ui.run_until_parked();
+    ui.simulate_keystrokes("ctrl-shift-c");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "ERROR");
+    ui.simulate_keystrokes("f3 ctrl-shift-c");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "error");
 }
 
 #[gpui_kit::test]

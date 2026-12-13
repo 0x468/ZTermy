@@ -33,6 +33,7 @@ pub(super) struct FindBar {
     search: Option<Search>,
     too_long: bool,
     active: Option<usize>,
+    pub(super) follow_match: bool,
     visible: Vec<Hit>,
     offset: Option<usize>,
     pending: Option<Pending>,
@@ -181,6 +182,7 @@ impl Terminal {
             search: None,
             too_long: false,
             active: None,
+            follow_match: true,
             visible: Vec::new(),
             offset: None,
             pending: None,
@@ -236,6 +238,7 @@ impl Terminal {
                 }
             }
             find.pending = None;
+            find.follow_match = true;
             self.refresh_find(true);
             cx.emit(FindChanged);
             cx.notify();
@@ -312,17 +315,17 @@ impl Terminal {
                 )
             });
         find.active = find.search.as_mut().and_then(|search| {
-            let previous_count = search.count();
-            if pending.is_some() {
+            if reflow {
+                if let Some(index) = search.reflow(term.grid(), find.active) {
+                    return Some(index);
+                }
+            } else if pending.is_some() {
                 search.rebuild(term.grid());
             }
-            if reflow && previous_count == search.count() {
-                find.active
-            } else {
-                search.near(term.grid(), origin)
-            }
+            search.near(term.grid(), origin)
         });
-        self.select_find_result(reveal || reflow);
+        let reveal = reveal || (reflow && find.follow_match);
+        self.select_find_result(reveal);
     }
 
     fn select_find_result(&mut self, reveal: bool) {
@@ -358,6 +361,7 @@ impl Terminal {
         let Some(find) = &mut self.find else { return };
         if let (Some(search), Some(index)) = (&find.search, find.active) {
             let count = search.count();
+            find.follow_match = true;
             find.active = Some(if previous {
                 (index + count - 1) % count
             } else {

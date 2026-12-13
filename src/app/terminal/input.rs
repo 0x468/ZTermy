@@ -163,7 +163,7 @@ impl Terminal {
         match key.key.as_str() {
             _ if let Some(scroll) = self.history_key(key) => {
                 self.history.read(cx).discard_request();
-                self.scroll_history(scroll);
+                self.jump_history(scroll);
                 cx.notify();
             }
             "e" if control_shift && self.has_remote_files() => {

@@ -87,7 +87,7 @@ impl Terminal {
             let top = grid.history_size() - grid.display_offset();
             Scroll::Delta(top as i32 - row as i32)
         };
-        self.scroll_history(scroll);
+        self.jump_history(scroll);
     }
 
     pub(super) fn history_key(&self, key: &Keystroke) -> Option<Scroll> {
@@ -109,9 +109,20 @@ impl Terminal {
         }
     }
 
-    pub(super) fn scroll_history(&mut self, scroll: Scroll) {
-        self.screen.term.scroll_display(scroll);
+    pub(super) fn jump_history(&mut self, scroll: Scroll) {
         self.pointer.reset_scroll();
+        self.scroll_history(scroll);
+    }
+
+    pub(super) fn scroll_history(&mut self, scroll: Scroll) {
+        let term = &mut self.screen.term;
+        let before = term.grid().display_offset();
+        term.scroll_display(scroll);
+        if let Some(find) = &mut self.find
+            && term.grid().display_offset() != before
+        {
+            find.follow_match = false;
+        }
     }
 
     pub(super) fn update_history_layout(&self, cx: &mut App) {
