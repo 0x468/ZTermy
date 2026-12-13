@@ -1,4 +1,6 @@
-﻿function Wait-SftpWorkspace([string]$Title) {
+﻿. (Join-Path $PSScriptRoot 'sftp-drop.ps1')
+
+function Wait-SftpWorkspace([string]$Title) {
     Wait-Tab "SFTP · $Title"
     $null = Wait-For {
         (Find-Control '本机文件' ([System.Windows.Automation.ControlType]::ToolBar)) -and
@@ -75,109 +77,6 @@ function Wait-SftpRowOrder([string]$First, [string]$Second) {
         $b = Find-Button $Second
         $a -and $b -and $a.Current.BoundingRectangle.Top -lt $b.Current.BoundingRectangle.Top
     } "file '$First' above '$Second'"
-}
-
-function Move-SftpFile([string]$From, [string]$To, [switch]$Cancel) {
-    $a = (Wait-For { Find-Button $From } "source $From").Current.BoundingRectangle
-    $b = (Wait-For { Find-Button $To } "target $To").Current.BoundingRectangle
-    Move-SplitItem ($a.Left + $a.Width / 2) ($a.Top + $a.Height / 2) ($b.Left + $b.Width / 2) ($b.Top + $b.Height / 2) -Cancel:$Cancel
-}
-
-function Test-SftpScrollDrop {
-    Invoke-FixtureCommand ('cd {0}/targets && mkdir aaa && for i in $(seq -w 0 39); do mkdir group-$i; done' -f $remote)
-    Invoke-Button 'targets'
-    $null = Wait-For { Find-Button 'aaa' } 'unfiltered first directory'
-    [TerminalWindowInput]::Chord($handle, @(17,70))
-    Wait-FileFilter
-    [TerminalWindowInput]::Text($handle, 'group-')
-    $null = Wait-For { !(Find-Button 'aaa') -and (Find-Button 'group-00') } 'filtered directories'
-    $from = (Find-Button 'skip.txt').Current.BoundingRectangle
-    $first = (Find-Button 'group-00').Current.BoundingRectangle
-    $grip = (Find-Control '本机文件区比例' ([System.Windows.Automation.ControlType]::Slider)).Current.BoundingRectangle
-    $x = $from.Left + $from.Width / 2
-    $y = $from.Top + $from.Height / 2
-    $tx = $first.Left + 80
-    $ty = $grip.Bottom - 8 * $dpi
-    foreach ($cancel in 'Escape', 'middle click') {
-        [TerminalWindowInput]::MovePointer($handle, $x, $y)
-        [TerminalWindowInput]::LeftButton($true)
-        try {
-            [TerminalWindowInput]::MovePointer($handle, $x + 30, $y)
-            [TerminalWindowInput]::MovePointer($handle, $tx, $ty)
-            $null = Wait-For { !(Find-Button 'group-00') -and (Find-Button 'group-20') } 'stationary pointer scrolls the destination'
-            if ($cancel -eq 'Escape') {
-                [TerminalWindowInput]::PressKeys($handle, 27)
-            } else {
-                # WM_MBUTTONDOWN / UP with the primary button still held.
-                [TerminalWindowInput]::Pointer($handle, 0x207, $tx, $ty, 17)
-                [TerminalWindowInput]::Pointer($handle, 0x208, $tx, $ty, 1)
-            }
-        } finally {
-            [TerminalWindowInput]::LeftButton($false)
-        }
-        $null = Wait-For { (Find-Button 'group-00').Current.BoundingRectangle.Top -eq $first.Top } "$cancel restores the scroll offset"
-    }
-    [TerminalWindowInput]::PressKeys($handle, @(40,35))
-    Wait-FileRow 'group-39'
-    Move-SftpFile 'skip.txt' 'group-37'
-    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'skip.txt · 9 B 已完成')) } 'upload into scrolled directory'
-    Invoke-FixtureCommand ('cd {0}/targets && test "$(find . -name skip.txt)" = ./group-37/skip.txt && grep -qx untouched group-37/skip.txt' -f $remote)
-    Move-SftpFile 'skip.txt' 'group-37'
-    Wait-SftpConflict '远端'
-    Invoke-Button '上一级'
-    $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'remote parent after filtered upload'
-    Write-Output 'PASS stationary edge scroll, Escape restores position, filtered folder target and remote collision'
-}
-
-function Test-SftpDrop {
-    $wide = $window.Current.BoundingRectangle
-    $send = [IO.Directory]::CreateDirectory((Join-Path $stage 'drop')).FullName
-    $name = '拖放 样本.bin'
-    $file = Join-Path $send $name
-    $marker = Join-Path $send 'skip.txt'
-    try {
-        [IO.File]::WriteAllText($marker, 'untouched')
-        [IO.File]::Copy($payload, $file)
-        Set-SftpLocalDirectory $send
-        Invoke-Button 'skip.txt'
-        Wait-FileRow 'skip.txt'
-        Move-SftpFile 'skip.txt' 'anchor.txt' -Cancel
-        Move-SftpFile $name 'sidebar'
-        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named "$name · 2.0 MiB 已完成")) } 'upload to the child directory'
-        Invoke-FixtureCommand "test ! -e '$remote/skip.txt' && test ! -e '$remote/sidebar/skip.txt'"
-
-        [IO.File]::Delete($file)
-        Invoke-Button '刷新本机文件'
-        $null = Wait-For { !(Find-Button $name) } 'file absent from both parent directories'
-        Invoke-Button 'sidebar'
-        $null = Wait-For { (Find-Button $name).Current.IsEnabled } 'uploaded file in the remote subdirectory'
-        $dpi = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
-        [TerminalWindowInput]::Resize($handle, [int](540 * $dpi), $wide.Height)
-        $null = Wait-For {
-            (Find-Button $name).Current.BoundingRectangle.Top -gt (Find-Button 'skip.txt').Current.BoundingRectangle.Bottom
-        } 'file rows in stacked panes'
-
-        # A collision appearing after the last listing must still prevent replacement.
-        [IO.File]::WriteAllText($file, 'keep')
-        Move-SftpFile $name 'skip.txt'
-        Wait-SftpConflict '本机'
-        if ([IO.File]::ReadAllText($file) -cne 'keep') { throw 'Drop overwrote a local file' }
-        [IO.File]::Delete($file)
-        Move-SftpFile $name 'skip.txt'
-        $null = Wait-For { $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2 } 'download into the current local directory'
-        if ((Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath $payload).Hash -or
-            [IO.File]::ReadAllText($marker) -cne 'untouched') { throw 'Drop changed the payload or the file under the pointer' }
-        Invoke-Button '上一级'
-        $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'remote parent restored'
-        Write-Output 'PASS SFTP drag cancellation, unselected file into a folder, stacked download over a file, collision and byte equality'
-        [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
-        $null = Wait-For { (Find-Button '上传').Current.BoundingRectangle.Top -eq (Find-Button '下载').Current.BoundingRectangle.Top } 'side-by-side lists'
-        Test-SftpScrollDrop
-    } finally {
-        [IO.File]::Delete($file)
-        [IO.File]::Delete($marker)
-        [IO.Directory]::Delete($send)
-    }
 }
 
 function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
@@ -314,6 +213,7 @@ function Test-SftpWorkspace {
         $null = Wait-RemoteAddress
         Submit-RemoteAddress "~/$remote"
         Wait-FileRow 'sidebar'
+        Test-ExternalSidebar
         Invoke-Button '在独立 SFTP 中打开'
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"
@@ -326,6 +226,7 @@ function Test-SftpWorkspace {
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"
         $terminalWindow = $handle
+        Test-ExternalSftp
         Test-SftpDrop
         Test-SftpRoundTrip $origin $keyTitle
 

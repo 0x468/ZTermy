@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use anyhow::Context as _;
 use gpui_kit::*;
 use russh_sftp::protocol::SftpString;
 use tokio::sync::{oneshot, watch};
@@ -37,6 +38,11 @@ impl Files {
         .detach();
     }
 
+    pub(super) fn upload_error(&mut self, message: &str, cx: &mut Context<Self>) {
+        self.transfer_message = Some(TransferNotice::Error(message.into()));
+        cx.notify();
+    }
+
     pub(super) fn upload_file(
         &mut self,
         parent: &SftpString,
@@ -45,9 +51,7 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         let Some(name) = local.file_name().and_then(|name| name.to_str()) else {
-            self.transfer_message = Some(TransferNotice::Error("文件名无法转换为 UTF-8".into()));
-            cx.notify();
-            return;
+            return self.upload_error("文件名无法转换为 UTF-8", cx);
         };
         self.start_transfer(parent.join(name), local, Direction::Upload, window, cx);
     }
@@ -184,10 +188,16 @@ impl Files {
             };
             match direction {
                 Direction::Upload => {
+                    let metadata = tokio::fs::metadata(&local)
+                        .await
+                        .context("无法读取本机文件")?;
+                    if !metadata.is_file() {
+                        anyhow::bail!("暂不支持上传文件夹");
+                    }
                     if check_name && sftp.symlink_metadata(&remote).await.is_ok() {
                         anyhow::bail!("远端已有同名文件");
                     }
-                    let size = tokio::fs::metadata(&local).await.ok().map(|m| m.len());
+                    let size = Some(metadata.len());
                     update(0, size);
                     transfer::upload(&sftp, &local, remote, cancel, |n| update(n, size)).await
                 }

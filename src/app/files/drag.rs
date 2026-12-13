@@ -149,13 +149,7 @@ impl Drag {
         let mouse = window.mouse_position();
         match &self.file {
             File::Local(name) => {
-                let (marker, folder) = destination(&files.navigation.list, mouse, |row| {
-                    if row >= files.row_count() {
-                        return None;
-                    }
-                    let entry = &files.entries[files.entry_index(row)];
-                    entry.kind.is_dir().then_some(&entry.name)
-                })?;
+                let (marker, folder) = files.upload_target(mouse)?;
                 Some((marker, CopyTo::Remote(name, folder)))
             }
             File::Remote(name, size) => {
@@ -167,6 +161,81 @@ impl Drag {
 }
 
 impl Files {
+    fn upload_target(&self, mouse: Point<Pixels>) -> Option<Destination<&SftpString>> {
+        destination(&self.navigation.list, mouse, |row| {
+            if row >= self.row_count() {
+                return None;
+            }
+            let entry = &self.entries[self.entry_index(row)];
+            entry.kind.is_dir().then_some(&entry.name)
+        })
+    }
+
+    fn upload_parent(&self, folder: Option<&SftpString>) -> SftpString {
+        folder.map_or_else(|| self.path.clone(), |child| self.path.join(child))
+    }
+
+    // Windows paints the dragged file. Only the destination is drawn in the list.
+    pub(super) fn accept_upload(
+        &mut self,
+        list: Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut list = list
+            .on_drag_move(
+                cx.listener(|files, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    if event.bounds.contains(&event.event.position)
+                        && event.drag(cx).paths().len() == 1
+                    {
+                        files.incoming.get_or_insert_default();
+                    }
+                }),
+            )
+            .on_file_drop_exit(cx.listener(|files, _, _, _| {
+                // The next window can receive the same drag before this one repaints.
+                if let Some(mut edge) = files.incoming.take() {
+                    edge.restore();
+                }
+            }))
+            .on_drop(cx.listener(Self::drop_external));
+        if let Some(mut edge) = self.incoming.take() {
+            let mouse = window.mouse_position();
+            if cx.has_active_drag()
+                && self.can_write()
+                && let Some((marker, _)) = self.upload_target(mouse)
+            {
+                let scroll = self.navigation.list.scroll_handle();
+                edge.track(mouse, &scroll, Axis::Vertical, window);
+                list = list.child(marker.view(scroll.bounds().origin, cx));
+                self.incoming = Some(edge);
+            } else {
+                edge.restore();
+            }
+        }
+        list
+    }
+
+    fn drop_external(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((_, folder)) = self.upload_target(window.mouse_position()) else {
+            return;
+        };
+        if !self.can_write() {
+            return self.upload_error("当前目录暂时无法上传", cx);
+        }
+        let [path] = paths.paths() else {
+            return self.upload_error("请一次拖入一个文件", cx);
+        };
+        let parent = self.upload_parent(folder);
+        self.incoming = None;
+        self.upload_file(&parent, path.clone(), window, cx);
+    }
+
     pub(super) fn drop_file(
         &mut self,
         payload: &FileDrag,
@@ -180,8 +249,7 @@ impl Files {
         }
         match drag.target(self, window, cx) {
             Some((_, CopyTo::Remote(name, folder))) => {
-                let parent =
-                    folder.map_or_else(|| drag.remote.clone(), |child| drag.remote.join(child));
+                let parent = self.upload_parent(folder);
                 self.upload_file(&parent, drag.local.join(name), window, cx);
             }
             Some((_, CopyTo::Local(name, size, folder))) => {

@@ -148,9 +148,10 @@ impl Files {
             .collect()
     }
 
-    fn file_list(&self, cx: &mut Context<Self>) -> Div {
+    fn file_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let selected = self.selected_row();
-        self.navigation
+        let list = self
+            .navigation
             .list
             .view(
                 uniform_list(
@@ -169,7 +170,8 @@ impl Files {
                 {
                     files.row_key(row, event, window, cx);
                 }
-            }))
+            }));
+        self.accept_upload(list, window, cx)
     }
 }
 
@@ -211,7 +213,7 @@ impl Render for Files {
                         .text_color(cx.theme().danger),
                 )
             })
-            .child(self.file_list(cx).when(
+            .child(self.file_list(window, cx).when(
                 self.sftp.is_some()
                     && self.row_count() == 0
                     && self.listing.is_none()
