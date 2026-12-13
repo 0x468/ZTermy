@@ -39,6 +39,12 @@ impl Session {
 }
 
 impl Pane {
+    fn imported_key(&self, login: &Login, cx: &App) -> bool {
+        login.key_path().is_some()
+            && (matches!(self.saved_view, SavedView::Open(_))
+                || self.saved.read(cx).has_current_credentials(login))
+    }
+
     pub(in crate::app) fn open_terminal(
         &mut self,
         login: Login,
@@ -99,14 +105,15 @@ impl Pane {
             pane.ended(event.0.clone(), cx);
         })
         .detach();
-        self.saved_view = SavedView::List;
         self.session = Some(Session {
             title: self.purpose.title(&login),
+            imported_key: self.imported_key(&login, cx),
             login,
             connection,
             content: Content::Terminal { terminal, files },
             state: SessionState::Opening,
         });
+        self.saved_view = SavedView::List;
         if self.files_open {
             self.reveal_files(None, window, cx);
         }
@@ -137,9 +144,9 @@ impl Pane {
             driver.closed().await;
             let _ = view.update(cx, |pane, cx| pane.ended("连接已断开".into(), cx));
         });
-        self.saved_view = SavedView::List;
         self.session = Some(Session {
             title: self.purpose.title(&login),
+            imported_key: self.imported_key(&login, cx),
             login,
             connection,
             content: Content::Sftp {
@@ -149,6 +156,7 @@ impl Pane {
             },
             state: SessionState::Connected,
         });
+        self.saved_view = SavedView::List;
     }
 
     fn restore_files(

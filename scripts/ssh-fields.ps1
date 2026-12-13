@@ -42,3 +42,43 @@ function Enter-Secret([string]$Text, [string]$Name = '密码') {
     } 'focused masked input in the test instance'
     [TerminalWindowInput]::Text($handle, $Text)
 }
+
+function Test-RevokedPasswordRetry {
+    $original = [IO.File]::ReadAllText($catalog)
+    $directory = $original | ConvertFrom-Json
+    $record = $directory.connections | Where-Object { $_.endpoint.user -eq $fixture.password_user }
+    $record.PSObject.Properties.Remove('protected')
+    [IO.File]::WriteAllText($catalog, ($directory | ConvertTo-Json -Depth 6))
+    Focus-Terminal
+    Send-Line 'exit'
+    Invoke-Button '重新连接'
+    $null = Wait-For {
+        $focused = $element::FocusedElement
+        $focused.Current.ProcessId -eq $process.Id -and $focused.Current.IsPassword
+    } 'expired password retry requested fresh credentials'
+    Enter-Secret ($credential.GetNetworkCredential().Password)
+    [TerminalWindowInput]::Enter($handle)
+    Wait-SessionStatus $passwordAccount
+    Confirm-Account $fixture.password_user
+    $entries = ([IO.File]::ReadAllText($catalog) | ConvertFrom-Json).connections
+    if (($entries | Where-Object { $_.endpoint.user -eq $fixture.password_user }).protected) {
+        throw 'Retry silently restored a removed password'
+    }
+    [IO.File]::WriteAllText($catalog, $original)
+    Write-Output 'PASS externally revoked password required fresh input, reconnected without saving it'
+}
+
+function Test-RemovedKeyRetry {
+    Invoke-Button $keyTitle
+    Confirm-Account $fixture.key_user
+    Send-Line 'exit'
+    $null = Wait-For { Find-Button '重新连接' } 'ended saved key session'
+    Invoke-Button '新建标签页'
+    Open-Editor $keyTitle
+    Invoke-Button '移除连接'
+    $null = Wait-For { !(Find-Button '保存更改') -and !(Find-Button $keyTitle) } 'last saved key removed'
+    Invoke-Button '关闭标签页'
+    Invoke-Button '重新连接'
+    $null = Wait-For { Find-Control '私钥文件' ([System.Windows.Automation.ControlType]::Edit) } 'review revoked key before reconnect'
+    Write-Output 'PASS removing an imported key opened connection settings on retry'
+}

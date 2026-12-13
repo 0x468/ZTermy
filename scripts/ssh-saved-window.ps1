@@ -262,6 +262,7 @@ try {
     Confirm-Account $fixture.password_user
     Write-Output "PASS Bash UTF-8 input and Backspace on first login, reconnect and after restart; password account kept $passwordCharmap"
     Write-Output 'PASS saved password survived terminal option edits and reconnected without a prompt in a narrow window'
+    Test-RevokedPasswordRetry
 
     Invoke-Button '新建标签页'
     Open-Editor $keyTitle
@@ -344,6 +345,7 @@ try {
     if ((Find-Button $offlineTitle) -or (Find-Button $passwordTitle)) { throw 'Removed account returned after restart' }
     if ((Get-FileHash -LiteralPath $pins[0].FullName).Hash -ne $pinHash) { throw 'Editing changed host trust' }
     Write-Output 'PASS cancelled edit, offline host/port change, removal across restart, host trust preserved'
+    Test-RemovedKeyRetry
     Close-TestWindow
 } finally {
     if ($process) {

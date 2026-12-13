@@ -58,6 +58,68 @@ fn retry_does_not_replay_a_different_password_for_the_same_account() {
 }
 
 #[gpui_kit::test]
+fn direct_login_waits_for_the_tab_refresh_and_rejects_a_replaced_password(cx: &mut TestAppContext) {
+    use ztermy::ssh::profiles;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path();
+    let mut old = account("ops");
+    old.save_fields(None, "first".to_owned().into()).unwrap();
+    let mut current = account("ops");
+    current
+        .save_fields(None, "second".to_owned().into())
+        .unwrap();
+    let mut peer = account("reader");
+    peer.save_fields(None, "other".to_owned().into()).unwrap();
+    profiles::write(path, Change::Save(old.clone())).unwrap();
+    profiles::write(path, Change::Save(peer.clone())).unwrap();
+    let catalog = cx.new(|_| SavedConnections::new(Ok(path.to_owned())));
+    catalog.update(cx, |saved, cx| saved.refresh(cx));
+    cx.run_until_parked();
+
+    profiles::write(
+        path,
+        Change::Edit {
+            before: old.clone(),
+            after: current.clone(),
+        },
+    )
+    .unwrap();
+    let mut moved = peer.clone();
+    moved.group = "生产".into();
+    profiles::write(
+        path,
+        Change::Edit {
+            before: peer.clone(),
+            after: moved,
+        },
+    )
+    .unwrap();
+    let (mut replaced, mut unchanged) = catalog.update(cx, |saved, cx| {
+        saved.refresh(cx);
+        drop(saved.verify_login(&current, cx));
+        (saved.verify_login(&old, cx), saved.verify_login(&peer, cx))
+    });
+    cx.run_until_parked();
+    assert!(!replaced.try_recv().unwrap());
+    assert!(unchanged.try_recv().unwrap());
+
+    let file = path.join("connections.json");
+    let data = std::fs::read(&file).unwrap();
+    let mut approved = || {
+        let mut result = catalog.update(cx, |saved, cx| saved.verify_login(&current, cx));
+        cx.run_until_parked();
+        result.try_recv().unwrap()
+    };
+    std::fs::write(&file, "{").unwrap();
+    assert!(!approved());
+    std::fs::write(&file, data).unwrap();
+    assert!(approved());
+    profiles::write(path, Change::Remove(current.clone())).unwrap();
+    assert!(!approved());
+}
+
+#[gpui_kit::test]
 fn reordering_recent_hosts_during_a_click_cannot_open_the_replacement(cx: &mut TestAppContext) {
     use super::{Hosts, OpenHost, access::Access, catalog::Scope, rows::ROW_HEIGHT};
     use gpui_kit::{Modifiers, MouseButton, point, px, size, test::TestWindowExt};

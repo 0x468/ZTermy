@@ -45,6 +45,7 @@ pub(super) struct SavedConnections {
     access: Rc<Access>,
     access_error: bool,
     pending: Option<oneshot::Receiver<()>>,
+    credential_checks: Vec<(Login, oneshot::Sender<bool>)>,
     busy: bool,
     error: Option<String>,
 }
@@ -58,6 +59,7 @@ impl SavedConnections {
             access: Rc::default(),
             access_error: false,
             pending: None,
+            credential_checks: Vec::new(),
             busy: false,
             error: None,
         }
@@ -74,6 +76,10 @@ impl SavedConnections {
             self.access_error
                 .then(|| "无法更新置顶和最近使用，请检查 host-access.json".into())
         })
+    }
+
+    pub fn catalog_failed(&self) -> bool {
+        self.error.is_some()
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -135,9 +141,28 @@ impl SavedConnections {
         }
     }
 
+    // A dock click opens a tab and starts a refresh in the same event. Join that read.
+    pub fn verify_login(
+        &mut self,
+        login: &Login,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<bool> {
+        let (done, wait) = oneshot::channel();
+        self.credential_checks.push((login.clone(), done));
+        self.refresh(cx);
+        wait
+    }
+
     pub fn has_current_credentials(&self, login: &Login) -> bool {
         self.account(login)
             .is_some_and(|stored| stored.auth == login.auth && stored.protected == login.protected)
+    }
+
+    // An imported key's old source path is not a fallback after revocation.
+    pub fn key_changed(&self, login: &Login, imported: bool) -> bool {
+        login.key_path().is_some()
+            && (imported || self.account(login).is_some())
+            && !self.has_current_credentials(login)
     }
 
     // A manual login can have a newer password than the saved account.
@@ -198,7 +223,7 @@ impl SavedConnections {
             },
             |model, result| {
                 model.busy = false;
-                match result {
+                let success = match result {
                     Ok((revision, entries, access)) => {
                         model.revision = revision;
                         model.replace(entries, access);
@@ -208,7 +233,11 @@ impl SavedConnections {
                         model.error = Some(error.to_string());
                         false
                     }
+                };
+                for (login, done) in std::mem::take(&mut model.credential_checks) {
+                    let _ = done.send(success && model.has_current_credentials(&login));
                 }
+                success
             },
             cx,
         )

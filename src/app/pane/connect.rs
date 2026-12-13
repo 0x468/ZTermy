@@ -7,7 +7,10 @@ use ztermy::{
     terminal::GridSize,
 };
 
-use super::{Pane, Pending, Purpose, SavedView, TabChanged, Terminal, identity};
+use super::{
+    Pane, Pending, Purpose, RetryView, SavedView, Session, SessionState, TabChanged, Terminal,
+    identity,
+};
 
 impl Pane {
     pub(in crate::app) fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -54,12 +57,26 @@ impl Pane {
         let connection_name = login.name.clone();
         let purpose = self.purpose;
         let options = login.terminal;
-        let previous = self
-            .saved
-            .read(cx)
-            .account(&login)
-            .and_then(|old| old.protected.clone());
+        let (check, previous) =
+            if matches!(self.saved_view, SavedView::Open(_)) || login.protected.is_some() {
+                let check = self
+                    .saved
+                    .update(cx, |saved, cx| saved.verify_login(&login, cx));
+                (Some(check), None)
+            } else {
+                let previous = self
+                    .saved
+                    .read(cx)
+                    .account(&login)
+                    .and_then(|old| old.protected.clone());
+                (None, previous)
+            };
         let mut worker = self.runtime.spawn(async move {
+            if let Some(current) = check
+                && !current.await?
+            {
+                return Ok(None);
+            }
             let (login, credentials) = tokio::task::spawn_blocking(move || {
                 let mut login = login;
                 login
@@ -72,7 +89,7 @@ impl Pane {
                 Purpose::Terminal => Some(connection.shell(initial, options).await?),
                 Purpose::Sftp => None,
             };
-            Ok::<_, anyhow::Error>((login, Arc::new(connection), shell))
+            Ok::<_, anyhow::Error>(Some((login, Arc::new(connection), shell)))
         });
         let abort = worker.abort_handle();
         let wait = cx.spawn_in(window, async move |view, cx| {
@@ -96,7 +113,7 @@ impl Pane {
             let _ = view.update_in(cx, |pane, window, cx| {
                 pane.pending = None;
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
-                    Ok((login, connection, shell)) => {
+                    Ok(Some((login, connection, shell))) => {
                         pane.saved.update(cx, |saved, cx| saved.visited(&login, cx));
                         if let Some(shell) = shell {
                             let terminal = cx.new(|cx| Terminal::ssh(
@@ -108,6 +125,7 @@ impl Pane {
                             pane.open_sftp(login, connection, ".".into(), window, cx);
                         }
                     }
+                    Ok(None) => pane.login_changed(window, cx),
                     Err(error) => pane.error = Some(format!("{error:#}")),
                 }
                 if pane.active && !window.has_active_dialog(cx) {
@@ -131,5 +149,28 @@ impl Pane {
         }
         cx.emit(TabChanged);
         cx.notify();
+    }
+
+    fn login_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_saved_prompt(window, cx);
+        if self.saved.read(cx).catalog_failed() {
+            return;
+        }
+        if let Some(Session {
+            login,
+            state: SessionState::Ended { view, .. },
+            ..
+        }) = &mut self.session
+        {
+            if login.key_path().is_none() {
+                *view = RetryView::Secret;
+            } else {
+                self.form.load(login, window, cx);
+                *view = RetryView::Settings;
+            }
+            self.error = Some("登录凭据已更改，请重新填写".into());
+        } else {
+            window.push_notification("连接已更改，请重新选择", cx);
+        }
     }
 }

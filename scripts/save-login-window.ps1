@@ -122,9 +122,31 @@ function Test-HostGroupMenu([string]$Source, [string]$Peer, [string]$Protected) 
     $null = Wait-For { !(Find-Button '移动') -and (Find-Button $Source).Current.IsEnabled } 'new group accepted with Enter'
     Set-Field $filter ''
     $null = Wait-For { (Find-Button '折叠 构建') -and (Find-Button $Source) } 'first group created for a filtered account'
-    Close-LoginWindow
     if ($listener.Pending() -or $alternate.Pending()) { throw 'Opening a context menu started SSH' }
     Write-Output 'PASS context edit, failed group save, retry, rename, filtered move, dissolve and new group from search'
+
+    Set-Field $filter '#CI'
+    $null = Wait-For { (Find-Button $Source) -and !(Find-Button '折叠 构建') } 'filtered login before revocation'
+    $login.PSObject.Properties.Remove('protected')
+    $login.name = '部署'
+    $updated = "部署 · reader@127.0.0.1:$port"
+    $peerLogin = $entries | Where-Object { $_.endpoint.port -eq $other }
+    $data = @{ version = 1; connections = @($login, $peerLogin) } | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($catalog, $data)
+    Click-VisibleButton $Source
+    $null = Wait-For {
+        if ($listener.Pending()) { throw 'Revoked credentials started SSH' }
+        $field = Find-Control $filter $edit
+        (Find-Button $updated).Current.IsEnabled -and !(Find-Button $Peer) -and (Find-Control '主机' $edit).Current.IsEnabled -and
+            $field -and $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -ceq '#CI'
+    } 'refreshed directory kept the filtered list and manual form available'
+    Set-Field $filter ''
+    $null = Wait-For { Find-Button $Peer } 'clearing the filter revealed the second login'
+    Click-VisibleButton $updated
+    $null = Wait-For { (Find-Button '返回') -and (Find-Control '密码' $edit).Current.HasKeyboardFocus } 'revoked login prompts for a password'
+    Close-LoginWindow
+    if ($listener.Pending()) { throw 'Opening the updated login started SSH without a password' }
+    Write-Output 'PASS external credential revocation preserved the filter and required a new password'
 }
 
 function Test-HostGroupDrag([string]$Protected) {

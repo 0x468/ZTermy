@@ -87,16 +87,20 @@ impl Session {
 }
 
 impl Pane {
-    fn reconnect(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn reconnect(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Session {
             login,
+            imported_key,
             state: SessionState::Ended { view, .. },
             ..
         }) = &mut self.session
         else {
             return;
         };
-        if *view == RetryView::Screen && self.saved.read(cx).retry_login(login).requires_secret() {
+        let saved = self.saved.read(cx);
+        if *view == RetryView::Screen && saved.key_changed(login, *imported_key) {
+            self.edit_connection(event, window, cx);
+        } else if *view == RetryView::Screen && saved.retry_login(login).requires_secret() {
             *view = RetryView::Secret;
             self.error = None;
             self.focus_content(window, cx);

@@ -45,6 +45,7 @@ impl Drop for Pending {
 struct Session {
     title: SharedString,
     login: Login,
+    imported_key: bool,
     connection: Arc<Connection>,
     content: Content,
     state: SessionState,
