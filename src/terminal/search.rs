@@ -123,6 +123,18 @@ impl Search {
                 self.text.push('\n');
             }
         }
+        self.index_matches();
+    }
+
+    /// The grid has not changed since the previous query. Only the matches differ.
+    pub fn reuse_grid(&mut self, previous: Self) {
+        self.text = previous.text;
+        self.rows = previous.rows;
+        self.checkpoints = previous.checkpoints;
+        self.index_matches();
+    }
+
+    fn index_matches(&mut self) {
         self.checkpoints.clear();
         self.count = 0;
         for hit in self.pattern.find_iter(&self.text) {

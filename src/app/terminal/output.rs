@@ -108,6 +108,10 @@ impl Terminal {
                 }
 
                 let Ok(worker) = view.update(cx, |term, cx| {
+                    // A query can take over a queued batch before the worker returns.
+                    if !data.is_empty() {
+                        term.find_output_changed();
+                    }
                     // Keep key echoes and in-progress synchronized frames on the UI thread.
                     if bytes >= OFFLOAD_BYTES
                         && !term.screen.term.is_focused
@@ -179,6 +183,7 @@ impl Terminal {
     }
 
     fn finish_sync(&mut self) {
+        self.find_output_changed();
         self.screen.finish_sync(|reply| {
             let _ = self.input.send(Command::Input(reply.into_bytes()));
         });
@@ -189,7 +194,6 @@ impl Terminal {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
         self.graphics.update(&mut self.screen, cx);
-        self.find_output_changed();
         cx.notify();
         // Let the first reply paint without waiting for the next paced frame.
         if let Some(window) = self.echo_window.take()

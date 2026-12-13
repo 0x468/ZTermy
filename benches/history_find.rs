@@ -10,7 +10,7 @@ fn main() {
     let grid = screen.term.grid();
     let origin = Point::new(grid.bottommost_line(), grid.last_column());
 
-    println!("query,count,rebuild_us,near_us,hit_us,viewport_us");
+    println!("query,count,rebuild_us,near_us,hit_us,viewport_us,four_edits_us");
     for query in ["incident[42]", "zzz", "a"] {
         for _ in 0..5 {
             let mut search = Search::literal(query).unwrap().unwrap();
@@ -23,13 +23,36 @@ fn main() {
             let selected = Instant::now();
             black_box(search.visible(grid));
             println!(
-                "{query},{},{},{},{},{}",
+                "{query},{},{},{},{},{},",
                 search.count(),
                 (indexed - start).as_micros(),
                 (located - indexed).as_micros(),
                 (selected - located).as_micros(),
                 selected.elapsed().as_micros()
             );
+        }
+    }
+
+    // Type four characters into an existing search over a stationary log.
+    for _ in 0..6 {
+        for reuse in [false, true] {
+            let mut previous = Search::literal("incident").unwrap().unwrap();
+            previous.rebuild(grid);
+            let start = Instant::now();
+            for query in ["incident[", "incident[4", "incident[42", "incident[42]"] {
+                let mut next = Search::literal(query).unwrap().unwrap();
+                if reuse {
+                    next.reuse_grid(previous);
+                } else {
+                    drop(previous);
+                    next.rebuild(grid);
+                }
+                let index = next.near(grid, origin).unwrap();
+                black_box(next.hit(grid, index).unwrap());
+                previous = next;
+            }
+            let elapsed = start.elapsed().as_micros();
+            println!("reuse_{reuse},{},,,,,{elapsed}", previous.count());
         }
     }
 }

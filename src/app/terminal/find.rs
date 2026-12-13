@@ -216,7 +216,14 @@ impl Terminal {
         if let Some(find) = &mut self.find {
             let compiled = Search::literal(text);
             find.too_long = compiled.is_err();
+            let current = find.search.take().filter(|_| find.pending.is_none());
             find.search = compiled.ok().flatten();
+            if let Some(search) = &mut find.search {
+                match current {
+                    Some(previous) => search.reuse_grid(previous),
+                    None => search.rebuild(self.screen.term.grid()),
+                }
+            }
             find.pending = None;
             self.refresh_find(true);
             cx.emit(FindChanged);
@@ -278,7 +285,8 @@ impl Terminal {
     fn refresh_find(&mut self, reveal: bool) {
         let Some(find) = &mut self.find else { return };
         find.refresh = None;
-        let reflow = matches!(find.pending.take(), Some(Pending::Reflow(_)));
+        let pending = find.pending.take();
+        let reflow = matches!(pending, Some(Pending::Reflow(_)));
         find.offset = None;
         let term = &mut self.screen.term;
         let origin = term
@@ -294,7 +302,9 @@ impl Terminal {
             });
         find.active = find.search.as_mut().and_then(|search| {
             let previous_count = search.count();
-            search.rebuild(term.grid());
+            if pending.is_some() {
+                search.rebuild(term.grid());
+            }
             if reflow && previous_count == search.count() {
                 find.active
             } else {

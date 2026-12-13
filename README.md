@@ -48,7 +48,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 `scripts/local-window.ps1 -Executable <发行版路径> -MeasureTabs Paced` 打开 12 个 PowerShell。11 个后台每写 64 行等待 15 ms，改用 `-MeasureTabs Saturated` 可连续写入。脚本记录前台字符、命令和 Ctrl+Tab 切换延迟，核对每路进度、末行与进程退出。字符和命令的 P95 预算均为 50 ms。
 
-`cargo bench --locked --bench history_find --target x86_64-pc-windows-msvc` 单独测量一百万字符软折行记录的建索引、定位及可见匹配计算。
+`cargo bench --locked --bench history_find --target x86_64-pc-windows-msvc` 单独测量一百万字符软折行记录的建索引、定位及可见匹配计算，并对照连续补入四个字符时重读和复用历史文本的总耗时。
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
 

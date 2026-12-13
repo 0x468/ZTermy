@@ -12,20 +12,27 @@ function Measure-HistoryFind {
     $field = Wait-FindField
     $edit = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     $queries = @(
-        @{ name = 'one_match'; query = 'TRACE-4000'; status = '1 / 1' },
-        @{ name = 'every_row'; query = 'TRACE-'; status = '4000 / 8000' },
+        @{ name = 'one_match'; query = 'TRACE-8000'; status = '1 / 1' },
+        @{ name = 'every_row'; query = 'TRACE-'; status = '8000 / 8000' },
+        @{ name = 'type_suffix'; suffix = '4000'; status = '1 / 1' },
         @{ name = 'no_match'; query = 'only-in-another-log'; status = '无匹配' })
     foreach ($query in $queries) { $query.times = [Collections.Generic.List[double]]::new() }
     foreach ($iteration in 0..20) {
         foreach ($query in $queries) {
             $ready = Named $query.status
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            $edit.SetValue($query.query)
+            if ($query.suffix) {
+                [TerminalWindowInput]::Key($handle, 0x23, 0x4F)
+                [TerminalWindowInput]::Text($handle, $query.suffix)
+            } else {
+                $edit.SetValue($query.query)
+            }
             while (!$window.FindFirst($tree::Descendants, $ready)) {
                 if ($clock.Elapsed.TotalSeconds -ge 5) { throw "Search did not reach $($query.status)" }
                 [Threading.Thread]::Sleep(1)
             }
             if ($iteration) { $query.times.Add([math]::Round($clock.Elapsed.TotalMilliseconds, 2)) }
+            if ($query.suffix) { $null = Wait-Text '(?m)^TRACE-4000\b' }
         }
     }
     foreach ($query in $queries) {

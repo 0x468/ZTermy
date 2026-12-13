@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 use tokio::sync::mpsc;
 
-use super::{Command, Terminal, input_bytes, terminal_window};
+use super::{Command, Output, Terminal, input_bytes, terminal_window};
 use crate::app::terminal::FindChanged;
 
 struct SearchView(Entity<Terminal>);
@@ -23,10 +23,11 @@ fn open_query(
 ) -> (
     Entity<Terminal>,
     mpsc::UnboundedReceiver<Command>,
+    mpsc::Sender<Output>,
     &mut VisualTestContext,
 ) {
     let (input, commands) = mpsc::unbounded_channel();
-    let (_output, packets) = mpsc::channel(1);
+    let (output, packets) = mpsc::channel(1);
     let (terminal, ui) = terminal_window(cx, input, packets);
     ui.update(|window, cx| {
         let view = cx.new(|cx| {
@@ -42,7 +43,7 @@ fn open_query(
         window.render_frame(cx);
     });
     ui.simulate_keystrokes("ctrl-shift-f e r r");
-    (terminal, commands, ui)
+    (terminal, commands, output, ui)
 }
 
 fn resize(ui: &mut VisualTestContext, width: f32) {
@@ -53,7 +54,7 @@ fn resize(ui: &mut VisualTestContext, width: f32) {
 
 #[gpui_kit::test]
 fn find_copies_the_current_match_without_leaving_the_query(cx: &mut TestAppContext) {
-    let (_, mut commands, ui) = open_query(cx);
+    let (_, mut commands, _output, ui) = open_query(cx);
     ui.simulate_keystrokes("ctrl-shift-c");
     assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "ERR");
     ui.simulate_keystrokes("shift-enter");
@@ -68,8 +69,28 @@ fn find_copies_the_current_match_without_leaving_the_query(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn refining_during_live_output_copies_the_new_columns_before_refresh(cx: &mut TestAppContext) {
+    let (terminal, _commands, output, ui) = open_query(cx);
+    output
+        .try_send(Output::Data("\r中文 ERROR".as_bytes().into()))
+        .unwrap();
+    ui.run_until_parked();
+    ui.simulate_keystrokes("o r ctrl-shift-c");
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "ERROR");
+    ui.background_executor
+        .advance_clock(Duration::from_millis(120));
+    ui.run_until_parked();
+    assert_eq!(
+        terminal
+            .read_with(ui, |view, _| view.screen.term.selection_to_string())
+            .as_deref(),
+        Some("ERROR")
+    );
+}
+
+#[gpui_kit::test]
 fn dragging_does_not_flash_the_selected_match_on_every_timer_tick(cx: &mut TestAppContext) {
-    let (terminal, _commands, ui) = open_query(cx);
+    let (terminal, _commands, _output, ui) = open_query(cx);
     ui.simulate_keystrokes("shift-enter");
     let selection = |ui: &mut VisualTestContext| {
         terminal.read_with(ui, |view, _| view.screen.term.selection_to_string())
