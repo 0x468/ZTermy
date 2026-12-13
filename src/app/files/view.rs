@@ -211,28 +211,20 @@ impl Render for Files {
                         .text_color(cx.theme().danger),
                 )
             })
-            .when(
+            .child(self.file_list(cx).when(
                 self.sftp.is_some()
                     && self.row_count() == 0
                     && self.listing.is_none()
                     && self.listing_error.is_none(),
-                |panel| {
-                    panel.child(
-                        LiveRegion::new(
-                            "files-empty",
-                            if self.entries.is_empty() {
-                                "空目录"
-                            } else {
-                                "没有匹配的文件"
-                            },
-                        )
-                        .m_3()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground),
-                    )
+                |list| {
+                    let message = if self.entries.is_empty() {
+                        "空目录"
+                    } else {
+                        "没有匹配的文件"
+                    };
+                    list.child(empty_label("files-empty", message, cx))
                 },
-            )
-            .child(self.file_list(cx))
+            ))
             .when(self.listing.is_some(), |panel| {
                 panel.child(Label::new("读取中…").m_2())
             });
@@ -280,4 +272,13 @@ impl Render for Files {
             })
             .children(self.transfer.clone())
     }
+}
+
+pub(super) fn empty_label(id: &'static str, text: &'static str, cx: &App) -> impl IntoElement {
+    LiveRegion::new(id, text)
+        .absolute()
+        .left_3()
+        .top_3()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
 }

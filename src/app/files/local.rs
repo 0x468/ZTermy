@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use super::{
-    FileWindow,
+    FileWindow, Files,
     columns::Columns,
     sort::{Key, Order},
 };
@@ -66,14 +66,14 @@ pub(super) struct LocalFiles {
     entries: Vec<Entry>,
     columns: Columns,
     selected: Option<usize>,
-    list: RowList,
+    pub(super) list: RowList,
     pub(super) panel: FocusHandle,
     row: FocusHandle,
     field: Entity<InputState>,
     editing: bool,
     pending: Option<Task<()>>,
     error: Option<String>,
-    upload_enabled: bool,
+    upload_target: Option<WeakEntity<Files>>,
 }
 
 impl LocalFiles {
@@ -115,7 +115,7 @@ impl LocalFiles {
             editing: false,
             pending: None,
             error: None,
-            upload_enabled: false,
+            upload_target: None,
         }
     }
 
@@ -131,9 +131,13 @@ impl LocalFiles {
             .filter(|_| !self.editing && self.pending.is_none())
     }
 
-    pub(super) fn set_upload_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if self.upload_enabled != enabled {
-            self.upload_enabled = enabled;
+    pub(super) fn set_upload_target(
+        &mut self,
+        target: Option<WeakEntity<Files>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.upload_target != target {
+            self.upload_target = target;
             cx.notify();
         }
     }
@@ -217,7 +221,7 @@ impl LocalFiles {
     }
 
     fn can_upload(&self) -> bool {
-        self.upload_enabled
+        self.upload_target.is_some()
             && self.directory().is_some()
             && self
                 .selected
@@ -231,7 +235,7 @@ impl LocalFiles {
         let entry = &self.entries[index];
         if entry.size.is_none() {
             self.load(Some(base.join(&entry.name)), window, cx);
-        } else if self.upload_enabled {
+        } else if self.upload_target.is_some() {
             cx.emit(Upload(base.join(&entry.name)));
         }
     }

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{ffi::OsStr, path::Path};
 
 use gpui_kit::{
     component::{
@@ -13,7 +13,11 @@ use gpui_kit::{
 };
 
 use super::{
-    super::{sort::Column, view::entry_button},
+    super::{
+        drag,
+        sort::Column,
+        view::{empty_label, entry_button},
+    },
     Entry, LocalFiles,
 };
 
@@ -114,7 +118,17 @@ impl LocalFiles {
         )
     }
 
-    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
+    pub(in crate::app::files) fn drop_directory(
+        &self,
+        mouse: Point<Pixels>,
+    ) -> Option<drag::Destination<&OsStr>> {
+        drag::destination(&self.list, mouse, |i| {
+            let entry = self.entries.get(i)?;
+            entry.size.is_none().then_some(entry.name.as_os_str())
+        })
+    }
+
+    fn rows(&self, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         range
             .map(|index| {
                 let entry = &self.entries[index];
@@ -143,6 +157,7 @@ impl LocalFiles {
                     }
                 }));
                 div()
+                    .id(("local-row", index))
                     .h(self.list.height)
                     .w_full()
                     .pl_2()
@@ -153,6 +168,17 @@ impl LocalFiles {
                         files.row_key(Some(index), event, window, cx);
                     }))
                     .child(button)
+                    .when_some(
+                        self.upload_target
+                            .as_ref()
+                            .filter(|_| entry.size.is_some() && self.directory().is_some()),
+                        |row, target| {
+                            let local = cx.entity();
+                            drag::upload(row, target.clone(), move |cx| {
+                                local.read(cx).entries[index].name.clone()
+                            })
+                        },
+                    )
             })
             .collect()
     }
@@ -187,17 +213,6 @@ impl Render for LocalFiles {
                         .text_color(cx.theme().danger),
                 )
             })
-            .when(
-                self.entries.is_empty() && self.pending.is_none() && self.error.is_none(),
-                |panel| {
-                    panel.child(
-                        LiveRegion::new("local-empty", "空目录")
-                            .m_3()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                },
-            )
             .child(
                 self.list
                     .view(
@@ -210,7 +225,11 @@ impl Render for LocalFiles {
                         move |_| selected,
                     )
                     .flex_1()
-                    .min_h_0(),
+                    .min_h_0()
+                    .when(
+                        self.entries.is_empty() && self.pending.is_none() && self.error.is_none(),
+                        |list| list.child(empty_label("local-empty", "空目录", cx)),
+                    ),
             )
             .when(self.pending.is_some(), |panel| {
                 panel.child(Label::new("读取中…").m_2())

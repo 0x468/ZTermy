@@ -1,8 +1,6 @@
-mod edge;
-
 use gpui_kit::{component::ActiveTheme, prelude::FluentBuilder, *};
 
-use super::Workspace;
+use super::{Workspace, edge_scroll::EdgeScroll};
 
 pub(super) fn cancel_drag_on_escape(cx: &mut App) -> Subscription {
     cx.intercept_keystrokes(|event, window, cx| {
@@ -91,7 +89,7 @@ pub(super) struct Preview {
     title: SharedString,
     offset: Point<Pixels>,
     scroll: ScrollHandle,
-    edge: Option<std::rc::Rc<edge::EdgeScroll>>,
+    pub(super) edge: EdgeScroll,
     _cancel: Subscription,
 }
 
@@ -113,7 +111,7 @@ impl DraggedTab {
         tab.on_drag(self, move |drag, offset, window, cx| {
             let preview = cx.new(|cx| {
                 cx.on_release(|preview: &mut Preview, cx| {
-                    preview.restore_edge();
+                    preview.edge.restore();
                     if let Some(peer) = &preview.peer {
                         let _ = peer.handle.update(cx, |_, window, _| window.refresh());
                     }
@@ -126,7 +124,7 @@ impl DraggedTab {
                     title: title.clone(),
                     offset,
                     scroll: scroll.clone(),
-                    edge: None,
+                    edge: EdgeScroll::default(),
                     _cancel: cancel_drag_on_escape(cx),
                 }
             });
@@ -256,7 +254,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(preview) = self.outgoing.take().and_then(|p| p.upgrade()) {
-            preview.update(cx, |preview, _| preview.keep_edge());
+            preview.update(cx, |preview, _| preview.edge.keep());
         }
         if let Some(dest) = self.destination(drag, window.mouse_position(), cx) {
             self.merge(drag, dest, window, cx);

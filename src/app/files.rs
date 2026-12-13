@@ -3,6 +3,7 @@ mod center;
 mod columns;
 mod create;
 mod directory;
+mod drag;
 mod filter;
 mod header;
 mod history;

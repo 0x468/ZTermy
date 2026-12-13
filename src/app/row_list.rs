@@ -82,6 +82,10 @@ impl RowList {
         self.scroll.offset().y + self.height * row
     }
 
+    pub fn scroll_handle(&self) -> ScrollHandle {
+        self.scroll.0.borrow().base_handle.clone()
+    }
+
     pub fn restore_row_top(&self, row: usize, top: Pixels) {
         self.scroll
             .set_offset(point(px(0.), (top - self.height * row).min(px(0.))));

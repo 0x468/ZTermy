@@ -186,12 +186,13 @@ impl FileWorkspace {
         window: &mut Window,
         cx: &mut Context<Files>,
     ) -> Div {
-        self.local
-            .update(cx, |local, cx| local.set_upload_enabled(can_upload, cx));
+        let owner = cx.weak_entity();
+        self.local.update(cx, |local, cx| {
+            local.set_upload_target(can_upload.then(|| owner.clone()), cx);
+        });
         let area = self.bounds.size.min(&window.viewport_size());
         let split = Split::new(area, self.preferred);
         let stacked = split.axis == Axis::Vertical;
-        let owner = cx.weak_entity();
         let slider = owner.clone();
         let ring = cx.theme().ring;
         let divider = crate::app::grip::handle("sftp-divider", split.axis, false, window, cx)
@@ -247,6 +248,13 @@ impl FileWorkspace {
             .flex()
             .relative()
             .capture_key_down(cx.listener(Files::switch_side))
+            .capture_any_mouse_up(|event, window, cx| {
+                // GPUI dispatches on_drop for every mouse button.
+                if event.button != MouseButton::Left {
+                    cx.stop_active_drag(window);
+                }
+            })
+            .on_drop(cx.listener(Files::drop_file))
             .when(stacked, |panel| panel.flex_col())
             .on_prepaint(move |bounds, window, cx| {
                 if last != bounds {

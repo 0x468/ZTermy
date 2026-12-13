@@ -1,0 +1,240 @@
+use std::{
+    cell::OnceCell,
+    ffi::{OsStr, OsString},
+    path::PathBuf,
+};
+
+use gpui_kit::{prelude::FluentBuilder, *};
+use russh_sftp::protocol::SftpString;
+
+use super::{Files, directory::display_path};
+use crate::app::{
+    edge_scroll::EdgeScroll,
+    row_list::RowList,
+    tab_order::{Marker, cancel_drag_on_escape, drag_label},
+};
+
+enum File {
+    Local(OsString),
+    Remote(SftpString, Option<u64>),
+}
+
+struct Drag {
+    owner: WeakEntity<Files>,
+    window: AnyWindowHandle,
+    local: PathBuf,
+    remote: SftpString,
+    file: File,
+}
+
+#[derive(Default)]
+pub(super) struct FileDrag(OnceCell<Entity<Preview>>);
+
+struct Preview {
+    drag: Drag,
+    scroll: ScrollHandle,
+    edge: EdgeScroll,
+    name: SharedString,
+    offset: Point<Pixels>,
+    _cancel: Subscription,
+}
+
+pub(super) fn upload(
+    row: Stateful<Div>,
+    owner: WeakEntity<Files>,
+    name: impl Fn(&App) -> OsString + 'static,
+) -> Stateful<Div> {
+    attach(row, owner, move |_, cx| File::Local(name(cx)))
+}
+
+pub(super) fn download(row: Stateful<Div>, index: usize, cx: &Context<Files>) -> Stateful<Div> {
+    attach(row, cx.weak_entity(), move |files, _| {
+        let entry = &files.entries[index];
+        File::Remote(entry.name.clone(), entry.size)
+    })
+}
+
+fn attach(
+    row: Stateful<Div>,
+    owner: WeakEntity<Files>,
+    source: impl Fn(&Files, &App) -> File + 'static,
+) -> Stateful<Div> {
+    row.on_drag(FileDrag::default(), move |payload, offset, window, cx| {
+        // Freeze the file and both directories only once the pointer starts a drag.
+        payload
+            .0
+            .get_or_init(|| {
+                let entity = owner.upgrade().unwrap();
+                let files = entity.read(cx);
+                let local = files.workspace.as_ref().unwrap().local.read(cx);
+                let drag = Drag {
+                    owner: owner.clone(),
+                    window: window.window_handle(),
+                    local: local.directory().unwrap().to_owned(),
+                    remote: files.path.clone(),
+                    file: source(files, cx),
+                };
+                let (name, list) = match &drag.file {
+                    File::Local(name) => (name.to_string_lossy(), &files.navigation.list),
+                    File::Remote(name, _) => (display_path(name), &local.list),
+                };
+                let name = name.into_owned().into();
+                let scroll = list.scroll_handle();
+                cx.new(|cx| {
+                    cx.on_release(|view: &mut Preview, _| view.edge.restore())
+                        .detach();
+                    Preview {
+                        drag,
+                        name,
+                        scroll,
+                        offset,
+                        edge: EdgeScroll::default(),
+                        _cancel: cancel_drag_on_escape(cx),
+                    }
+                })
+            })
+            .clone()
+    })
+}
+
+pub(super) type Destination<T> = (Marker, Option<T>);
+
+// The list owns the scroll offset, including partially visible rows. The
+// scrollbar gutter is not a target, nor are the path editor and toolbars.
+pub(super) fn destination<T>(
+    list: &RowList,
+    mouse: Point<Pixels>,
+    folder: impl FnOnce(usize) -> Option<T>,
+) -> Option<Destination<T>> {
+    let mut area = list.scroll_handle().bounds();
+    area.size.width -= px(12.);
+    if !area.contains(&mouse) {
+        return None;
+    }
+    let row = ((mouse.y - area.top() - list.row_top(0)) / list.height).floor() as usize;
+    let child = folder(row);
+    if child.is_some() {
+        let origin = point(area.left(), area.top() + list.row_top(row));
+        let line = Bounds::new(origin, size(area.size.width, list.height));
+        area = area.intersect(&line);
+    }
+    area.origin.x += px(6.);
+    area.size.width -= px(10.);
+    Some((Marker::Merge(area), child))
+}
+
+enum CopyTo<'a> {
+    Remote(&'a OsStr, Option<&'a SftpString>),
+    Local(&'a SftpString, Option<u64>, Option<&'a OsStr>),
+}
+
+impl Drag {
+    fn target<'a>(
+        &'a self,
+        files: &'a Files,
+        window: &Window,
+        cx: &'a App,
+    ) -> Option<(Marker, CopyTo<'a>)> {
+        if self.window != window.window_handle()
+            || !files.navigation.panel.is_rendered(window)
+            || !files.can_write()
+            || files.path != self.remote
+        {
+            return None;
+        }
+        let local = files.workspace.as_ref()?.local.read(cx);
+        if local.directory()? != self.local {
+            return None;
+        }
+        let mouse = window.mouse_position();
+        match &self.file {
+            File::Local(name) => {
+                let (marker, folder) = destination(&files.navigation.list, mouse, |row| {
+                    if row >= files.row_count() {
+                        return None;
+                    }
+                    let entry = &files.entries[files.entry_index(row)];
+                    entry.kind.is_dir().then_some(&entry.name)
+                })?;
+                Some((marker, CopyTo::Remote(name, folder)))
+            }
+            File::Remote(name, size) => {
+                let (marker, folder) = local.drop_directory(mouse)?;
+                Some((marker, CopyTo::Local(name, *size, folder)))
+            }
+        }
+    }
+}
+
+impl Files {
+    pub(super) fn drop_file(
+        &mut self,
+        payload: &FileDrag,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let preview = payload.0.get().unwrap();
+        let drag = &preview.read(cx).drag;
+        if drag.owner != cx.weak_entity() {
+            return;
+        }
+        match drag.target(self, window, cx) {
+            Some((_, CopyTo::Remote(name, folder))) => {
+                let parent =
+                    folder.map_or_else(|| drag.remote.clone(), |child| drag.remote.join(child));
+                self.upload_file(&parent, drag.local.join(name), window, cx);
+            }
+            Some((_, CopyTo::Local(name, size, folder))) => {
+                self.download_file(name.clone(), size, folder.map(OsStr::to_owned), window, cx);
+            }
+            None => return,
+        }
+        preview.update(cx, |preview, _| preview.edge.keep());
+    }
+}
+
+impl Render for Preview {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mouse = window.mouse_position();
+        let origin = mouse - self.offset;
+        let Some(owner) = self.drag.owner.upgrade() else {
+            return div();
+        };
+        if self.drag.window != window.window_handle()
+            || !Bounds::new(Point::default(), window.viewport_size()).contains(&mouse)
+        {
+            self.edge.restore();
+            return div();
+        }
+        let target = self.drag.target(owner.read(cx), window, cx);
+        if target.is_some() {
+            self.edge.track(mouse, &self.scroll, Axis::Vertical, window);
+        } else {
+            self.edge.restore();
+        }
+        div()
+            .relative()
+            .when_some(target.as_ref(), |layer, (marker, _)| {
+                layer.child(marker.view(origin, cx))
+            })
+            .child(
+                drag_label(origin, mouse, px(240.), window, cx)
+                    .text_xs()
+                    .flex()
+                    .gap_2()
+                    .when_some(target, |label, (_, plan)| {
+                        label.child(match plan {
+                            CopyTo::Remote(..) => "上传",
+                            CopyTo::Local(..) => "下载",
+                        })
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .child(self.name.clone()),
+                    ),
+            )
+    }
+}

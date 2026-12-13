@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 use gpui_kit::*;
 use russh_sftp::protocol::SftpString;
@@ -57,31 +60,42 @@ impl Files {
         self.navigation.editing = false;
         self.navigation.selected = Some(index);
         let entry = &self.entries[index];
-        let remote = self.path.join(&entry.name);
         if entry.kind.is_dir() {
-            self.open_target(Target::Directory(remote), window, cx);
+            self.open_target(Target::Directory(self.path.join(&entry.name)), window, cx);
             return;
         }
         window.focus(&self.navigation.row, cx);
         if entry.kind.is_symlink() {
-            self.open_target(Target::OpenLink(remote), window, cx);
+            self.open_target(Target::OpenLink(self.path.join(&entry.name)), window, cx);
             return;
         }
         self.listing_error = None;
-        if let Some(directory) = self.local_directory(cx)
-            && let Some(name) = windows_file_name(&entry.name)
-        {
-            self.start_transfer(
-                remote,
-                directory.join(name),
-                Direction::Download(entry.size),
-                window,
-                cx,
-            );
-        } else {
-            self.choose_download(remote, &entry.name, entry.size, window, cx);
-        }
+        self.download_file(entry.name.clone(), entry.size, None, window, cx);
         cx.notify();
+    }
+
+    pub(super) fn download_file(
+        &mut self,
+        name: SftpString,
+        size: Option<u64>,
+        child: Option<OsString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remote = self.path.join(&name);
+        let Some(directory) = self.local_directory(cx) else {
+            return self.choose_download(remote, &name, size, window, cx);
+        };
+        let mut directory = directory.to_owned();
+        if let Some(child) = child {
+            directory.push(child);
+        }
+        if let Some(name) = windows_file_name(&name) {
+            directory.push(name);
+            self.start_transfer(remote, directory, Direction::Download(size), window, cx);
+        } else {
+            self.save_as(remote, None, size, &directory, window, cx);
+        }
     }
 
     pub(super) fn choose_download(
@@ -97,7 +111,26 @@ impl Files {
             .map(Path::to_owned)
             .or_else(std::env::home_dir)
             .unwrap_or_default();
-        let picker = cx.prompt_for_new_path(&directory, windows_file_name(name));
+        self.save_as(
+            remote,
+            windows_file_name(name),
+            size,
+            &directory,
+            window,
+            cx,
+        );
+    }
+
+    fn save_as(
+        &self,
+        remote: SftpString,
+        name: Option<&str>,
+        size: Option<u64>,
+        directory: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let picker = cx.prompt_for_new_path(directory, name);
         let owner = self.owner.clone();
         cx.spawn_in(window, async move |view, cx| {
             if let Ok(Ok(Some(local))) = picker.await {
@@ -136,9 +169,11 @@ impl Files {
         self.transfer = Some(active);
         let upload_directory =
             matches!(direction, Direction::Upload).then(|| split_parent(&remote).0);
-        // Verify a possible collision without adding a network round trip to every upload.
-        let listed = upload_directory.as_ref() == Some(&self.path)
-            && super::directory::file_index(&self.entries, name.as_bytes()).is_some();
+        // Dropping into a child directory bypasses its listing.
+        let check_name = upload_directory.as_ref().is_some_and(|directory| {
+            directory != &self.path
+                || super::directory::file_index(&self.entries, name.as_bytes()).is_some()
+        });
         let download_directory = local
             .parent()
             .filter(|_| matches!(direction, Direction::Download(_)))
@@ -149,7 +184,7 @@ impl Files {
             };
             match direction {
                 Direction::Upload => {
-                    if listed && sftp.symlink_metadata(&remote).await.is_ok() {
+                    if check_name && sftp.symlink_metadata(&remote).await.is_ok() {
                         anyhow::bail!("远端已有同名文件");
                     }
                     let size = tokio::fs::metadata(&local).await.ok().map(|m| m.len());

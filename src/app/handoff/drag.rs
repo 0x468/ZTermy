@@ -50,7 +50,9 @@ impl Peer {
                     let dest = to.incoming(&preview.drag, task, None, self.mouse, cx)?;
                     PeerMarker::Pane(dest.preview)
                 };
-                preview.track_edge(self.mouse, &to.tab_scroll, window);
+                preview
+                    .edge
+                    .track(self.mouse, &to.tab_scroll, Axis::Horizontal, window);
                 window.refresh();
                 Some(PeerPreview {
                     handle: self.handle,
@@ -68,7 +70,7 @@ impl Peer {
                 return;
             }
             if let Some(task) = source.take(cx, false) {
-                preview.update(cx, |preview, _| preview.keep_edge());
+                preview.update(cx, |preview, _| preview.edge.keep());
                 self.view
                     .update(cx, |to, cx| to.receive_task(task, landing, window, cx));
                 window.activate_window();
@@ -148,7 +150,9 @@ impl Workspace {
                 None
             };
             if preview.peer.is_none() {
-                preview.track_edge(mouse, &self.tab_scroll, window);
+                preview
+                    .edge
+                    .track(mouse, &self.tab_scroll, Axis::Horizontal, window);
             }
             if let Some(previous) = old
                 && preview.peer.as_ref().is_none_or(|p| p.handle != previous)

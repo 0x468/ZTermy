@@ -1,4 +1,5 @@
 mod assets;
+mod edge_scroll;
 mod files;
 mod form;
 mod frame;

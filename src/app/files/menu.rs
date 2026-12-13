@@ -94,6 +94,10 @@ impl Files {
                     },
                 ))
             })
+            .when(
+                can_save_as && self.can_write() && self.local_directory(cx).is_some(),
+                |row| super::drag::download(row, index, cx),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |files, _, window, cx| {
