@@ -10,7 +10,7 @@ mod view;
 use arrangement::{Dock, Plan, Region};
 pub(super) use arrangement::{PanelLayout, Tool};
 
-use std::{fs, io::ErrorKind, path::Path};
+use std::path::Path;
 
 use gpui_kit::{
     component::{
@@ -23,7 +23,8 @@ use gpui_kit::{
 };
 
 use super::{
-    Pane, SeparatePane, TogglePaneZoom, TogglePanels, Workspace, splits::Edge, workbench::SplitPane,
+    Pane, SeparatePane, TogglePaneZoom, TogglePanels, Workspace, preferences, splits::Edge,
+    workbench::SplitPane,
 };
 
 pub(super) struct DockState {
@@ -66,21 +67,13 @@ impl DockState {
 
 impl PanelLayout {
     fn load(directory: &Path) -> anyhow::Result<Self> {
-        let bytes = match fs::read(directory.join("layout.json")) {
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
-            result => result?,
-        };
-        let mut prefs: Self = serde_json::from_slice(&bytes)?;
+        let mut prefs: Self = preferences::read(directory, "layout.json")?;
         prefs.validate()?;
         Ok(prefs)
     }
 
     fn save(self, directory: &Path) -> anyhow::Result<()> {
-        fs::create_dir_all(directory)?;
-        let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        serde_json::to_writer(&mut file, &self)?;
-        file.persist(directory.join("layout.json"))?;
-        Ok(())
+        preferences::write(directory, "layout.json", &self)
     }
 }
 

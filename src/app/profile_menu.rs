@@ -22,14 +22,18 @@ pub(super) enum Profile {
 
 impl Profile {
     pub fn icon(self, cx: &App) -> Icon {
+        self.icon_on(cx.theme().is_dark(), cx.theme().muted_foreground)
+    }
+
+    pub fn icon_on(self, dark: bool, muted: Hsla) -> Icon {
         use gpui_kit::assets::IconName;
-        let shade = if cx.theme().is_dark() { 400 } else { 700 };
+        let shade = if dark { 400 } else { 700 };
         let (icon, color) = match self {
-            Self::Connect => (IconName::ServerPlus, cx.theme().muted_foreground),
+            Self::Connect => (IconName::ServerPlus, muted),
             Self::Sftp => (IconName::Folder, teal(shade)),
             Self::Ssh => (IconName::Server, teal(shade)),
             Self::Local(Shell::PowerShell) => (IconName::Terminal, blue(shade)),
-            Self::Local(Shell::Cmd) => (IconName::SquareTerminal, cx.theme().muted_foreground),
+            Self::Local(Shell::Cmd) => (IconName::SquareTerminal, muted),
         };
         Icon::new(icon).small().text_color(color)
     }

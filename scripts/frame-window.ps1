@@ -12,6 +12,7 @@ trap {
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
+. (Join-Path $PSScriptRoot 'appearance-window.ps1')
 
 Add-Type -TypeDefinition @'
 using System;
@@ -90,7 +91,7 @@ function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
         $point = Wait-For {
             # The HWND can reach its restored size before UIA publishes the corresponding layout.
             $frame = $window.Current.BoundingRectangle
-            $menu = (Find-Button '标签页菜单').Current.BoundingRectangle
+            $menu = (Find-Button '外观菜单').Current.BoundingRectangle
             $switcher = (Find-Button '切换标签页').Current.BoundingRectangle
             if ($menu -and $switcher -and $switcher.Left -gt $menu.Right -and
                 [Math]::Abs($switcher.Left + $switcher.Width / 2 - $frame.Left - $frame.Width / 2) -le 2) {
@@ -221,6 +222,8 @@ function Test-FrameMenu {
     Wait-Tab '构建'
     [TerminalWindowInput]::PressKeys($handle, 39)
     $null = Get-FrameMenuItem '重命名标签页'
+    [TerminalWindowInput]::PressKeys($handle, 39)
+    $null = Get-FrameMenuItem '深色'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
 
@@ -234,6 +237,7 @@ function Test-FrameMenu {
     Focus-Terminal
     if (Find-Control 'PowerShell' ([System.Windows.Automation.ControlType]::MenuItem)) { throw 'A stale menu remained over the terminal' }
     Test-FrameSwitcher
+    Test-FrameAppearance
     Send-Line '$PID"'
     $childId = (Wait-Text '(?m)^FRAME-SHELL=(\d+)\s*$').Groups[1].Value
     Get-Process -Id $childId
@@ -245,6 +249,7 @@ $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')))).FullName
 $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 $start.WorkingDirectory = $stage
+$appearance = Join-Path $stage 'appearance.json'
 try {
     $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
@@ -252,6 +257,7 @@ try {
     Test-SystemMenu
     Test-FrameMovement
     $shell = Test-FrameMenu
+    Write-Output 'PASS narrow caption tracks light, dark and system appearance, with focus back in PowerShell'
     Write-Output 'PASS session menu, targeted Alt+Space, keyboard menus and the resizable caption switcher kept the PowerShell draft and focus'
     Select-Shell '命令提示符'
     $null = Wait-Text '>\s*$'
@@ -270,6 +276,7 @@ try {
     Wait-Tab '命令提示符 · Shell 已退出 · 17'
     Click-FrameArea 17 20 'HTCLOSE'
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Caption button did not close the application normally' }
+    Test-AppearanceRecovery
 } finally {
     if ($process) {
         if (!$process.HasExited) {
@@ -282,6 +289,7 @@ try {
         if (!$shell.WaitForExit(5000)) { throw 'Caption close left the shell running' }
         $shell.Dispose()
     }
+    [IO.File]::Delete($appearance)
     [IO.Directory]::Delete($stage)
 }
 Write-Output 'PASS caption close protected both live terminals, then ignored the exited shell and empty form'

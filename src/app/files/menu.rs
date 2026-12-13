@@ -1,10 +1,5 @@
 use gpui_kit::{
-    component::{
-        WindowExt,
-        live_region::LiveRegion,
-        menu::{ContextMenuExt, PopupMenu},
-        notification::{Notification, NotificationType},
-    },
+    component::menu::{ContextMenuExt, PopupMenu},
     prelude::FluentBuilder,
     *,
 };
@@ -49,22 +44,8 @@ impl CopyFileText {
     fn write(&self, directory: &SftpString, name: &SftpString, window: &mut Window, cx: &mut App) {
         match self.text(directory, name) {
             Ok(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            Err(reason) => Self::warn(reason, window, cx),
+            Err(reason) => crate::app::theme::warn::<Self>(reason, window, cx),
         }
-    }
-
-    pub(super) fn warn(reason: &'static str, window: &mut Window, cx: &mut App) {
-        window.push_notification(
-            Notification::new()
-                .id::<Self>()
-                .with_type(NotificationType::Warning)
-                .content(move |_, _, _| {
-                    LiveRegion::new("path-error", reason)
-                        .text_sm()
-                        .into_any_element()
-                }),
-            cx,
-        );
     }
 
     pub(super) fn text(

@@ -8,6 +8,7 @@ mod identity;
 mod input;
 mod landing;
 mod pane;
+mod preferences;
 mod profile_menu;
 mod row_list;
 mod saved;
@@ -291,6 +292,11 @@ pub fn run() -> ExitCode {
     gpui_kit::application()
         .with_assets(assets::AppAssets)
         .run(move |cx| {
+            let loading = cx.background_executor().spawn(async {
+                let directory = saved::data_directory();
+                let appearance = theme::load(directory.as_deref().ok());
+                (directory, appearance)
+            });
             theme::init(cx);
             bind_keys(cx);
             cx.on_window_closed(|cx, _| {
@@ -301,11 +307,15 @@ pub fn run() -> ExitCode {
             .detach();
             let options =
                 handoff::window_options(WindowBounds::centered(None, size(px(940.), px(640.)), cx));
-            let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-                handoff::prepare_window(window, cx);
-                cx.new(|cx| Workspace::new(handle, saved::data_directory(), window, cx))
-            });
             cx.spawn(async move |cx| {
+                let (directory, appearance) = loading.await;
+                let opening = cx.update(|cx| {
+                    gpui_kit::open_window(options, cx, move |window, cx| {
+                        theme::restore(appearance, window, cx);
+                        handoff::prepare_window(window, cx);
+                        cx.new(|cx| Workspace::new(handle, directory, window, cx))
+                    })
+                });
                 if let Err(error) = opening.await {
                     eprintln!("Could not open {NAME}: {error:#}");
                     window_status.set(ExitCode::FAILURE);

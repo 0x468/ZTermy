@@ -4,11 +4,17 @@
 
 ## 交互
 
-用 Kit 的 `TitleBar` 同时创建窗口和绘制顶行。留白保留 Windows 标题栏命中，菜单、任务搜索与布局按钮各自接收点击。最大化按钮保留 `HTMAXBUTTON`，按[微软的贴靠要求](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)分别验证悬停与 Win+Z。窗口标题和居中的任务名共用会话来源与名称。紧凑布局保留任务搜索和布局菜单。[Arke 的拖窗区域](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/title_bar.rs#L181-L267)
+用 Kit 的 `TitleBar` 同时创建窗口和绘制顶行。留白保留 Windows 标题栏命中，菜单、任务搜索与布局按钮各自接收点击。最大化按钮保留 `HTMAXBUTTON`，按[微软的贴靠要求](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)分别验证悬停与 Win+Z。紧凑布局保留任务搜索和布局菜单。[Arke 的拖窗区域](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/title_bar.rs#L181-L267)
 
 “会话”和“标签页”复用工作区动作，根据当前任务提供选项。Ctrl+Shift+M 打开菜单，F10 留给终端。菜单记住打开前的输入焦点，左右切换沿用它，Esc 返回。重命名时先提交名称再取焦点。打开标签搜索前收起菜单，切换任务后释放旧菜单。[Motty 的菜单上下文](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/menu_bar.go#L16-L89)
 
-标题栏中央的切换入口按窗口宽度分配空间。切换任务、连接成功和收起布局按钮均不改变它的宽度。窄窗优先显示 SSH 账号与主机，避免自定义名称遮住操作目标。本机自定义标签优先显示任务名。Windows 窗口标题继续保留完整来源和名称。
+标题栏中央的切换入口按窗口宽度分配空间。切换任务、连接成功和收起布局按钮均不改变它的宽度。单窗格改名或窄窗工具遮住已命名的终端时，入口补充来源和编号。其余情况显示切换操作，宽窗附快捷键。Windows 窗口标题继续保留来源和名称。
+
+## 外观
+
+“外观”默认跟随系统，也能固定浅色或深色。同一进程共享选项和 Kit 主题。固定后，Windows 外观变化及新建窗口均沿用所选配色。切回跟随系统时立即读取当前外观。[Arke 的外观选择](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/look.rs#L66-L82) · [Motty 的外观验证](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/appearance_test.go)
+
+数据目录的 `appearance.json` 只保存 `"system"`、`"light"` 或 `"dark"`。程序初始化期间后台读取，首窗显示前应用。文件缺失按默认值启动，读取失败时提示并跟随系统。选择立即生效，后台按点击顺序原子替换文件。保存失败保留本次选择，可以再次点击重试。切换外观不会保存当前面板布局。
 
 ## Windows 边界
 

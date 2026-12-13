@@ -6,6 +6,7 @@ use super::{Files, directory::display_path, menu::CopyFileText};
 use crate::app::{
     tab_order::{Marker, cancel_drag_on_escape, drag_label},
     terminal::Terminal,
+    theme,
 };
 
 #[derive(Clone, PartialEq, Action)]
@@ -38,7 +39,7 @@ impl Files {
     ) {
         let argument = match index.map(|i| self.argument(i)).transpose() {
             Ok(argument) => argument,
-            Err(reason) => return CopyFileText::warn(reason, window, cx),
+            Err(reason) => return theme::warn::<CopyFileText>(reason, window, cx),
         };
         self.navigation
             .panel
@@ -78,7 +79,7 @@ impl DraggedPath {
         match self.argument.get().unwrap() {
             Ok(argument) => Some(argument),
             Err(reason) => {
-                CopyFileText::warn(reason, window, cx);
+                theme::warn::<CopyFileText>(reason, window, cx);
                 None
             }
         }

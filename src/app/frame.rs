@@ -3,6 +3,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, Selectable, Sizable, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
+        kbd::Kbd,
         menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
     },
     prelude::FluentBuilder,
@@ -18,13 +19,25 @@ use super::{
 enum Section {
     Session,
     Tabs,
+    Appearance,
+}
+
+impl Section {
+    fn adjacent(self, forward: bool) -> Self {
+        use Section::*;
+        match (self, forward) {
+            (Session, true) | (Appearance, false) => Tabs,
+            (Tabs, true) | (Session, false) => Appearance,
+            (Appearance, true) | (Tabs, false) => Session,
+        }
+    }
 }
 
 pub(super) struct WindowMenu {
     section: Section,
     popup: Entity<PopupMenu>,
     previous: FocusHandle,
-    _blur: Subscription,
+    _close: [Subscription; 2],
 }
 
 impl Workspace {
@@ -33,16 +46,17 @@ impl Workspace {
         let current = self.tabs[self.active].current();
         let ready = current.ready(cx);
         let wide = width >= px(760.);
-        // Size independently of task controls. Keep 160 px per side for menus, dragging and window buttons.
-        let search_width = (width * 0.35).min(width - px(320.)).min(px(410.)).floor();
-        let caption = if !wide && let Some(name) = &current.custom_name {
-            // Keep the remote identity visible even when its tab has a custom label.
-            match (current.ssh(), current.source()) {
-                (Some(_), Some(host)) => host.clone(),
-                _ => name.clone(),
-            }
+        // Reserve a draggable gap after the last menu even at minimum width.
+        let search_width = (width * 0.35).min(width - px(364.)).min(px(410.)).floor();
+        let show_source = current.custom_name.is_some()
+            && current.source().is_some()
+            && (self.tabs[self.active].sessions.len() == 1 || self.shown_tool().is_some());
+        let caption = if show_source {
+            current.source_title()
+        } else if search_width < px(112.) {
+            "切换".into()
         } else {
-            self.window_caption().unwrap_or_else(|| super::NAME.into())
+            "切换标签页".into()
         };
         let theme = cx.theme();
         let search = Button::new("switch-tab")
@@ -65,6 +79,13 @@ impl Workspace {
                     .text_color(theme.muted_foreground)
                     .child(caption),
             )
+            .when(wide && !show_source, |button| {
+                button.children(Kbd::binding_for_action(
+                    &SwitchTab,
+                    Some("Workspace"),
+                    window,
+                ))
+            })
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
             .on_click(cx.listener(|this, _, window, cx| this.switch_tabs(window, cx)));
         let menus = div()
@@ -74,10 +95,15 @@ impl Workspace {
             .occlude()
             .flex()
             .items_center()
-            .on_action(cx.listener(|this, _: &SelectLeft, window, cx| this.cycle_menu(window, cx)))
-            .on_action(cx.listener(|this, _: &SelectRight, window, cx| this.cycle_menu(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &SelectLeft, window, cx| this.cycle_menu(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectRight, window, cx| this.cycle_menu(true, window, cx)),
+            )
             .child(self.menu_trigger(Section::Session, "会话", cx))
-            .child(self.menu_trigger(Section::Tabs, "标签页", cx));
+            .child(self.menu_trigger(Section::Tabs, "标签页", cx))
+            .child(self.menu_trigger(Section::Appearance, "外观", cx));
         let bar = TitleBar::new()
             .pl_0()
             .border_b_0()
@@ -167,7 +193,7 @@ impl Workspace {
         let trigger = Button::new(("window-trigger", section as usize))
             .ghost()
             .small()
-            .px_2()
+            .px_1p5()
             .tab_stop(false)
             .label(label)
             .accessibility_label(format!("{label}菜单"))
@@ -213,13 +239,9 @@ impl Workspace {
         self.toggle_menu(Section::Session, window, cx);
     }
 
-    fn cycle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn cycle_menu(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(menu) = &self.window_menu {
-            let next = match menu.section {
-                Section::Session => Section::Tabs,
-                Section::Tabs => Section::Session,
-            };
-            self.toggle_menu(next, window, cx);
+            self.toggle_menu(menu.section.adjacent(forward), window, cx);
         }
     }
 
@@ -240,6 +262,9 @@ impl Workspace {
         let popup = PopupMenu::build(window, cx, |menu, _, cx| {
             let menu = menu.action_context(previous.clone());
             match section {
+                Section::Appearance => {
+                    super::theme::menu(menu.accessibility_label("外观"), &self.shared.saved, cx)
+                }
                 Section::Session => menu
                     .accessibility_label("会话")
                     .menu("新建 SSH 连接", Box::new(NewTab))
@@ -285,6 +310,12 @@ impl Workspace {
             }
         });
         let focus = popup.focus_handle(cx);
+        // A command may dismiss the menu without a focus transition, or a
+        // workspace shortcut may take focus without activating a menu item.
+        let dismiss = cx.subscribe(&popup, |this, _, _: &DismissEvent, cx| {
+            this.window_menu = None;
+            cx.notify();
+        });
         let blur = cx.on_blur(&focus, window, |this, _, cx| {
             this.window_menu = None;
             cx.notify();
@@ -294,7 +325,7 @@ impl Workspace {
             section,
             popup,
             previous,
-            _blur: blur,
+            _close: [dismiss, blur],
         });
         cx.notify();
     }
