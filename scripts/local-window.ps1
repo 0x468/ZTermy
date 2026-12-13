@@ -158,7 +158,15 @@ try {
         Write-IdleSample 'connection'
     }
     Set-Field '主机' 'draft.example.invalid'
-    Invoke-Button 'PowerShell'
+    Start-MenuShell 'PowerShell'
+    # Waiting for UI Automation or the prompt here can mask a stale text input handler.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $process.Refresh()
+        if ($timer.ElapsedMilliseconds -gt 3000) { throw 'PowerShell title did not appear' }
+    } until ($process.MainWindowTitle -ceq 'PowerShell — ztermy')
+    Send-Line '"ORIGIN-$PID"'
+    $origin = (Wait-Text '(?m)^ORIGIN-(\d+)\s*$').Groups[1].Value
     Wait-Tab 'PowerShell'
     $null = Wait-Text '>\s*$'
     Switch-Tab '新建连接'
@@ -174,8 +182,6 @@ try {
     if ($MeasureIdle) {
         Test-IdleOutput
     }
-    Send-Line '"ORIGIN-$PID"'
-    $origin = (Wait-Text '(?m)^ORIGIN-(\d+)\s*$').Groups[1].Value
     [TerminalWindowInput]::Text($handle, '"RESUME-')
     $null = Wait-Text 'RESUME-\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,16,68))

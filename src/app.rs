@@ -85,6 +85,7 @@ struct Workspace {
     layout_trigger: FocusHandle,
     find_subscription: Option<(EntityId, Subscription)>,
     tab_scroll: ScrollHandle,
+    title_pending: bool,
     tab_sizing: tab_strip::TabSizing,
     hold_tab_slots: bool,
     hovered_tab: Option<usize>,
@@ -136,6 +137,7 @@ impl Workspace {
             layout_trigger: cx.focus_handle(),
             find_subscription: None,
             tab_scroll: ScrollHandle::new(),
+            title_pending: false,
             tab_sizing: tab_strip::TabSizing::new(window.viewport_size().width),
             hold_tab_slots: false,
             hovered_tab: None,
@@ -153,7 +155,7 @@ impl Workspace {
         self.active = index;
         self.tabs[index].sync_panel(window, cx);
         self.tabs[index].current().activate(window, cx);
-        self.set_session_title(window);
+        self.reveal_active_tab(window, cx);
         cx.notify();
     }
 

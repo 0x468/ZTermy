@@ -39,7 +39,7 @@ impl EditingName {
 }
 
 impl Workspace {
-    pub(super) fn window_caption(&self) -> Option<SharedString> {
+    fn window_caption(&self) -> Option<SharedString> {
         let tab = self.tabs[self.active].current();
         match (tab.custom_name.as_ref(), tab.source()) {
             (Some(name), Some(source)) => Some(format!("{source} · {name}").into()),
@@ -48,13 +48,25 @@ impl Workspace {
         }
     }
 
-    pub(super) fn set_session_title(&self, window: &mut Window) {
-        if let Some(caption) = self.window_caption() {
-            window.set_window_title(&format!("{caption} — {NAME}"));
-        } else {
-            window.set_window_title(NAME);
-        }
+    pub(super) fn reveal_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tab_scroll.scroll_to_item(self.active);
+        if self.title_pending {
+            return;
+        }
+        // GPUI snapshots the accessible title before render and installs text input after paint.
+        self.title_pending = true;
+        cx.on_next_frame(window, |this, window, cx| {
+            this.title_pending = false;
+            if let Some(caption) = this.window_caption() {
+                window.set_window_title(&format!("{caption} — {NAME}"));
+            } else {
+                window.set_window_title(NAME);
+            }
+            // A key event may already have drawn the new pane before this callback.
+            if window.is_a11y_active() {
+                cx.notify();
+            }
+        });
     }
 
     pub(super) fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -100,7 +112,7 @@ impl Workspace {
         let tab = self.tabs[edit.index].current_mut();
         tab.custom_name = (!name.is_empty() && name != tab.default_name().as_ref())
             .then(|| SharedString::from(name.to_owned()));
-        self.set_session_title(window);
+        self.reveal_active_tab(window, cx);
         cx.notify();
     }
 }

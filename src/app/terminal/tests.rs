@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gpui_kit::{
-    AppContext, Entity, FocusHandle, Modifiers, MouseButton, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext, point, px, test::TestWindowExt,
+    AppContext, ClipboardItem, Entity, EntityInputHandler, FocusHandle, Modifiers, MouseButton,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 use ztermy::terminal::GridSize;
@@ -34,6 +34,26 @@ fn focus_terminal(view: &Entity<Terminal>, ui: &mut VisualTestContext) -> FocusH
     ui.run_until_parked();
     ui.update(|window, cx| window.render_frame(cx));
     focus
+}
+
+#[gpui_kit::test]
+fn previous_terminal_cannot_take_text_between_focus_change_and_paint(cx: &mut TestAppContext) {
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (_output, packets) = mpsc::channel(1);
+    let (terminal, ui) = terminal_window(cx, input, packets);
+    focus_terminal(&terminal, ui);
+    ui.update(|window, cx| {
+        let next = cx.focus_handle();
+        terminal.update(cx, |view, cx| {
+            view.replace_text_in_range(None, "draft", window, cx);
+            window.focus(&next, cx);
+            view.replace_and_mark_text_in_range(None, "ni", None, window, cx);
+            assert!(!view.ime.active());
+            view.replace_text_in_range(None, "你", window, cx);
+            view.paste(ClipboardItem::new_string("other".into()), window, cx);
+        });
+    });
+    assert_eq!(input_bytes(&mut commands), b"draft");
 }
 
 #[gpui_kit::test]

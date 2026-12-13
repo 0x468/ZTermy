@@ -181,7 +181,8 @@ impl EntityInputHandler for Terminal {
         cx: &mut Context<Self>,
     ) {
         self.unmark_text(window, cx);
-        if !text.is_empty() {
+        // Windows can still call the last painted handler after focus has moved.
+        if !text.is_empty() && self.focus.is_focused(window) {
             self.send(text.as_bytes().to_vec(), cx);
         }
     }
@@ -194,7 +195,7 @@ impl EntityInputHandler for Terminal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if text.is_empty() {
+        if text.is_empty() || !self.focus.is_focused(window) {
             self.unmark_text(window, cx);
             return;
         }
@@ -230,8 +231,10 @@ impl EntityInputHandler for Terminal {
         None
     }
 
-    fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
-        self.paste_clipboard(item, cx);
+    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus.is_focused(window) {
+            self.paste_clipboard(item, cx);
+        }
     }
 }
 
@@ -253,6 +256,7 @@ mod tests {
         });
         ui.simulate_resize(size(px(220.), px(160.)));
         ui.update(|window, cx| {
+            window.focus(&terminal.read(cx).focus.clone(), cx);
             window.render_frame(cx);
             terminal.update(cx, |view, cx| {
                 view.screen.feed(&b"history\r\n".repeat(36), |_| {});
@@ -278,6 +282,7 @@ mod tests {
         });
         ui.simulate_resize(size(px(220.), px(160.)));
         ui.update(|window, cx| {
+            window.focus(&terminal.read(cx).focus.clone(), cx);
             window.render_frame(cx);
             terminal.update(cx, |view, cx| {
                 view.screen.feed(b"\x1b[?25l\x1b[999G", |_| {});
