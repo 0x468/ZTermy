@@ -28,12 +28,12 @@ impl RowList {
         self.restore = Self::watch_focus(self.focus.clone(), window, cx);
     }
 
-    fn watch_focus<V: 'static>(
+    pub(super) fn watch_focus<V: 'static>(
         list: FocusHandle,
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> Subscription {
-        // A virtual row can disappear while its button owns keyboard focus.
+        // A row can disappear while its button owns keyboard focus.
         cx.on_focus_lost(window, move |_, window, cx| {
             if window.focus_lost_restore_target(cx).as_ref() == Some(&list) {
                 window.focus(&list, cx);

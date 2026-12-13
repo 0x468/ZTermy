@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use anyhow::{Context as _, Result, bail};
@@ -35,7 +36,10 @@ pub(super) enum Destination<'a> {
 }
 
 pub(super) enum Outcome {
-    Copied(u64),
+    Copied {
+        bytes: u64,
+        download: Option<Arc<Path>>,
+    },
     Skipped,
 }
 
@@ -227,7 +231,7 @@ impl Job {
 
     pub fn record(&mut self, outcome: &Outcome) -> bool {
         match outcome {
-            Outcome::Copied(_) => self.copied += 1,
+            Outcome::Copied { .. } => self.copied += 1,
             Outcome::Skipped => self.skipped += 1,
         }
         self.processed() < self.count()
@@ -315,7 +319,10 @@ impl Job {
             }
         };
         match result {
-            Ok(n) => Ok(Outcome::Copied(n)),
+            Ok(bytes) => Ok(Outcome::Copied {
+                bytes,
+                download: matches!(self.plan, Plan::Download(_)).then(|| local.into()),
+            }),
             Err(error)
                 if self.multiple()
                     && error.is::<transfer::NameTaken>()

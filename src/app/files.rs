@@ -74,7 +74,7 @@ impl Drop for Listing {
 }
 
 enum TransferNotice {
-    Completed(String),
+    Completed(String, Option<center::DownloadLocation>),
     Error(String),
     CheckStaging(transfer::UnconfirmedUpload),
 }

@@ -256,11 +256,25 @@ impl Render for Files {
             .when_some(self.transfer_message.as_ref(), |panel, notice| {
                 let footer = div().p_2().border_t_1().border_color(cx.theme().border);
                 panel.child(match notice {
-                    TransferNotice::Completed(text) => footer.child(
-                        Label::new(text.clone())
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
+                    TransferNotice::Completed(text, download) => footer
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .text_ellipsis_middle()
+                                .child(
+                                    Label::new(text.clone())
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        )
+                        .when_some(download.as_ref(), |row, file| {
+                            row.child(file.button("reveal-download"))
+                        }),
                     TransferNotice::Error(text) => footer.child(Label::new(text.clone()).text_sm()),
                     TransferNotice::CheckStaging(staging) => {
                         let actions = div()

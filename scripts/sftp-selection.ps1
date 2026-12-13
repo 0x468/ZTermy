@@ -42,6 +42,19 @@ function Test-SftpSelection {
             throw 'Filtered drag overwrote the original, omitted the next file or included a hidden file'
         }
 
+        (Find-Button '文件传输').SetFocus()
+        $null = Wait-For { (Find-Button '文件传输').Current.HasKeyboardFocus } 'transfer trigger focused'
+        [TerminalWindowInput]::Enter($handle)
+        $download = Wait-For { Find-Button "在文件夹中显示 · $child\$c" } 'completed file in the drop directory'
+        Assert-VisibleControl $download
+        if (Find-Button "在文件夹中显示 · $child\$a") { throw 'History offered the skipped local file' }
+        Invoke-Button '清除记录'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '暂无传输')) } 'empty history after clear'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        $null = Wait-For {
+            (Find-Button '文件传输').Current.HasKeyboardFocus -and (Find-Button '下载 (2)')
+        } 'Escape restored keyboard focus and preserved the filtered selection'
+
         $invalid = 'z:stream.log'
         Invoke-FixtureCommand "touch '$remote/multi/$invalid'"
         Invoke-Button '刷新'

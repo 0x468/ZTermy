@@ -63,6 +63,7 @@ impl ActiveTransfer {
     }
 
     pub fn view(&self, handle: WeakEntity<Self>, row: Option<&ActiveRow>, cx: &App) -> Div {
+        let list_focus = row.map(|row| row.list_focus.clone());
         let (title, label, cancel) = match row {
             Some(row) => (&row.title, &row.label, row.cancel.clone()),
             None => (&self.local_title, &self.local_title, "取消传输".into()),
@@ -114,7 +115,10 @@ impl ActiveTransfer {
                             .accessibility_label(cancel.clone())
                             .tooltip(cancel)
                             .disabled(self.stop.is_none())
-                            .on_click(move |_, _, cx| {
+                            .on_click(move |_, window, cx| {
+                                if let Some(list) = &list_focus {
+                                    list.focus(window, cx);
+                                }
                                 let _ = handle.update(cx, Self::cancel);
                             }),
                     ),

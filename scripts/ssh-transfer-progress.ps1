@@ -11,6 +11,41 @@
     } "measured progress for $Name"
 }
 
+function Test-DownloadLocation([string]$Saved) {
+    $label = "在文件夹中显示 · $Saved"
+    Assert-VisibleControl (Wait-For { Find-Button $label } 'saved name in the file panel')
+    $shell = New-Object -ComObject Shell.Application
+    $parent = [IO.Path]::GetDirectoryName($Saved)
+    Invoke-Button $label
+    $folder = Wait-For {
+        foreach ($view in $shell.Windows()) {
+            if ($view.Document.Folder.Self.Path -eq $parent) { return $view }
+        }
+    } 'Explorer opened the test directory'
+    try {
+        $null = Wait-For {
+            $items = $folder.Document.SelectedItems()
+            $items.Count -eq 1 -and $items.Item(0).Path -eq $Saved
+        } 'Explorer selected the renamed download'
+    } finally { $folder.Quit() }
+    $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'return from Explorer'
+}
+
+function Test-DownloadHistory([string]$Saved) {
+    $label = "在文件夹中显示 · $Saved"
+    $null = Wait-For { !(Find-Button $label) } 'download footer dismissed'
+    Invoke-LayoutItem '文件传输'
+    Assert-VisibleControl (Wait-For { Find-Button $label } 'saved path in transfer history')
+    [IO.File]::Delete($Saved)
+    Invoke-Button $label
+    $null = Wait-For {
+        $window.FindFirst($tree::Descendants, (Named '找不到已下载的文件，请检查保存位置'))
+    } 'missing download reported in the invoking window'
+    Invoke-Button '清除记录'
+    $null = Wait-For { !(Find-Button $label) -and !(Find-Button '清除记录') } 'download removed from history'
+    Invoke-LayoutItem '文件传输'
+}
+
 function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$Payload, [string]$Saved, [SshTestLink]$Link) {
     $root = "$Directory/progress"
     $name = 'nightly-构建产物-windows-x86_64-debug-symbols.bin'
@@ -59,6 +94,7 @@ function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$
         Invoke-Button '取消传输'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '传输已取消')) } 'cancelled download'
         if ([IO.File]::Exists($saved)) { throw 'Cancelling installed a partial download' }
+        if (Find-Button "在文件夹中显示 · $saved") { throw 'Cancelled download offered a local file' }
 
         Invoke-FixtureCommand "cp -- '$root/$name' '$root/current.log'"
         Invoke-Button 'current.log'
@@ -71,6 +107,7 @@ function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$
         $null = Wait-For { [IO.File]::Exists($saved) } 'complete grown file'
         if ((Get-FileHash -LiteralPath $saved).Hash -ne (Get-FileHash -LiteralPath $local).Hash) { throw 'Grown download differs from its source' }
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'progress-download.bin · 2.0 MiB 已完成')) } 'actual saved size'
+        Test-DownloadLocation $saved
         Edit-RemoteAddress
         Submit-RemoteAddress '~'
         $null = Wait-For { Find-Button $Directory } 'account home before removing the transfer fixture'
@@ -78,6 +115,7 @@ function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$
             throw 'A completed download is still shown in a different directory'
         }
         Invoke-Button '收起文件'
+        Test-DownloadHistory $saved
         Write-Output ("PASS narrow transfer: upload {0:F1}%, linked download {1:F1}%, cancellation, grown file and Shell during upload" -f $uploadPercent,$downloadPercent)
     } finally {
         $Link.PacketDelayMs = 0

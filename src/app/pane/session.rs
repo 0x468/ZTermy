@@ -17,6 +17,7 @@ pub(super) enum Content {
     },
     Sftp {
         files: Entity<Files>,
+        transfers_trigger: FocusHandle,
         _disconnect: Task<()>,
     },
 }
@@ -134,6 +135,7 @@ impl Pane {
             connection,
             content: Content::Sftp {
                 files,
+                transfers_trigger: cx.focus_handle(),
                 _disconnect: disconnect,
             },
             state: SessionState::Connected,

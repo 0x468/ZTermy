@@ -11,7 +11,7 @@ use ztermy::ssh::transfer;
 
 use super::{
     Files, TransferNotice, byte_size,
-    center::TransferEvent,
+    center::{DownloadLocation, TransferEvent, TransferResult},
     directory::{Target, display_path},
     job::{Destination, Job, Outcome, windows_file_name},
     progress::{ActiveTransfer, Transferred},
@@ -255,21 +255,24 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         let mut notice = match &result {
-            Ok(Outcome::Copied(n)) => {
-                TransferNotice::Completed(format!("{name} · {} 已完成", byte_size(*n)))
-            }
-            Ok(Outcome::Skipped) => TransferNotice::Completed("已跳过同名文件".into()),
+            Ok(Outcome::Copied { bytes, download }) => TransferNotice::Completed(
+                format!("{name} · {} 已完成", byte_size(*bytes)),
+                download.as_ref().map(DownloadLocation::new),
+            ),
+            Ok(Outcome::Skipped) => TransferNotice::Completed("已跳过同名文件".into(), None),
             Err(error) => match error.downcast_ref::<transfer::UnconfirmedUpload>() {
                 Some(staging) => TransferNotice::CheckStaging(staging.clone()),
                 None => TransferNotice::Error(format!("{error:#}")),
             },
         };
-        let status = match &notice {
-            TransferNotice::Completed(_) if matches!(result, Ok(Outcome::Copied(_))) => {
-                "已完成".into()
+        let (status, download) = match &notice {
+            TransferNotice::Completed(_, file) if matches!(result, Ok(Outcome::Copied { .. })) => {
+                ("已完成".into(), file.clone())
             }
-            TransferNotice::Completed(text) | TransferNotice::Error(text) => text.clone().into(),
-            TransferNotice::CheckStaging(staging) => staging.to_string().into(),
+            TransferNotice::Completed(text, _) | TransferNotice::Error(text) => {
+                (text.clone().into(), None)
+            }
+            TransferNotice::CheckStaging(staging) => (staging.to_string().into(), None),
         };
         // A failed selection check belongs to the batch, not its first file.
         let selection = job
@@ -278,7 +281,11 @@ impl Files {
             .map(|(count, parent)| {
                 format!("上传 {count} 个项目 · {}", display_path(parent)).into()
             });
-        cx.emit(TransferEvent::Finished { status, selection });
+        cx.emit(TransferEvent::Finished(TransferResult {
+            status,
+            selection,
+            download,
+        }));
 
         if let Some((mut job, sftp)) = job {
             if let Ok(outcome) = result {
@@ -302,7 +309,7 @@ impl Files {
                     };
                     notice = TransferNotice::Error(format!("{reason} · {}", job.summary()));
                 } else if job.multiple() {
-                    notice = TransferNotice::Completed(job.summary());
+                    notice = TransferNotice::Completed(job.summary(), None);
                 }
             } else if job.processed() > 0
                 && let TransferNotice::Error(message) = &mut notice

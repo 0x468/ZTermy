@@ -1,8 +1,8 @@
-use std::collections::VecDeque;
+use std::{collections::VecDeque, path::Path, sync::Arc};
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Sizable,
+        ActiveTheme, IconName, Sizable,
         button::{Button, ButtonVariants},
         label::Label,
         scroll::ScrollableElement,
@@ -12,18 +12,25 @@ use gpui_kit::{
 };
 
 use super::{ActiveTransfer, Files};
-use crate::app::theme::text_tooltip;
+use crate::app::{
+    row_list::RowList,
+    theme::{text_tooltip, warn},
+};
 
 const RECENT_LIMIT: usize = 12;
 
 pub(super) enum TransferEvent {
     Started(Entity<ActiveTransfer>),
-    Finished {
-        status: SharedString,
-        selection: Option<SharedString>,
-    },
+    Finished(TransferResult),
 }
 impl EventEmitter<TransferEvent> for Files {}
+
+#[derive(Clone)]
+pub(super) struct TransferResult {
+    pub status: SharedString,
+    pub selection: Option<SharedString>,
+    pub download: Option<DownloadLocation>,
+}
 
 impl Files {
     pub(in crate::app) fn track_transfers(
@@ -41,14 +48,14 @@ impl Files {
                     TransferEvent::Started(active) => {
                         center.start(source, title.clone(), active, cx)
                     }
-                    TransferEvent::Finished { status, selection } => {
-                        center.finish(source, status.clone(), selection.clone(), cx);
+                    TransferEvent::Finished(result) => {
+                        center.finish(source, Some(result), cx);
                     }
                 },
             )
             .detach();
             cx.observe_release(&files, move |center, _, cx| {
-                center.finish(source, "来源已关闭".into(), None, cx);
+                center.finish(source, None, cx);
             })
             .detach();
         });
@@ -62,6 +69,7 @@ pub(super) struct ActiveRow {
     pub title: SharedString,
     pub label: SharedString,
     pub cancel: SharedString,
+    pub list_focus: FocusHandle,
     active: WeakEntity<ActiveTransfer>,
 }
 
@@ -74,26 +82,62 @@ impl Render for ActiveRow {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct DownloadLocation {
+    path: Arc<Path>,
+    label: SharedString,
+}
+
+impl DownloadLocation {
+    pub fn new(path: &Arc<Path>) -> Self {
+        Self {
+            path: path.clone(),
+            label: format!("在文件夹中显示 · {}", path.display()).into(),
+        }
+    }
+
+    pub fn button(&self, id: impl Into<ElementId>) -> Button {
+        let path = self.path.clone();
+        Button::new(id)
+            .ghost()
+            .small()
+            .icon(IconName::FolderOpen)
+            .accessibility_label(self.label.clone())
+            .tooltip(self.label.clone())
+            .on_click(move |_, window, cx| {
+                let path = path.clone();
+                let check = cx.background_spawn(async move { path.is_file().then_some(path) });
+                window
+                    .spawn(cx, async move |cx| {
+                        let file = check.await;
+                        let _ = cx.update(|window, cx| match file {
+                            Some(path) => cx.reveal_path(&path),
+                            None => warn::<Self>("找不到已下载的文件，请检查保存位置", window, cx),
+                        });
+                    })
+                    .detach();
+            })
+    }
+}
+
 struct Record {
     id: EntityId,
     host: SharedString,
     title: SharedString,
     status: SharedString,
     summary: SharedString,
+    download: Option<DownloadLocation>,
 }
 
 impl Record {
     fn view(&self, cx: &App) -> impl IntoElement + use<> {
-        div()
+        let detail = div()
             .id(("transfer-result", self.id))
             .role(Role::Label)
             .aria_value(self.summary.clone())
             .tooltip(text_tooltip(self.summary.clone()))
-            .flex_none()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
+            .min_w_0()
+            .flex_1()
             .child(
                 div()
                     .truncate()
@@ -114,18 +158,33 @@ impl Record {
                             .truncate()
                             .child(self.status.clone()),
                     ),
-            )
+            );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(detail)
+            .when_some(self.download.as_ref(), |row, file| {
+                row.child(file.button(("reveal-transfer", self.id)))
+            })
     }
 }
 
 pub(in crate::app) struct TransferCenter {
+    focus: FocusHandle,
     active: Vec<Entity<ActiveRow>>,
     recent: VecDeque<Record>,
 }
 
 impl TransferCenter {
-    pub fn new() -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
+            focus: cx.focus_handle(),
             active: Vec::new(),
             recent: VecDeque::new(),
         }
@@ -146,6 +205,7 @@ impl TransferCenter {
                 source,
                 host,
                 title,
+                list_focus: self.focus.clone(),
                 cancel: format!("取消传输 · {label}").into(),
                 label,
                 active: active.downgrade(),
@@ -158,8 +218,7 @@ impl TransferCenter {
     fn finish(
         &mut self,
         source: EntityId,
-        status: SharedString,
-        selection: Option<SharedString>,
+        result: Option<&TransferResult>,
         cx: &mut Context<Self>,
     ) {
         let Some(index) = self
@@ -171,6 +230,15 @@ impl TransferCenter {
         };
         let row = self.active.remove(index);
         let task = row.read(cx);
+        let TransferResult {
+            status,
+            selection,
+            download,
+        } = result.cloned().unwrap_or_else(|| TransferResult {
+            status: "来源已关闭".into(),
+            selection: None,
+            download: None,
+        });
         let title = selection.unwrap_or_else(|| task.title.clone());
         self.recent.push_front(Record {
             id: row.entity_id(),
@@ -178,6 +246,7 @@ impl TransferCenter {
             summary: format!("{status} · {} · {title}", task.host).into(),
             title,
             status,
+            download,
         });
         self.recent.truncate(RECENT_LIMIT);
         cx.notify();
@@ -185,8 +254,17 @@ impl TransferCenter {
 }
 
 impl Render for TransferCenter {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let panel = div().size_full().flex().flex_col();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // An active row can finish under keyboard focus in any open window.
+        window.use_keyed_state("transfer-focus", cx, |window, cx| {
+            RowList::watch_focus(self.focus.clone(), window, cx)
+        });
+        let panel = div()
+            .track_focus(&self.focus)
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col();
         if self.active.is_empty() && self.recent.is_empty() {
             return panel.child(
                 Label::new("暂无传输")
@@ -200,19 +278,20 @@ impl Render for TransferCenter {
                 div()
                     .id("transfer-list")
                     .min_h_0()
-                    .flex_1()
+                    .flex_auto()
                     .children(self.active.iter().cloned())
                     .children(self.recent.iter().map(|record| record.view(cx)))
                     .overflow_y_scrollbar(),
             )
             .when(!self.recent.is_empty(), |panel| {
                 panel.child(
-                    div().flex().justify_end().px_2().py_1().child(
+                    div().flex().flex_none().justify_end().px_2().py_1().child(
                         Button::new("clear-transfers")
                             .ghost()
                             .small()
                             .label("清除记录")
-                            .on_click(cx.listener(|center, _, _, cx| {
+                            .on_click(cx.listener(|center, _, window, cx| {
+                                center.focus.focus(window, cx);
                                 center.recent.clear();
                                 cx.notify();
                             })),

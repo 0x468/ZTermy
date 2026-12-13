@@ -5,6 +5,7 @@ use gpui_kit::{
         input::{Input, InputContentType},
         label::Label,
         live_region::LiveRegion,
+        popover::Popover,
         spinner::Spinner,
         status_bar::StatusBar,
     },
@@ -12,7 +13,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Pane, RetryView, Session, SessionState, TabChanged};
+use super::{Content, Pane, RetryView, Session, SessionState, TabChanged};
 use crate::app::{terminal::PasteProgress, theme::text_tooltip};
 
 impl Session {
@@ -141,6 +142,39 @@ impl Pane {
             }))
     }
 
+    fn transfer_popover(&self, trigger: &FocusHandle) -> Popover {
+        let transfers = self.transfers.clone();
+        let open = trigger.clone();
+        Popover::new("sftp-transfers")
+            .anchor(Anchor::BottomRight)
+            .p_0()
+            .trigger(
+                Button::new("show-transfers")
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::ArrowUpDown)
+                    .label("文件传输")
+                    .track_focus(trigger)
+                    .on_click(move |event, window, cx| {
+                        if !matches!(event, ClickEvent::Mouse(_)) {
+                            open.dispatch_action(
+                                &base::actions::Confirm { secondary: false },
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+            )
+            .content(move |_, window, _| {
+                let size = window.viewport_size();
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(380.).min(size.width - px(32.)))
+                    .max_h(px(308.).min(size.height - px(80.)))
+                    .child(transfers.clone())
+            })
+    }
+
     pub(super) fn session_bar(
         &self,
         session: &Session,
@@ -203,11 +237,13 @@ impl Pane {
             );
         }
         if !pending && !secret && (session.files().is_some() || !session.connection.is_closed()) {
-            actions = actions
-                .child(self.bookmark_button(&session.login, cx))
-                .when(session.terminal().is_some(), |actions| {
-                    actions.child(Self::file_toggle(self.files_open, cx))
-                });
+            actions = actions.child(self.bookmark_button(&session.login, cx));
+            actions = match &session.content {
+                Content::Terminal { .. } => actions.child(Self::file_toggle(self.files_open, cx)),
+                Content::Sftp {
+                    transfers_trigger, ..
+                } => actions.child(self.transfer_popover(transfers_trigger)),
+            };
         }
         let stack = ended && !pending && Self::narrow(window);
         let row = div()

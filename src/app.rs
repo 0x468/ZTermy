@@ -103,7 +103,7 @@ impl Workspace {
         let shared = Shared {
             runtime,
             saved: cx.new(|_| SavedConnections::new(directory)),
-            transfers: cx.new(|_| files::TransferCenter::new()),
+            transfers: cx.new(files::TransferCenter::new),
             defaults: Rc::default(),
         };
         let mut workspace = Self::shell(shared, window, cx);

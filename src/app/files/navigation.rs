@@ -227,7 +227,7 @@ impl Files {
             nav.filter = None;
         }
         if self.path != dir.path
-            && matches!(self.transfer_message, Some(TransferNotice::Completed(_)))
+            && matches!(self.transfer_message, Some(TransferNotice::Completed(..)))
         {
             self.transfer_message = None;
         }
