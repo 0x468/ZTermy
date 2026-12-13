@@ -18,13 +18,14 @@ use tokio::{
 use virtual_file_transfer::{FileSource, SourceReader, VirtualFile};
 use ztermy::ssh::transfer::download_size;
 
-use super::super::job::windows_file_name;
+use super::manifest::Summary;
 
 #[derive(Default)]
 pub(super) struct Activity {
     pub bytes: AtomicU64,
     pub opened: AtomicBool,
     pub error: OnceLock<&'static str>,
+    pub summary: OnceLock<Summary>,
 }
 
 #[derive(Clone)]
@@ -36,23 +37,27 @@ pub(super) struct Channel {
 }
 
 struct Source {
-    channel: Channel,
+    channel: Arc<Channel>,
     path: SftpString,
     size: Option<u64>,
     high_water: Arc<AtomicU64>,
 }
 
 impl Channel {
-    pub fn offer(&self, directory: &SftpString, (name, size): super::Item) -> Option<VirtualFile> {
-        let name = windows_file_name(&name)?;
+    pub fn offer(
+        self: &Arc<Self>,
+        name: &str,
+        path: SftpString,
+        size: Option<u64>,
+    ) -> virtual_file_transfer::Result<VirtualFile> {
         let source = Source {
             channel: self.clone(),
-            path: directory.join(name),
+            path,
             size,
             high_water: Arc::default(),
         };
-        let file = VirtualFile::new(name, Box::new(source)).ok()?;
-        Some(match size {
+        let file = VirtualFile::new(name, Box::new(source))?;
+        Ok(match size {
             Some(n) => file.with_size(n),
             None => file,
         })
@@ -73,7 +78,7 @@ impl Channel {
 impl FileSource for Source {
     fn open(&self) -> io::Result<SourceReader> {
         self.channel.activity.opened.store(true, Ordering::Relaxed);
-        let mut channel = self.channel.clone();
+        let mut channel = self.channel.as_ref().clone();
         let file = channel
             .wait(async {
                 let file = self

@@ -1,10 +1,10 @@
 use super::OleContext;
-use super::data_object::DataObject;
 use super::drop_source::DropSource;
 use super::error::{from_hresult, from_windows_error};
+use super::{FileGroup, data_object::DataObject};
 
 use crate::transfer::{TransferCompletion, TransferHandle, TransferRequest, TransferStatus};
-use crate::{PlatformErrorKind, Result};
+use crate::{CancellationToken, PlatformErrorKind, Result};
 
 use std::sync::Arc;
 
@@ -15,25 +15,47 @@ use windows::Win32::UI::Shell::IDataObjectAsyncCapability;
 use windows::core::{ComObject, Error as WindowsError};
 
 pub(crate) fn begin_drag(request: TransferRequest) -> Result<TransferHandle> {
-    let _ole = OleContext::new()
-        .map_err(|error| from_windows_error(PlatformErrorKind::InitializationFailed, error))?;
     let TransferRequest {
         files,
         cancellation: token,
     } = request;
+    run_drag(token, |token, completion| {
+        DataObject::new(files, token, Some(completion))
+    })
+}
 
+/// Enters OLE immediately. Load descriptors once on the first request after release,
+/// retaining their order (or the failure) across subsequent requests.
+pub fn begin_deferred_drag(
+    token: CancellationToken,
+    load: impl FnOnce() -> Option<FileGroup> + Send + Sync + 'static,
+) -> Result<TransferHandle> {
+    run_drag(token, |token, completion| {
+        Ok(DataObject::deferred(
+            Box::new(load),
+            token,
+            Some(completion),
+        ))
+    })
+}
+
+fn run_drag(
+    token: CancellationToken,
+    create: impl FnOnce(CancellationToken, Arc<TransferCompletion>) -> Result<DataObject>,
+) -> Result<TransferHandle> {
+    let _ole = OleContext::new()
+        .map_err(|error| from_windows_error(PlatformErrorKind::InitializationFailed, error))?;
     let completion = Arc::new(TransferCompletion::new());
-
-    let object = ComObject::new(DataObject::new(
-        files,
-        token.clone(),
-        Some(Arc::clone(&completion)),
-    )?);
+    let object = ComObject::new(create(token.clone(), completion.clone())?);
 
     let data_object: IDataObject = object.to_interface();
     let async_capability: IDataObjectAsyncCapability = object.to_interface();
 
-    let drop_source: IDropSource = DropSource { cancel: token.clone() }.into();
+    let drop_source: IDropSource = DropSource {
+        cancel: token.clone(),
+        released: object.get().released.clone(),
+    }
+    .into();
     let mut effect = DROPEFFECT_NONE;
 
     unsafe { async_capability.SetAsyncMode(true) }

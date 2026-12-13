@@ -13,28 +13,23 @@ use tokio::sync::oneshot;
 use super::{byte_size, center::ActiveRow};
 use crate::app::theme::text_tooltip;
 
-#[derive(Clone, Copy)]
-pub(super) struct Transferred {
-    copied: u64,
-    total: Option<u64>,
-    files: Option<usize>,
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Transferred {
+    Scanning,
+    Bytes { copied: u64, total: Option<u64> },
+    Folder { copied: u64, files: usize },
 }
 
 impl Transferred {
     pub fn new(copied: u64, size: Option<u64>) -> Self {
-        Self {
+        Self::Bytes {
             copied,
             total: size.filter(|&size| size > 0 && copied <= size),
-            files: None,
         }
     }
 
     pub fn folder(copied: u64, files: usize) -> Self {
-        Self {
-            copied,
-            total: None,
-            files: Some(files),
-        }
+        Self::Folder { copied, files }
     }
 }
 
@@ -81,16 +76,23 @@ impl ActiveTransfer {
         let mut bar = Progress::new("file-transfer-progress")
             .xsmall()
             .accessibility_label(label.clone());
-        let mut detail = byte_size(self.bytes.copied);
-        if let Some(total) = self.bytes.total {
-            bar = bar.value((100. * self.bytes.copied as f64 / total as f64) as f32);
-            detail = format!("{detail} / {}", byte_size(total));
+        let mut detail = if let Transferred::Bytes {
+            copied,
+            total: Some(total),
+        } = self.bytes
+        {
+            bar = bar.value((100. * copied as f64 / total as f64) as f32);
+            format!("{} / {}", byte_size(copied), byte_size(total))
         } else {
             bar = bar.loading(true);
-        }
-        if let Some(files) = self.bytes.files {
-            detail = format!("{files} 个文件 · {detail}");
-        }
+            match self.bytes {
+                Transferred::Scanning => "正在读取目录".into(),
+                Transferred::Bytes { copied, .. } => byte_size(copied),
+                Transferred::Folder { copied, files } => {
+                    format!("{files} 个文件 · {}", byte_size(copied))
+                }
+            }
+        };
         if self.stop.is_none() {
             detail = format!("正在取消 · {detail}");
         }

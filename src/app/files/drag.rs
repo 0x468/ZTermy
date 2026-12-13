@@ -174,13 +174,8 @@ impl Files {
         if drag.owner == cx.weak_entity()
             && drag.remote == self.path
             && let Sources::Remote(items) = &drag.sources
-            && !items.iter().any(|item| item.is_dir)
         {
-            let offered = items
-                .iter()
-                .map(|item| (item.name.clone(), item.size))
-                .collect();
-            self.export(offered, window, cx);
+            self.export(items.clone(), window, cx);
         }
     }
 

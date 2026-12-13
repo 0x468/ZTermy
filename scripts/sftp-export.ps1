@@ -43,6 +43,7 @@ public sealed class SftpExportTarget : IExportDropTarget {
         }
     }
 
+    // A null value denotes a directory. An empty byte array still requires a file stream.
     readonly Dictionary<string, byte[]> expected = new Dictionary<string, byte[]>(StringComparer.Ordinal);
     readonly ManualResetEventSlim ready = new ManualResetEventSlim();
     readonly ManualResetEventSlim entered = new ManualResetEventSlim();
@@ -50,6 +51,7 @@ public sealed class SftpExportTarget : IExportDropTarget {
     Form window;
     Exception error;
     bool dropped;
+    bool rejectGroup;
     IDisposable disconnect;
 
     static Com.FORMATETC Format(string name, Com.TYMED storage, int index) {
@@ -61,9 +63,18 @@ public sealed class SftpExportTarget : IExportDropTarget {
 
     public int DragEnter(Com.IDataObject data, int keys, Point at, ref int effect) {
         var names = Format("FileGroupDescriptorW", Com.TYMED.TYMED_HGLOBAL, -1);
-        var contents = Format("FileContents", Com.TYMED.TYMED_ISTREAM, 0);
+        var contents = Format("FileContents", Com.TYMED.TYMED_ISTREAM, -1);
         if ((effect & 1) == 0 || data.QueryGetData(ref names) != 0 || data.QueryGetData(ref contents) != 0)
             error = new InvalidDataException("Expected copyable Unicode virtual files with IStream contents.");
+        // Explorer asks for descriptors on hover. Slow remote listings must wait for Drop.
+        try {
+            Com.STGMEDIUM preview;
+            data.GetData(ref names, out preview);
+            ReleaseStgMedium(ref preview);
+            error = new InvalidDataException("File group was loaded during DragEnter.");
+        } catch (COMException ex) {
+            if (ex.ErrorCode != unchecked((int)0x80040064)) error = ex; // DV_E_FORMATETC
+        }
         effect = error == null ? 1 : 0;
         entered.Set();
         return 0;
@@ -76,8 +87,14 @@ public sealed class SftpExportTarget : IExportDropTarget {
     public int Drop(Com.IDataObject data, int keys, Point at, ref int effect) {
         dropped = true;
         try {
-            var names = Descriptors(data);
-            for (int i = 0; i < names.Length; i++) CompareStream(data, i, expected[names[i]]);
+            string[] names = null;
+            try { names = Descriptors(data); }
+            catch (COMException ex) {
+                if (!rejectGroup || ex.ErrorCode != unchecked((int)0x80004005)) throw;
+            }
+            if (rejectGroup && names != null) throw new InvalidDataException("Received a rejected file group.");
+            if (names != null)
+                for (int i = 0; i < names.Length; i++) CompareStream(data, i, expected[names[i]]);
         } catch (Exception ex) { error = ex; }
         effect = error == null ? 1 : 0;
         finished.Set();
@@ -106,7 +123,14 @@ public sealed class SftpExportTarget : IExportDropTarget {
                     string name = Marshal.PtrToStringUni(IntPtr.Add(entry, 72), 260).Split('\0')[0];
                     if (!seen.Add(name) || !expected.ContainsKey(name))
                         throw new InvalidDataException("Unexpected virtual file at index " + i + ": " + name);
-                    if ((Marshal.ReadInt32(entry) & 0x40) != 0 &&
+                    string parent = Path.GetDirectoryName(name);
+                    if (parent.Length > 0 && !seen.Contains(parent))
+                        throw new InvalidDataException("Missing parent descriptor before " + name);
+                    int flags = Marshal.ReadInt32(entry);
+                    bool directory = (flags & 4) != 0 && (Marshal.ReadInt32(entry, 36) & (int)FileAttributes.Directory) != 0;
+                    if (directory != (expected[name] == null))
+                        throw new InvalidDataException("Wrong directory attributes for " + name);
+                    if (!directory && (flags & 0x40) != 0 &&
                         (Marshal.ReadInt32(entry, 64) != 0 || Marshal.ReadInt32(entry, 68) != expected[name].Length))
                         throw new InvalidDataException("Wrong advertised length for " + name);
                     names[i] = name;
@@ -119,8 +143,13 @@ public sealed class SftpExportTarget : IExportDropTarget {
     void CompareStream(Com.IDataObject data, int index, byte[] expected) {
         var format = Format("FileContents", Com.TYMED.TYMED_ISTREAM, index);
         Com.STGMEDIUM medium;
-        data.GetData(ref format, out medium);
+        try { data.GetData(ref format, out medium); }
+        catch (COMException ex) {
+            if (expected == null && ex.ErrorCode == unchecked((int)0x80040068)) return; // DV_E_LINDEX
+            throw;
+        }
         try {
+            if (expected == null) throw new InvalidDataException("Directory returned contents at index " + index);
             if (medium.tymed != format.tymed) throw new InvalidDataException("FileContents did not return IStream.");
             var stream = (Com.IStream)Marshal.GetObjectForIUnknown(medium.unionmember);
             IntPtr read = Marshal.AllocCoTaskMem(sizeof(int));
@@ -180,8 +209,9 @@ public sealed class SftpExportTarget : IExportDropTarget {
         } catch (Exception ex) { error = ex; ready.Set(); }
     }
 
-    public void Run(IntPtr source, int x, int y, IDictionary files, Action<bool> button, Action cancel, IDisposable link) {
+    public void Run(IntPtr source, int x, int y, IDictionary files, Action<bool> button, Action cancel, IDisposable link, bool reject) {
         disconnect = link;
+        rejectGroup = reject;
         foreach (DictionaryEntry file in files) expected.Add((string)file.Key, (byte[])file.Value);
         Point at = Outside(source, new Point(x, y));
         var thread = new Thread(() => Receive(at));
@@ -222,7 +252,10 @@ public sealed class SftpExportTarget : IExportDropTarget {
 }
 '@
 
-function Invoke-SftpExport([string]$Row, [hashtable]$Expected, [ValidateSet('Escape', 'Right')][string]$Cancel, [IDisposable]$Disconnect) {
+function Invoke-SftpExport(
+    [string]$Row, [hashtable]$Expected = @{}, [ValidateSet('Escape', 'Right')][string]$Cancel,
+    [IDisposable]$Disconnect, [switch]$Reject, [scriptblock]$AfterDrop
+) {
     $box = (Wait-For {
         $window.FindAll($tree::Descendants, (Button-Condition $Row)) |
             Where-Object { $_.Current.IsEnabled } |
@@ -238,5 +271,6 @@ function Invoke-SftpExport([string]$Row, [hashtable]$Expected, [ValidateSet('Esc
         param($down)
         if ($down) { [TerminalWindowInput]::MovePointer($handle, $x, $y) }
         [TerminalWindowInput]::LeftButton($down)
-    }, $cancelDrag, $Disconnect)
+        if (!$down -and $AfterDrop) { & $AfterDrop }
+    }, $cancelDrag, $Disconnect, $Reject.IsPresent)
 }

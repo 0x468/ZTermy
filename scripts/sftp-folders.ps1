@@ -18,7 +18,27 @@ function Test-SftpFolderPicker {
         Invoke-Button '上传文件夹'
         Complete-FilePicker $source -Folder
         $null = Wait-For { (Find-Button $name).Current.IsEnabled } 'sidebar folder upload'
-        Invoke-FixtureCommand "cd '$remote/$name' && printf expected | cmp - original.txt && test ! -e junction && mkdir link && printf blocked > link/surprise.txt"
+        $origin.HoldReplies(1)
+        try {
+            Invoke-SftpExport -Row $name -Reject -AfterDrop {
+                $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'blocked folder enumeration'
+                Invoke-Button '取消传输'
+            }
+        } finally { $origin.ResumeReplies() }
+        Invoke-FixtureCommand "cd '$remote/$name' && touch ORIGINAL.txt"
+        Invoke-SftpExport -Row $name -Reject
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'Windows 路径重名，请先重命名')) } 'Windows name collision'
+        Invoke-FixtureCommand "unlink '$remote/$name/ORIGINAL.txt'"
+        Write-Output 'PASS cancelled a blocked listing and rejected a Windows path collision before streaming'
+        Invoke-FixtureCommand "cd '$remote/$name' && printf expected | cmp - original.txt && test ! -e junction && touch empty.txt && mkdir link && printf blocked > link/surprise.txt"
+        Invoke-SftpExport -Row $name -Expected @{
+            $name = $null
+            "$name\empty.txt" = [byte[]]::new(0)
+            "$name\original.txt" = [Text.Encoding]::UTF8.GetBytes('expected')
+            "$name\link" = $null
+            "$name\link\surprise.txt" = [Text.Encoding]::UTF8.GetBytes('blocked')
+        }
+        $null = Wait-For { (Find-Button $name).Current.IsEnabled } 'sidebar after folder export'
         Open-FileMenu $name
         Click-VisibleControl (Find-Control '下载文件夹…' ([System.Windows.Automation.ControlType]::MenuItem))
         Complete-FilePicker $receive -Folder
@@ -27,7 +47,7 @@ function Test-SftpFolderPicker {
         if ([IO.File]::ReadAllText($file) -cne 'expected' -or [IO.File]::Exists((Join-Path $outside 'surprise.txt'))) {
             throw 'Folder picker round trip changed the file or crossed a Windows junction'
         }
-        Write-Output 'PASS sidebar native folder upload and context download, Windows junctions skipped on both sides'
+        Write-Output 'PASS sidebar native folder upload, OLE export and context download, Windows junctions skipped on both sides'
     } finally {
         foreach ($linkPath in $incoming, $outgoing) {
             if ([IO.Directory]::Exists($linkPath)) { [IO.Directory]::Delete($linkPath) }
@@ -60,6 +80,27 @@ function Test-SftpFolders([string]$Row) {
         $null = Wait-For { (Find-Button $name).Current.IsEnabled -and (Find-Button 'sidecar.txt') } 'mixed Windows drop refreshed the remote directory'
         $check = "cd '$remote/targets/$name' && test -d 空目录 && echo '$hash  版本/发布/构建 数据.bin' | sha256sum --check --status"
         Invoke-FixtureCommand "$check && printf loose | cmp - ../sidecar.txt && ln -s ../../sidebar gateway && ln -s ../late.txt link.txt"
+
+        $export = @{
+            $name = $null
+            "$name\空目录" = $null
+            "$name\版本" = $null
+            "$name\版本\发布" = $null
+            "$name\$leaf" = [IO.File]::ReadAllBytes($payload)
+            'sidecar.txt' = [IO.File]::ReadAllBytes($marker)
+        }
+        Click-VisibleButton $name
+        Wait-FileRow $name
+        $box = (Find-Button 'sidecar.txt').Current.BoundingRectangle
+        [TerminalWindowInput]::ControlClick($handle, ($box.Left + $box.Width / 2), ($box.Top + $box.Height / 2))
+        $null = Wait-For { Find-Button '下载 (2)' } 'mixed remote selection'
+        Invoke-SftpExport -Row $name -Expected $export -Cancel Escape
+        $null = Wait-For { (Find-Button '下载 (2)').Current.IsEnabled } 'mixed selection after cancellation'
+        Invoke-SftpExport -Row $name -Expected $export
+        $null = Wait-For { (Find-Button '下载 (2)').Current.IsEnabled } 'mixed selection after export'
+        [TerminalWindowInput]::ControlClick($handle, ($box.Left + $box.Width / 2), ($box.Top + $box.Height / 2))
+        $null = Wait-For { Find-Button '下载' } 'folder selected on its own'
+        Write-Output 'PASS mixed OLE export, cancellation, empty and nested directories, skipped links and indexed streams'
 
         # Repeat the upload with one changed file and one new file. A link at the
         # destination must not redirect a write into a sibling directory.

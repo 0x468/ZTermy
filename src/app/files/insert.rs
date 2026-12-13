@@ -3,7 +3,12 @@ use std::cell::OnceCell;
 use gpui_kit::{prelude::FluentBuilder, *};
 use russh_sftp::protocol::SftpString;
 
-use super::{Files, directory::display_path, export, menu::CopyFileText};
+use super::{
+    Files,
+    directory::{RemoteItem, display_path},
+    export,
+    menu::CopyFileText,
+};
 use crate::app::{
     tab_order::{Marker, cancel_drag_on_escape, drag_label},
     terminal::Terminal,
@@ -17,7 +22,7 @@ pub(in crate::app) struct GoToTerminal(pub Option<String>);
 pub(in crate::app) struct DraggedPath {
     pub target: WeakEntity<Terminal>,
     argument: OnceCell<Result<String, &'static str>>,
-    file: OnceCell<(SftpString, export::Item)>,
+    file: OnceCell<(SftpString, RemoteItem)>,
 }
 
 struct Preview {
@@ -82,9 +87,9 @@ impl Files {
             let files = files.read(cx);
             let argument = drag.argument.get_or_init(|| files.argument(index));
             let entry = &files.entries[index];
-            if entry.kind.is_file() {
+            if entry.can_transfer() {
                 drag.file
-                    .get_or_init(|| (files.path.clone(), (entry.name.clone(), entry.size)));
+                    .get_or_init(|| (files.path.clone(), files.file_info(index)));
             }
             let name = display_path(&entry.name).into_owned().into();
             cx.new(|cx| Preview {

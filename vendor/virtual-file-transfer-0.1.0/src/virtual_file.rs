@@ -4,7 +4,7 @@ use crate::source_reader::SourceReader;
 use crate::validation::validate_file_name;
 use std::io;
 
-/// Describes one virtual file exposed to a receiving application.
+/// Describes one virtual file or directory exposed to a receiving application.
 ///
 /// A virtual file consists of a name, an optional known size, and a
 /// [`crate::FileSource`] that supplies its contents on demand.
@@ -12,7 +12,7 @@ use std::io;
 pub struct VirtualFile {
     name: String,
     size: Option<u64>,
-    source: Box<dyn FileSource>,
+    source: Option<Box<dyn FileSource>>,
 }
 
 impl VirtualFile {
@@ -32,8 +32,24 @@ impl VirtualFile {
         Ok(Self {
             name: name.to_string(),
             size: None,
-            source,
+            source: Some(source),
         })
+    }
+
+    /// Creates a directory descriptor, including for an empty directory.
+    /// Supply its children separately using paths relative to the same root.
+    pub fn directory(name: &str) -> Result<Self> {
+        validate_file_name(name)?;
+        Ok(Self {
+            name: name.to_string(),
+            size: None,
+            source: None,
+        })
+    }
+
+    /// A directory has a descriptor but no contents stream.
+    pub fn is_directory(&self) -> bool {
+        self.source.is_none()
     }
 
     /// Returns the virtual file's name or relative destination path.
@@ -59,7 +75,10 @@ impl VirtualFile {
     }
 
     pub(crate) fn open(&self) -> io::Result<SourceReader> {
-        self.source.open()
+        self.source
+            .as_ref()
+            .ok_or(io::ErrorKind::IsADirectory)?
+            .open()
     }
 }
 

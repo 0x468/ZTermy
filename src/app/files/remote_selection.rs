@@ -42,7 +42,7 @@ impl Files {
         }
     }
 
-    fn file_info(&self, index: usize) -> RemoteItem {
+    pub(super) fn file_info(&self, index: usize) -> RemoteItem {
         let entry = &self.entries[index];
         RemoteItem {
             name: entry.name.clone(),

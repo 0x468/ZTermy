@@ -1,10 +1,10 @@
 mod async_operation;
 
+use super::FileGroup;
 use super::formats::{
     FileDescriptorMetadata, create_file_group_descriptor_medium, file_transfer_formats,
 };
 use super::stream::create_stream_medium;
-use super::validation::validate_files;
 
 use self::async_operation::AsyncState;
 
@@ -12,7 +12,10 @@ use crate::cancellation::CancellationToken;
 use crate::transfer::{TransferCompletion, TransferRequest};
 use crate::virtual_file::VirtualFile;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, LazyLock, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use windows::Win32::Foundation::{
     DV_E_DVASPECT, DV_E_FORMATETC, DV_E_LINDEX, DV_E_TYMED, E_FAIL, E_NOTIMPL,
@@ -42,10 +45,7 @@ pub(crate) fn create_data_object(request: TransferRequest) -> crate::Result<IDat
     Ok(data_object)
 }
 
-fn resolve_request(
-    format: *const FORMATETC,
-    file_count: usize,
-) -> std::result::Result<DataRequest, HRESULT> {
+fn resolve_request(format: *const FORMATETC) -> std::result::Result<DataRequest, HRESULT> {
     let Some(format) = (unsafe { format.as_ref() }) else {
         return Err(DV_E_FORMATETC);
     };
@@ -81,19 +81,18 @@ fn resolve_request(
             _ => return Err(DV_E_LINDEX),
         };
 
-        if index >= file_count {
-            return Err(DV_E_LINDEX);
-        }
-
         return Ok(DataRequest::Contents(index));
     }
 
     Err(DV_E_FORMATETC)
 }
 
+type Load = Box<dyn FnOnce() -> Option<FileGroup> + Send + Sync>;
+
 #[implement(IDataObject, IDataObjectAsyncCapability)]
 pub(crate) struct DataObject {
-    files: Vec<VirtualFile>,
+    files: LazyLock<Option<FileGroup>, Load>,
+    pub(super) released: Arc<AtomicBool>,
     async_state: Mutex<AsyncState>,
     token: CancellationToken,
     completion: Option<Arc<TransferCompletion>>,
@@ -105,14 +104,34 @@ impl DataObject {
         token: CancellationToken,
         completion: Option<Arc<TransferCompletion>>,
     ) -> crate::Result<Self> {
-        validate_files(&files)?;
+        let group = FileGroup::new(files)?;
+        let object = Self::deferred(Box::new(|| Some(group)), token, completion);
+        object.released.store(true, Ordering::Relaxed);
+        LazyLock::force(&object.files);
+        Ok(object)
+    }
 
-        Ok(Self {
-            files,
+    pub(super) fn deferred(
+        load: Load,
+        token: CancellationToken,
+        completion: Option<Arc<TransferCompletion>>,
+    ) -> Self {
+        Self {
+            files: LazyLock::new(load),
+            released: Arc::default(),
             async_state: Mutex::new(AsyncState::default()),
             token,
             completion,
-        })
+        }
+    }
+
+    fn group(&self) -> Result<&FileGroup> {
+        // Explorer probes GetData even during DragEnter. Don't block the
+        // drag loop on a remote directory until the mouse is released.
+        if !self.released.load(Ordering::Relaxed) {
+            return Err(DV_E_FORMATETC.into());
+        }
+        self.files.as_ref().ok_or_else(|| E_FAIL.into())
     }
 
     pub(crate) fn finish_without_async(&self) -> Result<()> {
@@ -140,17 +159,18 @@ impl DataObject {
 #[allow(non_snake_case)]
 impl IDataObject_Impl for DataObject_Impl {
     fn GetData(&self, format: *const FORMATETC) -> Result<STGMEDIUM> {
-        let request =
-            resolve_request(format, self.files.len()).map_err(WindowsError::from_hresult)?;
+        let request = resolve_request(format).map_err(WindowsError::from_hresult)?;
 
         match request {
             DataRequest::Descriptor => {
                 let descriptors = self
-                    .files
+                    .group()?
+                    .0
                     .iter()
                     .map(|file| FileDescriptorMetadata {
                         name: file.name(),
                         size: file.size(),
+                        is_directory: file.is_directory(),
                     })
                     .collect::<Vec<_>>();
 
@@ -158,7 +178,7 @@ impl IDataObject_Impl for DataObject_Impl {
             }
 
             DataRequest::Contents(index) => {
-                let file = &self.files[index];
+                let file = self.group()?.content(index).ok_or(DV_E_LINDEX)?;
 
                 let reader = file
                     .open()
@@ -180,7 +200,14 @@ impl IDataObject_Impl for DataObject_Impl {
     }
 
     fn QueryGetData(&self, format: *const FORMATETC) -> HRESULT {
-        match resolve_request(format, self.files.len()) {
+        match resolve_request(format) {
+            Ok(DataRequest::Contents(index))
+                if LazyLock::get(&self.files).is_some_and(|group| {
+                    group.as_ref().and_then(|g| g.content(index)).is_none()
+                }) =>
+            {
+                DV_E_LINDEX
+            }
             Ok(_) => S_OK,
             Err(error) => error,
         }
@@ -432,7 +459,8 @@ mod tests {
             VirtualFile::new("first.txt", Box::new(MemorySource(b"first")))
                 .unwrap()
                 .with_size(5),
-            VirtualFile::new("second.txt", Box::new(MemorySource(b"second")))
+            VirtualFile::directory("folder").unwrap(),
+            VirtualFile::new("folder/second.txt", Box::new(MemorySource(b"second")))
                 .unwrap()
                 .with_size(6),
         ];
@@ -449,11 +477,8 @@ mod tests {
             tymed: TYMED_ISTREAM.0 as u32,
         };
 
-        for (index, expected) in [b"first".as_slice(), b"second".as_slice()]
-            .into_iter()
-            .enumerate()
-        {
-            format.lindex = index as i32;
+        for (index, expected) in [(0, b"first".as_slice()), (2, b"second".as_slice())] {
+            format.lindex = index;
 
             let mut medium = unsafe { data_object.GetData(&format) }.unwrap();
 
@@ -484,14 +509,16 @@ mod tests {
             assert_eq!(buffer, expected);
         }
 
-        // Index outside the available file range.
-        format.lindex = 2;
+        // Neither a directory nor an out-of-range index has file contents.
+        for index in [1, 3] {
+            format.lindex = index;
 
-        let error = unsafe { data_object.GetData(&format) }
-            .err()
-            .expect("GetData should reject an invalid lindex");
+            let error = unsafe { data_object.GetData(&format) }
+                .err()
+                .expect("GetData should reject an invalid lindex");
 
-        assert_eq!(error.code(), DV_E_LINDEX);
+            assert_eq!(error.code(), DV_E_LINDEX);
+        }
     }
 
     fn file(name: &str) -> VirtualFile {
@@ -517,6 +544,15 @@ mod tests {
 
         assert!(matches!(
             result,
+            Err(Error::InvalidInput(InputError::DuplicatePath))
+        ));
+    }
+
+    #[test]
+    fn rejects_file_and_directory_with_same_name() {
+        let files = vec![file("Folder"), VirtualFile::directory("folder").unwrap()];
+        assert!(matches!(
+            DataObject::new(files, CancellationToken::new(), None),
             Err(Error::InvalidInput(InputError::DuplicatePath))
         ));
     }

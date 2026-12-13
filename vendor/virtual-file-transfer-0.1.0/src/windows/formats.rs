@@ -5,15 +5,17 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{E_INVALIDARG, GlobalFree};
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
 use windows::Win32::System::Com::{STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL};
 use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows::Win32::UI::Shell::{FD_FILESIZE, FD_UNICODE, FILEDESCRIPTORW};
+use windows::Win32::UI::Shell::{FD_ATTRIBUTES, FD_FILESIZE, FD_UNICODE, FILEDESCRIPTORW};
 use windows::core::{Error as WindowsError, Result as WindowsResult, w};
 
 pub(crate) struct FileDescriptorMetadata<'a> {
     pub(crate) name: &'a str,
     pub(crate) size: Option<u64>,
+    pub(crate) is_directory: bool,
 }
 
 pub(crate) struct FileTransferFormats {
@@ -59,7 +61,10 @@ fn create_file_descriptor(metadata: &FileDescriptorMetadata<'_>) -> WindowsResul
 
     let mut flags = FD_UNICODE.0 as u32;
 
-    if let Some(size) = metadata.size {
+    if metadata.is_directory {
+        flags |= FD_ATTRIBUTES.0 as u32;
+        descriptor.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY.0;
+    } else if let Some(size) = metadata.size {
         flags |= FD_FILESIZE.0 as u32;
 
         descriptor.nFileSizeHigh = (size >> 32) as u32;
@@ -141,6 +146,7 @@ mod tests {
         let metadata = FileDescriptorMetadata {
             name: "hello.txt",
             size: Some(5),
+            is_directory: false,
         };
 
         let descriptor = create_file_descriptor(&metadata).unwrap();
@@ -164,6 +170,7 @@ mod tests {
         let metadata = FileDescriptorMetadata {
             name: "reports/2026/report.csv",
             size: Some(5),
+            is_directory: false,
         };
 
         let descriptor = create_file_descriptor(&metadata).unwrap();
@@ -182,6 +189,7 @@ mod tests {
         let metadata = FileDescriptorMetadata {
             name: &valid_name,
             size: None,
+            is_directory: false,
         };
         assert!(create_file_descriptor(&metadata).is_ok());
 
@@ -190,6 +198,7 @@ mod tests {
         let metadata = FileDescriptorMetadata {
             name: &invalid_name,
             size: None,
+            is_directory: false,
         };
         assert!(create_file_descriptor(&metadata).is_err());
     }
@@ -202,6 +211,7 @@ mod tests {
             let descriptor = create_file_descriptor(&FileDescriptorMetadata {
                 name: "large.bin",
                 size: Some(size),
+                is_directory: false,
             })
             .unwrap();
 

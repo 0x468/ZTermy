@@ -16,7 +16,7 @@ use tokio::{
 };
 use ztermy::ssh::transfer;
 
-use super::super::directory::display_path;
+use super::super::directory::{display_path, transfer_entries};
 use super::{Transferred, download, name_taken, upload, windows_file_name};
 
 #[derive(Default)]
@@ -183,15 +183,10 @@ impl Direction {
                 (Source::Local(Box::new(source)), destination)
             }
             Self::Download => {
-                // Dropping read_dir midway would abandon its remote directory handle.
-                // Let it finish closing, but stop before creating the local directory.
-                let session = sftp.clone();
-                let remote = paths.remote.clone();
-                let read = tokio::spawn(async move { session.read_dir(remote).await });
                 let source = tokio::select! {
                     biased;
                     _ = cancel => bail!("传输已取消"),
-                    result = read => result?.context("无法读取远端文件夹")?,
+                    result = transfer_entries(sftp, paths.remote.clone()) => result?,
                 };
                 (Source::Remote(source), local_folder(&paths.local).await?)
             }

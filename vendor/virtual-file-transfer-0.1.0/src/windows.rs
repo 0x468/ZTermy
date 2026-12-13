@@ -25,6 +25,7 @@ use crate::TransferRequest;
 
 pub(crate) use self::clipboard::{ClipboardSession, copy_to_clipboard};
 pub(crate) use self::drag_drop::begin_drag;
+pub use self::{drag_drop::begin_deferred_drag, validation::FileGroup};
 
 /// Creates an OLE `IDataObject` advertising the request's virtual files.
 ///

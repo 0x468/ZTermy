@@ -3,9 +3,10 @@ use std::{cell::Cell, time::Duration};
 use gpui_kit::{
     App, BackgroundExecutor, Bounds, MouseButton, MouseMoveEvent, Point, Subscription, Window,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use virtual_file_transfer::{
-    CancellationToken, TransferHandle, TransferRequest, TransferStatus, VirtualFile, begin_drag,
+    CancellationToken, TransferHandle, TransferStatus,
+    windows::{FileGroup, begin_deferred_drag},
 };
 use windows::System::{DispatcherQueueController, DispatcherQueueHandler};
 use winsafe::{self as win, HWND, co};
@@ -21,7 +22,11 @@ pub(in crate::app::files) fn outside(event: &MouseMoveEvent, window: &Window) ->
 
 // DoDragDrop pumps a nested message loop. Keep it and synchronous stream
 // reads off GPUI. Only share input queues for the physical drag.
-fn drag(ui: u32, request: TransferRequest) -> Result<TransferHandle, TransferStatus> {
+fn drag(
+    ui: u32,
+    token: CancellationToken,
+    load: impl FnOnce() -> Option<FileGroup> + Send + Sync + 'static,
+) -> Result<TransferHandle, TransferStatus> {
     let sta = win::GetCurrentThreadId();
     let primary = if win::GetSystemMetrics(co::SM::SWAPBUTTON) == 0 {
         co::VK::LBUTTON
@@ -32,7 +37,7 @@ fn drag(ui: u32, request: TransferRequest) -> Result<TransferHandle, TransferSta
         return Err(TransferStatus::Cancelled);
     }
     win::AttachThreadInput(sta, ui, true).map_err(|_| TransferStatus::Failed)?;
-    let result = begin_drag(request);
+    let result = begin_deferred_drag(token, load);
     let _ = win::AttachThreadInput(sta, ui, false);
     result.map_err(|_| TransferStatus::Failed)
 }
@@ -52,26 +57,27 @@ pub(super) struct Handoff {
 }
 
 pub(super) fn start(
-    files: Vec<VirtualFile>,
+    load: impl FnOnce() -> Option<FileGroup> + Send + Sync + 'static,
+    stop: watch::Sender<()>,
     cx: &mut App,
 ) -> windows::core::Result<(Handoff, CancellationToken)> {
     let queue = Apartment(DispatcherQueueController::CreateOnDedicatedThread()?);
     let (send, result) = oneshot::channel();
     let ui = win::GetCurrentThreadId();
-    let request = TransferRequest::new(files);
-    let token = request.cancellation_token();
+    let token = CancellationToken::new();
     let escape_token = token.clone();
     let escape = cx.intercept_keystrokes(move |event, window, cx| {
         if event.keystroke.key == "escape" {
             escape_token.cancel();
+            let _ = stop.send(());
             window.prevent_default();
             cx.stop_propagation();
         }
     });
-    let once = Cell::new(Some((request, send)));
+    let once = Cell::new(Some((load, token.clone(), send)));
     let handler = DispatcherQueueHandler::new(move || {
-        let (request, send) = once.take().unwrap();
-        let _ = send.send(drag(ui, request));
+        let (load, token, send) = once.take().unwrap();
+        let _ = send.send(drag(ui, token, load));
         Ok(())
     });
     if let Some(capture) = HWND::GetCapture() {
