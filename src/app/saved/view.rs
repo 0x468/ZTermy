@@ -86,14 +86,15 @@ impl Pane {
             return;
         }
         self.reset_secret(window, cx);
+        self.saved_list.clear_selection();
         self.error = None;
         if edit {
             let mut editor = Self::new_form(window, cx);
             editor.load(login, window, cx);
-            self.saved_view = SavedView::Edit(SavedEdit {
+            self.saved_view = SavedView::Edit(Box::new(SavedEdit {
                 original: login.clone(),
                 draft: std::mem::replace(&mut self.form, editor),
-            });
+            }));
             window.focus(&self.form.host.focus_handle(cx), cx);
         } else {
             self.saved_view = SavedView::Open(login.clone());
@@ -203,10 +204,9 @@ impl Pane {
     }
 
     fn leave_editor(&mut self, selected: Option<Login>) {
-        if let SavedView::Edit(edit) =
-            std::mem::replace(&mut self.saved_view, SavedView::List(selected))
-        {
+        if let SavedView::Edit(edit) = std::mem::replace(&mut self.saved_view, SavedView::List) {
             self.form = edit.draft;
+            self.saved_list.select_login(selected.as_ref());
         }
     }
 

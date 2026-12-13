@@ -1,5 +1,6 @@
 mod address;
 mod options;
+mod profile;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::{
@@ -8,7 +9,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
-        input::{Input, InputContentType, InputState},
+        input::{InputContentType, InputState},
         label::Label,
         live_region::LiveRegion,
         tooltip::Tooltip,
@@ -32,6 +33,9 @@ pub(super) struct Form {
     pub port: Entity<InputState>,
     pub user: Entity<InputState>,
     name: Entity<InputState>,
+    group: Entity<InputState>,
+    tags: Entity<InputState>,
+    organization_open: bool,
     pub secret: Entity<InputState>,
     pub key: Entity<InputState>,
     pub key_auth: bool,
@@ -40,8 +44,16 @@ pub(super) struct Form {
 }
 
 impl Form {
-    fn plain_fields(&self) -> [&Entity<InputState>; 5] {
-        [&self.host, &self.port, &self.user, &self.name, &self.key]
+    fn plain_fields(&self) -> [&Entity<InputState>; 7] {
+        [
+            &self.host,
+            &self.port,
+            &self.user,
+            &self.name,
+            &self.group,
+            &self.tags,
+            &self.key,
+        ]
     }
 
     pub(super) fn fields(&self) -> impl Iterator<Item = &Entity<InputState>> {
@@ -62,6 +74,9 @@ impl Form {
             port: cx.new(|cx| InputState::new(window, cx).default_value("22")),
             user: cx.new(|cx| InputState::new(window, cx)),
             name: cx.new(|cx| InputState::new(window, cx).placeholder("可选")),
+            group: cx.new(|cx| InputState::new(window, cx).placeholder("未分组")),
+            tags: cx.new(|cx| InputState::new(window, cx).placeholder("用逗号分隔")),
+            organization_open: false,
             secret: Self::new_secret(window, cx),
             key: cx.new(|cx| {
                 InputState::new(window, cx).default_value(key.to_string_lossy().into_owned())
@@ -83,7 +98,11 @@ impl Form {
         cx.new(|cx| InputState::new(window, cx).masked(true))
     }
 
-    pub fn login(&self, ask_passphrase: bool, cx: &App) -> Result<Login> {
+    pub(super) fn identity(
+        &self,
+        ask_passphrase: bool,
+        cx: &App,
+    ) -> Result<(Endpoint, Authentication)> {
         let endpoint = Endpoint::new(
             &self.host.read(cx).value(),
             &self.port.read(cx).value(),
@@ -100,8 +119,18 @@ impl Form {
         } else {
             Authentication::Password
         };
+        Ok((endpoint, auth))
+    }
+
+    pub fn login(&self, ask_passphrase: bool, cx: &App) -> Result<Login> {
+        let (endpoint, auth) = self.identity(ask_passphrase, cx)?;
         Ok(Login {
             name: self.name.read(cx).value().trim().to_owned(),
+            group: match self.group.read(cx).value().trim() {
+                "未分组" => String::new(),
+                group => group.to_owned(),
+            },
+            tags: profile::parse_tags(&self.tags.read(cx).value()),
             endpoint,
             auth,
             protected: None,
@@ -113,6 +142,8 @@ impl Form {
         let endpoint = &login.endpoint;
         for (field, value) in [
             (&self.name, login.name.clone()),
+            (&self.group, login.group.clone()),
+            (&self.tags, login.tags.join(", ")),
             (&self.host, endpoint.host.clone()),
             (&self.port, endpoint.port.to_string()),
             (&self.user, endpoint.user.clone()),
@@ -122,6 +153,7 @@ impl Form {
         self.key_auth = login.key_path().is_some();
         self.terminal = login.terminal;
         self.options_open = false;
+        self.organization_open = false;
         if let Some(path) = login.key_path() {
             self.key.update(cx, |field, cx| {
                 field.set_value(path.to_string_lossy().into_owned(), window, cx)
@@ -178,55 +210,9 @@ impl Pane {
         let busy = self.pending.is_some() || editing && self.saved_busy(cx);
         let compact = layout == LoginLayout::Compact;
         let stacked = layout == LoginLayout::Stacked;
-        let input = |state: &Entity<InputState>, label| {
-            Input::new(state)
-                .aria_label(label)
-                .disabled(busy)
-                .when(compact, |i| i.small())
-        };
         let muted = cx.theme().muted_foreground;
-        let prefix = |name| Icon::new(name).small().text_color(muted);
-        let pane = cx.entity();
-        let host = input(&form.host, "主机")
-            .when(stacked, |field| field.prefix(prefix(IconName::Globe)))
-            .on_paste(move |item, window, cx| {
-                pane.update(cx, |pane, cx| pane.paste_address(item, window, cx))
-            });
-        let port = div().w(px(72.)).child(input(&form.port, "端口"));
-        let user = input(&form.user, "用户名")
-            .content_type(InputContentType::Username)
-            .when(stacked, |field| field.prefix(prefix(IconName::UserRound)));
-        let name = input(&form.name, "连接名称");
-        let account = if stacked {
-            div()
-                .flex()
-                .gap_3()
-                .child(div().flex_1().min_w_0().child(layout.field("用户名", user)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(layout.field("连接名称", name)),
-                )
-        } else {
-            layout.field(
-                "用户名",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(user))
-                    .child(Label::new("名称").text_sm())
-                    .child(div().flex_1().min_w_0().child(name)),
-            )
-        };
-        let mut body = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .when(stacked, |body| body.gap_4())
-            .when(compact, |body| body.gap_2())
+        let mut body = layout
+            .column()
             .when(show_heading, |body| {
                 body.child(login_heading(
                     if editing {
@@ -239,24 +225,7 @@ impl Pane {
                     cx,
                 ))
             })
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap_3()
-                    .child(div().flex_1().min_w_0().child(layout.field("主机", host)))
-                    .child(if stacked {
-                        layout.field("端口", port)
-                    } else {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(Label::new("端口").text_sm())
-                            .child(port)
-                    }),
-            )
-            .child(account)
+            .child(self.profile_fields(layout, busy, window, cx))
             .child(self.authentication_fields(layout, busy, window, cx));
         if form.key_auth {
             let key = form.key.clone();
@@ -272,7 +241,7 @@ impl Pane {
                                 .id("key-path")
                                 .flex_1()
                                 .min_w_0()
-                                .child(input(&form.key, "私钥文件"))
+                                .child(layout.input(&form.key, "私钥文件", busy))
                                 .tooltip(move |window, cx| {
                                     Tooltip::new(key.read(cx).value()).build(window, cx)
                                 }),
@@ -299,9 +268,12 @@ impl Pane {
         body = body.child(
             layout.field(
                 label,
-                input(&form.secret, secret)
+                layout
+                    .input(&form.secret, secret, busy)
                     .content_type(InputContentType::Password)
-                    .when(stacked, |field| field.prefix(prefix(IconName::LockKeyhole))),
+                    .when(stacked, |field| {
+                        field.prefix(Icon::new(IconName::LockKeyhole).small().text_color(muted))
+                    }),
             ),
         );
         if let Some(error) = &self.error {

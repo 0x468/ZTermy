@@ -17,6 +17,10 @@ pub use vault::Protected;
 pub struct Login {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     pub endpoint: Endpoint,
     pub auth: Authentication,
     #[serde(default, skip_serializing_if = "Option::is_none")]

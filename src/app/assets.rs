@@ -13,6 +13,9 @@ gpui_kit::assets::icon_assets!(
         FolderPlus,
         ArrowUpDown,
         PanelLeft,
+        Tags,
+        ChevronsDownUp,
+        ChevronsUpDown,
         ListFilter
     ]
 );

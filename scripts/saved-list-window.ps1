@@ -49,12 +49,13 @@ function Wait-Draft {
 }
 
 function Test-PageNavigation {
+    $viewport = (Find-Control '主机列表' ([System.Windows.Automation.ControlType]::List)).Current.BoundingRectangle
     $role = [System.Windows.Automation.PropertyCondition]::new(
         $element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
     $visible = @($window.FindAll($tree::Descendants, $role) | Where-Object {
         if ($_.Current.Name -like 'reader@node-*') {
             $r = $_.Current.BoundingRectangle
-            [TerminalWindowInput]::Contains($handle, $r.X, $r.Y, $r.Width, $r.Height)
+            $viewport.Contains($r)
         }
     })
     [TerminalWindowInput]::PressKeys($handle, 34)

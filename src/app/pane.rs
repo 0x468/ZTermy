@@ -91,7 +91,7 @@ pub(super) struct Pane {
     pub(super) saved_list: SavedList,
     pub(super) landing_section: LandingSection,
     pub(super) saved_view: SavedView,
-    pub(super) saved_row_focus: FocusHandle,
+    pub(super) prompt_focus: FocusHandle,
     pub pending: Option<Pending>,
     pub error: Option<String>,
 }
@@ -125,8 +125,8 @@ impl Pane {
             saved,
             saved_list,
             landing_section: LandingSection::Saved,
-            saved_view: SavedView::List(None),
-            saved_row_focus: cx.focus_handle(),
+            saved_view: SavedView::List,
+            prompt_focus: cx.focus_handle(),
         }
     }
 
@@ -154,9 +154,9 @@ impl Pane {
     }
 
     pub(super) fn activate_manual_form(&mut self) {
-        if self.session.is_none() && matches!(self.saved_view, SavedView::List(_)) {
+        if self.session.is_none() && matches!(self.saved_view, SavedView::List) {
             self.landing_section = LandingSection::Manual;
-            self.saved_view = SavedView::List(None);
+            self.saved_list.clear_selection();
         }
     }
 

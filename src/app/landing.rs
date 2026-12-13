@@ -81,7 +81,8 @@ impl Pane {
                 self.saved_list.focus_filter(window, cx);
             }
             LandingSection::Manual => {
-                self.saved_view = SavedView::List(None);
+                self.saved_list.clear_selection();
+                self.saved_view = SavedView::List;
                 window.focus(&self.form.host.focus_handle(cx), cx);
             }
         }
@@ -159,15 +160,15 @@ impl Pane {
     ) -> Div {
         let mode = if self.editing_connection() || matches!(self.saved_view, SavedView::Edit(_)) {
             LandingMode::Edit
-        } else if !self.saved_list.has_entries() {
-            LandingMode::Manual
-        } else if Self::narrow(window) {
+        } else if self.sectioned_landing(window) {
             LandingMode::Sections
+        } else if Self::narrow(window) {
+            LandingMode::Manual
         } else {
             LandingMode::Sidebar
         };
         let main = if let SavedView::Open(login) = &self.saved_view {
-            if mode != LandingMode::Sidebar && self.saved_list.filter_focused(window, cx) {
+            if mode != LandingMode::Sidebar && self.saved_list.panel.contains_focused(window, cx) {
                 self.focus_content(window, cx);
             }
             self.saved_prompt(login, cx).into_any_element()
@@ -181,6 +182,7 @@ impl Pane {
             .min_h_0()
             .when(
                 matches!(mode, LandingMode::Sidebar | LandingMode::Sections)
+                    && self.saved_list.has_entries()
                     && self.pending.is_none(),
                 |page| {
                     page.key_context("ConnectionLanding").on_action(cx.listener(
@@ -199,15 +201,23 @@ impl Pane {
                         .flex_shrink_0()
                         .flex()
                         .flex_col()
+                        .m_2()
+                        .mr_0()
                         .bg(cx.theme().tokens.sidebar)
-                        .border_r_1()
+                        .rounded(cx.theme().radius_lg)
+                        .border_1()
                         .border_color(cx.theme().sidebar_border)
-                        .px_4()
-                        .pt_4()
-                        .pb_1()
-                        .gap_4()
-                        .child(Self::local_launchers(false, cx))
-                        .child(self.catalog(true, window, cx)),
+                        .overflow_hidden()
+                        .pt_2()
+                        .child(self.catalog(true, window, cx))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .border_t_1()
+                                .border_color(cx.theme().sidebar_border)
+                                .p_3()
+                                .child(Self::local_launchers(false, cx)),
+                        ),
                 )
             })
             .child(main)
@@ -253,10 +263,10 @@ impl Pane {
             .items_center()
             .px_6()
             .when_else(compact, |page| page.py_3(), |page| page.py_5())
-            .when(mode == LandingMode::Sidebar && !compact, |page| {
-                page.pt_16()
-            })
-            .when(mode == LandingMode::Edit, |page| page.justify_center())
+            .when(
+                matches!(mode, LandingMode::Edit | LandingMode::Sidebar),
+                |page| page.justify_center(),
+            )
             .child(content);
         div()
             .id("connect-scroll")

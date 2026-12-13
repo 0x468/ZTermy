@@ -1,9 +1,12 @@
+mod catalog;
 mod hosts;
 mod list;
 mod open;
 mod rows;
+mod sidebar;
 #[cfg(test)]
 mod tests;
+mod toolbar;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -62,13 +65,27 @@ impl SavedConnections {
         self.entries.iter().find(|entry| entry.same_account(login))
     }
 
+    pub(super) fn groups(&self) -> Vec<String> {
+        let mut names: Vec<_> = self
+            .entries
+            .iter()
+            .map(|entry| &entry.group)
+            .filter(|name| !name.is_empty())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names.into_iter().cloned().collect()
+    }
+
     fn bookmark_change(&self, login: &Login) -> Change {
         let Some(stored) = self.account(login) else {
             return Change::Save(login.clone());
         };
-        // An older session must not undo a rename in the catalog.
+        // A running session must not undo later changes in the host directory.
         let mut after = login.clone();
         after.name.clone_from(&stored.name);
+        after.group.clone_from(&stored.group);
+        after.tags.clone_from(&stored.tags);
         if after == *stored {
             Change::Remove(after)
         } else {
@@ -134,8 +151,8 @@ impl SavedEdit {
     pub fn secret_label(&self, form: &Form, cx: &App) -> Option<&'static str> {
         let old = &self.original;
         old.protected.as_ref()?;
-        let current = form.login(old.needs_input(), cx).ok()?;
-        if current.endpoint != old.endpoint || current.auth != old.auth {
+        let (endpoint, auth) = form.identity(old.needs_input(), cx).ok()?;
+        if endpoint != old.endpoint || auth != old.auth {
             return None;
         }
         match (form.key_auth, old.needs_input()) {
@@ -147,7 +164,7 @@ impl SavedEdit {
 }
 
 pub(super) enum SavedView {
-    List(Option<Login>),
+    List,
     Open(Login),
-    Edit(SavedEdit),
+    Edit(Box<SavedEdit>),
 }

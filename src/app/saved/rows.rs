@@ -5,24 +5,18 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
+        tag::Tag,
     },
     prelude::FluentBuilder,
     *,
 };
 use ztermy::ssh::profiles::Login;
 
-use super::SavedView;
-use crate::app::pane::Pane;
+use super::{catalog::Row, sidebar::HostSidebar};
 
 pub(super) const ROW_HEIGHT: Pixels = px(48.);
 
-pub(super) fn login_button(
-    index: usize,
-    entry: &Login,
-    title: String,
-    open_login: bool,
-    cx: &App,
-) -> Button {
+fn login_button(index: usize, entry: &Login, title: String, open_login: bool, cx: &App) -> Button {
     let muted = cx.theme().muted_foreground;
     let (icon, method) = match (entry.key_path().is_some(), entry.protected.is_some()) {
         (true, true) => (IconName::KeyRound, "私钥已导入"),
@@ -38,6 +32,13 @@ pub(super) fn login_button(
             format!("{}@{}", entry.endpoint.user, entry.host_label()),
         )
     };
+    let mut hint = format!("{title} · {method}");
+    if !entry.group.is_empty() {
+        hint.push_str(&format!("\n{}", entry.group));
+    }
+    if !entry.tags.is_empty() {
+        hint.push_str(&format!("\n#{}", entry.tags.join("  #")));
+    }
     let identity = div()
         .flex_1()
         .min_w_0()
@@ -47,9 +48,30 @@ pub(super) fn login_button(
         .child(
             div()
                 .w_full()
-                .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(primary),
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(primary),
+                )
+                .when_some(entry.tags.first(), |line, tag| {
+                    let label = if entry.tags.len() > 1 {
+                        format!("#{tag} +{}", entry.tags.len() - 1)
+                    } else {
+                        format!("#{tag}")
+                    };
+                    line.child(
+                        Tag::secondary()
+                            .small()
+                            .min_w_0()
+                            .max_w(relative(0.45))
+                            .child(div().truncate().text_color(cx.theme().primary).child(label)),
+                    )
+                }),
         )
         .child(
             div()
@@ -74,12 +96,12 @@ pub(super) fn login_button(
         .h(ROW_HEIGHT - px(6.))
         .when(open_login, |button| button.bg(cx.theme().list_active))
         .icon(Icon::new(icon).text_color(if open_login { cx.theme().ring } else { muted }))
-        .tooltip(format!("{title} · {method}"))
+        .tooltip(hint)
         .accessibility_label(title)
         .child(identity)
 }
 
-pub(super) fn login_row() -> Div {
+fn login_row() -> Div {
     div()
         .h(ROW_HEIGHT)
         .w_full()
@@ -91,63 +113,121 @@ pub(super) fn login_row() -> Div {
         .gap_1()
 }
 
-impl Pane {
-    pub(super) fn saved_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
-        let disabled = self.pending.is_some() || self.saved_busy(cx);
-        let muted = cx.theme().muted_foreground;
-        range
-            .map(|index| {
-                let entry = self.saved_list.row(index);
-                let login = entry.clone();
-                let edit = entry.clone();
-                let title = entry.display_title();
-                let edit_label = format!("编辑 {title}");
-                let selected = matches!(
-                    &self.saved_view,
-                    SavedView::List(Some(current)) if current.same_account(entry)
-                );
-                let open_login = matches!(
-                    &self.saved_view,
-                    SavedView::Open(current) if current.same_account(entry)
-                );
-                let open = login_button(index, entry, title, open_login, cx)
-                    .when(selected, |button| button.track_focus(&self.saved_row_focus))
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |pane, _, window, cx| {
-                        pane.choose_saved(&login, false, window, cx)
-                    }));
-                let settings = Button::new(("edit-saved", index))
-                    .ghost()
-                    .small()
-                    .flex_shrink_0()
-                    .when(!selected && !open_login, |button| {
-                        button
-                            .opacity(0.)
-                            .group_hover("saved-row", |style| style.opacity(1.))
-                            .focus(|style| style.opacity(1.))
-                    })
-                    .icon(Icon::new(IconName::Pencil).text_color(muted))
-                    .tooltip(format!("{edit_label} · F2"))
-                    .accessibility_label(edit_label)
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |pane, _, window, cx| {
-                        pane.choose_saved(&edit, true, window, cx)
-                    }));
-                login_row()
-                    .group("saved-row")
-                    .on_key_down(cx.listener(move |pane, event: &KeyDownEvent, window, cx| {
-                        let key = &event.keystroke;
-                        if !disabled && key.key == "f2" && key.modifiers == Modifiers::default() {
-                            let login = pane.saved_list.row(index).clone();
-                            pane.choose_saved(&login, true, window, cx);
-                            cx.stop_propagation();
-                        } else {
-                            pane.navigate_saved(index, event, window, cx)
-                        }
-                    }))
-                    .child(div().flex_1().min_w_0().child(open))
-                    .child(settings)
-            })
-            .collect()
-    }
+pub(super) fn directory_rows<V: HostSidebar>(
+    owner: &V,
+    range: Range<usize>,
+    cx: &mut Context<V>,
+) -> Vec<Div> {
+    let list = owner.list();
+    let disabled = owner.disabled(cx);
+    let muted = cx.theme().muted_foreground;
+    let grouped = matches!(list.catalog.rows.first(), Some(Row::Group { .. }));
+    range
+        .map(|index| {
+            let selected = list.selected == Some(index);
+            let row = login_row().group("saved-row").capture_key_down(cx.listener(
+                move |owner, event, window, cx| owner.sidebar_key(Some(index), event, window, cx),
+            ));
+            match &list.catalog.rows[index] {
+                Row::Group { name, count } => {
+                    let collapsed = list.collapsed.contains(name);
+                    let icon = if collapsed {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    };
+                    let label = if name.is_empty() { "未分组" } else { name };
+                    let text = format!("{} {label}", if collapsed { "展开" } else { "折叠" });
+                    let name = name.clone();
+                    let group = Button::new(("host-group", index))
+                        .ghost()
+                        .w_full()
+                        .disabled(disabled)
+                        .when(selected, |button| button.track_focus(&list.focus))
+                        .accessibility_label(text.clone())
+                        .tooltip(text)
+                        .icon(Icon::new(icon).small().text_color(muted))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Icon::new(if collapsed {
+                                        IconName::Folder
+                                    } else {
+                                        IconName::FolderOpen
+                                    })
+                                    .small()
+                                    .text_color(cx.theme().primary),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(label.to_owned()),
+                                )
+                                .child(div().text_xs().text_color(muted).child(count.to_string())),
+                        )
+                        .on_click(cx.listener(move |owner, _, window, cx| {
+                            owner.toggle_group(&name, window, cx)
+                        }));
+                    row.child(group)
+                }
+                Row::Host(i) => {
+                    let i = *i;
+                    let entry = &list.entries[i];
+                    let active = owner
+                        .active_login()
+                        .is_some_and(|login| login.same_account(entry));
+                    let title = entry.display_title();
+                    let (label, tooltip, icon) = if V::DOCK {
+                        (
+                            format!("SFTP · {title}"),
+                            "SFTP · Alt+Enter".to_owned(),
+                            IconName::Folder,
+                        )
+                    } else {
+                        (
+                            format!("编辑 {title}"),
+                            format!("编辑 {title} · F2"),
+                            IconName::Pencil,
+                        )
+                    };
+                    let entries = list.entries.clone();
+                    let open = login_button(index, entry, title, active, cx)
+                        .when(selected, |button| button.track_focus(&list.focus))
+                        .disabled(disabled)
+                        .on_click(cx.listener(move |owner, _, window, cx| {
+                            owner.activate_host(&entries[i], false, window, cx)
+                        }));
+                    let entries = list.entries.clone();
+                    let action = Button::new(("host-action", index))
+                        .ghost()
+                        .small()
+                        .flex_shrink_0()
+                        .when(!V::DOCK && !selected && !active, |button| {
+                            button
+                                .opacity(0.)
+                                .group_hover("saved-row", |style| style.opacity(1.))
+                                .focus(|style| style.opacity(1.))
+                        })
+                        .icon(Icon::new(icon).text_color(muted))
+                        .accessibility_label(label)
+                        .tooltip(tooltip)
+                        .disabled(disabled)
+                        .on_click(cx.listener(move |owner, _, window, cx| {
+                            owner.activate_host(&entries[i], true, window, cx)
+                        }));
+                    row.when(grouped, |row| row.pl_5())
+                        .child(div().flex_1().min_w_0().child(open))
+                        .child(action)
+                }
+            }
+        })
+        .collect()
 }

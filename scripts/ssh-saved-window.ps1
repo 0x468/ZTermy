@@ -127,6 +127,8 @@ try {
     Invoke-Button '新建标签页'
     Fill-Login $fixture.password_user
     Set-Field '连接名称' '预发布'
+    Set-Field '分组' '华东'
+    Set-Field '标签' 'Nightly, 灰度'
     Enter-Secret ($credential.GetNetworkCredential().Password)
     [TerminalWindowInput]::Enter($handle)
     Confirm-Account $fixture.password_user
@@ -157,7 +159,7 @@ try {
     if ($entries.Count -ne 2) { throw 'Both users must be saved separately' }
     foreach ($entry in $entries) {
         # The lab password may equal the username. Check its storage field, not the entire JSON.
-        $fields = if ($entry.endpoint.user -eq $fixture.key_user) { 'auth,endpoint,protected,utf8_locale' } else { 'auth,endpoint,name,protected' }
+        $fields = if ($entry.endpoint.user -eq $fixture.key_user) { 'auth,endpoint,protected,utf8_locale' } else { 'auth,endpoint,group,name,protected,tags' }
         if ($entry.protected -notmatch '^(?:[0-9a-f]{2})+$' -or
             ($entry.psobject.Properties.Name | Sort-Object) -join ',' -ne $fields -or
             ($entry.endpoint.psobject.Properties.Name | Sort-Object) -join ',' -ne 'host,port,user') {
@@ -191,8 +193,10 @@ try {
     Write-Output 'PASS saved key logged in after restart without its source file'
 
     Invoke-LayoutItem '主机目录'
-    Set-Field '筛选主机' "stage $passwordAccount"
-    $null = Wait-For { (Find-Button $passwordTitle) -and !(Find-Button $keyTitle) } 'host dock filtered by name and account'
+    Invoke-Button '折叠 华东'
+    $null = Wait-For { (Find-Button '展开 华东') -and !(Find-Button $passwordTitle) -and (Find-Button $keyTitle) } 'ungrouped host remained available'
+    Set-Field '筛选主机' "stage $passwordAccount 华东 #nightly #灰度"
+    $null = Wait-For { (Find-Button $passwordTitle) -and !(Find-Button $keyTitle) } 'host dock filtered by name, account, group and tags'
     Invoke-Button $passwordTitle
     Confirm-Account $fixture.password_user
     Wait-Tab $passwordName
@@ -213,7 +217,7 @@ try {
     Wait-Tab $keyTitle
     Invoke-LayoutItem '主机目录'
     Focus-Terminal
-    Write-Output 'PASS host dock opened renamed SSH and SFTP sessions; clearing a temporary tab name restored the saved name'
+    Write-Output 'PASS grouped SSH and SFTP opened from tag search, clearing a temporary tab name restored the saved name'
 
     [TerminalWindowInput]::Chord($handle, @(17,16,83))
     Wait-Tab 'SFTP 连接'

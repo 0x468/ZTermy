@@ -99,7 +99,7 @@ impl Pane {
             pane.ended(event.0.clone(), cx);
         })
         .detach();
-        self.saved_view = SavedView::List(None);
+        self.saved_view = SavedView::List;
         self.session = Some(Session {
             title: self.purpose.title(&login),
             login,
@@ -137,7 +137,7 @@ impl Pane {
             driver.closed().await;
             let _ = view.update(cx, |pane, cx| pane.ended("连接已断开".into(), cx));
         });
-        self.saved_view = SavedView::List(None);
+        self.saved_view = SavedView::List;
         self.session = Some(Session {
             title: self.purpose.title(&login),
             login,

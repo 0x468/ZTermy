@@ -4,32 +4,19 @@ use ztermy::ssh::{
     profiles::{Authentication, Change, Login},
 };
 
-use super::SavedConnections;
+use super::{SavedConnections, sidebar::HostSidebar};
 use crate::app::{pane::Pane, theme};
 
 fn account(user: &str) -> Login {
     Login {
         name: String::new(),
+        group: String::new(),
+        tags: vec![],
         endpoint: Endpoint::new("server.invalid", "22", user).unwrap(),
         auth: Authentication::Password,
         protected: None,
         terminal: Default::default(),
     }
-}
-
-#[test]
-fn enter_prefers_the_actual_user_to_an_alias_or_a_different_case() {
-    let mut named = account("reader");
-    named.name = "ops@server.invalid".into();
-    let entries = [named, account("Ops"), account("ops")];
-    assert_eq!(
-        super::list::matching_rows(&entries, "Ops@SERVER.invalid"),
-        [1, 2, 0]
-    );
-    assert_eq!(
-        super::list::matching_rows(&entries, "ops@server.invalid:22"),
-        [2, 1]
-    );
 }
 
 #[test]
@@ -39,6 +26,8 @@ fn bookmarking_a_live_session_respects_a_later_rename() {
     session.name = "原名称".into();
     let mut saved = session.clone();
     saved.name = "华东".into();
+    saved.group = "部署".into();
+    saved.tags.push("生产".into());
     catalog.entries = [saved.clone()].into();
     assert!(matches!(catalog.bookmark_change(&session), Change::Remove(entry) if entry == saved));
 
@@ -47,8 +36,8 @@ fn bookmarking_a_live_session_respects_a_later_rename() {
         panic!("expected a terminal settings update");
     };
     assert_eq!(before, saved);
-    assert_eq!(after.name, saved.name);
-    assert_eq!(after.terminal, session.terminal);
+    saved.terminal = session.terminal;
+    assert_eq!(after, saved);
 }
 
 #[test]
@@ -74,7 +63,8 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
         .build()
         .unwrap();
     let first = account("reader");
-    let second = account("ops");
+    let mut second = account("ops");
+    second.group = "运维".into();
     cx.update(theme::init);
     cx.add_empty_window().update(|window, cx| {
         let saved = cx.new(|_| {
@@ -98,6 +88,9 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
             pane.form
                 .secret
                 .update(cx, |input, cx| input.set_value("sample", window, cx));
+            pane.toggle_group("运维", window, cx);
+            assert_eq!(pane.form.secret.read(cx).value().as_str(), "sample");
+            pane.toggle_group("运维", window, cx);
             pane.choose_saved(&first, false, window, cx);
             assert!(!pane.form.secret.read(cx).value().is_empty());
             pane.choose_saved(&second, false, window, cx);
@@ -113,7 +106,7 @@ fn a_secret_stays_with_the_open_account_only(cx: &mut TestAppContext) {
                 .update(cx, |saved, _| saved.entries = [first.clone()].into());
             pane.connect(window, cx);
             assert!(pane.pending.is_none());
-            assert!(matches!(pane.saved_view, super::SavedView::List(_)));
+            assert!(matches!(pane.saved_view, super::SavedView::List));
         });
     });
 }

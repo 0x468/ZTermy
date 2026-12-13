@@ -15,6 +15,7 @@ $stage = [IO.Directory]::CreateDirectory((Join-Path $tempRoot $stageName)).FullN
 $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 $catalog = Join-Path $stage 'connections.json'
 $edit = [System.Windows.Automation.ControlType]::Edit
+$filter = '筛选已保存的连接'
 $process = $null
 
 function Open-LoginWindow {
@@ -65,6 +66,8 @@ try {
     Set-Field '端口' "$port"
     Set-Field '用户名' 'reader'
     Set-Field '连接名称' '测试 DB'
+    Set-Field '分组' '研发'
+    Set-Field '标签' '#Backup，归档'
     Enter-Secret $initial
     Click-VisibleButton '保存连接'
     $null = Wait-For { Find-Button "测试 DB · $title" } 'first saved account alongside the form'
@@ -73,12 +76,33 @@ try {
     Close-LoginWindow
 
     Open-LoginWindow
-    Invoke-Button "编辑 测试 DB · $title"
+    Click-VisibleButton '折叠 研发'
+    $null = Wait-For { (Find-Button '展开 研发') -and !(Find-Button "测试 DB · $title") } 'hidden hosts after collapsing a group'
+    Set-Field $filter '研发 #BACKUP #归档 reader'
+    $null = Wait-For { Find-Button "测试 DB · $title" } 'mixed search across a collapsed group after restart'
+    Set-Field $filter '#back'
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的连接')) } 'tag prefix is not an exact match'
+    Set-Field $filter ''
+    $null = Wait-For { (Find-Button '展开 研发') -and !(Find-Button "测试 DB · $title") } 'clearing search restored the collapsed group'
+    (Find-Control $filter $edit).SetFocus()
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    $null = Wait-For { (Find-Button '展开 研发').Current.HasKeyboardFocus } 'Down to the collapsed group'
+    [TerminalWindowInput]::PressKeys($handle, 39)
+    $null = Wait-For { (Find-Button '折叠 研发').Current.HasKeyboardFocus } 'Right expands the focused group'
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    $null = Wait-For { (Find-Button "测试 DB · $title").Current.HasKeyboardFocus } 'Down to the grouped host'
+    [TerminalWindowInput]::PressKeys($handle, 113)
     $null = Wait-For { Find-Button '保存更改' } 'named account editor after restart'
     Set-Field '连接名称' ''
+    Set-Field '分组' '运维'
+    Set-Field '标签' ''
     Click-VisibleButton '保存更改'
-    $null = Wait-For { Find-Button $title } 'original account label after clearing its name'
-    if ((Read-PasswordRecord) -cne $before) { throw 'Clearing a name changed the encrypted password' }
+    $null = Wait-For { (Find-Button '折叠 运维') -and (Find-Button $title) -and !(Find-Button '折叠 研发') } 'account moved and empty group removed'
+    if ((Read-PasswordRecord) -cne $before) { throw 'Organizing the account changed the encrypted password' }
+    Set-Field $filter '#backup'
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的连接')) } 'removed tag no longer matches'
+    Set-Field $filter ''
+    Write-Output 'PASS groups and tags survived restart, search restored collapse state, regrouping kept the saved password'
     Invoke-Button "编辑 $title"
     $null = Wait-For { Find-Button '保存更改' } 'saved account editor'
     Enter-Secret $replacement
@@ -97,6 +121,7 @@ try {
     $otherTitle = "测试 DB · reader@127.0.0.1:$other"
     $null = Wait-For { (Find-Button $title) -and (Find-Button $otherTitle) } 'separate logins on two ports'
     $size = (Get-Item -LiteralPath $catalog).Length
+    $wide = $window.Current.BoundingRectangle
 
     [TerminalWindowInput]::Resize($handle, 455, 420)
     Select-TabItem '新建 SSH'
@@ -110,25 +135,38 @@ try {
     $record = ([IO.File]::ReadAllText($catalog) | ConvertFrom-Json).connections | Where-Object { $_.endpoint.user -eq 'ops' }
     if ($record.protected) { throw 'A new account inherited the previous password' }
     Select-TabItem '已保存的连接'
-    Set-Field '筛选已保存的连接' 'db'
+    Set-Field $filter 'db'
     $opsTitle = "测试 DB · $ops"
     $null = Wait-For { (Find-Button $otherTitle) -and (Find-Button $opsTitle) -and !(Find-Button $title) } 'both accounts with the same name'
-    Set-Field '筛选已保存的连接' 'db ops@127'
+    Set-Field $filter 'db ops@127'
     $null = Wait-For { (Find-Button $opsTitle) -and !(Find-Button $otherTitle) } 'narrowed by name and account'
-    Set-Field '筛选已保存的连接' $ops
+    Set-Field $filter $ops
     $null = Wait-For { (Find-Button $opsTitle) -and (Find-Button $title) } 'account and conflicting name both matched'
     if ((Find-Button $opsTitle).Current.BoundingRectangle.Top -gt (Find-Button $title).Current.BoundingRectangle.Top) {
         throw 'A display name took precedence over the exact login'
     }
-    (Find-Control '筛选已保存的连接' $edit).SetFocus()
+    (Find-Control $filter $edit).SetFocus()
     [TerminalWindowInput]::Enter($handle)
     $null = Wait-For {
         $field = Find-Control '密码' $edit
         (Find-Button '返回') -and $field.Current.IsPassword -and $field.Current.HasKeyboardFocus
     } 'an account saved without a password prompts on open'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Set-Field $filter ''
+    $null = Wait-For { Find-Button '折叠 运维' } 'group restored after clearing search'
+    [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
+    $null = Wait-For { (Find-Control '主机' $edit) -and (Find-Button $opsTitle) } 'manual form and directory side by side'
+    Click-VisibleButton $opsTitle
+    $null = Wait-For { (Find-Button '返回') -and (Find-Control '密码' $edit).Current.HasKeyboardFocus } 'account prompt next to the directory'
+    Click-VisibleButton '折叠 运维'
+    $null = Wait-For { (Find-Button '展开 运维').Current.HasKeyboardFocus -and (Find-Button '返回') } 'group focused beside the open prompt'
+    [TerminalWindowInput]::Resize($handle, 455, 420)
+    $null = Wait-For {
+        !(Find-Button '展开 运维') -and (Find-Button '返回') -and (Find-Control '密码' $edit).Current.HasKeyboardFocus
+    } 'password regains focus when narrowing hides the group header'
     Close-LoginWindow
     if ($listener.Pending() -or $alternate.Pending()) { throw 'Saving an offline connection opened a network socket' }
-    Write-Output 'PASS offline save, credential isolation, renaming, narrow search and exact login ahead of a conflicting name'
+    Write-Output 'PASS offline save, credential isolation, exact login ahead of a conflicting name and focus after hiding the directory'
 } finally {
     $listener.Stop()
     $alternate.Stop()

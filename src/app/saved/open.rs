@@ -24,7 +24,8 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         if let SavedView::Open(login) = &self.saved_view {
-            self.saved_view = SavedView::List(Some(login.clone()));
+            self.saved_list.select_login(Some(login));
+            self.saved_view = SavedView::List;
             self.reset_secret(window, cx);
             self.error = None;
         }
@@ -32,55 +33,24 @@ impl Pane {
 
     pub(in crate::app) fn focus_saved(&self, window: &mut Window, cx: &mut App) -> bool {
         match &self.saved_view {
-            SavedView::List(_)
-                if self.sectioned_landing(window)
-                    && self.landing_section == LandingSection::Manual =>
-            {
+            SavedView::List if self.landing_section == LandingSection::Manual => {
                 return false;
             }
-            SavedView::List(Some(selected)) => {
-                if let Some(index) = self.saved_list.position(selected) {
-                    self.focus_saved_row(index, window, cx);
-                } else {
-                    return self.saved_list.focus_filter(window, cx);
-                }
+            SavedView::List if let Some(index) = self.saved_list.selected => {
+                self.saved_list.focus_row(index, window, cx);
             }
             SavedView::Open(login) if login.requires_secret() => {
                 window.focus(&self.form.secret.focus_handle(cx), cx);
             }
-            SavedView::Open(_) => window.focus(&self.saved_row_focus, cx),
-            SavedView::List(None) if self.sectioned_landing(window) => {
+            SavedView::Open(_) => window.focus(&self.prompt_focus, cx),
+            SavedView::List
+                if self.sectioned_landing(window) || self.saved_list.catalog.filtered =>
+            {
                 return self.saved_list.focus_filter(window, cx);
             }
             _ => return false,
         }
         true
-    }
-
-    pub(super) fn focus_saved_row(&self, index: usize, window: &mut Window, cx: &mut App) {
-        self.saved_list.rows.reveal(index);
-        window.focus(&self.saved_row_focus, cx);
-    }
-
-    pub(super) fn navigate_saved(
-        &mut self,
-        index: usize,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(next) =
-            self.saved_list
-                .rows
-                .target(&event.keystroke, index, self.saved_list.len(), |_| true)
-        else {
-            return;
-        };
-        self.dismiss_saved_prompt(window, cx);
-        self.saved_view = SavedView::List(Some(self.saved_list.row(next).clone()));
-        self.focus_saved_row(next, window, cx);
-        cx.stop_propagation();
-        cx.notify();
     }
 
     pub(in crate::app) fn saved_prompt(&self, login: &Login, cx: &mut Context<Self>) -> Div {
@@ -130,7 +100,7 @@ impl Pane {
                     button
                         .label("返回")
                         .when(login.requires_secret(), |button| {
-                            button.track_focus(&self.saved_row_focus)
+                            button.track_focus(&self.prompt_focus)
                         })
                 }));
         if !busy {
@@ -145,7 +115,7 @@ impl Pane {
                         "重试"
                     })
                     .when(!login.requires_secret(), |button| {
-                        button.track_focus(&self.saved_row_focus)
+                        button.track_focus(&self.prompt_focus)
                     })
                     .on_click(cx.listener(|pane, _, window, cx| pane.connect(window, cx))),
             );
