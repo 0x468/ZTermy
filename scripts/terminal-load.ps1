@@ -83,6 +83,51 @@ function Write-TabUsage([string]$Scenario) {
     $sample | ConvertTo-Json -Compress
 }
 
+function Wait-ResourceWindow([string]$Title) {
+    Wait-For {
+        $process.Refresh()
+        if ($process.MainWindowTitle -ceq $Title -and
+            [TerminalWindowInput]::GetForegroundWindow() -eq $process.MainWindowHandle) {
+            $process.MainWindowHandle
+        }
+    } "active window $Title"
+}
+
+function Measure-ClosedTabs {
+    # UIA polling retains allocations in the measured process. Only use native
+    # titles and the shell's own completion marker until the last sample.
+    $handle = Wait-ResourceWindow 'ztermy'
+    $marker = [IO.Path]::GetTempFileName()
+    try {
+        $path = $marker.Replace("'", "''")
+        for ($iteration = 1; $iteration -le $ResourceCycles + 5; $iteration++) {
+            [TerminalWindowInput]::Chord($handle, @(17,16,32))
+            [TerminalWindowInput]::PressKeys($handle, 13)
+            $null = Wait-ResourceWindow 'PowerShell — ztermy'
+            Send-Line ("[Console]::Write(('x' * 64 + [Environment]::NewLine) * 512); " +
+                "`$p = '$path'; [IO.File]::WriteAllText(`$p, `$PID); [IO.File]::Move(`$p, `$p + '.ready')")
+            $null = Wait-For { [IO.File]::Exists("$marker.ready") } "PowerShell output for cycle $iteration"
+            $shell = [Diagnostics.Process]::GetProcessById([int][IO.File]::ReadAllText("$marker.ready"))
+            [IO.File]::Delete("$marker.ready")
+            try {
+                $null = $shell.Handle
+                [TerminalWindowInput]::Chord($handle, @(17,16,87))
+                if (!$shell.WaitForExit(5000)) { throw "Shell from cycle $iteration did not exit" }
+            } finally { $shell.Dispose() }
+            $null = Wait-ResourceWindow 'ztermy'
+            $cycles = $iteration - 5
+            if ($cycles -ge 0 -and (($cycles % 10) -eq 0 -or $cycles -eq $ResourceCycles)) {
+                $metrics = Measure-IdleProcess $process
+                $metrics['closed_tabs'] = $cycles
+                $metrics | ConvertTo-Json -Compress
+            }
+        }
+    } finally {
+        [IO.File]::Delete($marker)
+        [IO.File]::Delete("$marker.ready")
+    }
+}
+
 function Measure-TabLoad {
     Switch-Tab '新建连接'
     Invoke-Button '关闭标签页'

@@ -141,30 +141,6 @@ function Assert-OutputHistory([int]$LastLine) {
     Write-Output "PASS $LastLine consecutive lines in scrollback after cmd.exe exited"
 }
 
-function Measure-ClosedTabs {
-    for ($iteration = 1; $iteration -le $ResourceCycles + 5; $iteration++) {
-        Select-Shell 'PowerShell'
-        $null = Wait-Text '>\s*$'
-        Send-Line ("[Console]::Write(('x' * 64 + [Environment]::NewLine) * 512); 'CYCLE-$iteration-{0}' -f " + '$PID')
-        $result = Wait-Text "(?m)^CYCLE-$iteration-(\d+)\s*$"
-        $shell = [Diagnostics.Process]::GetProcessById([int]$result.Groups[1].Value)
-        try {
-            $null = $shell.Handle
-            Invoke-Button '关闭标签页'
-            if (-not $shell.WaitForExit(5000)) { throw "Shell from cycle $iteration did not exit" }
-        } finally {
-            $shell.Dispose()
-        }
-        $null = Wait-For { Find-Button '连接' } 'original connection form'
-        $cycles = $iteration - 5
-        if ($cycles -ge 0 -and (($cycles % 10) -eq 0 -or $cycles -eq $ResourceCycles)) {
-            $metrics = Measure-IdleProcess $process
-            $metrics['closed_tabs'] = $cycles
-            $metrics | ConvertTo-Json -Compress
-        }
-    }
-}
-
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).Path)
 $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
@@ -174,6 +150,7 @@ $start.EnvironmentVariables['TERM'] = 'dumb'
 $process = [Diagnostics.Process]::Start($start)
 $children = [Collections.Generic.List[Diagnostics.Process]]::new()
 try {
+    if ($ResourceCycles) { Measure-ClosedTabs }
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     if ($MeasureIdle) {
@@ -289,7 +266,6 @@ try {
         if (-not $child.WaitForExit(5000)) { throw "Closing the tab left its process $($child.Id) running" }
     }
     $null = Wait-For { Find-Button '连接' } 'original SSH form'
-    if ($ResourceCycles) { Measure-ClosedTabs }
     $process.Refresh()
     if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'Application did not close normally'

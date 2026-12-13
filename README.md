@@ -44,6 +44,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 `scripts/local-window.ps1 -Executable <发行版路径> -MeasureIdle` 依次测量连接页、静止 PowerShell 和最小化后的 ztermy 进程。每次先静置 6 秒再采样 16 秒，记录单核 CPU、每秒百万处理器周期、内存和句柄。仅在同机同环境下对比周期数。静置后由 PowerShell 自行输出色块，采集屏幕像素确认无键鼠输入也能刷新。随后在最小化时写入 16,384 行，恢复后核对最后一行和进程号。运行期间让脚本控制窗口。
 
+`scripts/local-window.ps1 -Executable <发行版路径> -ResourceCycles 100` 在查询 UI 自动化树之前，反复打开 PowerShell，输出 512 行，关闭标签并等待原进程退出。预热 5 轮后每 10 轮和末轮记录 ztermy 的私有内存、工作集、句柄及空闲 CPU。测试窗口需能收到 Ctrl+Shift+Space 和 Ctrl+Shift+W。
+
 `scripts/local-window.ps1 -Executable <发行版路径> -MeasureTabs Paced` 打开 12 个 PowerShell。11 个后台每写 64 行等待 15 ms，改用 `-MeasureTabs Saturated` 可连续写入。脚本记录前台字符、命令和 Ctrl+Tab 切换延迟，核对每路进度、末行与进程退出。字符和命令的 P95 预算均为 50 ms。
 
 `cargo bench --locked --bench history_find --target x86_64-pc-windows-msvc` 单独测量一百万字符软折行记录的建索引、定位及可见匹配计算。
