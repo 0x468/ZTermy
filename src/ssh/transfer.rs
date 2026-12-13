@@ -61,7 +61,7 @@ pub async fn upload(
     sftp: &SftpSession,
     local: &Path,
     remote: impl Into<SftpString>,
-    mut cancel: oneshot::Receiver<()>,
+    cancel: &mut oneshot::Receiver<()>,
     progress: impl FnMut(u64),
 ) -> Result<u64> {
     let source = File::open(local).await.context("无法打开本地文件")?;
@@ -88,15 +88,7 @@ pub async fn upload(
                 path: staging.clone(),
             }),
         })?;
-    let written = copy(
-        source,
-        &mut dest,
-        UPLOAD_BUFFER,
-        minimum,
-        &mut cancel,
-        progress,
-    )
-    .await;
+    let written = copy(source, &mut dest, UPLOAD_BUFFER, minimum, cancel, progress).await;
     let closed = dest.shutdown().await;
     drop(dest);
     let result = async {
@@ -151,13 +143,13 @@ pub async fn download(
     sftp: &SftpSession,
     remote: impl Into<SftpString>,
     local: &Path,
-    mut cancel: oneshot::Receiver<()>,
+    cancel: &mut oneshot::Receiver<()>,
     progress: impl FnMut(u64),
 ) -> Result<u64> {
     let mut source = BufReader::new(sftp.open(remote).await.context("无法打开远端文件")?);
     let minimum = tokio::select! {
         biased;
-        _ = &mut cancel => bail!("传输已取消"),
+        _ = &mut *cancel => bail!("传输已取消"),
         size = prefetch_download(&mut source) => size?,
     };
     let directory = local
@@ -168,15 +160,7 @@ pub async fn download(
         .prefix(".ztermy-")
         .tempfile_in(directory)?;
     let mut dest = File::from_std(stage.reopen()?);
-    let bytes = copy(
-        source,
-        &mut dest,
-        128 * 1024,
-        minimum,
-        &mut cancel,
-        progress,
-    )
-    .await?;
+    let bytes = copy(source, &mut dest, 128 * 1024, minimum, cancel, progress).await?;
     dest.sync_all().await?;
     drop(dest);
     begin_commit(cancel)?;
@@ -186,7 +170,7 @@ pub async fn download(
 
 // Closing or syncing the staging file may outlast the last progress update.
 // Once the rename starts, its actual result must win over cancellation.
-fn begin_commit(mut cancel: oneshot::Receiver<()>) -> Result<()> {
+fn begin_commit(cancel: &mut oneshot::Receiver<()>) -> Result<()> {
     match cancel.try_recv() {
         Err(oneshot::error::TryRecvError::Empty) => Ok(()),
         _ => bail!("传输已取消"),

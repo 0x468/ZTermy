@@ -138,15 +138,20 @@ function Test-SftpSelection {
         Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(17,65))
         $null = Wait-For {
-            (Find-Button '下载 (3)').Current.IsEnabled -and (Find-Button $a).Current.HasKeyboardFocus
-        } 'Ctrl+A selects matching files and keeps focus on the first file'
+            (Find-Button '下载 (4)').Current.IsEnabled -and (Find-Button $a).Current.HasKeyboardFocus
+        } 'Ctrl+A includes the matching folder and keeps focus on the first file'
         [TerminalWindowInput]::PressKeys($handle, 13)
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '“z:stream.log”无法在 Windows 中保存，请单独另存')) } 'identified the incompatible name before writing'
-        if ([IO.Directory]::GetFiles($receive).Length) { throw 'Downloaded a prefix of an invalid selection' }
+        if ([IO.Directory]::GetFiles($receive).Length -or [IO.Directory]::Exists((Join-Path $receive 'folder.log'))) {
+            throw 'Downloaded a prefix of an invalid selection'
+        }
 
         $row = (Find-Button $invalid).Current.BoundingRectangle
         [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
-        $null = Wait-For { Find-Button '下载 (2)' } 'excluded focused file'
+        $null = Wait-For { Find-Button '下载 (3)' } 'excluded the incompatible file'
+        $row = (Find-Button 'folder.log').Current.BoundingRectangle
+        [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        $null = Wait-For { Find-Button '下载 (2)' } 'excluded the folder without losing the two files'
         $origin.HoldReplies()
         try {
             [TerminalWindowInput]::PressKeys($handle, 13)

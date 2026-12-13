@@ -15,6 +15,10 @@ struct SaveAs;
 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = ztermy, no_json)]
+struct DownloadFolder;
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = ztermy, no_json)]
 struct InsertPath;
 
 // Resizing can unmount a row or a collapsed path before Kit can restore focus.
@@ -84,6 +88,7 @@ impl Files {
         let focus = self.navigation.row.clone();
         let can_save_as = self.workspace.is_some() && self.entries[index].kind.is_file();
         let attached = self.terminal.is_some();
+        let can_download_folder = attached && self.entries[index].kind.is_dir() && self.can_write();
         line.id(("file-row", index))
             .key_context(if attached {
                 "RemoteFileRow SshFileRow"
@@ -98,7 +103,10 @@ impl Files {
                     }))
             })
             .when(
-                can_save_as && self.can_write() && self.local_directory(cx).is_some(),
+                self.workspace.is_some()
+                    && self.entries[index].can_transfer()
+                    && self.can_write()
+                    && self.local_directory(cx).is_some(),
                 |row| super::drag::download(row, index, cx),
             )
             .on_mouse_down(
@@ -128,11 +136,18 @@ impl Files {
                     cx,
                 );
             }))
+            .on_action(cx.listener(move |files, _: &DownloadFolder, window, cx| {
+                files.download_folder(files.entries[index].name.clone(), window, cx);
+            }))
             .context_menu(move |menu, window, cx| {
                 dismiss_on_resize(focus.clone(), window, cx);
                 menu.action_context(focus.clone())
                     .when(can_save_as, |menu| {
                         menu.menu("另存为…", Box::new(SaveAs)).separator()
+                    })
+                    .when(can_download_folder, |menu| {
+                        menu.menu("下载文件夹…", Box::new(DownloadFolder))
+                            .separator()
                     })
                     .menu("复制路径", Box::new(CopyFileText::Path))
                     .menu("复制为 Shell 参数", Box::new(CopyFileText::ShellArgument))

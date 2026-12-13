@@ -95,9 +95,9 @@ async fn small_downloads(link: &str, sftp: &SftpSession, data: &[u8]) -> Result<
         source.shutdown().await?;
         for i in 0..7 {
             let dest = dir.path().join(i.to_string());
-            let (_keep, cancel) = oneshot::channel();
+            let (_keep, mut cancel) = oneshot::channel();
             let start = Instant::now();
-            transfer::download(sftp, &remote, &dest, cancel, |_| {}).await?;
+            transfer::download(sftp, &remote, &dest, &mut cancel, |_| {}).await?;
             samples.push(start.elapsed().as_secs_f64() * 1000.);
             ensure!(tokio::fs::read(dest).await? == data, "small file differs");
         }
@@ -139,9 +139,10 @@ async fn sample(
         let dest = local.path().join(round.to_string());
         let (done, mut finished) = oneshot::channel::<()>();
         let send = async {
-            let (_keep, cancel) = oneshot::channel();
+            let (_keep, mut cancel) = oneshot::channel();
             let start = Instant::now();
-            let result = transfer::upload(&sftp, source, remote.as_str(), cancel, |_| {}).await;
+            let result =
+                transfer::upload(&sftp, source, remote.as_str(), &mut cancel, |_| {}).await;
             upload.push(start.elapsed().as_secs_f64() * 1000.);
             drop(done);
             ensure!(result? == payload.len() as u64, "incomplete upload");
@@ -158,9 +159,9 @@ async fn sample(
         };
         let result = async {
             tokio::try_join!(send, probe)?;
-            let (_keep, cancel) = oneshot::channel();
+            let (_keep, mut cancel) = oneshot::channel();
             let start = Instant::now();
-            transfer::download(&sftp, remote.as_str(), &dest, cancel, |_| {}).await?;
+            transfer::download(&sftp, remote.as_str(), &dest, &mut cancel, |_| {}).await?;
             download.push(start.elapsed().as_secs_f64() * 1000.);
             ensure!(
                 tokio::fs::read(&dest).await? == payload,

@@ -75,13 +75,13 @@ async fn interrupt(
         let pins = tempfile::tempdir()?;
         let connection = super::connect_key(&endpoint, fingerprints, pins.path()).await?;
         let sftp = connection.files().await?;
-        let (_keep, cancel) = oneshot::channel();
+        let (_keep, mut cancel) = oneshot::channel();
         arm.send(())
             .map_err(|_| anyhow::anyhow!("test link closed before transfer"))?;
         let copied = if upload {
-            transfer::upload(&sftp, local, remote, cancel, |_| {}).await
+            transfer::upload(&sftp, local, remote, &mut cancel, |_| {}).await
         } else {
-            transfer::download(&sftp, remote, local, cancel, |_| {}).await
+            transfer::download(&sftp, remote, local, &mut cancel, |_| {}).await
         };
         copied
             .err()
@@ -140,11 +140,11 @@ async fn resize_sources(sftp: &SftpSession, directory: &str) -> Result<()> {
         .set_len(SIZE)
         .await?;
 
-    let (_keep, cancel) = oneshot::channel();
+    let (_keep, mut cancel) = oneshot::channel();
     let (started, progress) = signal_after(1);
     let target = format!("{directory}/upload.log");
     let (upload, truncated) = tokio::join!(
-        transfer::upload(sftp, &source, target, cancel, progress),
+        transfer::upload(sftp, &source, target, &mut cancel, progress),
         async {
             started.await?;
             tokio::fs::File::create(&source).await?;
@@ -167,10 +167,9 @@ async fn resize_sources(sftp: &SftpSession, directory: &str) -> Result<()> {
     const LOG: u64 = 16 * 1024 * 1024;
     for (before, after) in [(SIZE, 0), (LOG, LOG + 73)] {
         sftp.set_metadata(&remote, length(before)).await?;
-        let (_keep, cancel) = oneshot::channel();
         let (started, progress) = signal_after(1);
         let (download, resized) = tokio::join!(
-            transfer::download(sftp, &remote, &target, cancel, progress),
+            transfer::download(sftp, &remote, &target, &mut cancel, progress),
             async {
                 started.await?;
                 sftp.set_metadata(&remote, length(after)).await?;
@@ -210,21 +209,21 @@ async fn check_files(
     existing.write_all(original).await?;
     existing.shutdown().await?;
 
-    let (cancel, progress) = signal_after(original.len() as u64);
+    let (mut cancel, progress) = signal_after(original.len() as u64);
     let upload = transfer::upload(
         inspector,
         &local_dest,
         format!("{directory}/cancelled.bin"),
-        cancel,
+        &mut cancel,
         progress,
     )
     .await;
-    let (cancel, progress) = signal_after(original.len() as u64);
+    let (mut cancel, progress) = signal_after(original.len() as u64);
     let download = transfer::download(
         inspector,
         remote_dest.as_str(),
         &local.path().join("cancelled.bin"),
-        cancel,
+        &mut cancel,
         progress,
     )
     .await;
@@ -248,8 +247,15 @@ async fn check_files(
     let source = local.path().join("source.bin");
     tokio::fs::write(&source, &payload).await?;
     let remote_source = format!("{directory}/source.bin");
-    let (_keep, cancel) = oneshot::channel();
-    transfer::upload(inspector, &source, remote_source.as_str(), cancel, |_| {}).await?;
+    let (_keep, mut cancel) = oneshot::channel();
+    transfer::upload(
+        inspector,
+        &source,
+        remote_source.as_str(),
+        &mut cancel,
+        |_| {},
+    )
+    .await?;
 
     interrupt(host, fingerprints, &local_dest, &remote_source, false).await?;
     ensure!(

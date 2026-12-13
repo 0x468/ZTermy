@@ -194,33 +194,31 @@ async fn files(session: &Connection, local: &Path) -> Result<()> {
         let received = local.join("received.bin");
         let content: Vec<_> = (0..=255u8).cycle().take(512 * 1024 + 7).collect();
         tokio::fs::write(&sent, &content).await?;
-        let (_keep, cancel) = oneshot::channel();
+        let (stop, mut cancel) = oneshot::channel();
         ensure!(
-            transfer::upload(&sftp, &sent, &remote, cancel, |_| {}).await? == content.len() as u64
+            transfer::upload(&sftp, &sent, &remote, &mut cancel, |_| {}).await?
+                == content.len() as u64
         );
         tokio::fs::write(&sent, b"collision").await?;
-        let (_keep, cancel) = oneshot::channel();
         ensure!(
-            transfer::upload(&sftp, &sent, &remote, cancel, |_| {})
+            transfer::upload(&sftp, &sent, &remote, &mut cancel, |_| {})
                 .await
                 .is_err(),
             "existing remote file was overwritten"
         );
-        let (_keep, cancel) = oneshot::channel();
-        transfer::download(&sftp, &remote, &received, cancel, |_| {}).await?;
+        transfer::download(&sftp, &remote, &received, &mut cancel, |_| {}).await?;
         ensure!(
             tokio::fs::read(&received).await? == content,
             "transferred binary differs"
         );
         tokio::fs::remove_file(&received).await?;
-        let (stop, cancel) = oneshot::channel();
         let _ = stop.send(());
         ensure!(
             transfer::upload(
                 &sftp,
                 &sent,
                 &format!("{directory}/cancelled"),
-                cancel,
+                &mut cancel,
                 |_| {}
             )
             .await

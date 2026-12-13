@@ -2,18 +2,21 @@ use std::ffi::OsString;
 
 use gpui_kit::*;
 
-use super::{super::selection::SavedMarks, LocalFiles, Upload};
+use super::{super::selection::SavedMarks, Entry, LocalFiles, Upload};
+
+impl Entry {
+    fn selection_key(&self) -> (&[u8], bool) {
+        (self.name.as_encoded_bytes(), self.size.is_none())
+    }
+}
 
 impl LocalFiles {
-    pub(super) fn marked_names(&self) -> Option<SavedMarks> {
-        self.marks.save(|i| self.entries[i].name.as_encoded_bytes())
+    pub(super) fn marked_names(&self) -> Option<SavedMarks<bool>> {
+        self.marks.save(|i| self.entries[i].selection_key())
     }
 
-    pub(super) fn restore_marks(&mut self, saved: Option<SavedMarks>) {
-        let entries = self
-            .entries
-            .iter()
-            .map(|entry| (entry.name.as_encoded_bytes(), entry.size.is_some()));
+    pub(super) fn restore_marks(&mut self, saved: Option<SavedMarks<bool>>) {
+        let entries = self.entries.iter().map(Entry::selection_key);
         self.marks.restore(saved, entries, &mut self.selected);
     }
 
@@ -29,33 +32,30 @@ impl LocalFiles {
     }
 
     pub(super) fn can_upload(&self) -> bool {
-        let has_file = if self.marks.active() {
-            self.marks.len() != 0
-        } else {
-            self.selected
-                .is_some_and(|i| self.entries[i].size.is_some())
-        };
-        has_file && self.upload_target.is_some() && self.directory().is_some()
+        self.upload_target.is_some()
+            && self.directory().is_some()
+            && self.marks.selected(self.selected).next().is_some()
+    }
+
+    pub(super) fn upload_selection(&self, cx: &mut Context<Self>) {
+        let base = self.directory().unwrap();
+        let paths = self
+            .marks
+            .selected(self.selected)
+            .map(|i| base.join(&self.entries[i].name))
+            .collect();
+        cx.emit(Upload(paths));
     }
 
     pub(super) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(base) = self.directory() else { return };
-        if self.marks.active() {
-            if self.can_upload() {
-                let paths = self
-                    .marks
-                    .indices()
-                    .map(|i| base.join(&self.entries[i].name))
-                    .collect();
-                cx.emit(Upload(paths));
-            }
-        } else if let Some(index) = self.selected {
-            let entry = &self.entries[index];
-            if entry.size.is_none() {
-                self.load(Some(base.join(&entry.name)), window, cx);
-            } else if self.upload_target.is_some() {
-                cx.emit(Upload(vec![base.join(&entry.name)]));
-            }
+        if !self.marks.active()
+            && let Some(index) = self.selected
+            && self.entries[index].size.is_none()
+            && let Some(base) = self.directory()
+        {
+            self.load(Some(base.join(&self.entries[index].name)), window, cx);
+        } else if self.can_upload() {
+            self.upload_selection(cx);
         }
     }
 
@@ -66,9 +66,7 @@ impl LocalFiles {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.marks.click(index, self.selected, modifiers, |i| {
-            self.entries[i].size.is_some()
-        });
+        self.marks.click(index, self.selected, modifiers, |_| true);
         self.selected = Some(index);
         self.focus(window, cx);
         cx.notify();
@@ -99,12 +97,7 @@ impl LocalFiles {
                 window.focus(&self.up, cx);
             }
             ("a", m) if m == Modifiers::control() => {
-                let files = self
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, entry)| entry.size.map(|_| i));
-                self.marks.replace(files, row);
+                self.marks.replace(0..self.entries.len(), row);
                 self.selected = row
                     .filter(|&i| self.marks.contains(i))
                     .or_else(|| self.marks.indices().next());
@@ -134,16 +127,13 @@ impl LocalFiles {
                     || m == Modifiers::shift()
                     || m == Modifiers::control_shift() =>
             {
-                let eligible = |i: usize| !m.shift || self.entries[i].size.is_some();
                 let index = match row {
                     Some(i) => self
                         .list
-                        .movement(&key.key, i, self.entries.len(), eligible),
+                        .movement(&key.key, i, self.entries.len(), |_| true),
                     None => match key.key.as_str() {
-                        "home" | "down" | "pagedown" => {
-                            (0..self.entries.len()).find(|&i| eligible(i))
-                        }
-                        "end" | "up" | "pageup" => (0..self.entries.len()).rfind(|&i| eligible(i)),
+                        "home" | "down" | "pagedown" => Some(0),
+                        "end" | "up" | "pageup" => Some(self.entries.len() - 1),
                         _ => None,
                     },
                 };

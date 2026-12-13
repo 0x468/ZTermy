@@ -15,6 +15,7 @@ mod job;
 mod local;
 mod menu;
 mod navigation;
+mod picker;
 mod progress;
 mod remote_selection;
 mod selection;

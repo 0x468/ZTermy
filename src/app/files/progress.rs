@@ -17,6 +17,7 @@ use crate::app::theme::text_tooltip;
 pub(super) struct Transferred {
     copied: u64,
     total: Option<u64>,
+    files: Option<usize>,
 }
 
 impl Transferred {
@@ -24,6 +25,15 @@ impl Transferred {
         Self {
             copied,
             total: size.filter(|&size| size > 0 && copied <= size),
+            files: None,
+        }
+    }
+
+    pub fn folder(copied: u64, files: usize) -> Self {
+        Self {
+            copied,
+            total: None,
+            files: Some(files),
         }
     }
 }
@@ -77,6 +87,9 @@ impl ActiveTransfer {
             detail = format!("{detail} / {}", byte_size(total));
         } else {
             bar = bar.loading(true);
+        }
+        if let Some(files) = self.bytes.files {
+            detail = format!("{files} 个文件 · {detail}");
         }
         if self.stop.is_none() {
             detail = format!("正在取消 · {detail}");

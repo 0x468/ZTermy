@@ -8,6 +8,13 @@ use russh_sftp::{
     protocol::{FileType, SftpString, StatusCode},
 };
 
+#[derive(Clone, Debug)]
+pub(super) struct RemoteItem {
+    pub name: SftpString,
+    pub size: Option<u64>,
+    pub is_dir: bool,
+}
+
 pub(super) struct Entry {
     pub name: SftpString,
     pub kind: FileType,

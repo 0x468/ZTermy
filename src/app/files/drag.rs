@@ -9,8 +9,8 @@ use russh_sftp::protocol::SftpString;
 
 use super::{
     Files,
-    directory::display_path,
-    export::{self, Item as RemoteFile},
+    directory::{RemoteItem, display_path},
+    export,
 };
 use crate::app::{
     edge_scroll::EdgeScroll,
@@ -20,7 +20,7 @@ use crate::app::{
 
 enum Sources {
     Local(Vec<OsString>),
-    Remote(Vec<RemoteFile>),
+    Remote(Vec<RemoteItem>),
 }
 
 struct Drag {
@@ -81,14 +81,14 @@ fn attach(
                     Sources::Local(names) => (
                         match names.as_slice() {
                             [name] => name.to_string_lossy().into_owned(),
-                            _ => format!("{} 个文件", names.len()),
+                            _ => format!("{} 个项目", names.len()),
                         },
                         &files.navigation.list,
                     ),
                     Sources::Remote(items) => (
                         match items.as_slice() {
-                            [(name, _)] => display_path(name).into_owned(),
-                            _ => format!("{} 个文件", items.len()),
+                            [item] => display_path(&item.name).into_owned(),
+                            _ => format!("{} 个项目", items.len()),
                         },
                         &local.list,
                     ),
@@ -124,7 +124,7 @@ pub(super) fn destination<T>(
 
 enum CopyTo<'a> {
     Remote(&'a [OsString], Option<&'a SftpString>),
-    Local(&'a [RemoteFile], Option<&'a OsStr>),
+    Local(&'a [RemoteItem], Option<&'a OsStr>),
 }
 
 impl Drag {
@@ -174,8 +174,13 @@ impl Files {
         if drag.owner == cx.weak_entity()
             && drag.remote == self.path
             && let Sources::Remote(items) = &drag.sources
+            && !items.iter().any(|item| item.is_dir)
         {
-            self.export(items.clone(), window, cx);
+            let offered = items
+                .iter()
+                .map(|item| (item.name.clone(), item.size))
+                .collect();
+            self.export(offered, window, cx);
         }
     }
 

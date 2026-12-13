@@ -12,31 +12,12 @@ use ztermy::ssh::transfer;
 use super::{
     Files, TransferNotice, byte_size,
     center::{DownloadLocation, TransferEvent, TransferResult},
-    directory::{Target, display_path},
+    directory::{RemoteItem, Target, display_path},
     job::{Destination, Job, Outcome, windows_file_name},
     progress::{ActiveTransfer, Transferred},
 };
 
 impl Files {
-    pub(super) fn upload(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("上传文件".into()),
-        });
-        let parent = self.path.clone();
-        let owner = self.owner.clone();
-        cx.spawn_in(window, async move |view, cx| {
-            if let Ok(Ok(Some(paths))) = picker.await {
-                owner.update(view, cx, |files, window, cx| {
-                    files.upload_files(parent, paths, window, cx);
-                });
-            }
-        })
-        .detach();
-    }
-
     pub(super) fn transfer_error(&mut self, message: &str, cx: &mut Context<Self>) {
         self.transfer_message = Some(TransferNotice::Error(message.into()));
         cx.notify();
@@ -91,23 +72,44 @@ impl Files {
 
     pub(super) fn download_files(
         &mut self,
-        items: Vec<(SftpString, Option<u64>)>,
+        items: Vec<RemoteItem>,
         child: Option<OsString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match items.as_slice() {
             [] => return,
-            [(name, size)] => return self.download_file(name.clone(), *size, child, window, cx),
+            [item] if !item.is_dir => {
+                return self.download_file(item.name.clone(), item.size, child, window, cx);
+            }
             _ => {}
         }
         let Some(directory) = self.download_directory(child, cx) else {
             return;
         };
-        match Job::downloads(&self.path, directory, items) {
+        self.download_into(self.path.clone(), directory, items, window, cx);
+    }
+
+    pub(super) fn download_into(
+        &mut self,
+        parent: SftpString,
+        directory: PathBuf,
+        items: Vec<RemoteItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match Job::downloads(parent, directory, items) {
             Ok(job) => self.start_transfer(job, window, cx),
-            Err(name) => self.transfer_error(
-                &format!("“{}”无法在 Windows 中保存，请单独另存", display_path(&name)),
+            Err(item) => self.transfer_error(
+                &format!(
+                    "“{}”无法在 Windows 中保存，{}",
+                    display_path(&item.name),
+                    if item.is_dir {
+                        "请先重命名"
+                    } else {
+                        "请单独另存"
+                    }
+                ),
                 cx,
             ),
         }
@@ -133,51 +135,7 @@ impl Files {
         }
     }
 
-    pub(super) fn choose_download(
-        &self,
-        remote: SftpString,
-        name: &SftpString,
-        size: Option<u64>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let directory = self
-            .local_directory(cx)
-            .map(Path::to_owned)
-            .or_else(std::env::home_dir)
-            .unwrap_or_default();
-        self.save_as(
-            remote,
-            windows_file_name(name),
-            size,
-            &directory,
-            window,
-            cx,
-        );
-    }
-
-    fn save_as(
-        &self,
-        remote: SftpString,
-        name: Option<&str>,
-        size: Option<u64>,
-        directory: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let picker = cx.prompt_for_new_path(directory, name);
-        let owner = self.owner.clone();
-        cx.spawn_in(window, async move |view, cx| {
-            if let Ok(Ok(Some(local))) = picker.await {
-                owner.update(view, cx, |files, window, cx| {
-                    files.start_transfer(Job::download(remote, local, size), window, cx)
-                });
-            }
-        })
-        .detach();
-    }
-
-    fn start_transfer(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_transfer(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sftp) = self.sftp.clone().filter(|_| !self.busy()) else {
             return;
         };
@@ -259,6 +217,8 @@ impl Files {
                 format!("{name} · {} 已完成", byte_size(*bytes)),
                 download.as_ref().map(DownloadLocation::new),
             ),
+            Ok(Outcome::Folder(message)) => TransferNotice::Completed(message.clone(), None),
+            Ok(Outcome::Ignored) => TransferNotice::Completed("已跳过链接或特殊文件".into(), None),
             Ok(Outcome::Skipped) => TransferNotice::Completed("已跳过同名文件".into(), None),
             Err(error) => match error.downcast_ref::<transfer::UnconfirmedUpload>() {
                 Some(staging) => TransferNotice::CheckStaging(staging.clone()),
@@ -311,7 +271,7 @@ impl Files {
                 } else if job.multiple() {
                     notice = TransferNotice::Completed(job.summary(), None);
                 }
-            } else if job.processed() > 0
+            } else if job.has_results()
                 && let TransferNotice::Error(message) = &mut notice
             {
                 *message = format!("{message}\n{}", job.summary());

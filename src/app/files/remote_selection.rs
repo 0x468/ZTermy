@@ -1,20 +1,31 @@
 use gpui_kit::*;
-use russh_sftp::protocol::SftpString;
+use russh_sftp::protocol::FileType;
 
-use super::{Files, selection::SavedMarks};
+use super::{
+    Files,
+    directory::{Entry, RemoteItem},
+    selection::SavedMarks,
+};
 
-impl Files {
-    pub(super) fn marked_names(&self) -> Option<SavedMarks> {
-        self.navigation
-            .marks
-            .save(|i| self.entries[i].name.as_bytes())
+impl Entry {
+    pub(super) fn can_transfer(&self) -> bool {
+        self.kind.is_file() || self.kind.is_dir()
     }
 
-    pub(super) fn restore_marks(&mut self, saved: Option<SavedMarks>) {
-        let entries = self
-            .entries
-            .iter()
-            .map(|entry| (entry.name.as_bytes(), entry.kind.is_file()));
+    fn selection_key(&self) -> (&[u8], FileType) {
+        (self.name.as_bytes(), self.kind)
+    }
+}
+
+impl Files {
+    pub(super) fn marked_names(&self) -> Option<SavedMarks<FileType>> {
+        self.navigation
+            .marks
+            .save(|i| self.entries[i].selection_key())
+    }
+
+    pub(super) fn restore_marks(&mut self, saved: Option<SavedMarks<FileType>>) {
+        let entries = self.entries.iter().map(Entry::selection_key);
         let nav = &mut self.navigation;
         nav.marks.restore(saved, entries, &mut nav.selected);
     }
@@ -26,36 +37,44 @@ impl Files {
         } else {
             usize::from(
                 self.selected_row()
-                    .is_some_and(|row| self.entries[self.entry_index(row)].kind.is_file()),
+                    .is_some_and(|row| self.entries[self.entry_index(row)].can_transfer()),
             )
         }
     }
 
-    fn file_info(&self, index: usize) -> (SftpString, Option<u64>) {
+    fn file_info(&self, index: usize) -> RemoteItem {
         let entry = &self.entries[index];
-        (entry.name.clone(), entry.size)
+        RemoteItem {
+            name: entry.name.clone(),
+            size: entry.size.filter(|_| entry.kind.is_file()),
+            is_dir: entry.kind.is_dir(),
+        }
     }
 
-    fn marked_files(&self) -> Vec<(SftpString, Option<u64>)> {
+    fn selected_items(&self) -> Vec<RemoteItem> {
         self.navigation
             .marks
-            .indices()
+            .selected(self.selected_row().map(|row| self.entry_index(row)))
             .map(|i| self.file_info(i))
             .collect()
     }
 
-    pub(super) fn dragged_files(&self, index: usize) -> Vec<(SftpString, Option<u64>)> {
+    pub(super) fn dragged_files(&self, index: usize) -> Vec<RemoteItem> {
         if self.navigation.marks.contains(index) {
-            self.marked_files()
+            self.selected_items()
         } else {
             vec![self.file_info(index)]
         }
     }
 
+    pub(super) fn download_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.download_files(self.selected_items(), None, window, cx);
+    }
+
     pub(super) fn activate_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.navigation.marks.active() {
             if self.local_directory(cx).is_some() {
-                self.download_files(self.marked_files(), None, window, cx);
+                self.download_selection(window, cx);
             }
         } else if let Some(row) = self.selected_row() {
             self.open(self.entry_index(row), window, cx);
@@ -74,7 +93,7 @@ impl Files {
         self.navigation
             .marks
             .click(index, previous, modifiers, |i| {
-                self.entries[i].kind.is_file()
+                self.entries[i].can_transfer()
                     && self
                         .navigation
                         .filter
@@ -116,7 +135,7 @@ impl Files {
             ("a", m) if standalone && m == Modifiers::control() => {
                 let filter = self.navigation.filter.as_ref();
                 let files = self.entries.iter().enumerate().filter_map(|(i, entry)| {
-                    (entry.kind.is_file() && filter.is_none_or(|f| f.includes(i))).then_some(i)
+                    (entry.can_transfer() && filter.is_none_or(|f| f.includes(i))).then_some(i)
                 });
                 let cursor = self.entry_index(row);
                 self.navigation.marks.replace(files, Some(cursor));
@@ -149,7 +168,7 @@ impl Files {
                         .movement(&key.key, row, self.row_count(), |i| {
                             let entry = &self.entries[self.entry_index(i)];
                             if m.shift {
-                                entry.kind.is_file()
+                                entry.can_transfer()
                             } else {
                                 entry.can_open()
                             }

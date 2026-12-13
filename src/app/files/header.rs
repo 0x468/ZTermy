@@ -105,6 +105,18 @@ impl Files {
                     .disabled(!self.can_write())
                     .on_click(cx.listener(|files, _, window, cx| files.begin_folder(window, cx))),
             )
+            .when(self.workspace.is_none(), |toolbar| {
+                toolbar.child(
+                    Button::new("upload-folder")
+                        .small()
+                        .ghost()
+                        .icon(gpui_kit::assets::IconName::FolderUp)
+                        .accessibility_label("上传文件夹")
+                        .tooltip("上传文件夹")
+                        .disabled(!self.can_write())
+                        .on_click(cx.listener(Self::upload_folder)),
+                )
+            })
             .child(if self.workspace.is_some() {
                 let count = self.download_count();
                 Button::new("download")
@@ -121,12 +133,15 @@ impl Files {
                             || nav.parent.is_focused(window) && !nav.marks.active(),
                     )
                     .on_click(cx.listener(|files, _, window, cx| {
-                        files.activate_selection(window, cx);
+                        files.download_selection(window, cx);
                     }))
             } else {
                 Button::new("upload")
                     .small()
-                    .label("上传")
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::FileUp)
+                    .accessibility_label("上传")
+                    .tooltip("上传文件")
                     .disabled(!self.can_write())
                     .on_click(cx.listener(Self::upload))
             })

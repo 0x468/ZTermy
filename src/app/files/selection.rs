@@ -1,9 +1,9 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use gpui_kit::Modifiers;
 
-pub(super) struct SavedMarks {
-    names: HashSet<Vec<u8>>,
+pub(super) struct SavedMarks<K> {
+    kinds: HashMap<Vec<u8>, K>,
     anchor: Option<Vec<u8>>,
 }
 
@@ -32,6 +32,10 @@ impl Marks {
         self.rows.iter().flatten().copied()
     }
 
+    pub fn selected(&self, cursor: Option<usize>) -> impl Iterator<Item = usize> + '_ {
+        self.indices().chain(cursor.filter(|_| !self.active()))
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -41,17 +45,23 @@ impl Marks {
         self.anchor = focus;
     }
 
-    pub fn save<'a>(&self, name: impl Fn(usize) -> &'a [u8]) -> Option<SavedMarks> {
+    pub fn save<'a, K>(&self, entry: impl Fn(usize) -> (&'a [u8], K)) -> Option<SavedMarks<K>> {
         self.active().then(|| SavedMarks {
-            names: self.indices().map(|i| name(i).to_vec()).collect(),
-            anchor: self.anchor.map(|i| name(i).to_vec()),
+            kinds: self
+                .indices()
+                .map(|i| {
+                    let (name, kind) = entry(i);
+                    (name.to_vec(), kind)
+                })
+                .collect(),
+            anchor: self.anchor.map(|i| entry(i).0.to_vec()),
         })
     }
 
-    pub fn restore<'a>(
+    pub fn restore<'a, K: PartialEq>(
         &mut self,
-        saved: Option<SavedMarks>,
-        entries: impl Iterator<Item = (&'a [u8], bool)>,
+        saved: Option<SavedMarks<K>>,
+        entries: impl Iterator<Item = (&'a [u8], K)>,
         focus: &mut Option<usize>,
     ) {
         let Some(saved) = saved else {
@@ -59,11 +69,12 @@ impl Marks {
             return;
         };
         let mut anchor = None;
-        let indices = entries.enumerate().filter_map(|(i, (name, file))| {
+        let indices = entries.enumerate().filter_map(|(i, (name, kind))| {
             if saved.anchor.as_deref() == Some(name) {
                 anchor = Some(i);
             }
-            (file && saved.names.contains(name)).then_some(i)
+            // A file replaced by a directory must never expand the next transfer.
+            (saved.kinds.get(name) == Some(&kind)).then_some(i)
         });
         self.rows = Some(indices.collect());
         self.anchor = anchor;
@@ -117,7 +128,7 @@ mod tests {
         let mut marks = Marks::default();
         let names = [b"a", b"b", b"c", b"d"];
         marks.click(3, Some(1), Modifiers::shift(), |_| true);
-        let saved = marks.save(|i| names[i]);
+        let saved = marks.save(|i| (names[i].as_slice(), true));
         let mut focus = Some(0);
         marks.restore(
             saved,
@@ -140,6 +151,7 @@ mod tests {
         marks.click(5, Some(4), Modifiers::control(), visible);
         marks.retain_visible(|i| i != 4);
         assert!(marks.active() && marks.len() == 0);
+        assert_eq!(marks.selected(Some(4)).next(), None);
         marks.click(6, Some(5), Modifiers::control(), visible);
         assert_eq!(marks.indices().collect::<Vec<_>>(), [6]);
     }

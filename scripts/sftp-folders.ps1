@@ -1,0 +1,124 @@
+﻿#Requires -Version 5.1
+
+function Test-SftpFolderPicker {
+    $name = '侧栏 目录'
+    $case = [IO.Directory]::CreateDirectory((Join-Path $stage 'folder-picker')).FullName
+    $source = Join-Path $case $name
+    $outside = Join-Path $case 'outside'
+    $receive = Join-Path $case 'download'
+    $saved = Join-Path $receive $name
+    $incoming = Join-Path $source 'junction'
+    $outgoing = Join-Path $saved 'link'
+    try {
+        foreach ($path in $source, $outside, $saved) { $null = [IO.Directory]::CreateDirectory($path) }
+        [IO.File]::WriteAllText((Join-Path $source 'original.txt'), 'expected')
+        [IO.File]::WriteAllText((Join-Path $outside 'other.txt'), 'outside')
+        $null = New-Item -ItemType Junction -Path $incoming -Target $outside
+        $null = New-Item -ItemType Junction -Path $outgoing -Target $outside
+        Invoke-Button '上传文件夹'
+        Complete-FilePicker $source -Folder
+        $null = Wait-For { (Find-Button $name).Current.IsEnabled } 'sidebar folder upload'
+        Invoke-FixtureCommand "cd '$remote/$name' && printf expected | cmp - original.txt && test ! -e junction && mkdir link && printf blocked > link/surprise.txt"
+        Open-FileMenu $name
+        Click-VisibleControl (Find-Control '下载文件夹…' ([System.Windows.Automation.ControlType]::MenuItem))
+        Complete-FilePicker $receive -Folder
+        $file = Join-Path $saved 'original.txt'
+        $null = Wait-For { [IO.File]::Exists($file) -and !(Find-Button '取消传输') } 'sidebar folder download'
+        if ([IO.File]::ReadAllText($file) -cne 'expected' -or [IO.File]::Exists((Join-Path $outside 'surprise.txt'))) {
+            throw 'Folder picker round trip changed the file or crossed a Windows junction'
+        }
+        Write-Output 'PASS sidebar native folder upload and context download, Windows junctions skipped on both sides'
+    } finally {
+        foreach ($linkPath in $incoming, $outgoing) {
+            if ([IO.Directory]::Exists($linkPath)) { [IO.Directory]::Delete($linkPath) }
+        }
+        $path = (Resolve-Path -LiteralPath $case).ProviderPath
+        if ($path -eq (Join-Path $stage 'folder-picker')) { [IO.Directory]::Delete($path, $true) }
+    }
+}
+
+function Test-SftpFolders([string]$Row) {
+    $case = [IO.Directory]::CreateDirectory((Join-Path $stage 'sftp-tree')).FullName
+    $send = Join-Path $case 'send'
+    $receive = Join-Path $case 'receive'
+    $name = '项目 甲'
+    $source = Join-Path $send $name
+    $saved = Join-Path $receive $name
+    $merged = Join-Path $receive "接收\$name"
+    $marker = Join-Path $case 'sidecar.txt'
+    $leaf = '版本\发布\构建 数据.bin'
+    $extra = '版本\追加.txt'
+    $hash = (Get-FileHash -LiteralPath $payload).Hash
+    try {
+        $null = [IO.Directory]::CreateDirectory((Join-Path $source '版本\发布'))
+        $null = [IO.Directory]::CreateDirectory((Join-Path $source '空目录'))
+        $null = [IO.Directory]::CreateDirectory((Join-Path $merged '版本\发布'))
+        [IO.File]::Copy($payload, (Join-Path $source $leaf))
+        [IO.File]::WriteAllText($marker, 'loose')
+        Set-SftpLocalDirectory $receive
+        Send-FileToRow @($source, $marker) $Row
+        $null = Wait-For { (Find-Button $name).Current.IsEnabled -and (Find-Button 'sidecar.txt') } 'mixed Windows drop refreshed the remote directory'
+        $check = "cd '$remote/targets/$name' && test -d 空目录 && echo '$hash  版本/发布/构建 数据.bin' | sha256sum --check --status"
+        Invoke-FixtureCommand "$check && printf loose | cmp - ../sidecar.txt && ln -s ../../sidebar gateway && ln -s ../late.txt link.txt"
+
+        # Repeat the upload with one changed file and one new file. A link at the
+        # destination must not redirect a write into a sibling directory.
+        [IO.File]::WriteAllText((Join-Path $source $leaf), 'changed')
+        [IO.File]::WriteAllText((Join-Path $source $extra), 'new')
+        $null = [IO.Directory]::CreateDirectory((Join-Path $source 'gateway'))
+        [IO.File]::WriteAllText((Join-Path $source 'gateway\outside.txt'), 'must stay here')
+        $null = [IO.Directory]::CreateDirectory((Join-Path $send '空文件夹'))
+        Set-SftpLocalDirectory $send
+        Move-SftpFile '空文件夹' 'sidecar.txt'
+        $null = Wait-For { $window.FindAll($tree::Descendants, (Button-Condition '空文件夹')).Count -eq 2 } 'empty directory dragged into the remote pane'
+        $rows = $window.FindAll($tree::Descendants, (Button-Condition $name)) | Sort-Object { $_.Current.BoundingRectangle.Left }
+        Click-VisibleControl $rows[0]
+        $null = Wait-For { $rows[0].Current.HasKeyboardFocus -and (Find-Button '上传').Current.IsEnabled } 'local folder selected for upload'
+        $origin.HoldReplies()
+        try {
+            Invoke-Button '上传'
+            $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'folder merge in progress'
+            Invoke-Button '取消传输'
+            $null = Wait-For {
+                !(Find-Button '取消传输') -and (Find-Button '上传').Current.IsEnabled -and
+                    $window.FindFirst($tree::Descendants, (Named '传输已取消，请刷新核对远端目录'))
+            } 'folder upload cancelled without waiting for a reply' 3
+        } finally { $origin.ResumeReplies() }
+        Invoke-FixtureCommand "cd '$remote/targets/$name' && test ! -e 版本/追加.txt"
+        Invoke-Button '上传'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已上传 1 个文件 · 跳过同名 2')) } 'folder upload merged without overwriting'
+        Invoke-FixtureCommand "$check && test -d ../空文件夹 && printf new | cmp - 版本/追加.txt && test -L gateway && test ! -e ../../sidebar/outside.txt"
+
+        Set-SftpLocalDirectory $receive
+        [IO.File]::WriteAllText((Join-Path $merged $leaf), 'keep')
+        # Let the root attribute reply through, then pause directory enumeration.
+        $origin.HoldReplies(1)
+        try {
+            Move-SftpFile $name '接收'
+            $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'folder enumeration awaiting a reply'
+            Invoke-Button '取消传输'
+            $null = Wait-For { !(Find-Button '取消传输') -and (Find-Button '下载') } 'cancelled before releasing the pending reply' 3
+        } finally { $origin.ResumeReplies() }
+        if ([IO.File]::Exists((Join-Path $merged $extra))) { throw 'Cancelled folder kept copying' }
+        Move-SftpFile $name '接收'
+        $null = Wait-For { [IO.File]::Exists((Join-Path $merged $extra)) -and !(Find-Button '取消传输') } 'retry merged the local tree'
+        if ([IO.File]::ReadAllText((Join-Path $merged $leaf)) -cne 'keep') { throw 'Merge overwrote the local file' }
+
+        Click-VisibleButton $name
+        Wait-FileRow $name
+        Invoke-Button '下载'
+        $null = Wait-For { $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2 } 'folder downloaded into the current directory'
+        if ((Get-FileHash -LiteralPath (Join-Path $saved $leaf)).Hash -ne $hash) { throw 'Folder round trip changed the nested file' }
+        foreach ($root in $saved, $merged) {
+            if ([IO.File]::ReadAllText((Join-Path $root $extra)) -cne 'new' -or
+                ![IO.Directory]::Exists((Join-Path $root '空目录')) -or
+                (Test-Path -LiteralPath (Join-Path $root 'gateway')) -or (Test-Path -LiteralPath (Join-Path $root 'link.txt'))) {
+                throw 'Directory transfer lost an entry or followed a symlink'
+            }
+        }
+        Write-Output 'PASS mixed Windows drop, folder drag and buttons both ways, empty folders, skipped links, cancelled merge, retry and exact nested file'
+    } finally {
+        $path = (Resolve-Path -LiteralPath $case).ProviderPath
+        if ($path -eq (Join-Path $stage 'sftp-tree')) { [IO.Directory]::Delete($path, $true) }
+    }
+}

@@ -20,10 +20,10 @@ function Find-FilePicker {
     $element::RootElement.FindFirst($tree::Children, $dialog)
 }
 
-function Complete-FilePicker([string]$LocalPath, [switch]$Save, [string]$ExpectedName) {
+function Complete-FilePicker([string]$LocalPath, [switch]$Save, [string]$ExpectedName, [switch]$Folder) {
     $dialog = Wait-For { Find-FilePicker } 'native file picker owned by the test process'
     $edit = [System.Windows.Automation.PropertyCondition]::new($element::ClassNameProperty, 'Edit')
-    $id = if ($Save) { '1001' } else { '1148' }
+    $id = if ($Folder) { '1152' } elseif ($Save) { '1001' } else { '1148' }
     $nameId = [System.Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, $id)
     $field = Wait-For {
         $dialog.FindFirst($tree::Descendants, [System.Windows.Automation.AndCondition]::new($edit, $nameId))

@@ -287,8 +287,10 @@ mod tests {
     use gpui_kit::{AppContext, TestAppContext};
 
     #[gpui_kit::test]
-    fn refresh_drops_replaced_files_without_retargeting_the_drag(cx: &mut TestAppContext) {
+    fn refresh_keeps_mixed_marks_but_drops_entries_that_changed_type(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("folder")).unwrap();
+        fs::create_dir(dir.path().join("g")).unwrap();
         for name in ["a", "b", "c", "d", "e"] {
             fs::write(dir.path().join(name), name).unwrap();
         }
@@ -297,6 +299,8 @@ mod tests {
         fs::rename(path.join("b"), path.join("x")).unwrap();
         fs::create_dir(path.join("b")).unwrap();
         fs::rename(path.join("c"), path.join("y")).unwrap();
+        fs::remove_dir(path.join("g")).unwrap();
+        fs::write(path.join("g"), b"new file").unwrap();
 
         cx.update(crate::app::theme::init);
         let files = cx.add_empty_window().update(|window, cx| {
@@ -304,8 +308,8 @@ mod tests {
                 let mut files = LocalFiles::new(FileWindow::new(window), window, cx);
                 files.path = Some(path);
                 files.entries = entries;
-                files.selected = Some(2);
-                files.marks.replace([0, 1, 2, 4], files.selected);
+                files.selected = Some(4);
+                files.marks.replace([0, 1, 2, 3, 4, 6], files.selected);
                 files.refresh(window, cx);
                 files
             })
@@ -313,9 +317,9 @@ mod tests {
         cx.run_until_parked();
         files.read_with(cx, |files, _| {
             let focused = files.selected.unwrap();
-            assert_eq!(files.entries[focused].name, "a");
-            assert_eq!(files.dragged_names(focused), ["a", "e"]);
-            assert_eq!(files.dragged_names(2), ["d"]);
+            assert_eq!(files.entries[focused].name, "folder");
+            assert_eq!(files.dragged_names(focused), ["folder", "a", "e"]);
+            assert_eq!(files.dragged_names(3), ["d"]);
         });
     }
 

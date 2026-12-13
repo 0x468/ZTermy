@@ -81,7 +81,7 @@ impl LocalFiles {
                     .disabled(
                         !self.can_upload() || self.up.is_focused(window) && !self.marks.active(),
                     )
-                    .on_click(cx.listener(|files, _, window, cx| files.activate(window, cx))),
+                    .on_click(cx.listener(|files, _, _, cx| files.upload_selection(cx))),
             );
         let header = div()
             .p_2()
@@ -198,7 +198,7 @@ impl LocalFiles {
                     .when_some(
                         self.upload_target
                             .as_ref()
-                            .filter(|_| entry.size.is_some() && self.directory().is_some()),
+                            .filter(|_| self.directory().is_some()),
                         |row, target| {
                             let local = cx.entity();
                             drag::upload(row, target.clone(), move |cx| {

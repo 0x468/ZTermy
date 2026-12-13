@@ -127,11 +127,13 @@ function Test-ExternalSftp {
     $late = Join-Path $folder 'late.txt'
     $tail = Join-Path $folder 'last.txt'
     try {
-        Send-FileToRow $folder $row
-        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '暂不支持上传文件夹')) } 'directory rejected'
-        Send-FileToRow @($payload, $folder) $row
-        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '所选项目含文件夹，未上传')) } 'mixed selection rejected'
-        Invoke-FixtureCommand "cd '$remote/targets' && test ! -e folder && test ! -e payload.bin"
+        [IO.File]::WriteAllText($late, 'removed during drag')
+        $box = (Find-Button $row).Current.BoundingRectangle
+        Invoke-FileDrop -Paths @($payload, $late) -X ($box.Left + $box.Width / 2) -Y ($box.Top + $box.Height / 2) -WhileDragging {
+            [IO.File]::Delete($late)
+        }
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '找不到本机文件 late.txt')) } 'missing source rejected before uploading the first file'
+        Invoke-FixtureCommand "cd '$remote/targets' && test ! -e late.txt && test ! -e payload.bin"
 
         [IO.File]::WriteAllText($tail, 'last in batch')
         $origin.HoldReplies()
@@ -165,7 +167,7 @@ function Test-ExternalSftp {
         Invoke-LayoutItem '文件传输'
         $summary = "$keyTitle · 上传"
         $null = Wait-For {
-            $window.FindFirst($tree::Descendants, (Named "所选项目含文件夹，未上传 · $summary 2 个项目 · $keyHome/$remote/targets")) -and
+            $window.FindFirst($tree::Descendants, (Named "找不到本机文件 late.txt · $summary 2 个项目 · $keyHome/$remote/targets")) -and
             $window.FindFirst($tree::Descendants, (Named "已跳过同名文件 · $summary 3/4 · $keyHome/$remote/targets/late.txt")) -and
                 $window.FindFirst($tree::Descendants, (Named "已完成 · $summary 4/4 · $keyHome/$remote/targets/last.txt"))
         } 'transfer history identifies the skipped file and the next completed one'
@@ -175,10 +177,11 @@ function Test-ExternalSftp {
         $hash = (Get-FileHash -LiteralPath $payload).Hash
         $tailHash = (Get-FileHash -LiteralPath $tail).Hash
         Invoke-FixtureCommand "cd '$remote/targets' && printf remote | cmp - late.txt && test `$(find . -name '.ztermy-*.part' | wc -l) -eq 0 && printf '%s\n' '$hash  payload.bin' '$hash  $row' '$tailHash  last.txt' | sha256sum --check --status"
+        Test-SftpFolders $row
         Test-SftpDoubleClick $folder
         Invoke-ButtonDoubleClick '远端上级目录'
         $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'SFTP parent after OLE upload'
-        Write-Output 'PASS standalone SFTP multi-drop, mixed selection rejected, cancellation, partial refresh, retry, late collision and byte equality'
+        Write-Output 'PASS standalone SFTP multi-drop, vanished source, cancellation, partial refresh, retry, late collision and byte equality'
     } finally {
         [IO.File]::Delete($collision)
         [IO.File]::Delete($late)
@@ -282,7 +285,7 @@ function Test-SftpDrop {
         if ((Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -LiteralPath $payload).Hash -or
             [IO.File]::ReadAllText($marker) -cne 'untouched') { throw 'Drop changed the payload or the file under the pointer' }
         Invoke-Button '上一级'
-        $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'remote parent restored'
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named "远端目录 · $keyHome/$remote")) } 'remote parent restored'
         Write-Output 'PASS SFTP drag cancellation, unselected file into a folder, stacked download over a file, collision and byte equality'
         [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
         $null = Wait-For { (Find-Button '上传').Current.BoundingRectangle.Top -eq (Find-Button '下载').Current.BoundingRectangle.Top } 'side-by-side lists'

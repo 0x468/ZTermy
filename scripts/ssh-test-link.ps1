@@ -12,6 +12,7 @@ public sealed class SshTestLink : IDisposable {
     volatile bool silent;
     TaskCompletionSource<bool> replyGate;
     volatile bool holdingReply;
+    int passReplies;
 
     public SshTestLink(TcpClient client, TcpClient server) {
         this.client = client;
@@ -26,7 +27,9 @@ public sealed class SshTestLink : IDisposable {
     public void CutUploadAfter(int bytes) { Interlocked.Exchange(ref uploadBytesLeft, bytes); }
     public void StopForwarding() { silent = true; }
     public bool HoldingReply { get { return holdingReply; } }
-    public void HoldReplies() {
+    public void HoldReplies() { HoldReplies(0); }
+    public void HoldReplies(int pass) {
+        passReplies = pass;
         holdingReply = false;
         Volatile.Write(ref replyGate, new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
     }
@@ -45,7 +48,7 @@ public sealed class SshTestLink : IDisposable {
                     continue;
                 }
                 var gate = upload ? null : Volatile.Read(ref replyGate);
-                if (gate != null) {
+                if (gate != null && passReplies-- == 0) {
                     holdingReply = true;
                     await gate.Task.ConfigureAwait(false);
                 }

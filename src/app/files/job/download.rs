@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context as _, Result};
 use russh_sftp::protocol::SftpString;
 
-use super::Item;
+use super::{Item, RemoteItem};
 
 pub(super) enum Download {
     Single {
@@ -17,30 +17,28 @@ pub(super) enum Download {
     Selection {
         parent: SftpString,
         directory: PathBuf,
-        files: Vec<(String, Option<u64>)>,
+        files: Vec<RemoteItem>,
     },
 }
 
 impl Download {
     pub fn selection(
-        parent: &SftpString,
+        parent: SftpString,
         directory: PathBuf,
-        items: Vec<(SftpString, Option<u64>)>,
-    ) -> Result<Self, SftpString> {
+        items: Vec<RemoteItem>,
+    ) -> Result<Self, RemoteItem> {
         // Validate the entire selection before starting. Keep long directory
         // prefixes once and join the current component only when needed.
-        let files = items
-            .into_iter()
-            .map(|(name, size)| {
-                windows_file_name(&name)
-                    .map(|file| (file.to_owned(), size))
-                    .ok_or(name)
-            })
-            .collect::<Result<_, _>>()?;
+        if let Some(invalid) = items
+            .iter()
+            .find(|item| windows_file_name(&item.name).is_none())
+        {
+            return Err(invalid.clone());
+        }
         Ok(Self::Selection {
-            parent: parent.clone(),
+            parent,
             directory,
-            files,
+            files: items,
         })
     }
 
@@ -69,18 +67,20 @@ impl Download {
                 remote: remote.clone(),
                 action,
                 size: *size,
+                is_dir: false,
             },
             Self::Selection {
                 parent,
                 directory,
                 files,
             } => {
-                let (name, size) = &files[index];
+                let item = &files[index];
                 Item {
-                    local: directory.join(name),
-                    remote: parent.join(name.as_str()),
+                    local: directory.join(item.name.to_str().unwrap()),
+                    remote: parent.join(&item.name),
                     action,
-                    size: *size,
+                    size: item.size,
+                    is_dir: item.is_dir,
                 }
             }
         }
@@ -128,28 +128,41 @@ pub(in crate::app::files) fn windows_file_name(remote: &SftpString) -> Option<&s
 
 #[cfg(test)]
 mod tests {
-    use super::{Download, Path, SftpString, windows_file_name};
+    use super::{Download, Path, RemoteItem, SftpString, windows_file_name};
 
     #[test]
     fn invalid_later_name_never_returns_a_partial_download_plan() {
         let parent = SftpString::from(&b"/raw-\xff"[..]);
         let directory = Path::new(r"D:\out");
-        let first = ("清单.txt".into(), Some(9));
-        let invalid = ("a:stream".into(), None);
+        let first = RemoteItem {
+            name: "清单.txt".into(),
+            size: Some(9),
+            is_dir: false,
+        };
+        let invalid = RemoteItem {
+            name: "a:stream".into(),
+            size: None,
+            is_dir: true,
+        };
         assert!(matches!(
-            Download::selection(&parent, directory.to_owned(), vec![first.clone(), invalid]),
-            Err(name) if name.as_bytes() == b"a:stream"
+            Download::selection(parent.clone(), directory.to_owned(), vec![first.clone(), invalid]),
+            Err(item) if item.name.as_bytes() == b"a:stream"
         ));
-        let valid = ("second.txt".into(), None);
-        let files = Download::selection(&parent, directory.to_owned(), vec![first, valid]).unwrap();
+        let valid = RemoteItem {
+            name: "资源".into(),
+            size: None,
+            is_dir: true,
+        };
+        let files = Download::selection(parent, directory.to_owned(), vec![first, valid]).unwrap();
         assert_eq!(
             files.item(0, String::new()).local,
             directory.join("清单.txt")
         );
         assert_eq!(
             files.item(1, String::new()).remote.as_bytes(),
-            b"/raw-\xff/second.txt"
+            [b"/raw-\xff/".as_slice(), "资源".as_bytes()].concat()
         );
+        assert!(files.item(1, String::new()).is_dir);
     }
 
     #[test]
