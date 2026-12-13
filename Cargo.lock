@@ -3104,8 +3104,6 @@ dependencies = [
 [[package]]
 name = "gpui-fast-windows"
 version = "0.1.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9acec2e0b37a3f2368cec3570173e5f70d645d6ac7cd7d5aa4f9bdc88b833878"
 dependencies = [
  "accesskit 0.24.1",
  "accesskit_windows",

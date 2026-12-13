@@ -99,10 +99,29 @@ function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
             }
         } 'draggable space between the menus and tab switcher'
     }
-    # GPUI consults the latest pointer hit map on WM_NCHITTEST.
     [TerminalWindowInput]::MovePointer($handle, $point.x, $point.y)
     $null = Wait-For { [FrameProbe]::HitTest($handle, $point.x, $point.y) -eq $Expected } "$Name at $($point.x),$($point.y)"
     $point
+}
+
+function Test-FrameHitTargets($Caption) {
+    # Keep the pointer stationary. Windows may ask about any point before delivering a mouse move.
+    foreach ($name in '外观菜单', '切换标签页', '自定义布局') {
+        $bounds = (Find-Button $name).Current.BoundingRectangle
+        $x = [int]($bounds.Left + $bounds.Width / 2)
+        $y = [int]($bounds.Top + $bounds.Height / 2)
+        $null = Wait-For {
+            [FrameProbe]::HitTest($handle, $x, $y) -eq 1 -and
+                [FrameProbe]::HitTest($handle, $Caption.x, $Caption.y) -eq 2
+        } "HTCLIENT for $name beside HTCAPTION"
+    }
+    $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    foreach ($button in @(@(85, 8), @(51, 9), @(17, 20))) {
+        $point = [FrameProbe]::ButtonPoint($handle, $scale, $button[0])
+        $null = Wait-For {
+            [FrameProbe]::HitTest($handle, $point.x, $point.y) -eq $button[1]
+        } "caption button at $($button[0]) DIP from the right"
+    }
 }
 
 function Click-FrameArea([int]$FromRight, [int]$Expected, [string]$Name, [int]$Count = 1) {

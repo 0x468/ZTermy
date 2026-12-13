@@ -20,6 +20,7 @@ function Test-FrameAppearance {
     Focus-Terminal
 
     $point = Move-ToFrameArea 0 2 'empty caption beside the appearance menu'
+    Test-FrameHitTargets $point
     # Leave the frame opposite its original color before returning to the system.
     $light = Test-LightCaption $point
     $modes = if ($light) { '浅色', '深色' } else { '深色', '浅色' }

@@ -18,6 +18,10 @@
 
 ## Windows 边界
 
+Windows 的 [WM_NCHITTEST](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nchittest) 会在鼠标移动消息前到达，也可以查询指针以外的位置。按消息的有符号屏幕坐标转换到客户区，再用当前窗口比例换算为逻辑坐标。上沿缩放优先。标题按钮和拖动区以外的点直接返回，区内按上一帧的裁剪和遮挡判断，保留菜单、切换器与布局按钮的点击区域。查询不改变悬停状态。
+
+GPUI Fast 0.1.22 的 Windows 回调没有坐标参数。项目在[本地依赖](0013-window-refresh.md)中把查询位置传到实际注册的窗口回调。验收时让鼠标停在留白，交替询问三个应用控件、拖动区和三个系统按钮，另用真实鼠标验证拖窗、还原和贴靠入口。
+
 Alt+Space 沿用 Windows 系统菜单。当前 GPUI 在 Windows 的自绘标题栏上未提供右键系统菜单，留白右键用 Kit 提供最小化、最大化或还原、关闭窗口。
 
 标题栏菜单、窗口关闭按钮和 Alt+F4 共用关闭检查。参考 [Windows Terminal 的关窗确认](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#close-window)，按此窗口将结束的终端数量提示。两个及以上需确认，包括后台标签、放大时不可见的窗格和共用连接的独立 SSH 终端。空白表单、已退出的终端和独立文件浏览不计入。任何文件传输被中断都须明确确认，多个终端和传输合并为一次决策。取消后回到原输入位置。

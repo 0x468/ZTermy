@@ -2553,28 +2553,6 @@ impl Window {
                     .unwrap_or(DispatchEventResult::default())
             })
         });
-        platform_window.on_hit_test_window_control({
-            let mut cx = cx.to_async();
-            Box::new(move || {
-                handle
-                    .update(&mut cx, |_, window, _cx| {
-                        for (area, hitbox) in &window.rendered_frame.window_control_hitboxes {
-                            if window.mouse_hit_test.ids.contains(&hitbox.id) {
-                                return Some(*area);
-                            }
-                        }
-                        None
-                    })
-                    .with_context(|| {
-                        format!(
-                            "hit-testing window controls for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err()
-                    .unwrap_or(None)
-            })
-        });
         crate::fast::misc::reentrant_window::register(&*platform_window, handle, cx.to_async());
         platform_window.on_hit_test_native_view({
             let mut cx = cx.to_async();

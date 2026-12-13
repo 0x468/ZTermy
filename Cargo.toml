@@ -48,6 +48,7 @@ gpui-kit = { git = "https://github.com/longbridge/gpui-kit.git", rev = "38686fcf
 [lints.rust]
 unsafe_code = "forbid"
 
-# Keep the terminal's IME update in the layout frame. See ADR 0013.
+# Keep IME updates in the layout frame and pass the Windows hit-test point. See ADRs 0011 and 0013.
 [patch.crates-io]
 gpui-fast = { path = "vendor/gpui-fast-0.1.22" }
+gpui-fast-windows = { path = "vendor/gpui-fast-windows-0.1.22" }

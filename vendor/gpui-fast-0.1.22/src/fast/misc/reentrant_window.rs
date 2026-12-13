@@ -35,7 +35,7 @@ use std::{
 
 use crate::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, DispatchEventResult, PlatformInput,
-    PlatformWindow, Window, WindowControlArea,
+    Pixels, PlatformWindow, Point, Window, WindowControlArea,
 };
 
 thread_local! {
@@ -152,8 +152,8 @@ pub(crate) fn register(
         let this = this.clone();
         move |event| ReentrantWindowCallbacks::input(&this, event)
     }));
-    platform_window.on_hit_test_window_control(Box::new(move || {
-        ReentrantWindowCallbacks::hit_test_window_control(&this)
+    platform_window.on_hit_test_window_control(Box::new(move |position| {
+        ReentrantWindowCallbacks::hit_test_window_control(&this, position)
     }));
 }
 
@@ -200,16 +200,22 @@ impl ReentrantWindowCallbacks {
     }
 
     /// The `on_hit_test_window_control` callback.
-    fn hit_test_window_control(this: &Rc<Self>) -> Option<WindowControlArea> {
+    fn hit_test_window_control(this: &Rc<Self>, position: Point<Pixels>) -> Option<WindowControlArea> {
         if !this.app_is_free() {
             return None;
         }
         this.update_window("hit-testing window controls", |window, _| {
-            window
-                .rendered_frame
-                .window_control_hitboxes
+            let frame = &window.rendered_frame;
+            let controls = &frame.window_control_hitboxes;
+            // WM_NCHITTEST precedes mouse movement. Only walk the frame for
+            // points in a control, preserving occlusion by menus and buttons.
+            if !controls.iter().any(|(_, hitbox)| hitbox.bounds.contains(&position)) {
+                return None;
+            }
+            let hits = frame.hit_test(position);
+            controls
                 .iter()
-                .find(|(_, hitbox)| window.mouse_hit_test.ids.contains(&hitbox.id))
+                .find(|(_, hitbox)| hits.ids.contains(&hitbox.id))
                 .map(|(area, _)| *area)
         })
         .flatten()
