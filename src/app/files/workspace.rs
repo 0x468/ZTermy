@@ -229,9 +229,6 @@ impl FileWorkspace {
             .on_drag(Resize(owner.clone()), |drag, _, window, cx| {
                 drag.drag_to(window.mouse_position(), cx);
                 cx.new(|_| Empty)
-            })
-            .on_drag_move(|event: &DragMoveEvent<Resize>, _, cx| {
-                event.drag(cx).clone().drag_to(event.event.position, cx);
             });
         let share = relative(split.value / 100.);
         let local = div()
@@ -254,6 +251,7 @@ impl FileWorkspace {
                     cx.stop_active_drag(window);
                 }
             })
+            .map(|surface| crate::app::grip::track(surface, Resize::drag_to))
             .on_drop(cx.listener(Files::drop_file))
             .when(stacked, |panel| panel.flex_col())
             .on_prepaint(move |bounds, window, cx| {

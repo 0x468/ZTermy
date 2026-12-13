@@ -90,6 +90,19 @@ impl Hint {
     }
 }
 
+// Mouse moves can be coalesced. The release still carries the final position,
+// which may be outside the handle's narrow hit band.
+pub(super) fn track<T: Clone + 'static>(
+    surface: Div,
+    resize: fn(&T, Point<Pixels>, &mut App),
+) -> Div {
+    surface
+        .on_drag_move(move |event: &DragMoveEvent<T>, _, cx| {
+            resize(&event.drag(cx).clone(), event.event.position, cx);
+        })
+        .on_drop(move |drag: &T, window, cx| resize(drag, window.mouse_position(), cx))
+}
+
 // Retain Kit's hit band, cursors, pointer capture and keyboard semantics.
 // The adjacent panels already paint their own borders.
 pub(super) fn handle<T: 'static, E: Render + 'static>(

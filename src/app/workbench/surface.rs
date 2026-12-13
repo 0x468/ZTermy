@@ -68,9 +68,7 @@ impl Workspace {
             .relative()
             .size_full()
             .overflow_hidden()
-            .on_drag_move(|ev: &DragMoveEvent<Resize>, _, cx| {
-                ev.drag(cx).clone().drag_to(ev.event.position, cx);
-            })
+            .map(|surface| crate::app::grip::track(surface, Resize::drag_to))
             .on_prepaint(move |bounds, window, cx| {
                 if surface != bounds {
                     let _ = owner.update(cx, |this, _| this.surface = bounds);

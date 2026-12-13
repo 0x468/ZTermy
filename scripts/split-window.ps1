@@ -180,15 +180,14 @@ function Test-SplitResize {
     $x = [int](($l.Right + $r.Left) / 2)
     $y = [int]($l.Top + $l.Height / 2)
     $delta = [int]($l.Width / 5)
-    Move-SplitItem $x $y ($x + $delta) $y
+    Move-SplitItem $x $y ($x + $delta) $y -QuickRelease
     $grip = Wait-For {
         $a, $b = Get-SplitPanes
         $first = $a.Current.BoundingRectangle
         $second = $b.Current.BoundingRectangle
-        if ($first.Width -gt $l.Width + $delta / 2 -and $second.Width -lt $r.Width - $delta / 2) {
-            [int](($first.Right + $second.Left) / 2)
-        }
-    } 'left pane wider and right pane narrower after dragging the divider'
+        $position = [int](($first.Right + $second.Left) / 2)
+        if ([Math]::Abs($position - ($x + $delta)) -le 1) { $position }
+    } 'divider at the release position'
     $null = Wait-For {
         $a, $b = Get-GridHints | Sort-Object Left
         $a -and $b -and $a.Left -lt $grip -and $b.Left -gt $grip -and

@@ -11,13 +11,13 @@ function Invoke-LayoutItem([string]$Name) {
     [TerminalWindowInput]::LeftButton($false)
 }
 
-function Move-SplitItem([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [switch]$Cancel) {
+function Move-SplitItem([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [switch]$Cancel, [switch]$QuickRelease) {
     [TerminalWindowInput]::MovePointer($handle, $X, $Y)
     [TerminalWindowInput]::LeftButton($true)
     try {
         foreach ($step in 0.1, 0.4, 0.75, 1) {
             [TerminalWindowInput]::MovePointer($handle, $X + ($ToX - $X) * $step, $Y + ($ToY - $Y) * $step)
-            Start-Sleep -Milliseconds 25
+            if ($step -lt 1 -or !$QuickRelease) { Start-Sleep -Milliseconds 25 }
         }
         if ($Cancel) { [TerminalWindowInput]::PressKeys($handle, 27) }
     } finally {

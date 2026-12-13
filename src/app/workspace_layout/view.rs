@@ -104,9 +104,7 @@ impl Workspace {
                     });
                 }
             })
-            .on_drag_move(|event: &DragMoveEvent<Resize>, _, cx| {
-                event.drag(cx).clone().move_to(event.event.position, cx);
-            })
+            .map(|surface| crate::app::grip::track(surface, Resize::move_to))
             .on_drop(cx.listener(Self::drop_tool))
             .children(left)
             .child(
