@@ -9,6 +9,7 @@ mod local;
 mod output;
 mod paint;
 mod pointer;
+mod prompt;
 mod resize;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ use transport::{Command, Output};
 const DEFAULT_FONT_SIZE: i32 = 15;
 
 struct Remote {
+    prompt: prompt::Prompt,
     connection: Arc<ztermy::ssh::Connection>,
     directory: Entity<ShellDirectory>,
     runtime: tokio::runtime::Handle,
@@ -49,6 +51,7 @@ pub(super) struct Terminal {
     ime: ime::Composition,
     pointer: pointer::Pointer,
     find: Option<find::FindBar>,
+    find_options: find::Options,
     remote: Option<Remote>,
     paste_progress: Option<PasteProgress>,
     sync_timer: Option<(Instant, Task<()>)>,
@@ -93,6 +96,7 @@ impl Terminal {
         let (input, output) = transport::start(open, host.to_owned(), runtime);
         let mut term = Self::new(input, output, initial, window, cx);
         term.remote = Some(Remote {
+            prompt: prompt::Prompt::default(),
             connection,
             directory: cx.new(|_| ShellDirectory::default()),
             runtime: runtime.clone(),
@@ -130,6 +134,7 @@ impl Terminal {
             ime: ime::Composition::default(),
             pointer: pointer::Pointer::default(),
             find: None,
+            find_options: find::Options::default(),
             remote: None,
             paste_progress: None,
             sync_timer: None,
@@ -167,13 +172,24 @@ impl Terminal {
         self.ime = ime::Composition::default();
         self.pointer = pointer::Pointer::default();
         self.graphics.drop_tiles(cx);
-        if let Some(find) = &self.find {
-            crate::app::input::rebind_input(&find.field, window, cx);
+        if let Some(find) = &mut self.find {
+            find.move_to_window(window, cx);
         }
     }
 
     fn has_input_focus(&self, window: &Window) -> bool {
         window.is_window_active() && self.focus.is_focused(window)
+    }
+
+    fn focus_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = &mut self.find
+            && find.resume
+        {
+            find.resume = false;
+            cx.emit(FindChanged);
+            cx.notify();
+        }
+        window.focus(&self.focus, cx);
     }
 
     pub(super) fn owns_focus(&self, window: &Window, cx: &App) -> bool {
@@ -224,6 +240,9 @@ impl Terminal {
     }
 
     fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) -> bool {
+        if let Some(remote) = &mut self.remote {
+            remote.prompt.input(&bytes, *self.screen.term.mode());
+        }
         self.cancel_image_paste(cx);
         if self.screen.term.selection.take().is_some() {
             cx.notify();
@@ -241,6 +260,7 @@ impl Focusable for Terminal {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.find
             .as_ref()
+            .filter(|find| find.resume)
             .map_or_else(|| self.focus.clone(), |find| find.field.focus_handle(cx))
     }
 }

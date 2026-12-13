@@ -16,6 +16,56 @@ function Wait-FindCount([string]$Text) {
     }
 }
 
+function Test-FloatingFind {
+    $terminal = $window.FindFirst($tree::Descendants, (Named '终端'))
+    $viewport = $terminal.Current.BoundingRectangle
+    Click-VisibleButton '查找终端内容'
+    $field = Wait-FindField
+    Set-Field '查找终端内容' 'raven'
+    Wait-FindCount '4 / 4'
+    Click-VisibleButton '区分大小写'
+    Wait-FindCount '3 / 3'
+    Click-VisibleButton '全字匹配'
+    Wait-FindCount '1 / 1'
+    Click-VisibleButton '区分大小写'
+    Wait-FindCount '2 / 2'
+    Click-VisibleButton '全字匹配'
+    Wait-FindCount '4 / 4'
+
+    $grip = Wait-For {
+        $window.FindFirst($tree::Descendants, (Named '移动查找栏')).Current.BoundingRectangle
+    } 'search drag handle'
+    $x = $grip.Left + $grip.Width / 2
+    $y = $grip.Top + $grip.Height / 2
+    $start = $field.Current.BoundingRectangle
+    Move-SplitItem $x $y ($viewport.Left + 30) ($viewport.Top + $viewport.Height / 4)
+    $null = Wait-For {
+        $box = $field.Current.BoundingRectangle
+        $box.Left -lt $start.Left -and $box.Top -gt $start.Top -and $viewport.Contains($box)
+    } 'moving the search bar horizontally and vertically inside the terminal'
+    Click-VisibleButton '查找选项'
+    $item = [System.Windows.Automation.ControlType]::MenuItem
+    Click-VisibleControl (Wait-For { Find-Control '闲置淡化' $item } 'idle fade option')
+    $null = Wait-For { !(Find-Control '闲置淡化' $item) } 'search menu dismissed'
+
+    Click-VisibleControl $terminal
+    Focus-Terminal
+    [TerminalWindowInput]::Text($handle, 'echo FOCUS-')
+    $null = Wait-Text 'echo FOCUS-\s*$'
+    $field = Find-Control '查找终端内容' ([System.Windows.Automation.ControlType]::Edit)
+    if (!$field -or $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -cne 'raven') {
+        throw 'Typing in the terminal discarded or edited the inactive search query'
+    }
+    Click-VisibleButton '上一个匹配'
+    Wait-FindCount '3 / 4'
+    $null = Wait-Text '(?m)^craven ravens Raven raven\s*$'
+    Click-VisibleButton '关闭查找'
+    Focus-Terminal
+    Send-Line 'KEPT'
+    $null = Wait-Text '(?m)^FOCUS-KEPT\s*$'
+    'PASS case and whole-word toggles, movable search, idle fade menu and independent terminal draft'
+}
+
 function Test-SplitFind {
     function Wait-PaneQuery([string]$Title, [string]$Query) {
         $null = Wait-For {
@@ -38,7 +88,7 @@ function Test-SplitFind {
     [TerminalWindowInput]::Chord($handle, @(17,18,37))
     [TerminalWindowInput]::Chord($handle, @(17,16,13))
     $null = Wait-For { Find-Button '还原窗格 PowerShell · 2' } 'zoom from the left query'
-    [TerminalWindowInput]::PressKeys($handle, 9)
+    [TerminalWindowInput]::PressKeys($handle, @(9,9,9))
     $null = Wait-For { (Find-Button '上一个匹配').Current.HasKeyboardFocus } 'previous match button focused'
     [TerminalWindowInput]::Chord($handle, @(17,18,39))
     Wait-PaneQuery 'PowerShell' 'READY-A-'

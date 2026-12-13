@@ -94,14 +94,20 @@ fn sequence(key: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
 }
 
 impl Terminal {
-    pub(in crate::app) fn path_drop_area(&self) -> Option<Bounds<Pixels>> {
+    pub(super) fn path_target(&self) -> Option<&super::Remote> {
         let mode = self.screen.term.mode();
-        (self.has_remote_files()
-            && !self.input.is_closed()
-            && !self.ime.active()
-            && mode.contains(TermMode::BRACKETED_PASTE)
-            && !mode.intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE))
-        .then(|| self.geometry.area.dilate(super::paint::PADDING))
+        self.remote.as_ref().filter(|remote| {
+            !remote.connection.is_closed()
+                && !self.input.is_closed()
+                && !self.ime.active()
+                && mode.contains(TermMode::BRACKETED_PASTE)
+                && !mode.intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE)
+        })
+    }
+
+    pub(in crate::app) fn path_drop_area(&self) -> Option<Bounds<Pixels>> {
+        self.path_target()
+            .map(|_| self.geometry.area.dilate(super::paint::PADDING))
     }
 
     pub(super) fn drop_path(
@@ -123,17 +129,12 @@ impl Terminal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.path_drop_area().is_none()
-            || !self.send(self.screen.paste(argument).into_bytes(), cx)
+        if self.path_target().is_none() || !self.send(self.screen.paste(argument).into_bytes(), cx)
         {
             window.push_notification("当前终端无法插入路径，可复制为 Shell 参数", cx);
             return false;
         }
-        if self.find.is_some() {
-            self.close_find(window, cx);
-        } else {
-            window.focus(&self.focus, cx);
-        }
+        self.focus_body(window, cx);
         true
     }
 

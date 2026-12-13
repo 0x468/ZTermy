@@ -91,7 +91,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 | 复制、粘贴 | 选中文字后右击或按 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴。Ctrl+C 交给前台程序。 |
 | 复制远端程序的文字 | 支持 OSC 52 的程序可以把文字复制到 Windows。若程序接管鼠标，可按住 Shift 拖选，再按 Ctrl+Shift+C。 |
 | 粘贴截图到远端 | 在 SSH 标签按 Ctrl+Shift+V 或 Alt+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。剪贴板里没有图片时，Alt+V 交给前台程序。 |
-| 查找终端内容 | Ctrl+Shift+F、Ctrl+Shift+F3 或点击放大镜。Enter 或 F3 下一个，加 Shift 上一个。Ctrl+Shift+C 复制匹配原文。各窗格独立查找，Escape 只退出当前查找。 |
+| 查找终端内容 | Ctrl+Shift+F、Ctrl+Shift+F3 或点击放大镜。可区分大小写、匹配全字。Enter 或 F3 下一项，加 Shift 上一项。Ctrl+Shift+C 复制匹配原文。点击终端继续输入，查找栏保留。拖动手柄调整位置，更多菜单可开启闲置淡化。查找框内按 Esc 关闭。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | 调整当前终端字号 | Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 恢复默认。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
 | SSH 断线后继续 | 点击“重新连接”。已保存且未变更的凭据可直接使用。密码或私钥口令未保存、已移除或被替换时，按提示重新填写。取消或失败后仍可查看断线前的输出。 |
@@ -114,7 +114,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 | 从 SSH 输出定位文件 | 按住 Ctrl，单击带下划线的绝对路径或 `~/` 路径。单引号或双引号内的路径可以含空格。无引号且含空格时，选中完整路径按 Ctrl+Shift+E。目录直接打开，文件定位到所在行，再按 Enter 选择下载位置。 |
 | 文件栏转到 Shell 目录 | 远端 Shell 报告目录后，点击“定位终端目录”，或在附属文件栏按 Ctrl+Shift+L。Alt+← 返回原位置。 |
 | 文件栏跟随 Shell | 点“定位终端目录”旁的箭头，选择“跟随终端目录”。只对当前窗格生效。手动浏览后，下次 Shell 换目录时再跟随。重连后需重新开启。 |
-| Shell 转到文件栏目录 | 点击“插入 cd 命令”，核对输入后按回车。浏览目录不会执行命令。 |
+| Shell 转到文件栏目录 | 在附属文件栏点“终端进入此目录”，直接切换当前 Bash 或 Zsh 的目录。输入未提交、程序占用终端或提示符未识别时不发送。浏览目录不会执行命令。 |
 | 终端与文件栏往返 | Ctrl+Shift+E 切换焦点，保留目录和筛选。窄窗切换到对应页签。终端有选中的路径时优先定位。 |
 | 插入远端路径 | 将文件或目录拖到所属 SSH 终端，或在文件行按 Ctrl+Enter。路径按 POSIX Shell 的独立参数引用，不自动执行。仅适用于开启括号粘贴的主屏。 |
 | 跳到上层目录 | 点击路径中的目录名，或从左侧“…”选择更远的上层目录。进入后会选中刚才经过的子目录。 |
@@ -140,7 +140,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 如果远端已发送 [OSC 7](https://ghostty.org/docs/vt/osc/7)，无需配置。报告中的主机名须为空或与 SSH 连接地址一致。使用 IP 登录时，服务器报告的短主机名可能与连接地址不同。
 
-在没有目录报告的 Bash 5.1 及以上版本，可用 SFTP 将 [ztermy.bash](resources/ztermy.bash) 上传到远端主目录，再在该终端运行 `source ~/ztermy.bash`。脚本在每次显示提示符前报告目录，仅对当前 Shell 生效。无需修改启动文件。
+如果文件栏无法定位 Shell 目录，可将 [ztermy.sh](resources/ztermy.sh) 上传到远端主目录，在 Bash 5.1+ 或 Zsh 中运行 `source ~/ztermy.sh`。脚本在提示符出现前报告目录，只对当前 Shell 生效。
 
 ### 在远端 Codex 中显示宠物
 

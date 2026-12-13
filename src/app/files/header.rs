@@ -148,14 +148,16 @@ impl Files {
                     row.child(self.directory_button(directory, cx))
                 })
                 .child(
-                    Button::new("insert-cd")
+                    Button::new("enter-directory")
                         .small()
                         .ghost()
                         .icon(IconName::SquareTerminal)
-                        .accessibility_label("插入 cd 命令")
-                        .tooltip("插入 cd 命令")
+                        .accessibility_label("终端进入此目录")
+                        .tooltip("终端进入此目录")
                         .disabled(!self.can_write())
-                        .on_click(cx.listener(|files, _, window, cx| files.insert_cd(window, cx))),
+                        .on_click(
+                            cx.listener(|files, _, window, cx| files.enter_directory(window, cx)),
+                        ),
                 )
                 .child(
                     Button::new("open-sftp")

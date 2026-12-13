@@ -103,8 +103,9 @@ function Test-TabLayout {
     $null = Wait-For {
         $close = (Find-Button '关闭标签页').Current.BoundingRectangle
         $close.Left -gt $window.Current.BoundingRectangle.Left -and
-            $close.Right -le $field.Current.BoundingRectangle.Left
-    } 'active tab close button beside narrow search'
+            $close.Bottom -le $field.Current.BoundingRectangle.Top
+    } 'active tab close button above the floating search'
+    Wait-VisibleTabs @('PowerShell · 4', 'PowerShell · 5')
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
 

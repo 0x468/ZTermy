@@ -23,23 +23,34 @@ pub(super) const TAB_STRIP_HEIGHT: Pixels = px(34.);
 type TabCommand = fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>);
 
 impl Workspace {
-    fn active_find_bar(
+    fn searchable_terminal(&self, cx: &App) -> Option<Entity<Terminal>> {
+        let tab = self.tabs[self.active].current();
+        if self.displayed_index() != self.active || !tab.ready(cx) || self.shown_tool().is_some() {
+            return None;
+        }
+        tab.terminal_view(cx)
+    }
+
+    pub(super) fn active_find_bar(
         &mut self,
-        terminal: Option<&Entity<Terminal>>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let terminal = self.searchable_terminal(cx);
         // Reading the terminal on every frame makes the whole workspace depend
         // on every output packet. A hidden bar only needs its opening event.
         if let Some((id, _)) = &self.waiting_for_find
-            && terminal.is_some_and(|term| term.entity_id() == *id)
+            && terminal
+                .as_ref()
+                .is_some_and(|term| term.entity_id() == *id)
         {
             return None;
         }
         self.waiting_for_find = None;
         let terminal = terminal?;
-        let bar = terminal.update(cx, |view, cx| view.find_toolbar(cx));
+        let bar = terminal.update(cx, |view, cx| view.find_toolbar(self.surface, window, cx));
         if bar.is_none() {
-            let opened = cx.subscribe(terminal, |this, _, _: &FindChanged, cx| {
+            let opened = cx.subscribe(&terminal, |this, _, _: &FindChanged, cx| {
                 this.waiting_for_find = None;
                 cx.notify();
             });
@@ -48,16 +59,8 @@ impl Workspace {
         bar
     }
 
-    pub(super) fn toolbar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab = self.tabs[self.active].current();
-        let terminal = if tab.ready(cx) && self.shown_tool().is_none() {
-            tab.terminal_view(cx)
-        } else {
-            None
-        };
-        let find = self.active_find_bar(terminal.as_ref(), cx);
-        // Leave room for the query beside the result count and three actions.
-        let find_width = (window.viewport_size().width * 0.48).clamp(px(250.), px(410.));
+    pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let terminal = self.searchable_terminal(cx);
         let tabs = self.tab_strip(cx);
         let owner = cx.entity();
         div()
@@ -89,14 +92,6 @@ impl Workspace {
                     }),
             )
             .when_some(terminal, |bar, terminal| {
-                if let Some(find) = find {
-                    let search = div().w(find_width).flex_shrink_0().child(find);
-                    return bar.child(
-                        search.when(self.tabs[self.active].sessions.len() > 1, |area| {
-                            Self::pane_navigation(area, cx)
-                        }),
-                    );
-                }
                 bar.child(
                     Button::new("find-terminal")
                         .ghost()

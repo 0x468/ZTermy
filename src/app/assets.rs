@@ -3,6 +3,8 @@ use gpui_kit::{AssetSource, SharedString};
 gpui_kit::assets::icon_assets!(
     AppIcons,
     [
+        GripVertical,
+        WholeWord,
         LockKeyhole,
         KeyRound,
         UserRound,

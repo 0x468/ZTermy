@@ -9,7 +9,7 @@ function Wait-SftpWorkspace([string]$Title) {
             (Find-Button '新建文件夹').Current.IsEnabled
     } 'both SFTP panes and the remote listing'
     if ((Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)) -or
-        (Find-Button '在独立 SFTP 中打开') -or (Find-Button '插入 cd 命令') -or (Find-Button '定位终端目录')) {
+        (Find-Button '在独立 SFTP 中打开') -or (Find-Button '终端进入此目录') -or (Find-Button '定位终端目录')) {
         throw 'Standalone SFTP exposed the terminal or its attached file controls'
     }
 }

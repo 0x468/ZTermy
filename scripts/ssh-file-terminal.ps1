@@ -16,23 +16,27 @@ function Move-FileToTerminal([string]$Name, $Target, [switch]$Cancel) {
     Move-SplitItem ($row.Left + $row.Width / 2) ($row.Top + $row.Height / 2) $x $y -Cancel:$Cancel
 }
 
-function Test-InsertDirectory([string]$Directory, [string]$Selected) {
+function Test-EnterDirectory([string]$Directory, [string]$Selected) {
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
     Focus-Terminal
-    [TerminalWindowInput]::Text($handle, 'builtin ')
-    $null = Wait-Text 'builtin\s*\z'
+    [TerminalWindowInput]::Text($handle, 'printf "STILL-%s\n" ')
+    $null = Wait-Text 'STILL-%s\\n"\s*\z'
     Return-ToFileRow $Selected $false
-    Invoke-Button '插入 cd 命令'
+    Invoke-Button '终端进入此目录'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
     Focus-Terminal
-    $draft = "builtin cd '$Directory'" -replace '\s', ''
-    $null = Wait-For { ((Read-Terminal) -replace '\s', '').EndsWith($draft) } 'cd inserted after existing input without Enter'
-    Send-Line ' && printf "JUMP-%s\n" "$PWD"'
+    Send-Line 'DRAFT'
+    $null = Wait-Text '(?m)^STILL-DRAFT\r?$'
+    Return-ToFileRow $Selected $false
+    Invoke-Button '终端进入此目录'
+    Focus-Terminal
+    Send-Line 'printf "JUMP-%s\n" "$PWD"'
     $expected = "JUMP-$Directory" -replace '\s', ''
-    $null = Wait-For { ((Read-Terminal) -replace '\s', '').Contains($expected) } 'shell reached the requested directory after Enter'
+    $null = Wait-For { ((Read-Terminal) -replace '\s', '').Contains($expected) } 'one click changed the Shell directory before the next command'
     Send-Line 'cd ~ && printf "JUMP-%s\n" HOME'
     $null = Wait-Text '(?m)^JUMP-HOME\r?$'
     Return-ToFileRow $Selected $false
-    Write-Output 'PASS inserted quoted cd preserved the draft, waited for Enter and changed only the attached Shell directory'
+    Write-Output 'PASS the directory action left a draft intact and took the idle Shell to the selected directory in one click'
 }
 
 function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$Selected, [SshTestLink]$Link) {
@@ -49,7 +53,7 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
         $width.SetValue($size)
         $null = Wait-For { $width.Current.Value -eq $size } 'file panel at requested width'
         $right = 0
-        foreach ($action in '编辑远端路径',$jump,'终端目录选项','插入 cd 命令','在独立 SFTP 中打开') {
+        foreach ($action in '编辑远端路径',$jump,'终端目录选项','终端进入此目录','在独立 SFTP 中打开') {
             $rect = (Find-Button $action).Current.BoundingRectangle
             if ($rect.Width -le 0 -or $rect.Left -lt $right) { throw "Overlapping or missing file action '$action' at $size" }
             $right = $rect.Right
@@ -63,7 +67,7 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
     Focus-Terminal
     # Run the bundled hook in a child shell only. Its first prompt must
     # replace the stale path without moving the file panel on its own.
-    $hook = Join-Path $PSScriptRoot '../resources/ztermy.bash'
+    $hook = Join-Path $PSScriptRoot '../resources/ztermy.sh'
     # The first prompt runs after PROMPT_COMMAND. Avoid racing a second line of input
     # against the parent shell handing the terminal to the new interactive Bash.
     $init = [IO.File]::ReadAllText($hook) + "`ndeclare -F __ztermy_osc7 >/dev/null && PS1='DIR-READY>'`n"
@@ -269,6 +273,7 @@ function Test-RejectedFilePath([string]$Name) {
         Send-Line ('printf "{0}\r\nREAD-{1}\n"; IFS= read -r line; printf "{2}\r\nGOT-{1}-%s\n" "$line"' -f $begin,$mode,$end)
         $null = Wait-Text "(?m)^READ-$mode\r?$"
         Return-ToFileRow $Name $false
+        Invoke-Button '终端进入此目录'
         [TerminalWindowInput]::Chord($handle, @(17,13))
         [TerminalWindowInput]::Chord($handle, @(17,16,69))
         Focus-Terminal

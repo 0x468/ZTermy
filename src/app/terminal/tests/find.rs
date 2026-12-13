@@ -1,3 +1,5 @@
+mod toolbar;
+
 use std::time::Duration;
 
 use gpui_kit::{
@@ -13,14 +15,16 @@ use crate::app::terminal::FindChanged;
 struct SearchView(Entity<Terminal>);
 
 impl Render for SearchView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let bar = self.0.update(cx, |view, cx| view.find_toolbar(cx));
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let area = gpui_kit::Bounds::new(Default::default(), window.viewport_size());
+        let bar = self
+            .0
+            .update(cx, |view, cx| view.find_toolbar(area, window, cx));
         div()
             .size_full()
-            .flex()
-            .flex_col()
+            .relative()
+            .child(self.0.clone())
             .children(bar)
-            .child(div().flex_1().min_h_0().child(self.0.clone()))
     }
 }
 

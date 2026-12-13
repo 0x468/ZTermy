@@ -31,11 +31,20 @@ impl Files {
         CopyFileText::ShellArgument.text(&self.path, &self.entries[index].name)
     }
 
-    pub(super) fn insert_cd(&self, window: &mut Window, cx: &mut App) {
-        let command = CopyFileText::ShellArgument
-            .format(self.path.clone())
-            .map(|directory| format!("cd {directory}"));
-        self.return_to_terminal(Some(command), window, cx);
+    pub(super) fn enter_directory(&self, window: &mut Window, cx: &mut App) {
+        let argument = match CopyFileText::ShellArgument.format(self.path.clone()) {
+            Ok(path) => path,
+            Err(reason) => return theme::warn::<CopyFileText>(reason, window, cx),
+        };
+        let Some(terminal) = &self.terminal else {
+            return;
+        };
+        if let Ok(true) = terminal
+            .target
+            .update(cx, |term, cx| term.enter_directory(&argument, window, cx))
+        {
+            self.return_to_terminal(None, window, cx);
+        }
     }
 
     pub(super) fn return_to_terminal(

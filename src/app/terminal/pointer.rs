@@ -176,11 +176,7 @@ impl Terminal {
         let Some(button) = Button::from_mouse(ev.button) else {
             return;
         };
-        if self.find.is_some() {
-            self.close_find(window, cx);
-        } else {
-            window.focus(&self.focus, cx);
-        }
+        self.focus_body(window, cx);
         let cell = self.cell_at(ev.position);
         let tracking = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
         if matches!(button, Button::Left)

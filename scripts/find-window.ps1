@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$Executable, [switch]$Measure)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'terminal-find.ps1')
 
 function Measure-HistoryFind {
@@ -93,10 +94,13 @@ function Test-NarrowFind {
     $field = Wait-FindField
     [TerminalWindowInput]::Text($handle, 'TRACE-')
     Wait-FindCount '8000 / 8000'
-    # The query needs room beside a four-digit counter and the navigation buttons.
+    # Both ends of the floating bar must stay within the resized terminal.
+    $viewport = $terminal.Current.BoundingRectangle
     $inputBox = $field.Current.BoundingRectangle
-    if ($inputBox.Width -lt 72 * $scale -or $inputBox.Left -lt (Find-Button '关闭标签页').Current.BoundingRectangle.Right) {
-        throw "Narrow search clipped the query or covered the tab close button ($inputBox)"
+    $grip = $window.FindFirst($tree::Descendants, (Named '移动查找栏')).Current.BoundingRectangle
+    $close = (Find-Button '关闭查找').Current.BoundingRectangle
+    if ($inputBox.Width -lt 72 * $scale -or !$viewport.Contains($grip) -or !$viewport.Contains($close)) {
+        throw "Narrow search clipped the query or escaped the viewport ($inputBox, $grip, $close in $viewport)"
     }
     Click-VisibleButton '上一个匹配'
     Wait-FindCount '7999 / 8000'
@@ -275,7 +279,8 @@ try {
     $batch = Join-Path $stage 'output.cmd'
     [IO.File]::WriteAllLines($batch, @(
         '@echo off', 'echo FIND-EARLY Signal[42]', 'for /L %%i in (1,1,8000) do echo TRACE-%%i',
-        'echo FIND-LATE SIGNAL[42]', 'for /L %%i in (1,1,120) do echo TAIL-%%i', 'echo FIND-READY'))
+        'echo FIND-LATE SIGNAL[42]', 'echo craven ravens Raven raven',
+        'for /L %%i in (1,1,120) do echo TAIL-%%i', 'echo FIND-READY'))
     $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
     $start.UseShellExecute = $false
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
@@ -293,6 +298,7 @@ try {
         $null = Wait-Text '(?m)^FIND-READY\s*$'
         if ($Measure) { Measure-HistoryFind }
         Test-HistoryReview
+        Test-FloatingFind
         Test-NarrowFind
         # Start after both markers, then finish this draft after navigating the results.
         [TerminalWindowInput]::Text($handle, 'echo BACK-')

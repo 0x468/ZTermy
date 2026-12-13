@@ -303,7 +303,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Write-Output 'PASS Shell keeps Alt+Left, output navigation replaces Forward, cancelled Back retries and Forward restores the downloaded report'
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
         Test-FileListResize $wide $last $report
-        Test-InsertDirectory "$RemoteHome/$logs" $report
+        Test-EnterDirectory "$RemoteHome/$logs" $report
         Test-ReportedDirectory $RemoteHome $root $report $Link
         Test-FileTerminal $reportPath 'DROP'
         Test-FileTerminal $reportPath 'MENU'

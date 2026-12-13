@@ -1,3 +1,6 @@
+mod floating;
+mod toolbar;
+
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::{
@@ -7,13 +10,7 @@ use alacritty_terminal::{
     term::cell::Cell,
 };
 use gpui_kit::{
-    component::{
-        ActiveTheme, Disableable, IconName, Sizable,
-        button::{Button, ButtonVariants},
-        input::{Input, InputEvent, InputState},
-        live_region::LiveRegion,
-    },
-    prelude::FluentBuilder,
+    component::input::{InputEvent, InputState},
     *,
 };
 use ztermy::terminal::search::{Hit, Search, selected_query};
@@ -22,6 +19,27 @@ use super::{FindChanged, Terminal};
 
 const REFRESH_INTERVAL: Duration = Duration::from_millis(100);
 
+#[derive(Clone, Copy)]
+pub(super) struct Options {
+    case_sensitive: bool,
+    whole_word: bool,
+    fade: bool,
+    delay: Duration,
+    position: Option<Point<Pixels>>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            case_sensitive: false,
+            whole_word: false,
+            fade: false,
+            delay: Duration::from_secs(3),
+            position: None,
+        }
+    }
+}
+
 enum Pending {
     Output,
     Reflow(Instant),
@@ -29,6 +47,8 @@ enum Pending {
 
 pub(super) struct FindBar {
     pub(super) field: Entity<InputState>,
+    pub(super) resume: bool,
+    floating: floating::Floating,
     focus: FocusHandle,
     search: Option<Search>,
     too_long: bool,
@@ -61,86 +81,39 @@ impl FindBar {
         &self.visible
     }
 
-    fn toolbar(&self, cx: &mut Context<Terminal>) -> impl IntoElement {
-        let total = self.search.as_ref().map_or(0, Search::count);
-        let status = if self.too_long {
-            "查找内容过长".to_string()
-        } else if let Some(current) = self.active {
-            format!("{} / {total}", current + 1)
-        } else if self.search.is_some() {
-            "无匹配".to_string()
-        } else {
-            String::new()
-        };
-        div()
-            .id("terminal-find")
-            .track_focus(&self.focus)
-            .when(!self.field.read(cx).is_composing(), |bar| {
-                bar.key_context("TerminalFind")
-            })
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap_0p5()
-            .w_full()
-            .pr_1()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .capture_key_down(cx.listener(Terminal::find_key))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .max_w(px(350.))
-                    .child(Input::new(&self.field).small().aria_label("查找终端内容")),
-            )
-            .when(!status.is_empty(), |bar| {
-                bar.child(
-                    LiveRegion::new("find-count", status)
-                        .text_xs()
-                        .px_0p5()
-                        .text_color(cx.theme().muted_foreground),
-                )
-            })
-            .child(
-                Button::new("find-prev")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ChevronUp)
-                    .accessibility_label("上一个匹配")
-                    .tooltip("上一个匹配 · Shift+Enter")
-                    .disabled(total == 0)
-                    .on_click(cx.listener(|view, _, window, cx| view.step_find(true, window, cx))),
-            )
-            .child(
-                Button::new("find-next")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ChevronDown)
-                    .accessibility_label("下一个匹配")
-                    .tooltip("下一个匹配 · Enter")
-                    .disabled(total == 0)
-                    .on_click(cx.listener(|view, _, window, cx| view.step_find(false, window, cx))),
-            )
-            .child(
-                Button::new("find-close")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Close)
-                    .accessibility_label("关闭查找")
-                    .tooltip("关闭查找 · Esc")
-                    .on_click(cx.listener(|view, _, window, cx| view.close_find(window, cx))),
-            )
+    pub(super) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Terminal>) {
+        crate::app::input::rebind_input(&self.field, window, cx);
+        self.floating = Default::default();
+        self._input = Self::bind_input(&self.field, window, cx);
+    }
+
+    fn bind_input(
+        field: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Terminal>,
+    ) -> Subscription {
+        cx.subscribe_in(
+            field,
+            window,
+            |view, field, event, window, cx| match event {
+                InputEvent::Change => view.set_find_query(field.read(cx).value().as_ref(), cx),
+                InputEvent::PressEnter { shift, .. } => view.step_find(*shift, window, cx),
+                InputEvent::Focus => {
+                    if let Some(find) = &mut view.find
+                        && !find.resume
+                    {
+                        find.resume = true;
+                        view.select_find_result(false);
+                        cx.notify();
+                    }
+                }
+                InputEvent::Blur => {}
+            },
+        )
     }
 }
 
 impl Terminal {
-    pub(in crate::app) fn find_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.find
-            .as_ref()
-            .map(|find| find.toolbar(cx).into_any_element())
-    }
-
     pub(in crate::app) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_image_paste(cx);
         if let Some(find) = &self.find {
@@ -162,22 +135,15 @@ impl Terminal {
                 .placeholder("查找终端内容")
                 .default_value(query.clone())
         });
-        let subscription =
-            cx.subscribe_in(
-                &field,
-                window,
-                |view, field, event, window, cx| match event {
-                    InputEvent::Change => view.set_find_query(field.read(cx).value().as_ref(), cx),
-                    InputEvent::PressEnter { shift, .. } => view.step_find(*shift, window, cx),
-                    _ => {}
-                },
-            );
+        let subscription = FindBar::bind_input(&field, window, cx);
         field.update(cx, |field, cx| {
             field.focus(window, cx);
             field.select_all(window, cx);
         });
         self.find = Some(FindBar {
             field,
+            resume: true,
+            floating: Default::default(),
             focus: cx.focus_handle(),
             search: None,
             too_long: false,
@@ -201,7 +167,8 @@ impl Terminal {
 
     fn find_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(find) = &self.find else { return };
-        if find.field.read(cx).is_composing() {
+        // Escape may already have cancelled an in-progress drag.
+        if window.default_prevented() || find.field.read(cx).is_composing() {
             return;
         }
         let key = &event.keystroke;
@@ -227,7 +194,11 @@ impl Terminal {
 
     fn set_find_query(&mut self, text: &str, cx: &mut Context<Self>) {
         if let Some(find) = &mut self.find {
-            let compiled = Search::literal(text);
+            let compiled = Search::with_options(
+                text,
+                self.find_options.case_sensitive,
+                self.find_options.whole_word,
+            );
             find.too_long = compiled.is_err();
             let current = find.search.take().filter(|_| find.pending.is_none());
             find.search = compiled.ok().flatten();
@@ -325,7 +296,9 @@ impl Terminal {
             search.near(term.grid(), origin)
         });
         let reveal = reveal || (reflow && find.follow_match);
-        self.select_find_result(reveal);
+        if find.resume {
+            self.select_find_result(reveal);
+        }
     }
 
     fn select_find_result(&mut self, reveal: bool) {
@@ -361,6 +334,7 @@ impl Terminal {
         let Some(find) = &mut self.find else { return };
         if let (Some(search), Some(index)) = (&find.search, find.active) {
             let count = search.count();
+            find.resume = true;
             find.follow_match = true;
             find.active = Some(if previous {
                 (index + count - 1) % count

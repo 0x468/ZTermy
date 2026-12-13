@@ -57,11 +57,13 @@ impl SessionTab {
 }
 
 impl Workspace {
-    pub(in crate::app) fn workbench(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(in crate::app) fn workbench(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let find = self.active_find_bar(window, cx);
         let task = self.displayed_task();
         // The connection editor uses the full window's breakpoints.
         let ready = task.current().ready(cx);
         let multiple = task.sessions.len() > 1 && ready && self.shown_tool().is_none();
+        let uses_bounds = multiple || find.is_some();
         let owner = cx.weak_entity();
         let surface = self.surface;
         let mut body = div()
@@ -72,7 +74,7 @@ impl Workspace {
             .on_prepaint(move |bounds, window, cx| {
                 if surface != bounds {
                     let _ = owner.update(cx, |this, _| this.surface = bounds);
-                    if multiple {
+                    if uses_bounds {
                         window.on_next_frame(move |_, cx| {
                             let _ = owner.update(cx, |_, cx| cx.notify());
                         });
@@ -130,7 +132,7 @@ impl Workspace {
             body = body.child(task.current().view());
         }
         if ready {
-            body = self.docked(body, multiple, window, cx);
+            body = self.docked(body.children(find), multiple, window, cx);
         }
         if let Some(pane) = task.current().ssh() {
             pane.update(cx, |pane, cx| {

@@ -115,6 +115,9 @@ impl Terminal {
                     // A query can take over a queued batch before the worker returns.
                     if !data.is_empty() {
                         term.find_output_changed();
+                        if let Some(remote) = &mut term.remote {
+                            remote.prompt.output(&data);
+                        }
                     }
                     // Keep key echoes and in-progress synchronized frames on the UI thread.
                     if bytes >= OFFLOAD_BYTES
@@ -153,7 +156,9 @@ impl Terminal {
         match event {
             Some(Output::Opened) => cx.emit(ShellOpened),
             Some(Output::Directory(directory)) => {
-                let current = self.shell_directory();
+                let remote = self.remote.as_mut().unwrap();
+                remote.prompt.reported = directory.0.is_some();
+                let current = &remote.directory;
                 if current.read(cx) != &directory {
                     current.update(cx, |path, cx| {
                         *path = directory;
