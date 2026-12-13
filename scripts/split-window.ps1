@@ -97,6 +97,21 @@ function Test-KeyboardSplits([int]$ExpectedPid) {
         $bottom.Current.HasKeyboardFocus -and $bottom.GetCurrentPropertyValue($value) -match '(?m)^42\s*$'
     } 'Down at the edge keeps input in the lower-right shell'
 
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, 50)
+    $row = [System.Windows.Automation.ControlType]::ListItem
+    $null = Wait-For {
+        (Find-Control 'PowerShell · 2' $row) -and !(Find-Control 'PowerShell · 3' $row)
+    } 'only the upper-right shell matches 2'
+    # Clear the filter, step from the lower-right pane and type without waiting for a redraw.
+    [TerminalWindowInput]::PressKeys($handle, @(8,38,13,56,56,13))
+    $null = Wait-For {
+        $top.Current.HasKeyboardFocus -and $top.GetCurrentPropertyValue($value) -match '(?m)^88\s*$'
+    } 'clearing tab search navigates from the active pane and sends input to its neighbor'
+    [TerminalWindowInput]::Chord($handle, @(17,18,40))
+    $null = Wait-For { $bottom.Current.HasKeyboardFocus } 'back to the lower-right shell'
+
     [TerminalWindowInput]::Chord($handle, @(17,16,87))
     Wait-SplitFocus 1 'PowerShell · 2'
     [TerminalWindowInput]::Chord($handle, @(17,18,37))

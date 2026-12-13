@@ -124,9 +124,9 @@ function Test-NarrowFind {
 function Test-TabSwitcher {
     [TerminalWindowInput]::Chord($handle, @(17,16,80))
     $null = Wait-TabSwitcher
-    [TerminalWindowInput]::Text($handle, 'signal[42]')
+    [TerminalWindowInput]::TypeAndConfirm($handle, 'signal[42]')
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的标签页')) } 'no match for text only in history'
-    [TerminalWindowInput]::PressKeys($handle, @(13,27,27))
+    [TerminalWindowInput]::PressKeys($handle, @(27,27))
     $null = Wait-FindField
 
     $rect = (Find-Button '切换标签页').Current.BoundingRectangle
@@ -141,18 +141,34 @@ function Test-TabSwitcher {
 
     [TerminalWindowInput]::Chord($handle, @(17,16,80))
     $null = Wait-TabSwitcher
-    [TerminalWindowInput]::Text($handle, 'PwSh')
-    [TerminalWindowInput]::Enter($handle)
+    [TerminalWindowInput]::TypeAndConfirm($handle, 'PwSh')
     Wait-Tab 'PowerShell'
     Focus-Terminal
     Send-Line "'SWITCH-' + 'READY'"
     $null = Wait-Text '(?m)^SWITCH-READY\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,16,80))
     $null = Wait-TabSwitcher
+    [TerminalWindowInput]::TypeAndConfirm($handle, '找不到的会话')
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的标签页')) } 'empty results before clearing'
+    [TerminalWindowInput]::PressKeys($handle, @(27,38,13))
+    Wait-Tab '命令提示符'
+    $null = Wait-FindField
+    Wait-FindCount '2 / 2'
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::TypeAndConfirm($handle, 'cmd pwsh')
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的标签页')) } 'empty results before replacement'
+    [TerminalWindowInput]::Chord($handle, @(17,65))
+    [TerminalWindowInput]::TypeAndConfirm($handle, '  PwSh  shell ')
+    Wait-Tab 'PowerShell'
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(17,16,80))
+    $null = Wait-TabSwitcher
     [TerminalWindowInput]::PressKeys($handle, @(38,13))
     $null = Wait-FindField
     Wait-FindCount '2 / 2'
-    'PASS tab search excludes terminal output, restores focus on rapid reopen, switches Shell and returns to the prior match'
+    'PASS tab search excludes terminal output, confirms immediately and navigates from the active Shell after clearing'
 }
 
 function Test-TabSwitcherDuringLogin {

@@ -54,7 +54,6 @@ public static class TerminalWindowInput {
         SendKeys(hwnd, keys, true);
     }
     static void SendKeys(IntPtr hwnd, int[] keys, bool chord) {
-        if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Test window lost foreground focus.");
         var inputs = new Input[keys.Length * 2];
         var layout = Layout(hwnd);
         const uint mapVkToScanExtended = 4, scanCode = 8, extendedKey = 1, keyUp = 2;
@@ -74,6 +73,30 @@ public static class TerminalWindowInput {
             press.payload.keyboard.flags |= keyUp;
             inputs[chord ? inputs.Length - 1 - i : 2 * i + 1] = press;
         }
+        SendKeyboard(hwnd, inputs);
+    }
+    // Keep edits and Enter behind the preceding shortcut's key-up events.
+    // Posted WM_CHAR / WM_KEYDOWN messages can overtake them.
+    public static void TypeAndConfirm(IntPtr hwnd, string text) {
+        const uint unicode = 4, keyUp = 2;
+        var inputs = new Input[2 * (text.Length + 1)];
+        for (int i = 0; i <= text.Length; i++) {
+            var press = new Input();
+            press.type = 1;
+            if (i == text.Length) {
+                press.payload.keyboard.key = (ushort)ConsoleKey.Enter;
+            } else {
+                press.payload.keyboard.scan = text[i];
+                press.payload.keyboard.flags = unicode;
+            }
+            inputs[2 * i] = press;
+            press.payload.keyboard.flags |= keyUp;
+            inputs[2 * i + 1] = press;
+        }
+        SendKeyboard(hwnd, inputs);
+    }
+    static void SendKeyboard(IntPtr hwnd, Input[] inputs) {
+        if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("Test window lost foreground focus.");
         if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
             throw new Win32Exception();
     }

@@ -203,23 +203,11 @@ impl Workspace {
         };
         let state = cx.new(|cx| CommandState::new(window, cx));
         let opening = Cell::new(true);
+        let filtered = Cell::new(false);
         window.open_dialog(cx, move |dialog, window, cx| {
-            if opening.replace(false) {
-                let workspace = owner.read(cx);
-                let selected = IndexPath::new(
-                    workspace.tabs[..workspace.active]
-                        .iter()
-                        .map(|task| task.sessions.len())
-                        .sum::<usize>()
-                        + workspace.tabs[workspace.active].focused,
-                );
+            let first = opening.replace(false);
+            if first {
                 window.focus(&state.focus_handle(cx), cx);
-                let state = state.clone();
-                window.defer(cx, move |window, cx| {
-                    state.update(cx, |state, cx| {
-                        state.set_selected_index(Some(selected), window, cx)
-                    });
-                });
             }
             let workspace = owner.read(cx);
             let current = workspace.tabs[workspace.active].current().id();
@@ -238,6 +226,12 @@ impl Workspace {
                         .map(|item| (id, item))
                 })
                 .unzip();
+            let cleared = filtered.replace(!words.is_empty()) && words.is_empty();
+            let active_row = if first || cleared {
+                indices.iter().position(|id| *id == current)
+            } else {
+                None
+            };
             let owner = owner.clone();
             // The exiting dialog still catches clicks. A narrow destination can
             // bring back a second row of tabs even if the source has none.
@@ -272,6 +266,14 @@ impl Workspace {
                         this.focus_pane(indices[path.row], window, cx)
                     });
                 });
+            // Install the full list before selecting. The next arrow key may
+            // already be dispatching during this draw.
+            let list = RenderOnce::render(list, window, cx).into_any_element();
+            if let Some(row) = active_row {
+                state.update(cx, |state, cx| {
+                    state.set_selected_index(Some(IndexPath::new(row)), window, cx)
+                });
+            }
             dialog
                 .close_button(false)
                 .entrance(DialogEntrance::FadeSlide)
