@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::{
     grid::{Dimensions, Grid, Scroll},
@@ -20,6 +20,13 @@ use ztermy::terminal::search::{Hit, Search, selected_query};
 
 use super::{FindChanged, Terminal};
 
+const REFRESH_INTERVAL: Duration = Duration::from_millis(100);
+
+enum Pending {
+    Output,
+    Reflow(Instant),
+}
+
 pub(super) struct FindBar {
     pub(super) field: Entity<InputState>,
     search: Option<Search>,
@@ -27,15 +34,17 @@ pub(super) struct FindBar {
     active: Option<usize>,
     visible: Vec<Hit>,
     offset: Option<usize>,
-    dirty: bool,
-    reflow: bool,
+    pending: Option<Pending>,
     refresh: Option<Task<()>>,
     _input: Subscription,
 }
 
 impl FindBar {
     pub(super) fn highlights(&mut self, grid: &Grid<Cell>) -> &[Hit] {
-        if !self.dirty && self.offset != Some(grid.display_offset()) {
+        if self.pending.is_some() {
+            return &[];
+        }
+        if self.offset != Some(grid.display_offset()) {
             self.visible = self
                 .search
                 .as_ref()
@@ -163,8 +172,7 @@ impl Terminal {
             active: None,
             visible: Vec::new(),
             offset: None,
-            dirty: false,
-            reflow: false,
+            pending: None,
             refresh: None,
             _input: subscription,
         });
@@ -188,7 +196,15 @@ impl Terminal {
         match key.key.as_str() {
             "escape" => self.close_find(window, cx),
             "f" | "f3" if control_shift => self.open_find(window, cx),
-            "c" if control_shift => self.copy_selection(cx),
+            "c" if control_shift => {
+                // A column change clears the selection before the next refresh.
+                if matches!(find.pending, Some(Pending::Reflow(_))) {
+                    self.refresh_find(false);
+                    cx.emit(FindChanged);
+                    cx.notify();
+                }
+                self.copy_selection(cx);
+            }
             "f3" => self.step_find(key.modifiers.shift, window, cx),
             _ => return,
         }
@@ -201,7 +217,7 @@ impl Terminal {
             let compiled = Search::literal(text);
             find.too_long = compiled.is_err();
             find.search = compiled.ok().flatten();
-            find.reflow = false;
+            find.pending = None;
             self.refresh_find(true);
             cx.emit(FindChanged);
             cx.notify();
@@ -209,43 +225,60 @@ impl Terminal {
     }
 
     pub(super) fn find_output_changed(&mut self) {
-        let Some(find) = &mut self.find else { return };
-        if find.search.is_some() {
-            find.dirty = true;
-            find.visible.clear();
-            find.offset = None;
+        if let Some(find) = &mut self.find
+            && find.search.is_some()
+        {
+            find.pending.get_or_insert(Pending::Output);
         }
     }
 
     pub(super) fn find_grid_changed(&mut self, cx: &mut Context<Self>) {
-        if let Some(find) = &mut self.find {
-            find.reflow = true;
-            self.find_output_changed();
+        if let Some(find) = &mut self.find
+            && find.search.is_some()
+        {
+            let deadline = cx.background_executor().now() + REFRESH_INTERVAL;
+            find.pending = Some(Pending::Reflow(deadline));
             cx.notify();
         }
     }
 
     pub(super) fn schedule_find_refresh(&mut self, cx: &mut Context<Self>) {
         let Some(find) = &mut self.find else { return };
-        if !find.dirty || find.refresh.is_some() {
+        if find.pending.is_none() || find.refresh.is_some() {
             return;
         }
-        let timer = cx.background_executor().timer(Duration::from_millis(100));
+        // Output refreshes periodically. A continuous resize waits for the
+        // final grid, with one timer per query even during rapid movement.
+        let mut timer = cx.background_executor().timer(REFRESH_INTERVAL);
         find.refresh = Some(cx.spawn(async move |view, cx| {
-            timer.await;
-            let _ = view.update(cx, |view, cx| {
-                view.refresh_find(false);
-                cx.emit(FindChanged);
-                cx.notify();
-            });
+            loop {
+                timer.await;
+                let Ok(Some(next)) = view.update(cx, Self::poll_find_refresh) else {
+                    break;
+                };
+                timer = next;
+            }
         }));
+    }
+
+    fn poll_find_refresh(&mut self, cx: &mut Context<Self>) -> Option<Task<()>> {
+        if let Some(Pending::Reflow(deadline)) = self.find.as_ref()?.pending {
+            let executor = cx.background_executor();
+            let now = executor.now();
+            if deadline > now {
+                return Some(executor.timer(deadline - now));
+            }
+        }
+        self.refresh_find(false);
+        cx.emit(FindChanged);
+        cx.notify();
+        None
     }
 
     fn refresh_find(&mut self, reveal: bool) {
         let Some(find) = &mut self.find else { return };
         find.refresh = None;
-        find.dirty = false;
-        let reflow = std::mem::take(&mut find.reflow);
+        let reflow = matches!(find.pending.take(), Some(Pending::Reflow(_)));
         find.offset = None;
         let term = &mut self.screen.term;
         let origin = term
@@ -294,7 +327,11 @@ impl Terminal {
     }
 
     fn step_find(&mut self, previous: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.find.as_ref().is_some_and(|find| find.dirty) {
+        if self
+            .find
+            .as_ref()
+            .is_some_and(|find| find.pending.is_some())
+        {
             self.refresh_find(false);
         }
         let Some(find) = &mut self.find else { return };
