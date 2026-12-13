@@ -1,6 +1,6 @@
 use alacritty_terminal::{
-    grid::BidirectionalIterator,
-    index::{Boundary, Point},
+    grid::{BidirectionalIterator, Dimensions, Grid},
+    index::{Boundary, Column, Point},
     selection::SelectionRange,
     term::cell::{Cell, Flags},
 };
@@ -13,6 +13,85 @@ const HOVER_CELLS: usize = 4096;
 pub struct PathHit {
     pub range: SelectionRange,
     pub path: String,
+}
+
+fn first_quote(grid: &Grid<Cell>, point: Point) -> Option<Point> {
+    let is_quote = |cell: &Cell| matches!(cell.c, '\'' | '"');
+    let row = &grid[point.line];
+    // No closing quote on the final row: skip the entire wrapped prefix.
+    if !row[grid.last_column()].flags.contains(Flags::WRAPLINE)
+        && !row[point.column..].iter().take(HOVER_CELLS).any(is_quote)
+    {
+        return None;
+    }
+
+    let limit = point.sub(grid, Boundary::Grid, HOVER_CELLS - 1);
+    let mut end = point;
+    let mut first = None;
+    loop {
+        let row = &grid[end.line];
+        let from = if end.line == limit.line {
+            limit.column.0
+        } else {
+            0
+        };
+        if let Some(col) = row[Column(from)..end.column + 1].iter().position(is_quote) {
+            first = Some(Point::new(end.line, Column(from + col)));
+        }
+        if end.line == limit.line {
+            break;
+        }
+        end = Point::new(end.line - 1, grid.last_column());
+        if !grid[end].flags.contains(Flags::WRAPLINE) {
+            break;
+        }
+    }
+
+    first
+}
+
+fn quoted_range(grid: &Grid<Cell>, point: Point) -> Option<SelectionRange> {
+    let first = first_quote(grid, point)?;
+    let rest = grid.iter_from(first).take_while(|cell| {
+        cell.point.column.0 != 0
+            || grid[cell.point.line - 1i32][grid.last_column()]
+                .flags
+                .contains(Flags::WRAPLINE)
+    });
+    let mut cells = std::iter::once((first, &grid[first]))
+        .chain(rest.map(|cell| (cell.point, cell.cell)))
+        .peekable();
+    while let Some((start, cell)) = cells.next() {
+        if start > point {
+            break;
+        }
+        let quote = cell.c;
+        if !matches!(quote, '\'' | '"') || !matches!(cells.peek()?.1.c, '/' | '~') {
+            continue;
+        }
+        let last = start.add(grid, Boundary::Grid, HOVER_CELLS - 1);
+        while let Some((end, cell)) = cells.next() {
+            if end > last {
+                return None;
+            }
+            if cell.c != quote {
+                continue;
+            }
+            // The file panel encodes a literal apostrophe as the POSIX sequence '\''.
+            if quote == '\''
+                && cells.peek().is_some_and(|(_, c)| c.c == '\\')
+                && grid.iter_from(end).take(3).map(|c| c.c).eq(r"\''".chars())
+            {
+                cells.nth(2);
+                continue;
+            }
+            if point <= end {
+                return Some(SelectionRange::new(start, end, false));
+            }
+            break;
+        }
+    }
+    None
 }
 
 impl Screen {
@@ -32,6 +111,14 @@ impl Screen {
             return Some(hit);
         }
 
+        let range = quoted_range(grid, point).or_else(|| self.bare_range(point))?;
+        self.path_in(range)
+            .filter(|hit| !hit.path.starts_with("//"))
+    }
+
+    fn bare_range(&self, point: Point) -> Option<SelectionRange> {
+        let term = &self.term;
+        let grid = term.grid();
         let separator = |cell: &Cell| {
             !cell
                 .flags
@@ -45,9 +132,13 @@ impl Screen {
         let mut start = point;
         let mut cells = 1;
         while let Some(prev) = left.prev() {
-            if (prev.point.line != start.line && !prev.flags.contains(Flags::WRAPLINE))
-                || separator(prev.cell)
-            {
+            if prev.point.line != start.line && !prev.flags.contains(Flags::WRAPLINE) {
+                break;
+            }
+            if matches!(prev.c, '\'' | '"') {
+                return None;
+            }
+            if separator(prev.cell) {
                 break;
             }
             if cells == HOVER_CELLS {
@@ -72,8 +163,7 @@ impl Screen {
             end = next.point;
             cells += 1;
         }
-        self.path_in(SelectionRange::new(start, end, false))
-            .filter(|hit| !hit.path.starts_with("//"))
+        Some(SelectionRange::new(start, end, false))
     }
 
     fn path_in(&self, range: SelectionRange) -> Option<PathHit> {
@@ -86,6 +176,9 @@ impl Screen {
         if matches!(first, '\'' | '"') && path.len() > 1 && path.ends_with(first) {
             path.remove(0);
             path.pop();
+            if first == '\'' && path.contains(r"'\''") {
+                path = path.replace(r"'\''", "'");
+            }
         }
         let rooted = path.starts_with('/') || path.starts_with("~/") || path == "~";
         rooted.then_some(PathHit { range, path })
@@ -117,6 +210,74 @@ mod tests {
         assert_eq!((hit.range.start, hit.range.end), (at(0, 3), at(1, 4)));
         assert!(screen.path_at(at(0, 2)).is_none());
         assert!(screen.path_at(at(2, 9)).is_none());
+    }
+
+    #[test]
+    fn quoted_links_include_spaces_and_wide_cells_on_both_sides_of_a_wrap() {
+        let mut screen = Screen::new(GridSize::new(10, 8));
+        screen.feed(
+            "log \"/tmp/记录 1.log\":17\r\n'~/build outputs'".as_bytes(),
+            |_| {},
+        );
+        for point in [at(0, 5), at(1, 1), at(1, 4), at(1, 9)] {
+            let hit = screen.path_at(point).unwrap();
+            assert_eq!(hit.path, "/tmp/记录 1.log");
+            assert_eq!((hit.range.start, hit.range.end), (at(0, 4), at(2, 0)));
+        }
+        assert!(screen.path_at(at(2, 2)).is_none());
+        assert_eq!(screen.path_at(at(4, 2)).unwrap().path, "~/build outputs");
+    }
+
+    #[test]
+    fn file_panel_shell_argument_round_trips_through_hover_and_selection() {
+        let mut screen = Screen::new(GridSize::new(64, 4));
+        let argument = r"'/build'\''s/$logs/报告 $(date).txt'";
+        let path = "/build's/$logs/报告 $(date).txt";
+        screen.feed(argument.as_bytes(), |_| {});
+        let hit = screen.path_at(at(0, 24)).unwrap();
+        assert_eq!(hit.path, path);
+        assert_eq!(screen.path_at(at(0, 3)).unwrap().path, path);
+        let mut selection = Selection::new(SelectionType::Simple, hit.range.start, Side::Left);
+        selection.update(hit.range.end, Side::Right);
+        screen.term.selection = Some(selection);
+        assert_eq!(screen.selected_path().unwrap().path, path);
+    }
+
+    #[test]
+    fn quoted_links_stay_on_one_visible_logical_line() {
+        let mut screen = Screen::new(GridSize::new(70, 6));
+        screen.feed(
+            b"'/first log' \"/second file\"\r\n'/tmp/missing\r\npart'\r\n\"/tmp/a \x1b[8msecret\x1b[0m b\"\r\n'https://x/file'\r\n'//server/share'",
+            |_| {},
+        );
+        assert_eq!(screen.path_at(at(0, 8)).unwrap().path, "/first log");
+        assert_eq!(screen.path_at(at(0, 22)).unwrap().path, "/second file");
+        for point in [
+            at(0, 12),
+            at(1, 3),
+            at(2, 0),
+            at(3, 2),
+            at(3, 16),
+            at(4, 11),
+            at(5, 4),
+        ] {
+            assert!(screen.path_at(point).is_none(), "{point:?}");
+        }
+    }
+
+    #[test]
+    fn hover_budget_does_not_limit_an_explicit_path_selection() {
+        let mut screen = Screen::new(GridSize::new(80, 60));
+        let path = format!("/tmp/{}", "x".repeat(HOVER_CELLS));
+        screen.feed(format!("'{path}'").as_bytes(), |_| {});
+        let grid = screen.term.grid();
+        let end = grid.cursor.point.sub(grid, Boundary::Grid, 1);
+        assert!(screen.path_at(at(0, 3)).is_none());
+        assert!(screen.path_at(end.sub(grid, Boundary::Grid, 1)).is_none());
+        let mut selection = Selection::new(SelectionType::Simple, at(0, 0), Side::Left);
+        selection.update(end, Side::Right);
+        screen.term.selection = Some(selection);
+        assert_eq!(screen.selected_path().unwrap().path, path);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][string]$Lab,
+    [switch]$NavigationOnly,
     [switch]$SilentLink,
     [switch]$Vim
 )
@@ -69,6 +70,12 @@ try {
         Invoke-Button '信任并连接'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
         Test-FileNavigation $keyHome $directory $stage $link
+        if ($NavigationOnly) {
+            if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+                throw 'The file navigation window did not exit cleanly'
+            }
+            return
+        }
         Test-FileLinks $keyHome $directory $stage $link
         Test-CreateFolder $directory $payload $link
         Test-TransferProgress $directory $stage $payload $download $link

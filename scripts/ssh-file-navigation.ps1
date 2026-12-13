@@ -344,6 +344,18 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
 
         [TerminalWindowInput]::Resize($handle, 540, 510)
         $null = Wait-For { !(Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)) } 'file-only narrow window'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        Send-Line ('printf "\033[2J\033[H''%s''\n" "$HOME/{0}"/report*' -f $logs)
+        $null = Wait-For { (Read-Terminal).Replace("`n", '').StartsWith("'$reportPath'") } 'quoted report across wrapped rows'
+        $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
+        # Click inside the first word. Splitting at the first space would look for a nonexistent "build".
+        [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + 3 * $pad), [int]($bounds.Top + $pad + 4))
+        Wait-FileRow $report
+        [TerminalWindowInput]::Chord($handle, @(18,37))
+        Wait-FileRow 'nightly'
+        Write-Output 'PASS Ctrl+click followed a quoted, wrapped report path with spaces and Back restored its parent'
+
         Edit-RemoteAddress
         Set-Field '远端路径' "nightly/$report"
         Invoke-Button '新建标签页'

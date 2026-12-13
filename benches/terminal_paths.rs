@@ -6,6 +6,7 @@ fn main() {
     for (case, suffix) in [
         ("unbroken output", b"a".as_slice()),
         ("nearby path", b" /tmp/report"),
+        ("quoted path", b" '/tmp/build outputs/report'"),
     ] {
         let mut screen = Screen::new(GridSize::new(111, 26));
         screen.feed(&vec![b'a'; 1_000_000], |_| {});
