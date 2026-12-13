@@ -230,6 +230,10 @@ function Test-FrameMenu {
     Wait-Tab 'PowerShell'
     Focus-Terminal
     $null = Wait-Text '>\s*$'
+    # Keep the process handle even if a later menu assertion fails. The shell
+    # owns the working directory until it exits after the frame closes.
+    Send-Line '"FRAME-PID=$PID"'
+    $script:shell = Get-Process -Id (Wait-Text '(?m)^FRAME-PID=(\d+)\s*$').Groups[1].Value
     [TerminalWindowInput]::Text($handle, '"FRAME-SHELL=')
     $null = Wait-Text 'FRAME-SHELL='
     Test-SystemMenu
@@ -259,7 +263,7 @@ function Test-FrameMenu {
     Test-FrameAppearance
     Send-Line '$PID"'
     $childId = (Wait-Text '(?m)^FRAME-SHELL=(\d+)\s*$').Groups[1].Value
-    Get-Process -Id $childId
+    if ($childId -ne $shell.Id) { throw 'Caption menu changed the active shell' }
 }
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
@@ -275,7 +279,7 @@ try {
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     Test-SystemMenu
     Test-FrameMovement
-    $shell = Test-FrameMenu
+    Test-FrameMenu
     Write-Output 'PASS narrow caption tracks light, dark and system appearance, with focus back in PowerShell'
     Write-Output 'PASS session menu, targeted Alt+Space, keyboard menus and the resizable caption switcher kept the PowerShell draft and focus'
     Select-Shell '命令提示符'
