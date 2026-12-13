@@ -1,4 +1,8 @@
-use std::{fs, io::ErrorKind, path::Path};
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::Path,
+};
 
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -15,7 +19,7 @@ pub(super) fn read<T: Default + DeserializeOwned>(
 pub(super) fn write(directory: &Path, name: &str, value: &impl Serialize) -> anyhow::Result<()> {
     fs::create_dir_all(directory)?;
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
-    serde_json::to_writer(&mut file, value)?;
+    file.write_all(&serde_json::to_vec(value)?)?;
     file.persist(directory.join(name))?;
     Ok(())
 }

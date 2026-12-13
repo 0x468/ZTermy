@@ -12,7 +12,11 @@ use gpui_kit::{
 };
 use ztermy::ssh::profiles::Login;
 
-use super::{catalog::Row, sidebar::HostSidebar};
+use super::{
+    access::Update,
+    catalog::{Row, Scope},
+    sidebar::HostSidebar,
+};
 
 pub(super) fn with_menu<V: HostSidebar>(
     row: Stateful<Div>,
@@ -27,6 +31,7 @@ pub(super) fn with_menu<V: HostSidebar>(
         Row::Host(i) => Subject::Host(list.entries.clone(), *i),
     };
     let focus = list.focus.clone();
+    let filter = (list.scope == Scope::Pinned).then(|| list.field.focus_handle(cx));
     let target = cx.weak_entity();
     let saved = owner.saved().clone();
     row.on_mouse_down(
@@ -63,8 +68,21 @@ pub(super) fn with_menu<V: HostSidebar>(
                         });
                     }));
                 }
+                let endpoint = entries[i].endpoint.clone();
+                let pinned = saved.read(cx).access.pinned.contains(&endpoint);
+                let label = if pinned { "取消置顶" } else { "置顶" };
                 let groups = saved.read(cx).groups();
+                let catalog = saved.clone();
+                let filter = filter.clone();
                 menu.separator()
+                    .item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        catalog.update(cx, |saved, cx| {
+                            saved.update_access(Update::Pin(endpoint.clone(), !pinned), cx)
+                        });
+                        if let Some(filter) = filter.clone() {
+                            window.defer(cx, move |window, cx| window.focus(&filter, cx));
+                        }
+                    }))
                     .submenu("移动到分组", window, cx, move |menu, _, _| {
                         destinations(menu, &target, &entries, i, &groups)
                     })

@@ -1,3 +1,4 @@
+mod access;
 mod catalog;
 mod drag;
 mod hosts;
@@ -16,9 +17,11 @@ use std::rc::Rc;
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use gpui_kit::*;
+use tokio::sync::oneshot;
 use ztermy::ssh::profiles::{self, Change, Login};
 
 use crate::app::form::Form;
+use access::Access;
 pub(super) use hosts::{Hosts, OpenHost};
 pub(super) use list::SavedList;
 
@@ -37,6 +40,9 @@ pub(super) fn data_directory() -> Result<PathBuf> {
 pub(super) struct SavedConnections {
     directory: Result<PathBuf, String>,
     entries: Rc<[Login]>,
+    access: Rc<Access>,
+    access_error: bool,
+    pending: Option<oneshot::Receiver<()>>,
     busy: bool,
     error: Option<String>,
 }
@@ -46,6 +52,9 @@ impl SavedConnections {
         Self {
             directory: directory.map_err(|error| error.to_string()),
             entries: Rc::default(),
+            access: Rc::default(),
+            access_error: false,
+            pending: None,
             busy: false,
             error: None,
         }
@@ -55,6 +64,13 @@ impl SavedConnections {
         self.directory
             .as_deref()
             .map_err(|message| anyhow!("{message}"))
+    }
+
+    fn error(&self) -> Option<String> {
+        self.error.clone().or_else(|| {
+            self.access_error
+                .then(|| "无法更新置顶和最近使用，请检查 host-access.json".into())
+        })
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -123,26 +139,57 @@ impl SavedConnections {
         self.busy = true;
         self.error = None;
         cx.notify();
+        self.enqueue(
+            move |directory| {
+                let entries = operation(directory)?;
+                let access = Access::load(directory, &entries);
+                Ok((entries, access))
+            },
+            |model, result| {
+                model.busy = false;
+                match result {
+                    Ok((entries, access)) => {
+                        if model.entries.as_ref() != entries {
+                            model.entries = entries.into();
+                        }
+                        model.set_access(access);
+                        true
+                    }
+                    Err(error) => {
+                        model.error = Some(error.to_string());
+                        false
+                    }
+                }
+            },
+            cx,
+        )
+    }
+
+    // Keep visits, pin actions and directory refreshes in order across all windows.
+    fn enqueue<T: Send + 'static>(
+        &mut self,
+        operation: impl FnOnce(&Path) -> Result<T> + Send + 'static,
+        apply: impl FnOnce(&mut Self, Result<T>) -> bool + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        let (done, wait) = oneshot::channel();
+        let previous = self.pending.replace(wait);
         let directory = self.directory.clone();
         let worker = cx.background_executor().spawn(async move {
-            let directory = directory.map_err(anyhow::Error::msg)?;
-            operation(&directory)
+            if let Some(previous) = previous {
+                let _ = previous.await;
+            }
+            operation(&directory.map_err(anyhow::Error::msg)?)
         });
         cx.spawn(async move |model, cx| {
             let result = worker.await;
-            let success = result.is_ok();
-            let _ = model.update(cx, |model, cx| {
-                model.busy = false;
-                match result {
-                    Ok(entries) if model.entries.as_ref() != entries => {
-                        model.entries = entries.into()
-                    }
-                    Ok(_) => {}
-                    Err(error) => model.error = Some(error.to_string()),
-                }
+            let success = model.update(cx, |model, cx| {
+                let success = apply(model, result);
                 cx.notify();
+                success
             });
-            success
+            let _ = done.send(());
+            success.unwrap_or(false)
         })
     }
 }

@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
+. (Join-Path $PSScriptRoot 'host-access.ps1')
 . (Join-Path $PSScriptRoot 'sftp-window.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $fingerprints = @(Get-LabFingerprints $fixture (Join-Path $Lab 'known_hosts'))
@@ -177,6 +178,7 @@ try {
     $pinHash = (Get-FileHash -LiteralPath $pins[0].FullName).Hash
     Open-TestWindow
     $null = Wait-For { Find-Button $keyTitle } 'saved key account after restart'
+    Test-RejectedHost
     Open-Editor "预发布 · $passwordAccount"
     Set-Field '连接名称' $passwordName
     Enable-TerminalOption '使用 ztermy-sixel 终端描述'
@@ -215,12 +217,13 @@ try {
     $null = Wait-For { $window.Current.Name -ceq "$passwordAccount · $passwordName — ztermy" } 'Windows title identifies the account after clearing a temporary name'
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
+    Test-RecentSsh
     Invoke-ControlRightClick (Find-Button $passwordTitle)
     Click-VisibleControl (Wait-For { Find-Control '打开 SFTP' $menuRole } 'standalone SFTP from filtered host menu')
     Wait-SftpWorkspace $passwordName
     Invoke-Button '关闭标签页'
     Wait-Tab $keyTitle
-    Set-Field '筛选主机' ''
+    Test-RecentSftp
     Invoke-Button '展开 华东'
     $peerRow = (Wait-For { Find-Button $passwordTitle } 'group member as a drop target').Current.BoundingRectangle
     $keyRow = (Find-Button $keyTitle).Current.BoundingRectangle
@@ -324,6 +327,9 @@ try {
     Open-TestWindow
     [TerminalWindowInput]::Resize($handle, 600, 510)
     $null = Wait-For { Find-Tab '已保存的连接' } 'narrow list after changing the host'
+    Select-HostScope '最近使用'
+    $null = Wait-For { (Find-Button $keyTitle) -and !(Find-Button $offlineTitle) } 'restart kept prior logins without transferring history to a new host'
+    Select-HostScope '全部主机'
     Invoke-Button $offlineTitle
     Wait-SecretFocus '密码'
     Assert-VisibleControl $element::FocusedElement

@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 pub use trust::HostQuestion;
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct Endpoint {
     pub host: String,
     pub port: u16,

@@ -1,6 +1,16 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ztermy::ssh::profiles::Login;
+
+use super::access::Access;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(in crate::app) enum Scope {
+    #[default]
+    All,
+    Pinned,
+    Recent,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Row {
@@ -11,36 +21,67 @@ pub(super) enum Row {
 pub(super) struct Catalog {
     pub(super) rows: Vec<Row>,
     pub(super) matches: usize,
+    pub(super) total: usize,
     pub(super) filtered: bool,
 }
 
 impl Catalog {
-    pub(super) fn new(entries: &[Login], query: &str, collapsed: &HashSet<String>) -> Self {
-        if !query.trim().is_empty() {
-            let rows = search(entries, query);
-            return Self {
-                matches: rows.len(),
-                rows,
-                filtered: true,
-            };
-        }
-        let rows = if entries.iter().all(|entry| entry.group.is_empty()) {
-            (0..entries.len()).map(Row::Host).collect()
+    pub(super) fn new(
+        entries: &[Login],
+        query: &str,
+        collapsed: &HashSet<String>,
+        scope: Scope,
+        access: &Access,
+    ) -> Self {
+        let query = query.trim();
+        let filtered = scope != Scope::All || !query.is_empty();
+        let hosts = ordered_hosts(entries, scope, access);
+        let total = hosts.len();
+        let rows = if !query.is_empty() {
+            search(entries, hosts, query)
+        } else if filtered || entries.iter().all(|entry| entry.group.is_empty()) {
+            hosts.into_iter().map(Row::Host).collect()
         } else {
-            grouped_rows(entries, collapsed)
+            grouped_rows(entries, hosts, collapsed)
         };
         Self {
+            matches: if filtered { rows.len() } else { entries.len() },
             rows,
-            matches: entries.len(),
-            filtered: false,
+            total,
+            filtered,
         }
     }
 }
 
-fn grouped_rows(entries: &[Login], collapsed: &HashSet<String>) -> Vec<Row> {
+fn ordered_hosts(entries: &[Login], scope: Scope, access: &Access) -> Vec<usize> {
+    let indices = 0..entries.len();
+    let pinned = |&index: &usize| access.pinned.contains(&entries[index].endpoint);
+    match scope {
+        Scope::All if !access.pinned.is_empty() => {
+            let mut hosts = Vec::with_capacity(entries.len());
+            hosts.extend(indices.clone().filter(pinned));
+            hosts.extend(indices.filter(|index| !pinned(index)));
+            hosts
+        }
+        Scope::All => indices.collect(),
+        Scope::Pinned => indices.filter(pinned).collect(),
+        Scope::Recent => {
+            // Index only the bounded history, borrowing its endpoints.
+            let mut recent: HashMap<_, _> = access.recent.iter().map(|key| (key, None)).collect();
+            for (index, entry) in entries.iter().enumerate() {
+                if let Some(slot) = recent.get_mut(&entry.endpoint) {
+                    *slot = Some(index);
+                }
+            }
+            access.recent.iter().filter_map(|key| recent[key]).collect()
+        }
+    }
+}
+
+fn grouped_rows(entries: &[Login], hosts: Vec<usize>, collapsed: &HashSet<String>) -> Vec<Row> {
     let mut groups: BTreeMap<_, Vec<usize>> = BTreeMap::new();
-    for (index, entry) in entries.iter().enumerate() {
-        let name = entry.group.as_str();
+    for index in hosts {
+        let name = entries[index].group.as_str();
         // Put ungrouped hosts last, preserving catalog order within each group.
         groups
             .entry((name.is_empty(), name))
@@ -60,14 +101,15 @@ fn grouped_rows(entries: &[Login], collapsed: &HashSet<String>) -> Vec<Row> {
     rows
 }
 
-fn search(entries: &[Login], query: &str) -> Vec<Row> {
+fn search(entries: &[Login], hosts: Vec<usize>, query: &str) -> Vec<Row> {
     let terms: Vec<_> = query
         .split_whitespace()
         .map(|s| (s, s.to_lowercase()))
         .collect();
     let mut rows = Vec::new();
     let mut full_matches = 0;
-    for (index, login) in entries.iter().enumerate() {
+    for index in hosts {
+        let login = &entries[index];
         let endpoint = &login.endpoint;
         let address = format!("{}@{}", endpoint.user, endpoint.authority()).to_lowercase();
         let name = login.name.to_lowercase();

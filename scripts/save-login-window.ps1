@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
+. (Join-Path $PSScriptRoot 'host-access.ps1')
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
@@ -131,7 +132,7 @@ function Test-HostGroupDrag([string]$Protected) {
     $entries = @(
         @{ name = '发布'; group = '研发'; tags = @('CI', '灰度'); protected = $Protected
            endpoint = @{ host = '127.0.0.1'; port = $port; user = 'reader' }; auth = @{ method = 'password' } }
-        @{ group = '运维'; endpoint = @{ host = '127.0.0.1'; port = $other; user = 'ops' }; auth = @{ method = 'password' } }
+        @{ group = '运维'; tags = @('归档'); endpoint = @{ host = '127.0.0.1'; port = $other; user = 'ops' }; auth = @{ method = 'password' } }
         foreach ($i in 1..30) {
             @{ endpoint = @{ host = "node-$i.example.invalid"; port = 22; user = 'ops' }; auth = @{ method = 'password' } }
         }
@@ -178,6 +179,7 @@ function Test-HostGroupDrag([string]$Protected) {
     }
     if ($listener.Pending()) { throw 'Dragging a saved host opened an SSH connection' }
     Write-Output 'PASS cancelled host drag and edge scrolling, drop into a folded group kept tags and credentials without connecting'
+    Test-PinnedHost $source $peer
     Test-HostGroupMenu $source $peer $Protected
 }
 

@@ -8,7 +8,8 @@ use ztermy::ssh::profiles::Login;
 
 use super::{
     SavedConnections,
-    catalog::{Catalog, Row},
+    access::Access,
+    catalog::{Catalog, Row, Scope},
     rows::ROW_HEIGHT,
     sidebar::HostSidebar,
 };
@@ -20,6 +21,8 @@ pub(in crate::app) struct SavedList {
     pub(super) focus: FocusHandle,
     pub(super) field: Entity<InputState>,
     pub(super) entries: Rc<[Login]>,
+    pub(super) access: Rc<Access>,
+    pub(super) scope: Scope,
     pub(super) catalog: Catalog,
     pub(super) selected: Option<usize>,
     pub(super) collapsed: HashSet<String>,
@@ -39,9 +42,14 @@ impl SavedList {
         });
         cx.observe(saved, |owner, saved, cx| {
             let list = owner.list_mut();
-            let entries = &saved.read(cx).entries;
-            if !Rc::ptr_eq(entries, &list.entries) {
-                list.replace(entries.clone(), cx);
+            let saved = saved.read(cx);
+            let new_entries = !Rc::ptr_eq(&saved.entries, &list.entries);
+            let new_access = !Rc::ptr_eq(&saved.access, &list.access);
+            let reorder = new_access
+                && (list.scope == Scope::Recent || list.access.pinned != saved.access.pinned);
+            list.access = saved.access.clone();
+            if new_entries || reorder {
+                list.replace(saved.entries.clone(), cx);
             }
             cx.notify();
         })
@@ -50,10 +58,7 @@ impl SavedList {
             InputEvent::Focus => owner.directory_active(),
             InputEvent::Change => {
                 owner.browse(window, cx);
-                let list = owner.list_mut();
-                list.clear_selection();
-                list.rebuild(cx);
-                list.rows.reset();
+                owner.list_mut().refilter(cx);
                 cx.notify();
             }
             InputEvent::PressEnter { .. } if !owner.disabled(cx) => {
@@ -64,7 +69,10 @@ impl SavedList {
             _ => {}
         })
         .detach();
-        let entries = saved.read(cx).entries.clone();
+        let saved = saved.read(cx);
+        let entries = saved.entries.clone();
+        let access = saved.access.clone();
+        let scope = Scope::All;
         let collapsed = HashSet::new();
         Self {
             panel: cx.focus_handle(),
@@ -72,8 +80,10 @@ impl SavedList {
             focus: cx.focus_handle(),
             field,
             has_tags: entries.iter().any(|entry| !entry.tags.is_empty()),
-            catalog: Catalog::new(&entries, "", &collapsed),
+            catalog: Catalog::new(&entries, "", &collapsed, scope, &access),
             entries,
+            scope,
+            access,
             collapsed,
             selected: None,
         }
@@ -103,8 +113,20 @@ impl SavedList {
         };
     }
 
+    pub(super) fn refilter(&mut self, cx: &App) {
+        self.clear_selection();
+        self.rebuild(cx);
+        self.rows.reset();
+    }
+
     pub(super) fn rebuild(&mut self, cx: &App) {
-        self.catalog = Catalog::new(&self.entries, &self.field.read(cx).value(), &self.collapsed);
+        self.catalog = Catalog::new(
+            &self.entries,
+            &self.field.read(cx).value(),
+            &self.collapsed,
+            self.scope,
+            &self.access,
+        );
     }
 
     pub(super) fn group_position(&self, group: &str) -> Option<usize> {
@@ -138,9 +160,7 @@ impl SavedList {
                     Row::Host(_) => None,
                 }));
         }
-        self.clear_selection();
-        self.rebuild(cx);
-        self.rows.reset();
+        self.refilter(cx);
     }
 
     pub(in crate::app) fn has_entries(&self) -> bool {

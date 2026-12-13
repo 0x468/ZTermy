@@ -96,13 +96,17 @@ impl Pane {
             let _ = view.update_in(cx, |pane, window, cx| {
                 pane.pending = None;
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
-                    Ok((login, connection, None)) => pane.open_sftp(login, connection, ".".into(), window, cx),
-                    Ok((login, connection, Some(shell))) => {
-                        let terminal = cx.new(|cx| Terminal::ssh(
-                            std::future::ready(Ok(shell)), &login.endpoint.host, connection.clone(),
-                            &pane.runtime, initial, window, cx,
-                        ));
-                        pane.install_terminal(login, connection, terminal, window, cx);
+                    Ok((login, connection, shell)) => {
+                        pane.saved.update(cx, |saved, cx| saved.visited(&login, cx));
+                        if let Some(shell) = shell {
+                            let terminal = cx.new(|cx| Terminal::ssh(
+                                std::future::ready(Ok(shell)), &login.endpoint.host, connection.clone(),
+                                &pane.runtime, initial, window, cx,
+                            ));
+                            pane.install_terminal(login, connection, terminal, window, cx);
+                        } else {
+                            pane.open_sftp(login, connection, ".".into(), window, cx);
+                        }
                     }
                     Err(error) => pane.error = Some(format!("{error:#}")),
                 }

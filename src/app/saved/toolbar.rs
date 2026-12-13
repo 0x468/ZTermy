@@ -1,6 +1,6 @@
 use super::{
     SavedList,
-    catalog::Row,
+    catalog::{Row, Scope},
     sidebar::{HostSidebar, Placement},
 };
 use gpui_kit::{
@@ -28,8 +28,14 @@ pub(super) fn toolbar<V: HostSidebar>(
     let muted = cx.theme().muted_foreground;
     let wide = placement == Placement::Home;
     let disabled = owner.disabled(cx);
-    let filtered = list.catalog.filtered;
-    let total = list.entries.len();
+    let query = list.field.read(cx).value();
+    let filtered = !query.trim().is_empty();
+    let total = list.catalog.total;
+    let title = match list.scope {
+        Scope::All => "主机",
+        Scope::Pinned => "置顶主机",
+        Scope::Recent => "最近使用",
+    };
     let count = if filtered {
         format!("{} / {total}", list.catalog.matches)
     } else {
@@ -73,8 +79,9 @@ pub(super) fn toolbar<V: HostSidebar>(
         );
     }
     if list.has_tags {
-        tools = tools.child(tag_filter(list, disabled, cx));
+        tools = tools.child(tag_filter(list, disabled, &query));
     }
+    tools = tools.child(scope_filter(list, disabled, cx));
     let shortcut = if wide && !filtered {
         Kbd::binding_for_action(
             &crate::app::FilterConnections,
@@ -120,7 +127,7 @@ pub(super) fn toolbar<V: HostSidebar>(
                 .gap_2()
                 .child(Icon::new(IconName::Server).small().text_color(muted))
                 .child(
-                    Label::new("主机")
+                    Label::new(title)
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD),
                 )
@@ -136,14 +143,67 @@ pub(super) fn toolbar<V: HostSidebar>(
     header.child(line)
 }
 
-fn tag_filter(list: &SavedList, disabled: bool, cx: &App) -> impl IntoElement + use<> {
+fn scope_filter<V: HostSidebar>(
+    list: &SavedList,
+    disabled: bool,
+    cx: &Context<V>,
+) -> impl IntoElement + use<V> {
+    let owner = cx.weak_entity();
+    let current = list.scope;
+    let has_recent = !list.access.recent.is_empty();
+    Button::new("host-scope")
+        .ghost()
+        .small()
+        .icon(match current {
+            Scope::All => IconName::ListFilter,
+            Scope::Pinned => IconName::Pin,
+            Scope::Recent => IconName::RotateCcwClock,
+        })
+        .toggled(current != Scope::All)
+        .accessibility_label("主机范围")
+        .tooltip("主机范围")
+        .disabled(disabled)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            let mut menu = menu.min_w(px(148.)).accessibility_label("主机范围");
+            for (scope, label) in [
+                (Scope::All, "全部主机"),
+                (Scope::Pinned, "置顶主机"),
+                (Scope::Recent, "最近使用"),
+            ] {
+                let owner = owner.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label)
+                        .checked(scope == current)
+                        .on_click(move |_, window, cx| {
+                            let owner = owner.clone();
+                            window.defer(cx, move |window, cx| {
+                                let _ = owner.update(cx, |owner, cx| {
+                                    owner.switch_scope(scope, window, cx);
+                                });
+                            });
+                        }),
+                );
+            }
+            menu.when(has_recent, |menu| {
+                let owner = owner.clone();
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new("清空最近使用").on_click(move |_, window, cx| {
+                            let owner = owner.clone();
+                            window.defer(cx, move |window, cx| {
+                                let _ =
+                                    owner.update(cx, |owner, cx| owner.clear_recent(window, cx));
+                            });
+                        }),
+                    )
+            })
+        })
+}
+
+fn tag_filter(list: &SavedList, disabled: bool, query: &str) -> impl IntoElement + use<> {
     let field = list.field.clone();
     let entries = list.entries.clone();
-    let active = field
-        .read(cx)
-        .value()
-        .split_whitespace()
-        .any(|w| w.starts_with('#'));
+    let active = query.split_whitespace().any(|w| w.starts_with('#'));
     Button::new("host-tags")
         .ghost()
         .small()

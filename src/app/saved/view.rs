@@ -18,7 +18,7 @@ impl Pane {
     }
 
     pub(in crate::app) fn saved_error(&self, cx: &App) -> Option<String> {
-        self.saved.read(cx).error.clone()
+        self.saved.read(cx).error()
     }
 
     pub(in crate::app) fn catalog_error(&self, error: String, cx: &mut Context<Self>) -> Div {

@@ -113,7 +113,7 @@ pub fn load(directory: &Path) -> Result<Vec<Login>> {
     }
 }
 
-pub fn write(directory: &Path, change: Change) -> Result<Vec<Login>> {
+pub fn lock(directory: &Path) -> Result<File> {
     fs::create_dir_all(directory).context("无法创建连接资料目录")?;
     // The JSON file is replaced on commit. A separate lock serializes writers across processes.
     let lock = File::options()
@@ -124,6 +124,11 @@ pub fn write(directory: &Path, change: Change) -> Result<Vec<Login>> {
         .open(directory.join("connections.lock"))
         .context("无法打开连接资料锁")?;
     lock.lock().context("无法锁定连接资料")?;
+    Ok(lock)
+}
+
+pub fn write(directory: &Path, change: Change) -> Result<Vec<Login>> {
+    let _lock = lock(directory)?;
     let mut entries = load(directory)?;
     match change {
         Change::Save(login) => {

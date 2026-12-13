@@ -16,7 +16,14 @@ use super::{catalog::Row, drag, menu, sidebar::HostSidebar};
 
 pub(super) const ROW_HEIGHT: Pixels = px(48.);
 
-fn login_button(index: usize, entry: &Login, title: String, open_login: bool, cx: &App) -> Button {
+fn login_button(
+    index: usize,
+    entry: &Login,
+    title: String,
+    open_login: bool,
+    pinned: bool,
+    cx: &App,
+) -> Button {
     let muted = cx.theme().muted_foreground;
     let (icon, method) = match (entry.key_path().is_some(), entry.protected.is_some()) {
         (true, true) => (IconName::KeyRound, "私钥已导入"),
@@ -58,6 +65,13 @@ fn login_button(index: usize, entry: &Login, title: String, open_login: bool, cx
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(primary),
                 )
+                .when(pinned, |line| {
+                    line.child(
+                        Icon::new(IconName::Pin)
+                            .xsmall()
+                            .text_color(cx.theme().primary),
+                    )
+                })
                 .when_some(entry.tags.first(), |line, tag| {
                     let label = if entry.tags.len() > 1 {
                         format!("#{tag} +{}", entry.tags.len() - 1)
@@ -125,13 +139,21 @@ pub(super) fn directory_rows<V: HostSidebar>(
     range
         .map(|index| {
             let selected = list.selected == Some(index);
+            // A background login can reorder the list between mouse down and mouse up.
+            let item = &list.catalog.rows[index];
+            let id = match item {
+                Row::Group { .. } => ElementId::from(("saved-group", index)),
+                Row::Host(i) => {
+                    ElementId::from((SharedString::from(list.entries[*i].title()), index))
+                }
+            };
             let row = login_row()
-                .id(("saved-row", index))
+                .id(id)
                 .group("saved-row")
                 .capture_key_down(cx.listener(move |owner, event, window, cx| {
                     owner.sidebar_key(Some(index), event, window, cx)
                 }));
-            let row = match &list.catalog.rows[index] {
+            let row = match item {
                 Row::Group { name, count } => {
                     let collapsed = list.collapsed.contains(name);
                     let icon = if collapsed {
@@ -202,7 +224,8 @@ pub(super) fn directory_rows<V: HostSidebar>(
                         )
                     };
                     let entries = list.entries.clone();
-                    let open = login_button(index, entry, title, active, cx)
+                    let pinned = list.access.pinned.contains(&entry.endpoint);
+                    let open = login_button(index, entry, title, active, pinned, cx)
                         .when(selected, |button| button.track_focus(&list.focus))
                         .disabled(disabled)
                         .on_click(cx.listener(move |owner, _, window, cx| {

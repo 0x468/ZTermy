@@ -7,7 +7,7 @@ use ztermy::ssh::{
 use super::{SavedConnections, sidebar::HostSidebar};
 use crate::app::{pane::Pane, theme};
 
-fn account(user: &str) -> Login {
+pub(super) fn account(user: &str) -> Login {
     Login {
         name: String::new(),
         group: String::new(),
@@ -55,6 +55,58 @@ fn retry_does_not_replay_a_different_password_for_the_same_account() {
     assert!(!catalog.retry_login(&session).requires_secret());
     catalog.entries = Default::default();
     assert!(catalog.retry_login(&session).requires_secret());
+}
+
+#[gpui_kit::test]
+fn reordering_recent_hosts_during_a_click_cannot_open_the_replacement(cx: &mut TestAppContext) {
+    use super::{Hosts, OpenHost, access::Access, catalog::Scope, rows::ROW_HEIGHT};
+    use gpui_kit::{Modifiers, MouseButton, point, px, size, test::TestWindowExt};
+    use std::{cell::RefCell, rc::Rc};
+
+    cx.update(theme::init);
+    let first = account("first");
+    let next = account("next");
+    let access = Access {
+        recent: vec![first.endpoint.clone(), next.endpoint.clone()],
+        ..Access::default()
+    };
+    let saved = cx.new(|_| {
+        let mut saved = SavedConnections::new(Ok(std::env::temp_dir()));
+        saved.entries = [first, next].into();
+        saved.access = Rc::new(access);
+        saved
+    });
+    let (hosts, ui) = cx.add_window_view(|window, cx| Hosts::new(saved.clone(), window, cx));
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    ui.simulate_resize(size(px(300.), px(480.)));
+    let slot = ui.update(|window, cx| {
+        let log = opened.clone();
+        cx.subscribe(&hosts, move |_, event: &OpenHost, _| {
+            log.borrow_mut().push(event.0.endpoint.user.clone());
+        })
+        .detach();
+        hosts.update(cx, |hosts, cx| {
+            hosts.switch_scope(Scope::Recent, window, cx)
+        });
+        window.render_frame(cx);
+        hosts.read(cx).list().rows.scroll_handle().bounds().origin
+            + point(px(60.), ROW_HEIGHT * 0.5)
+    });
+    ui.simulate_mouse_down(slot, MouseButton::Left, Modifiers::default());
+    saved.update(ui, |saved, cx| {
+        let access = Access {
+            recent: saved.access.recent.iter().rev().cloned().collect(),
+            ..Access::default()
+        };
+        saved.access = Rc::new(access);
+        cx.notify();
+    });
+    ui.run_until_parked();
+    ui.update(|window, cx| window.render_frame(cx));
+    ui.simulate_mouse_up(slot, MouseButton::Left, Modifiers::default());
+    assert!(opened.borrow().is_empty());
+    ui.simulate_click(slot, Modifiers::default());
+    assert_eq!(*opened.borrow(), ["next"]);
 }
 
 #[gpui_kit::test]

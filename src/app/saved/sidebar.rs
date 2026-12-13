@@ -1,5 +1,11 @@
 use super::toolbar::toolbar;
-use super::{SavedConnections, SavedList, SavedView, catalog::Row, drag, rows::directory_rows};
+use super::{
+    SavedConnections, SavedList, SavedView,
+    access::Update,
+    catalog::{Row, Scope},
+    drag,
+    rows::directory_rows,
+};
 use crate::app::{landing::LandingSection, pane::Pane};
 use gpui_kit::{
     assets::IconName,
@@ -33,6 +39,22 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Self>,
     );
+
+    fn switch_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        self.browse(window, cx);
+        let list = self.list_mut();
+        list.scope = scope;
+        list.refilter(cx);
+        list.focus_filter(window, cx);
+        cx.notify();
+    }
+
+    fn clear_recent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.saved().update(cx, |saved, cx| {
+            saved.update_access(Update::ClearRecent, cx);
+        });
+        self.list().focus_filter(window, cx);
+    }
 
     fn move_host(
         &mut self,
@@ -208,8 +230,14 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
             .gap_1()
             .child(toolbar(self, placement, window, cx));
         if count == 0 {
+            let message = match list.scope {
+                _ if !list.field.read(cx).value().trim().is_empty() => "没有匹配的连接",
+                Scope::Pinned => "暂无置顶主机",
+                Scope::Recent => "暂无最近使用的主机",
+                Scope::All => "没有匹配的连接",
+            };
             body = body.child(
-                LiveRegion::new("saved-empty", "没有匹配的连接")
+                LiveRegion::new("saved-empty", message)
                     .mx_3()
                     .mt_2()
                     .text_sm()

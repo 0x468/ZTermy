@@ -5,7 +5,7 @@ use ztermy::ssh::{
     profiles::{Authentication, Login},
 };
 
-use super::{Catalog, Row, Row::Host};
+use super::{Access, Catalog, Row, Row::Host, Scope};
 
 fn account(user: &str, group: &str, tags: &[&str]) -> Login {
     Login {
@@ -35,13 +35,24 @@ fn enter_prefers_the_actual_user_to_an_alias_or_a_different_case() {
         account("Ops", "", &["prod"]),
         account("ops", "", &["prod"]),
     ];
-    let rows = |query| Catalog::new(&entries, query, &HashSet::new()).rows;
-    assert_eq!(rows("Ops@SERVER.invalid"), [Host(1), Host(2), Host(0)]);
-    assert_eq!(rows("ops@server.invalid:22"), [Host(2), Host(1)]);
+    let mut access = Access::default();
+    access.pinned.insert(entries[2].endpoint.clone());
+    access.recent = entries.iter().map(|entry| entry.endpoint.clone()).collect();
+    let rows = |query, scope| Catalog::new(&entries, query, &HashSet::new(), scope, &access).rows;
+    assert_eq!(rows("", Scope::All), [Host(2), Host(0), Host(1)]);
     assert_eq!(
-        rows("#prod ops@server.invalid"),
+        rows("Ops@SERVER.invalid", Scope::All),
+        [Host(1), Host(2), Host(0)]
+    );
+    assert_eq!(
+        rows("ops@server.invalid:22", Scope::All),
+        [Host(2), Host(1)]
+    );
+    assert_eq!(
+        rows("#prod ops@server.invalid", Scope::Recent),
         [Host(2), Host(1), Host(0)]
     );
+    assert_eq!(rows("Ops@server.invalid", Scope::Pinned), [Host(2)]);
 }
 
 #[test]
@@ -53,22 +64,53 @@ fn search_reaches_hidden_hosts_and_clearing_it_restores_the_folded_groups() {
         account("build", "B", &[]),
     ];
     let collapsed = HashSet::from(["A".to_owned()]);
-    let catalog = Catalog::new(&entries, "#生产", &collapsed);
+    let mut access = Access::default();
+    access.pinned.insert(entries[3].endpoint.clone());
+    let catalog = Catalog::new(&entries, "#生产", &collapsed, Scope::All, &access);
     assert_eq!(catalog.rows, [Host(2)]);
     assert_eq!(catalog.matches, 1);
-    let catalog = Catalog::new(&entries, " ", &collapsed);
+    let catalog = Catalog::new(&entries, " ", &collapsed, Scope::All, &access);
     assert_eq!(catalog.matches, 4);
     assert_eq!(
         catalog.rows,
         [
             header("A", 1),
             header("B", 2),
-            Host(0),
             Host(3),
+            Host(0),
             header("", 1),
             Host(1),
         ]
     );
+}
+
+#[test]
+fn scopes_keep_their_own_order_and_ignore_folds_and_deleted_logins() {
+    let entries = [
+        account("ops", "A", &["db"]),
+        account("qa", "", &[]),
+        account("dev", "A", &["db"]),
+        account("admin", "A", &["db"]),
+    ];
+    let collapsed = HashSet::from(["A".to_owned()]);
+    let mut access = Access::default();
+    access.pinned.insert(entries[2].endpoint.clone());
+    access.pinned.insert(entries[1].endpoint.clone());
+    access.recent = vec![
+        entries[3].endpoint.clone(),
+        account("deleted", "", &[]).endpoint,
+        entries[1].endpoint.clone(),
+        entries[2].endpoint.clone(),
+    ];
+    let catalog = |scope, query| Catalog::new(&entries, query, &collapsed, scope, &access);
+    let recent = catalog(Scope::Recent, "");
+    assert!(recent.filtered);
+    assert_eq!(recent.matches, 3);
+    assert_eq!(recent.rows, [Host(3), Host(1), Host(2)]);
+    assert_eq!(catalog(Scope::Recent, "#db").rows, [Host(3), Host(2)]);
+    assert_eq!(catalog(Scope::Pinned, "").rows, [Host(1), Host(2)]);
+    assert_eq!(catalog(Scope::Pinned, "#db").rows, [Host(2)]);
+    assert_eq!(catalog(Scope::All, "#db").rows, [Host(2), Host(0), Host(3)]);
 }
 
 #[test]
@@ -79,7 +121,16 @@ fn tag_terms_are_exact_and_must_all_match_the_same_login() {
         account("dev", "华南", &["db"]),
         account("db", "", &[]),
     ];
-    let rows = |query| Catalog::new(&entries, query, &HashSet::new()).rows;
+    let rows = |query| {
+        Catalog::new(
+            &entries,
+            query,
+            &HashSet::new(),
+            Scope::All,
+            &Access::default(),
+        )
+        .rows
+    };
     assert_eq!(rows("#"), [Host(0), Host(1), Host(2)]);
     assert_eq!(rows("华东 DB"), [Host(0), Host(1)]);
     assert_eq!(rows("华东 #DB #生产 22"), [Host(0)]);

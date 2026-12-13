@@ -16,7 +16,9 @@ gpui_kit::assets::icon_assets!(
         Tags,
         ChevronsDownUp,
         ChevronsUpDown,
-        ListFilter
+        ListFilter,
+        Pin,
+        RotateCcwClock
     ]
 );
 

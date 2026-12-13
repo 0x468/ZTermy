@@ -90,7 +90,7 @@ impl Render for Hosts {
                 .items_center()
                 .justify_center()
                 .gap_1()
-                .when_some(self.saved.read(cx).error.clone(), |body, error| {
+                .when_some(self.saved.read(cx).error(), |body, error| {
                     body.child(
                         Button::new("reload-hosts")
                             .ghost()
