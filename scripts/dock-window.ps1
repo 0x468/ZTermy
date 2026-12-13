@@ -292,11 +292,12 @@ function Test-SshDocks([string]$Title) {
     Write-Output 'PASS saved hosts open SSH and SFTP, three docks, terminal-only, narrow host and file switches, draft across tabs, double-click reset, group and detach'
 }
 
-function Stop-DockedUpload([string]$Title, [string]$Name) {
+function Stop-DockedUpload([string]$Title, [string]$Parent, [string]$Source, [SshTestLink]$SidebarLink) {
+    $name = [IO.Path]::GetFileName($Source)
     Select-TabItem $Title
     Wait-SessionStatus $Title
     Invoke-LayoutItem '文件传输'
-    $transfer = "$Title · 上传 $Name"
+    $transfer = "$Title · 上传 $Parent/$name"
     $bar = Wait-For { Find-Control $transfer ([System.Windows.Automation.ControlType]::ProgressBar) } 'SFTP transfer visible from SSH'
     Assert-VisibleControl $bar
     Focus-Terminal
@@ -304,9 +305,29 @@ function Stop-DockedUpload([string]$Title, [string]$Name) {
     $null = Wait-For { Find-Button '中断并关闭' } 'Alt+F4 saw the transfer on the background SFTP tab'
     Invoke-Button '取消'
     $null = Wait-For { !(Find-Button '中断并关闭') -and (Find-Control $transfer ([System.Windows.Automation.ControlType]::ProgressBar)) } 'background transfer survived cancelling window close'
-    $cancel = "取消传输 · $transfer"
-    Invoke-Button $cancel
-    $null = Wait-For { !(Find-Button $cancel).Current.IsEnabled } 'cancellation accepted before releasing the SFTP reply'
+    Invoke-Button '远端文件'
+    Invoke-Button '编辑远端路径'
+    $null = Wait-RemoteAddress
+    Submit-RemoteAddress "$Parent/sidebar"
+    Wait-FileRow 'other.txt'
+    $other = "$Title · 上传 $Parent/sidebar/$name"
+    $SidebarLink.HoldReplies()
+    try {
+        Select-Upload $Source
+        $null = Wait-For { $SidebarLink.HoldingReply -and (Find-Button "取消传输 · $other").Current.IsEnabled } 'same name in two remote directories'
+        $cancel = "取消传输 · $transfer"
+        Invoke-Button $cancel
+        $null = Wait-For {
+            !(Find-Button $cancel).Current.IsEnabled -and (Find-Button "取消传输 · $other").Current.IsEnabled
+        } 'only the standalone transfer accepted cancellation'
+    } finally { $SidebarLink.ResumeReplies() }
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named "已完成 · $other")) } 'sidebar upload completed under the original path'
+    $digest = Invoke-FixtureCommand "sha256sum -- '$Parent/sidebar/$name'"
+    if (($digest -split ' ')[0] -ne (Get-FileHash -LiteralPath $Source).Hash) { throw 'The other upload did not keep its bytes' }
+    Invoke-Button '后退'
+    $null = Wait-For { (Find-Button $directory).Current.IsEnabled } 'account home before removing the two upload directories'
+    Invoke-Button '收起文件'
+    Write-Output 'PASS two same-name uploads, cancelled by remote path and verified the other file'
 }
 
 function Return-ToCancelledUpload([string]$Title, [string]$Name) {

@@ -22,9 +22,15 @@ impl Pane {
             (_, Some(session)) if !self.editing_connection() => Ok(session.login.clone()),
             _ => self.form.login(!secret.is_empty(), cx),
         };
-        let (login, pins) = match login
-            .and_then(|login| Ok((login, self.saved.read(cx).directory()?.join("hosts"))))
-        {
+        let (login, pins) = match login.and_then(|login| {
+            if let Some(session) = &self.session
+                && self.transferring(cx)
+                && !session.login.same_account(&login)
+            {
+                anyhow::bail!("请先完成或取消文件传输，再更换连接");
+            }
+            Ok((login, self.saved.read(cx).directory()?.join("hosts")))
+        }) {
             Ok(fields) => fields,
             Err(error) => {
                 self.error = Some(error.to_string());

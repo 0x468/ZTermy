@@ -8,7 +8,7 @@ use ztermy::ssh::transfer;
 use super::{
     Files, TransferNotice, byte_size,
     center::TransferEvent,
-    directory::{Target, split_parent},
+    directory::{Target, display_path, split_parent},
     progress::{ActiveTransfer, Direction, Transferred},
 };
 
@@ -128,7 +128,8 @@ impl Files {
             .unwrap_or(local.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let active = cx.new(|_| ActiveTransfer::new(&name, direction, initial, stop));
+        let active = cx
+            .new(|_| ActiveTransfer::new(&name, &display_path(&remote), direction, initial, stop));
         let active_view = active.downgrade();
         self.transfer_message = None;
         cx.emit(TransferEvent::Started(active.clone()));

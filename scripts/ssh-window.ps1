@@ -242,16 +242,44 @@ try {
         Invoke-Button '上一级'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'parent directory loaded after the child was removed'
         Confirm-RemoteDirectory $keyHome
-        $link.Dispose()
-        $link = $null
-        Invoke-Button '编辑连接'
-        Set-Field '用户名' $fixture.password_user
-        $tab = Find-Control '密码登录' ([System.Windows.Automation.ControlType]::TabItem)
-        $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        Enter-Secret ($credential.GetNetworkCredential().Password)
-        [TerminalWindowInput]::Enter($handle)
+
+        # An exited Shell can still have a live SFTP channel.
+        Invoke-FixtureCommand "mkdir -m 700 -- $directory"
+        $created = $true
+        Invoke-Button '收起文件'
+        Focus-Terminal
+        Send-Line 'exit 23'
+        Wait-SessionStatus $keyTitle 'Shell 已退出 · 23'
+        Invoke-Button '远端文件'
+        Invoke-Button '刷新'
+        Invoke-Button $directory
+        $null = Wait-For { !(Find-Button $directory) -and (Find-Button '上传').Current.IsEnabled } 'isolated upload directory'
+        $link.HoldReplies()
+        try {
+            Select-Upload $payload
+            $null = Wait-For { $link.HoldingReply -and (Find-Button '取消传输') } 'upload from the exited Shell'
+            Invoke-Button '编辑连接'
+            Set-Field '用户名' $fixture.password_user
+            Select-TabItem '密码登录'
+            Enter-Secret ($credential.GetNetworkCredential().Password)
+            [TerminalWindowInput]::Enter($handle)
+            $null = Wait-For {
+                if ($listener.Pending()) { throw 'Account change started while the previous upload was running' }
+                $window.FindFirst($tree::Descendants, (Named '请先完成或取消文件传输，再更换连接'))
+            } 'active upload blocks replacing its account'
+        } finally { $link.ResumeReplies() }
+        $digest = Wait-For {
+            Invoke-FixtureCommand "if test -f $directory/payload.bin; then sha256sum -- $directory/payload.bin; fi"
+        } 'original account finished uploading'
+        if (($digest -split ' ')[0] -ne (Get-FileHash -LiteralPath $payload).Hash) { throw 'Original upload changed during account edit' }
+
+        $keyLink = $link
+        Invoke-Button '连接'
         $link = Accept-TestLink
         Wait-SessionStatus $passwordTitle
+        $keyLink.Dispose()
+        $keyLink = $null
+        Write-Output 'PASS changing accounts waited for the original upload, preserved its bytes and reused the edited login'
         Focus-Terminal
         Send-Line 'printf "FILE-HOME-%s\n" "$HOME"'
         $accountHome = (Wait-Text '(?m)^FILE-HOME-(/[^\r\n]+)\r?$').Groups[1].Value

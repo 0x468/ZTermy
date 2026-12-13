@@ -47,6 +47,18 @@ function Test-FileDraftReturn {
     Write-Output 'PASS returning from a temporary tab and another SSH account kept the input target and both drafts'
 }
 
+function Confirm-FileOwner([string]$Title) {
+    $owner = Wait-For { $window.FindFirst($tree::Descendants, (Named "远端文件 · $Title")) } 'SSH identity in the file header'
+    Assert-VisibleControl $owner
+    $label = $owner.Current.BoundingRectangle
+    $tab = (Find-Tab '远端文件面板').Current.BoundingRectangle
+    $close = (Find-Button '关闭远端文件面板').Current.BoundingRectangle
+    if ($label.Left -lt $tab.Right -or $label.Right -gt $close.Left -or
+        $label.Bottom -le $tab.Top -or $label.Top -ge $tab.Bottom) {
+        throw 'The file owner displaced a tool tab, its close button or the file list'
+    }
+}
+
 function Test-SshPaneIdentity {
     $task = '线上订单服务 · 发布与访问日志'
     $keyPane = "$task · $keyTitle"
@@ -57,8 +69,10 @@ function Test-SshPaneIdentity {
         Set-PaneName $task
     }
     Wait-SessionStatus $passwordTitle
+    Confirm-FileOwner $passwordTitle
     Click-VisibleButton "放大窗格 $keyPane"
     Wait-SessionStatus $keyTitle
+    Confirm-FileOwner $keyTitle
     Focus-Terminal
     [TerminalWindowInput]::Text($handle, 'echo PANE-')
     $null = Wait-Text 'echo PANE-\s*$'
@@ -66,14 +80,19 @@ function Test-SshPaneIdentity {
     Invoke-Button "关闭窗格 $task · $passwordTitle"
     $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 1 } 'only the key pane remains'
     Wait-SessionStatus $keyTitle
+    if ($window.FindFirst($tree::Descendants, (Named "远端文件 · $keyTitle"))) {
+        throw 'The single remaining pane retained its split-only file label'
+    }
     Focus-Terminal
 
     # Both PTYs now share the same title, username and host. Only the number distinguishes them.
     Invoke-LayoutItem '向右拆分'
     Wait-Tab "$keyTitle · 2"
     Set-PaneName $task
+    Confirm-FileOwner "$keyTitle · 2"
     (Get-SplitPanes)[0].SetFocus()
     $null = Wait-For { (Get-SplitPanes)[0].Current.HasKeyboardFocus } 'original shell before closing its namesake'
+    Confirm-FileOwner $keyTitle
     Click-VisibleButton "关闭窗格 $keyPane · 2"
     $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 1 } 'numbered shell closed'
     Focus-Terminal

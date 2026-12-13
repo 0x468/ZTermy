@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use tokio::sync::oneshot;
 
-use super::byte_size;
+use super::{byte_size, center::ActiveRow};
 use crate::app::theme::text_tooltip;
 
 #[derive(Clone, Copy)]
@@ -44,7 +44,8 @@ impl Transferred {
 }
 
 pub(super) struct ActiveTransfer {
-    pub title: SharedString,
+    local_title: SharedString,
+    pub remote_title: SharedString,
     pub bytes: Transferred,
     stop: Option<oneshot::Sender<()>>,
 }
@@ -52,6 +53,7 @@ pub(super) struct ActiveTransfer {
 impl ActiveTransfer {
     pub fn new(
         name: &str,
+        remote: &str,
         direction: Direction,
         bytes: Transferred,
         stop: oneshot::Sender<()>,
@@ -61,7 +63,8 @@ impl ActiveTransfer {
             Direction::Download(_) => "下载",
         };
         Self {
-            title: format!("{action} {name}").into(),
+            local_title: format!("{action} {name}").into(),
+            remote_title: format!("{action} {remote}").into(),
             bytes,
             stop: Some(stop),
         }
@@ -74,14 +77,10 @@ impl ActiveTransfer {
         }
     }
 
-    pub fn view(&self, handle: WeakEntity<Self>, host: Option<&SharedString>, cx: &App) -> Div {
-        let (label, cancel) = match host {
-            Some(host) => {
-                let label = format!("{host} · {}", self.title);
-                let cancel = format!("取消传输 · {label}");
-                (label.into(), SharedString::from(cancel))
-            }
-            None => (self.title.clone(), "取消传输".into()),
+    pub fn view(&self, handle: WeakEntity<Self>, row: Option<&ActiveRow>, cx: &App) -> Div {
+        let (title, label, cancel) = match row {
+            Some(row) => (&row.title, &row.label, row.cancel.clone()),
+            None => (&self.local_title, &self.local_title, "取消传输".into()),
         };
         let mut bar = Progress::new("file-transfer-progress")
             .xsmall()
@@ -103,7 +102,7 @@ impl ActiveTransfer {
             .gap_1()
             .px_3()
             .py_2()
-            .when_else(host.is_some(), Styled::border_b_1, Styled::border_t_1)
+            .when_else(row.is_some(), Styled::border_b_1, Styled::border_t_1)
             .border_color(cx.theme().border)
             .child(
                 div()
@@ -116,18 +115,19 @@ impl ActiveTransfer {
                             .min_w_0()
                             .flex_1()
                             .truncate()
+                            .text_ellipsis_middle()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(self.title.clone())
-                            .tooltip(text_tooltip(label)),
+                            .child(title.clone())
+                            .tooltip(text_tooltip(label.clone())),
                     )
                     .child(
                         Button::new("cancel-transfer")
                             .ghost()
                             .small()
                             .icon(IconName::Close)
-                            .accessibility_label(cancel)
-                            .tooltip("取消传输")
+                            .accessibility_label(cancel.clone())
+                            .tooltip(cancel)
                             .disabled(self.stop.is_none())
                             .on_click(move |_, _, cx| {
                                 let _ = handle.update(cx, Self::cancel);
@@ -142,15 +142,15 @@ impl ActiveTransfer {
                     .items_center()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .when_some(host, |line, host| {
+                    .when_some(row, |line, row| {
                         line.child(
                             div()
                                 .id("transfer-host")
                                 .min_w_0()
                                 .flex_1()
                                 .truncate()
-                                .child(host.clone())
-                                .tooltip(text_tooltip(host.clone())),
+                                .child(row.host.clone())
+                                .tooltip(text_tooltip(row.host.clone())),
                         )
                     })
                     .child(

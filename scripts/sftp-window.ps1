@@ -94,9 +94,9 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
             Invoke-Button '关闭标签页'
             Invoke-Button '取消'
             $null = Wait-For { !(Find-Button '中断并关闭') -and (Find-Button '取消传输') } 'transfer survived cancelling close'
-            Stop-DockedUpload $Title $name
+            Stop-DockedUpload $Title "$keyHome/$remote" $source $link
         } finally { $TransferLink.ResumeReplies() }
-        Return-ToCancelledUpload $Title $name
+        Return-ToCancelledUpload $Title "$keyHome/$remote/$name"
         $TransferLink.HoldReplies()
         try {
             Invoke-Button '上传'
@@ -187,14 +187,14 @@ function Test-SftpWorkspace {
     $origin = Accept-TestLink
     $remote = "$directory/standalone"
     try {
-        Invoke-FixtureCommand "mkdir -- '$remote' && touch '$remote/anchor.txt'"
+        Invoke-FixtureCommand "mkdir -- '$remote' '$remote/sidebar' && touch '$remote/anchor.txt' '$remote/sidebar/other.txt'"
         Wait-Tab "$keyTitle · 2"
         Wait-SessionStatus $keyTitle
         Invoke-Button '远端文件'
         Invoke-Button '编辑远端路径'
         $null = Wait-RemoteAddress
         Submit-RemoteAddress "~/$remote"
-        Wait-FileRow 'anchor.txt'
+        Wait-FileRow 'sidebar'
         Invoke-Button '在独立 SFTP 中打开'
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"

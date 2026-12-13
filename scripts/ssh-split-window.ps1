@@ -271,6 +271,7 @@ try {
     [TerminalWindowInput]::Resize($handle, 540, $wide.Height)
     $null = Wait-For { Find-Tab '终端面板' } 'narrow split tool tabs'
     Click-VisibleTab '远端文件面板'
+    Confirm-FileOwner $passwordTitle
     Confirm-RemoteDirectory $passwordHome
     Invoke-LayoutItem '放大窗格'
     $null = Wait-For {

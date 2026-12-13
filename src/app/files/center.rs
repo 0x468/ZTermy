@@ -58,10 +58,12 @@ impl Files {
 }
 
 // Files owns the cancellation sender. Keeping a task here must not delay its drop.
-struct ActiveRow {
+pub(super) struct ActiveRow {
     source: EntityId,
-    host: SharedString,
-    title: SharedString,
+    pub host: SharedString,
+    pub title: SharedString,
+    pub label: SharedString,
+    pub cancel: SharedString,
     active: WeakEntity<ActiveTransfer>,
 }
 
@@ -70,9 +72,7 @@ impl Render for ActiveRow {
         let Some(active) = self.active.upgrade() else {
             return div();
         };
-        active
-            .read(cx)
-            .view(self.active.clone(), Some(&self.host), cx)
+        active.read(cx).view(self.active.clone(), Some(self), cx)
     }
 }
 
@@ -96,7 +96,13 @@ impl Record {
             .py_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(div().truncate().text_sm().child(self.title.clone()))
+            .child(
+                div()
+                    .truncate()
+                    .text_ellipsis_middle()
+                    .text_sm()
+                    .child(self.title.clone()),
+            )
             .child(
                 div()
                     .flex()
@@ -136,10 +142,14 @@ impl TransferCenter {
     ) {
         let row = cx.new(|cx| {
             cx.observe(active, |_, _, cx| cx.notify()).detach();
+            let title = active.read(cx).remote_title.clone();
+            let label: SharedString = format!("{host} · {title}").into();
             ActiveRow {
                 source,
                 host,
-                title: active.read(cx).title.clone(),
+                title,
+                cancel: format!("取消传输 · {label}").into(),
+                label,
                 active: active.downgrade(),
             }
         });
@@ -161,7 +171,7 @@ impl TransferCenter {
             id: row.entity_id(),
             host: task.host.clone(),
             title: task.title.clone(),
-            summary: format!("{status} · {} · {}", task.host, task.title).into(),
+            summary: format!("{status} · {}", task.label).into(),
             status,
         });
         self.recent.truncate(RECENT_LIMIT);

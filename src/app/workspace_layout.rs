@@ -2,6 +2,7 @@ mod arrangement;
 mod compact;
 mod drag;
 mod resize;
+mod tabs;
 #[cfg(test)]
 mod tests;
 mod view;
