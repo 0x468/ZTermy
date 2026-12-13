@@ -128,6 +128,7 @@ try {
     Invoke-Button '新建标签页'
     Fill-Login $fixture.password_user
     Set-Field '连接名称' '预发布'
+    Click-VisibleButton '分组和标签'
     Set-Field '分组' '华东'
     Set-Field '标签' 'Nightly, 灰度'
     Enter-Secret ($credential.GetNetworkCredential().Password)

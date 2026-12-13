@@ -81,6 +81,27 @@ try {
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     $null = Wait-For { Find-Control $filter $editRole } 'saved connection filter'
+    Set-Field '主机' 'build.example.invalid'
+    (Find-Control '主机' $editRole).SetFocus()
+    Wait-Focused '主机'
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Focused '用户名'
+    Set-Field '用户名' 'builder'
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Focused '密码'
+    Set-Field '主机' 'ops@[2001:db8::25]:2203'
+    (Find-Control '主机' $editRole).SetFocus()
+    Wait-Focused '主机'
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Focused '密码'
+    if ((Read-Field '主机') -cne '2001:db8::25' -or (Read-Field '端口') -cne '2203' -or
+        (Read-Field '用户名') -cne 'ops') { throw 'Typed SSH target split incorrectly' }
+    Set-Field '主机' 'other@host:65536'
+    Click-VisibleButton '保存连接'
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '端口范围为 1–65535')) } 'invalid port before saving'
+    Wait-Focused '主机'
+    if ((Read-Field '用户名') -cne 'ops' -or (Read-Field '端口') -cne '2203') { throw 'Invalid address overwrote the account' }
+    Write-Output 'PASS Enter advances to missing credentials, splits an IPv6 destination and keeps the account after a bad port'
     if ($Clipboard) {
         Set-Field '主机' 'ssh://build@[2001:db8::25]:2203'
         (Find-Control '主机' $editRole).SetFocus()

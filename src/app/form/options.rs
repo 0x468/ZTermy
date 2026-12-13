@@ -5,13 +5,15 @@ use gpui_kit::{
         ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
+        input::InputContentType,
         tab::{Tab, TabBar},
+        tooltip::Tooltip,
     },
     prelude::FluentBuilder,
     *,
 };
 
-use super::{LoginLayout, Pane};
+use super::{LoginLayout, Pane, SavedView};
 
 impl Pane {
     pub(super) fn authentication_fields(
@@ -45,8 +47,16 @@ impl Pane {
                     cx.notify();
                 }
             }));
+        let row = |auth: Div| {
+            if stacked {
+                auth
+            } else {
+                layout.field("认证方式", auth)
+            }
+        };
+        let auth = div().flex().items_center().justify_between().child(auth);
         if self.purpose == crate::app::pane::Purpose::Sftp {
-            return layout.field("认证方式", auth);
+            return row(auth);
         }
         let open = self.form.options_open;
         let trigger = Button::new("terminal-options")
@@ -75,20 +85,11 @@ impl Pane {
         div()
             .flex()
             .flex_col()
-            .child(
-                layout.field(
-                    "认证方式",
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(auth)
-                        .child(trigger),
-                ),
-            )
+            .child(row(auth.child(trigger)))
             .when(open || progress > 0., |body| {
                 let disabled = busy || !open || progress < 1.;
                 let options = div()
+                    .w_full()
                     .flex()
                     .flex_wrap()
                     .when_else(
@@ -129,7 +130,69 @@ impl Pane {
             })
     }
 
-    pub(super) fn browse_key(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn credential_fields(
+        &self,
+        layout: LoginLayout,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let form = &self.form;
+        let mut body = layout.column();
+        if form.key_auth {
+            let key = form.key.clone();
+            body = body.child(
+                layout.field(
+                    "私钥文件",
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("key-path")
+                                .flex_1()
+                                .min_w_0()
+                                .child(layout.input(&form.key, "私钥文件", busy))
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(key.read(cx).value()).build(window, cx)
+                                }),
+                        )
+                        .child(
+                            Button::new("choose-key")
+                                .label("浏览")
+                                .when(layout == LoginLayout::Compact, |button| button.small())
+                                .disabled(busy)
+                                .on_click(cx.listener(Self::browse_key)),
+                        ),
+                ),
+            );
+        }
+        let secret = if form.key_auth {
+            "私钥口令（可选）"
+        } else {
+            "密码"
+        };
+        let label = match &self.saved_view {
+            SavedView::Edit(edit) => edit.secret_label(form, cx).unwrap_or(secret),
+            _ => secret,
+        };
+        let secret = layout
+            .input(&form.secret, secret, busy)
+            .content_type(InputContentType::Password);
+        if layout == LoginLayout::Stacked {
+            let muted = cx.theme().muted_foreground;
+            let user = layout
+                .input(&form.user, "用户名", busy)
+                .content_type(InputContentType::Username)
+                .prefix(Icon::new(IconName::UserRound).small().text_color(muted));
+            let secret = secret.prefix(Icon::new(IconName::LockKeyhole).small().text_color(muted));
+            body.child(layout.pair(("用户名", user), (label, secret)))
+        } else {
+            body.child(layout.field(label, secret))
+        }
+    }
+
+    fn browse_key(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
         let choice = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,

@@ -14,7 +14,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{LoginLayout, Pane};
+use super::{LoginLayout, Pane, SavedView};
 
 pub(super) fn parse_tags(text: &str) -> Vec<String> {
     let mut seen = HashSet::new();
@@ -47,7 +47,7 @@ impl LoginLayout {
             .when(self == Self::Compact, |field| field.small())
     }
 
-    fn pair(self, first: (&'static str, Input), second: (&'static str, Input)) -> Div {
+    pub(super) fn pair(self, first: (&'static str, Input), second: (&'static str, Input)) -> Div {
         let column = |field: Div| div().flex_1().min_w_0().child(field);
         if self == Self::Stacked {
             div()
@@ -107,11 +107,10 @@ impl Pane {
             })
     }
 
-    pub(super) fn profile_fields(
+    pub(super) fn address_fields(
         &self,
         layout: LoginLayout,
         busy: bool,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let form = &self.form;
@@ -128,7 +127,7 @@ impl Pane {
         let port = div()
             .w(px(72.))
             .child(layout.input(&form.port, "端口", busy));
-        let address = div()
+        div()
             .flex()
             .items_end()
             .gap_3()
@@ -142,43 +141,69 @@ impl Pane {
                     .gap_2()
                     .child(Label::new("端口").text_sm())
                     .child(port)
-            });
-        let user = layout
-            .input(&form.user, "用户名", busy)
-            .content_type(InputContentType::Username)
-            .when(stacked, |field| field.prefix(prefix(IconName::UserRound)));
-        let name = layout
-            .input(&form.name, "连接名称", busy)
-            .when(!stacked, |field| {
-                field.suffix(
-                    Button::new("organization")
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Tags)
-                        .accessibility_label("分组和标签")
-                        .tooltip("分组和标签")
-                        .toggled(form.organization_open)
-                        .disabled(busy)
-                        .on_click(cx.listener(|pane, _, _, cx| {
-                            pane.form.organization_open = !pane.form.organization_open;
-                            cx.notify();
-                        })),
+            })
+    }
+
+    pub(super) fn profile_fields(
+        &self,
+        layout: LoginLayout,
+        busy: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let form = &self.form;
+        let stacked = layout == LoginLayout::Stacked;
+        let editing = matches!(self.saved_view, SavedView::Edit(_));
+        let trigger = || {
+            Button::new("organization")
+                .ghost()
+                .icon(IconName::Tags)
+                .accessibility_label("分组和标签")
+                .when_else(
+                    stacked,
+                    |button| button.label("分组和标签"),
+                    |button| button.xsmall().tooltip("分组和标签"),
                 )
-            });
-        let body = layout.column().child(address).child(layout.pair(
-            ("用户名", user),
-            (if stacked { "连接名称" } else { "名称" }, name),
-        ));
+                .toggled(form.organization_open)
+                .disabled(busy)
+                .on_click(cx.listener(|pane, _, _, cx| {
+                    pane.activate_manual_form();
+                    pane.form.organization_open = !pane.form.organization_open;
+                    cx.notify();
+                }))
+        };
+        let name = layout.input(&form.name, "连接名称", busy);
+        let row = if stacked {
+            div()
+                .flex()
+                .items_end()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(layout.field("连接名称", name)),
+                )
+                .when(!editing, |row| row.child(trigger()))
+        } else {
+            let user = layout
+                .input(&form.user, "用户名", busy)
+                .content_type(InputContentType::Username);
+            layout.pair(("用户名", user), ("名称", name.suffix(trigger())))
+        };
+        let body = layout.column().child(row);
         let organization = || {
             let group = layout
                 .input(&form.group, "分组", busy)
                 .when(!busy, |field| field.suffix(self.group_picker()));
-            layout.pair(
-                ("分组", group),
-                ("标签", layout.input(&form.tags, "标签", busy)),
-            )
+            layout
+                .pair(
+                    ("分组", group),
+                    ("标签", layout.input(&form.tags, "标签", busy)),
+                )
+                .w_full()
         };
-        if stacked {
+        if stacked && editing {
             return body.child(organization());
         }
         let progress = spring(

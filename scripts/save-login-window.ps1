@@ -51,6 +51,18 @@ function Confirm-ManualDraft([string]$User, [int]$Port, [string]$Name) {
     }
 }
 
+function Expand-OrganizationFields {
+    Click-VisibleButton '分组和标签'
+    $null = Wait-For {
+        $group = (Find-Control '分组' $edit).Current.BoundingRectangle
+        $tags = (Find-Control '标签' $edit).Current.BoundingRectangle
+        $port = (Find-Control '端口' $edit).Current.BoundingRectangle
+        # UIA excludes the group picker from the editable text area.
+        $group.Width -gt $tags.Width / 2 -and $group.Right -lt $tags.Left -and
+            [Math]::Abs($tags.Right - $port.Right) -le 1
+    } 'two usable fields spanning the form after expanding groups and tags'
+}
+
 function Type-GroupName([string]$Name) {
     $null = Wait-For { (Find-Control '分组名称' $edit).Current.HasKeyboardFocus } "group editor focused for $Name"
     [TerminalWindowInput]::Text($handle, $Name)
@@ -215,9 +227,12 @@ try {
     Set-Field '端口' "$port"
     Set-Field '用户名' 'reader'
     Set-Field '连接名称' '测试 DB'
+    Enter-Secret $initial
+    Expand-OrganizationFields
     Set-Field '分组' '研发'
     Set-Field '标签' '#Backup，归档'
-    Enter-Secret $initial
+    Click-VisibleButton '分组和标签'
+    $null = Wait-For { !(Find-Control '分组' $edit) -and !(Find-Control '标签' $edit) } 'group and tag inputs collapsed before saving'
     Click-VisibleButton '保存连接'
     $null = Wait-For { Find-Button "测试 DB · $title" } 'first saved account alongside the form'
     Confirm-ManualDraft 'reader' $port '测试 DB'
@@ -251,7 +266,7 @@ try {
     Set-Field $filter '#backup'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的连接')) } 'removed tag no longer matches'
     Set-Field $filter ''
-    Write-Output 'PASS groups and tags survived restart, search restored collapse state, regrouping kept the saved password'
+    Write-Output 'PASS collapsed group and tags survived save and restart, search restored collapse state, regrouping kept the saved password'
     Invoke-Button "编辑 $title"
     $null = Wait-For { Find-Button '保存更改' } 'saved account editor'
     Enter-Secret $replacement
@@ -277,6 +292,7 @@ try {
     Set-Field '端口' "$port"
     Set-Field '用户名' 'ops'
     Assert-VisibleControl (Find-Control '连接名称' $edit)
+    Expand-OrganizationFields
     Assert-VisibleControl (Find-Button '连接')
     Click-VisibleButton '保存连接'
     $null = Wait-For { (Get-Item -LiteralPath $catalog).Length -gt $size } 'second user saved at minimum size'

@@ -7,9 +7,9 @@ use gpui_kit::{
     assets::IconName,
     base::TestSupportExt as _,
     component::{
-        ActiveTheme, Disableable, Icon, Sizable,
+        ActiveTheme, Disableable, Icon,
         button::{Button, ButtonVariants},
-        input::{InputContentType, InputState},
+        input::InputState,
         label::Label,
         live_region::LiveRegion,
         tooltip::Tooltip,
@@ -70,7 +70,7 @@ impl Form {
             .map(|path| path.join(".ssh").join("id_ed25519"))
             .unwrap_or_default();
         Self {
-            host: cx.new(|cx| InputState::new(window, cx).placeholder("粘贴 user@host")),
+            host: cx.new(|cx| InputState::new(window, cx).placeholder("IP 或 user@host:22")),
             port: cx.new(|cx| InputState::new(window, cx).default_value("22")),
             user: cx.new(|cx| InputState::new(window, cx)),
             name: cx.new(|cx| InputState::new(window, cx).placeholder("可选")),
@@ -205,12 +205,9 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let form = &self.form;
         let editing = matches!(self.saved_view, SavedView::Edit(_));
         let busy = self.pending.is_some() || editing && self.saved_busy(cx);
-        let compact = layout == LoginLayout::Compact;
         let stacked = layout == LoginLayout::Stacked;
-        let muted = cx.theme().muted_foreground;
         let mut body = layout
             .column()
             .when(show_heading, |body| {
@@ -225,57 +222,15 @@ impl Pane {
                 };
                 body.child(login_heading(icon, title, cx))
             })
-            .child(self.profile_fields(layout, busy, window, cx))
-            .child(self.authentication_fields(layout, busy, window, cx));
-        if form.key_auth {
-            let key = form.key.clone();
-            body = body.child(
-                layout.field(
-                    "私钥文件",
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("key-path")
-                                .flex_1()
-                                .min_w_0()
-                                .child(layout.input(&form.key, "私钥文件", busy))
-                                .tooltip(move |window, cx| {
-                                    Tooltip::new(key.read(cx).value()).build(window, cx)
-                                }),
-                        )
-                        .child(
-                            Button::new("choose-key")
-                                .label("浏览")
-                                .when(compact, |button| button.small())
-                                .disabled(busy)
-                                .on_click(cx.listener(Self::browse_key)),
-                        ),
-                ),
-            );
-        }
-        let secret = if form.key_auth {
-            "私钥口令（可选）"
-        } else {
-            "密码"
-        };
-        let label = match &self.saved_view {
-            SavedView::Edit(edit) => edit.secret_label(form, cx).unwrap_or(secret),
-            _ => secret,
-        };
-        body = body.child(
-            layout.field(
-                label,
-                layout
-                    .input(&form.secret, secret, busy)
-                    .content_type(InputContentType::Password)
-                    .when(stacked, |field| {
-                        field.prefix(Icon::new(IconName::LockKeyhole).small().text_color(muted))
-                    }),
-            ),
-        );
+            .child(self.address_fields(layout, busy, cx))
+            .when(!stacked, |body| {
+                body.child(self.profile_fields(layout, busy, window, cx))
+            })
+            .child(self.authentication_fields(layout, busy, window, cx))
+            .child(self.credential_fields(layout, busy, cx))
+            .when(stacked, |body| {
+                body.child(self.profile_fields(layout, busy, window, cx))
+            });
         if let Some(error) = &self.error {
             body = body.child(login_error(error, cx));
         }

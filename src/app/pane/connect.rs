@@ -23,6 +23,12 @@ impl Pane {
             self.cancel(window, cx);
             return;
         }
+        if (self.session.is_none() || self.editing_connection())
+            && matches!(self.saved_view, SavedView::List)
+            && self.resolve_typed_address(window, cx)
+        {
+            return;
+        }
         self.activate_manual_form();
         let secret: zeroize::Zeroizing<String> =
             self.form.secret.read(cx).text().to_string().into();

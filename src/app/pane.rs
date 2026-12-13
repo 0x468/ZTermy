@@ -169,7 +169,11 @@ impl Pane {
                 InputEvent::PressEnter { .. } if matches!(this.saved_view, SavedView::Edit(_)) => {
                     this.save_form(window, cx);
                 }
-                InputEvent::PressEnter { .. } => this.connect(window, cx),
+                InputEvent::PressEnter { .. } => {
+                    if !this.advance_login(field, window, cx) {
+                        this.connect(window, cx);
+                    }
+                }
                 InputEvent::Change => {
                     this.activate_manual_form();
                     let form = &this.form;

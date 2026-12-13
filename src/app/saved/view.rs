@@ -196,6 +196,9 @@ impl Pane {
     }
 
     pub(in crate::app) fn save_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.resolve_typed_address(window, cx) {
+            return;
+        }
         let original = match &self.saved_view {
             SavedView::Edit(edit) => Some(&edit.original),
             _ => None,
