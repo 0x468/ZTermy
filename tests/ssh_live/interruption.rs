@@ -115,6 +115,18 @@ pub(super) async fn files(
     check.context("interrupted transfer did not finish in 90 s")?
 }
 
+fn cancel_at_end(size: u64) -> (oneshot::Receiver<()>, impl FnMut(u64)) {
+    let (stop, cancel) = oneshot::channel();
+    let mut stop = Some(stop);
+    (cancel, move |copied| {
+        if copied == size
+            && let Some(stop) = stop.take()
+        {
+            let _ = stop.send(());
+        }
+    })
+}
+
 async fn check_files(
     inspector: &SftpSession,
     directory: &str,
@@ -129,6 +141,36 @@ async fn check_files(
     let mut existing = inspector.create(remote_dest.as_str()).await?;
     existing.write_all(original).await?;
     existing.shutdown().await?;
+
+    let (cancel, progress) = cancel_at_end(original.len() as u64);
+    let upload = transfer::upload(
+        inspector,
+        &local_dest,
+        format!("{directory}/cancelled.bin"),
+        cancel,
+        progress,
+    )
+    .await;
+    let (cancel, progress) = cancel_at_end(original.len() as u64);
+    let download = transfer::download(
+        inspector,
+        remote_dest.as_str(),
+        &local.path().join("cancelled.bin"),
+        cancel,
+        progress,
+    )
+    .await;
+    ensure!(
+        [&upload, &download].iter().all(|result| result
+            .as_ref()
+            .is_err_and(|error| error.to_string() == "传输已取消")),
+        "cancellation at final progress: upload={upload:?}, download={download:?}"
+    );
+    ensure!(
+        inspector.read_dir(directory).await?.count() == 1
+            && std::fs::read_dir(local.path())?.count() == 1,
+        "late cancellation left a destination or staging file"
+    );
 
     let mut block = Vec::with_capacity(64 * 1024);
     for _ in 0..4096 {

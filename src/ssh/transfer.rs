@@ -61,7 +61,7 @@ pub async fn upload(
     sftp: &SftpSession,
     local: &Path,
     remote: impl Into<SftpString>,
-    cancel: oneshot::Receiver<()>,
+    mut cancel: oneshot::Receiver<()>,
     progress: impl FnMut(u64),
 ) -> Result<u64> {
     let source = File::open(local).await.context("无法打开本地文件")?;
@@ -83,9 +83,13 @@ pub async fn upload(
                 path: staging.clone(),
             }),
         })?;
+    let written = copy(source, &mut dest, UPLOAD_BUFFER, &mut cancel, progress).await;
+    let closed = dest.shutdown().await;
+    drop(dest);
     let result = async {
-        let bytes = copy(source, &mut dest, UPLOAD_BUFFER, cancel, progress).await?;
-        dest.shutdown().await?;
+        let bytes = written?;
+        closed?;
+        begin_commit(cancel)?;
         // SFTP v3 RENAME rejects an existing destination.
         if let Err(error) = sftp.rename(&staging, &remote).await {
             // A name may appear after listing. Only classify a confirmed refusal,
@@ -100,8 +104,6 @@ pub async fn upload(
     }
     .await;
     let Err(error) = result else { return result };
-    let _ = dest.shutdown().await;
-    drop(dest);
     match sftp.remove_file(&staging).await {
         Ok(()) => Err(error),
         Err(SftpError::Status(status)) if status.status_code == StatusCode::NoSuchFile => {
@@ -115,7 +117,7 @@ pub async fn download(
     sftp: &SftpSession,
     remote: impl Into<SftpString>,
     local: &Path,
-    cancel: oneshot::Receiver<()>,
+    mut cancel: oneshot::Receiver<()>,
     progress: impl FnMut(u64),
 ) -> Result<u64> {
     let source = sftp.open(remote).await.context("无法打开远端文件")?;
@@ -127,11 +129,21 @@ pub async fn download(
         .prefix(".ztermy-")
         .tempfile_in(directory)?;
     let mut dest = File::from_std(stage.reopen()?);
-    let bytes = copy(source, &mut dest, 128 * 1024, cancel, progress).await?;
+    let bytes = copy(source, &mut dest, 128 * 1024, &mut cancel, progress).await?;
     dest.sync_all().await?;
     drop(dest);
+    begin_commit(cancel)?;
     commit_download(stage, local)?;
     Ok(bytes)
+}
+
+// Closing or syncing the staging file may outlast the last progress update.
+// Once the rename starts, its actual result must win over cancellation.
+fn begin_commit(mut cancel: oneshot::Receiver<()>) -> Result<()> {
+    match cancel.try_recv() {
+        Err(oneshot::error::TryRecvError::Empty) => Ok(()),
+        _ => bail!("传输已取消"),
+    }
 }
 
 fn commit_download(stage: tempfile::NamedTempFile, local: &Path) -> Result<()> {
@@ -148,7 +160,7 @@ async fn copy(
     mut read: impl AsyncRead + Unpin,
     mut write: impl AsyncWrite + Unpin,
     buffer_size: usize,
-    mut cancel: oneshot::Receiver<()>,
+    cancel: &mut oneshot::Receiver<()>,
     mut progress: impl FnMut(u64),
 ) -> Result<u64> {
     let mut buffer = vec![0; buffer_size];
@@ -173,7 +185,7 @@ async fn copy(
     };
     tokio::select! {
         biased;
-        _ = &mut cancel => bail!("传输已取消"),
+        _ = cancel => bail!("传输已取消"),
         result = stream => result,
     }
 }
