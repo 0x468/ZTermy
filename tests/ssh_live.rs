@@ -16,6 +16,8 @@ use tokio::{
 use uuid::Uuid;
 use ztermy::ssh::{Connection, Credentials, Endpoint, HostQuestion, transfer};
 
+#[path = "ssh_live/channels.rs"]
+mod channels;
 #[path = "ssh_live/clipboard.rs"]
 mod clipboard;
 #[path = "ssh_live/interruption.rs"]
@@ -104,6 +106,11 @@ async fn password_and_key_complete_the_same_terminal_and_file_workflow() -> Resu
         timeout(Duration::from_secs(45), files(&session, local.path())).await??;
         timeout(Duration::from_secs(20), clipboard::attachments(&session)).await??;
         if index == 1 {
+            timeout(
+                Duration::from_secs(20),
+                channels::cancel_open(&endpoint, &expected),
+            )
+            .await??;
             interruption::files(&session, &endpoint, &expected).await?;
             if env::var_os("ZTERMY_LAB_MEASURE_TRANSFER").is_some() {
                 throughput::measure(&session, &endpoint, &expected).await?;

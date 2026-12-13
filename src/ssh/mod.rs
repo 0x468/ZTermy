@@ -11,7 +11,7 @@ use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
 use tokio::{
     net::TcpStream,
-    sync::{mpsc, watch},
+    sync::{mpsc, oneshot, watch},
     time::timeout,
 };
 use zeroize::Zeroizing;
@@ -73,7 +73,7 @@ pub enum Credentials {
 }
 
 pub struct Connection {
-    handle: client::Handle<trust::HostVerifier>,
+    handle: Arc<client::Handle<trust::HostVerifier>>,
     lifetime: watch::Sender<()>,
 }
 
@@ -135,7 +135,10 @@ impl Connection {
             .await
             .context("身份验证超时")??;
         ensure!(result.success(), "身份验证失败，请检查用户名和凭据");
-        Ok(Self { handle, lifetime })
+        Ok(Self {
+            handle: Arc::new(handle),
+            lifetime,
+        })
     }
 
     pub async fn shell(
@@ -182,10 +185,38 @@ impl Connection {
     }
 
     pub async fn files(&self) -> Result<SftpSession> {
-        let mut channel = self.handle.channel_open_session().await?;
-        channel.request_subsystem(true, "sftp").await?;
-        wait_for_accept(&mut channel, "服务器未提供 SFTP").await?;
-        Ok(SftpSession::new(channel.into_stream()).await?)
+        // Once OPEN is sent we must receive its confirmation, even if the
+        // directory request or image paste is cancelled in the meantime.
+        let handle = self.handle.clone();
+        let (mut reply, opened) = oneshot::channel();
+        tokio::spawn(async move {
+            if reply.is_closed() {
+                return;
+            }
+            let mut channel = match handle.channel_open_session().await {
+                Ok(channel) => channel,
+                Err(error) => {
+                    let _ = reply.send(Err(error.into()));
+                    return;
+                }
+            };
+            let start = async {
+                channel.request_subsystem(true, "sftp").await?;
+                wait_for_accept(&mut channel, "服务器未提供 SFTP").await
+            };
+            let accepted = tokio::select! {
+                biased;
+                _ = reply.closed() => {
+                    let _ = channel.close().await;
+                    return;
+                }
+                result = start => result,
+            };
+            // The stream closes on drop, including a failed or abandoned hand-off.
+            let stream = channel.into_stream();
+            let _ = reply.send(accepted.map(|()| stream));
+        });
+        Ok(SftpSession::new(opened.await??).await?)
     }
 
     pub async fn disconnect(&self) -> Result<()> {
