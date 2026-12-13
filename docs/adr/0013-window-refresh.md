@@ -20,7 +20,9 @@ Fast 的首帧与连续帧节拍不同。同机对照发现，按键回显后立
 
 ## 微软拼音与窗口缩放
 
-终端绘制时若组词锚点改变，通过 `Window::defer` 在当前绘制结束、输入处理器归还后更新候选框。下一次组词消息可能先于下一帧到达，导致候选框留在缩窗前的位置。回调从当前输入处理器查询坐标，不保存旧窗口或旧焦点的坐标。其他控件保留原来的下一帧入口。两条路径共享坐标查询与平台通知。
+终端绘制时若组词锚点改变，通过 `Window::defer` 在当前绘制结束、输入处理器归还后更新候选框。回调从当前输入处理器查询坐标，不保存旧窗口或旧焦点的坐标。其他控件保留原来的下一帧入口。两条路径共享坐标查询与平台通知。
+
+Windows 后端按窗口记录 [开始组词](https://learn.microsoft.com/en-us/windows/win32/intl/wm-ime-startcomposition) 和 [结束组词](https://learn.microsoft.com/en-us/windows/win32/intl/wm-ime-endcomposition)。在此期间收到 `WM_SIZE`，更新尺寸后立即通过原绘制入口请求一帧，减少后续组词消息读到旧布局的机会。沿用重入保护和帧调度，最小化与普通缩放维持原流程。结束消息继续交给系统处理。
 
 ## 本地依赖与退出条件
 
@@ -29,7 +31,7 @@ Cargo 通过 `[patch.crates-io]` 使用下列发布包的本地副本，保留 A
 | 包 | SHA-256 | 项目改动 |
 | --- | --- | --- |
 | [gpui-fast 0.1.22](https://crates.io/crates/gpui-fast/0.1.22) | `0000afd34f9b52f967d3a77ccc6d9c6316b7c8478c3630e4ed6afe4df2633ad3` | 输入法位置更新、窗口控件命中回调及测试平台签名 |
-| [gpui-fast-windows 0.1.22](https://crates.io/crates/gpui-fast-windows/0.1.22) | `9acec2e0b37a3f2368cec3570173e5f70d645d6ac7cd7d5aa4f9bdc88b833878` | `src/events.rs` 和 `src/window.rs` 传递 [Windows 标题栏查询点](0011-window-frame.md) |
+| [gpui-fast-windows 0.1.22](https://crates.io/crates/gpui-fast-windows/0.1.22) | `9acec2e0b37a3f2368cec3570173e5f70d645d6ac7cd7d5aa4f9bdc88b833878` | `src/events.rs` 和 `src/window.rs` 传递 [Windows 标题栏查询点](0011-window-frame.md)，组词期间缩放时及时绘制 |
 
 只维护 Windows 目标。窗口回调签名变动需要两个包配套使用。上游发布版支持按查询点判断命中时，复测鼠标静止查询、拖动、缩放和跨窗口操作，移除这组补丁。输入法更新可独立通过快速缩窗组词测试后移除。每个包不再需要改动时移除相应副本、路径覆盖和 Git 属性，恢复注册表锁定。
 

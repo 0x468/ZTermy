@@ -17,6 +17,11 @@ function Start-Reading([string]$Variable, [string]$Prompt) {
     $null = Wait-Text ('(?m)^' + [regex]::Escape($Prompt) + '$')
 }
 
+function Get-NihaoPanel {
+    $panel = Get-CandidatePanel
+    if ($panel -and $panel.FindFirst($tree::Descendants, (Named '你好'))) { $panel }
+}
+
 function Start-Pinyin([switch]$EditSpelling) {
     if ($EditSpelling) {
         [TerminalWindowInput]::PressKeys($handle, [int[]][char[]]'NIX')
@@ -25,10 +30,7 @@ function Start-Pinyin([switch]$EditSpelling) {
     } else {
         [TerminalWindowInput]::PressKeys($handle, [int[]][char[]]'NIHAO')
     }
-    Wait-For {
-        $panel = Get-CandidatePanel
-        if ($panel -and $panel.FindFirst($tree::Descendants, (Named '你好'))) { $panel }
-    } 'Microsoft Pinyin candidates for nihao'
+    Wait-For { Get-NihaoPanel } 'Microsoft Pinyin candidates for nihao'
 }
 
 function Select-Candidate($Panel, [int]$Index = 0) {
@@ -56,6 +58,12 @@ function Commit-Candidate($Panel, [int]$Index, [string]$Variable) {
     # Display the variable directly. Its value is never interpreted as a command.
     Send-Line ('set ' + $Variable)
     $null = Wait-Text ('(?m)^' + $Variable + '=' + [regex]::Escape($choice) + '$')
+}
+
+function Restart-Pinyin {
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { -not (Get-CandidatePanel) } 'cancel after resizing'
+    Start-Pinyin
 }
 
 function Test-CompositionResize([int]$Trial) {
@@ -87,26 +95,27 @@ function Test-CompositionResize([int]$Trial) {
         Start-Sleep -Milliseconds $delay
     }
     [TerminalWindowInput]::Resize($handle, [int]($frame.Width - 100), [int]($frame.Height - 135))
+    $null = Wait-For { $document.Current.BoundingRectangle.Height -lt $area.Height } 'smaller terminal'
+    $null = Wait-Text "(?m)^$prompt$" 3
     $positions = [Collections.Generic.HashSet[int]]::new()
     try {
-        $panel = Wait-For {
-            $current = Get-CandidatePanel
+        $panel, $moved = Wait-For {
+            $current = Get-NihaoPanel
             if ($current) {
                 $top = $current.Current.BoundingRectangle.Top
                 $null = $positions.Add([int]$top)
-                if (($liveTop - $top) -gt 70 -and $current.FindFirst($tree::Descendants, (Named '你好'))) { $current }
+                if (($liveTop - $top) -gt 70) { $current, $top }
             }
         } 'candidate following the live input line after resize'
     } catch {
-        throw "$($_.Exception.Message). Trial $Trial, before y=$liveTop, after y=[$($positions -join ', ')]."
+        $failure = "$($_.Exception.Message). Trial $Trial, before y=$liveTop, after y=[$($positions -join ', ')]."
+        if ($positions.Count -eq 0) { throw $failure }
+        $fresh = (Restart-Pinyin).Current.BoundingRectangle.Top
+        throw "$failure Fresh candidate y=$fresh."
     }
-    $moved = $panel.Current.BoundingRectangle.Top
     if ($Trial -gt 0) {
         # ConPTY may reflow the prompt by a row. Compare on that same prompt.
-        $null = Wait-Text "(?m)^$prompt$" 3
-        [TerminalWindowInput]::PressKeys($handle, 27)
-        $null = Wait-For { -not (Get-CandidatePanel) } 'cancel after resizing'
-        $panel = Start-Pinyin
+        $panel = Restart-Pinyin
         $reference = $panel.Current.BoundingRectangle.Top
         if ([math]::Abs($moved - $reference) -gt 2) {
             throw "Trial $Trial, delay $delay ms, candidate y=$moved, fresh candidate y=$reference"

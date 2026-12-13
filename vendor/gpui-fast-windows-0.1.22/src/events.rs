@@ -156,7 +156,14 @@ impl WindowsWindowInner {
             WM_SYSKEYUP => self.handle_syskeyup_msg(wparam, lparam),
             WM_KEYUP => self.handle_keyup_msg(wparam, lparam),
             WM_CHAR => self.handle_char_msg(wparam),
-            WM_IME_STARTCOMPOSITION => self.handle_ime_position(handle),
+            WM_IME_STARTCOMPOSITION => {
+                self.state.ime_composing.set(true);
+                self.handle_ime_position(handle)
+            }
+            WM_IME_ENDCOMPOSITION => {
+                self.state.ime_composing.set(false);
+                None
+            }
             WM_IME_COMPOSITION => self.handle_ime_composition(handle, lparam),
             WM_SETCURSOR => self.handle_set_cursor(handle, lparam),
             WM_SETTINGCHANGE => self.handle_system_settings_changed(handle, wparam, lparam),
@@ -259,6 +266,10 @@ impl WindowsWindowInner {
         }
 
         self.handle_size_change(new_size, scale_factor, should_resize_renderer);
+        // Finish the layout before the next IME message can query the old row.
+        if self.state.ime_composing.get() {
+            self.draw_window(self.hwnd, false);
+        }
         Some(0)
     }
 
