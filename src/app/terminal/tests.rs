@@ -1,5 +1,6 @@
 mod find;
 mod resize;
+mod selection;
 
 use std::time::Duration;
 
@@ -224,7 +225,7 @@ fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestA
     let (view, ui) = terminal_window(cx, input, packets);
     output
         .try_send(Output::Data(Bytes::from_static(
-            b"abcdef\x1b[?1003h\x1b[?1006h",
+            "abc界f\x1b[?1003h\x1b[?1006h".as_bytes(),
         )))
         .unwrap();
     ui.run_until_parked();
@@ -254,7 +255,7 @@ fn selection_and_application_drags_keep_their_owner_until_release(cx: &mut TestA
     ui.simulate_mouse_up(at(4.9), MouseButton::Right, shift);
     assert_eq!(
         ui.read_from_clipboard().unwrap().text().as_deref(),
-        Some("de")
+        Some("界")
     );
     assert!(input_bytes(&mut commands).is_empty());
 

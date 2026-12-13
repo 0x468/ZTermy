@@ -1,6 +1,11 @@
 use std::time::Duration;
 
-use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::{
+    grid::{Dimensions, Scroll},
+    index::{Point as CellPoint, Side},
+    selection::{Selection, SelectionType},
+    term::cell::Flags,
+};
 use gpui_kit::*;
 
 use super::{Button, PressOwner, Terminal};
@@ -29,12 +34,67 @@ impl Terminal {
         });
     }
 
-    pub(super) fn extend_selection(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let (cell, side) = self.cell_at(position);
-        if let Some(selection) = &mut self.screen.term.selection {
-            selection.update(cell, side);
-            cx.notify();
+    pub(super) fn selection_anchor(
+        &self,
+        cell: CellPoint,
+        position: Point<Pixels>,
+        kind: SelectionType,
+    ) -> (CellPoint, Side) {
+        // Each cell of a double-width glyph is already one half of the glyph.
+        let term = &self.screen.term;
+        let flags = term.grid()[cell].flags;
+        if flags.contains(Flags::WIDE_CHAR) && kind == SelectionType::Simple {
+            // A glyph wrapped at the margin can start with padding on the prior row.
+            return (term.expand_wide(cell, Side::Left), Side::Left);
         }
+        let midpoint =
+            self.geometry.area.left() + self.geometry.width * (cell.column.0 as f32 + 0.5);
+        let side = if flags.contains(Flags::WIDE_CHAR_SPACER) {
+            Side::Right
+        } else if flags.intersects(Flags::WIDE_CHAR | Flags::LEADING_WIDE_CHAR_SPACER)
+            || position.x < midpoint
+        {
+            Side::Left
+        } else {
+            Side::Right
+        };
+        (cell, side)
+    }
+
+    pub(super) fn update_selection(&mut self, cell: CellPoint, position: Point<Pixels>) {
+        let Some(mut selection) = self.screen.term.selection.take() else {
+            return;
+        };
+        let (cell, side) = self.selection_anchor(cell, position, selection.ty);
+        selection.update(cell, side);
+        if selection.ty == SelectionType::Block
+            && let Some(range) = selection.to_range(&self.screen.term)
+            && range.start.column > range.end.column
+        {
+            // Alacritty orders rows before columns. Top-right to bottom-left in
+            // one column inverts its range and can run past the right margin.
+            // Express the same two edges on adjacent cells, keeping the anchor.
+            let mut top = CellPoint::new(range.start.line, cell.column);
+            let mut bottom = CellPoint::new(range.end.line, cell.column);
+            let edge = if cell.column.0 == 0 {
+                top.column += 1;
+                Side::Left
+            } else {
+                bottom.column -= 1;
+                Side::Right
+            };
+            if cell.line == top.line {
+                std::mem::swap(&mut top, &mut bottom);
+            }
+            selection = Selection::new(SelectionType::Block, top, edge);
+            selection.update(bottom, edge);
+        }
+        self.screen.term.selection = Some(selection);
+    }
+
+    pub(super) fn extend_selection(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.update_selection(self.cell_at(position), position);
+        cx.notify();
     }
 
     fn edge_scroll_lines(&self, position: Point<Pixels>) -> i32 {

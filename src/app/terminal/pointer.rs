@@ -2,7 +2,7 @@ mod selection;
 
 use alacritty_terminal::{
     grid::{Dimensions, Scroll},
-    index::{Column, Line, Point as CellPoint, Side},
+    index::{Column, Line, Point as CellPoint},
     selection::{Selection, SelectionType},
     term::TermMode,
 };
@@ -144,22 +144,17 @@ impl Terminal {
         );
         Bounds::new(self.geometry.area.origin, cells)
             .contains(&position)
-            .then(|| self.cell_at(position).0)
+            .then(|| self.cell_at(position))
     }
 
-    fn cell_at(&self, point: Point<Pixels>) -> (CellPoint, Side) {
+    fn cell_at(&self, point: Point<Pixels>) -> CellPoint {
         let grid = &self.screen.term;
         let local = point - self.geometry.area.origin;
         let x = (local.x / self.geometry.width).max(0.);
         let y = (local.y / self.geometry.height).floor() as i32;
         let row = y.clamp(0, grid.screen_lines() as i32 - 1) - grid.grid().display_offset() as i32;
         let column = (x as usize).min(grid.columns() - 1);
-        let side = if x < grid.columns() as f32 && x.fract() < 0.5 {
-            Side::Left
-        } else {
-            Side::Right
-        };
-        (CellPoint::new(Line(row), Column(column)), side)
+        CellPoint::new(Line(row), Column(column))
     }
 
     fn report(&mut self, report: Report, cell: CellPoint, mods: Modifiers) -> bool {
@@ -186,7 +181,7 @@ impl Terminal {
         } else {
             window.focus(&self.focus, cx);
         }
-        let (cell, side) = self.cell_at(ev.position);
+        let cell = self.cell_at(ev.position);
         let tracking = self.screen.term.mode().intersects(TermMode::MOUSE_MODE);
         if matches!(button, Button::Left)
             && ev.modifiers == Modifiers::control()
@@ -213,9 +208,9 @@ impl Terminal {
                 if ev.modifiers.shift
                     && !tracking
                     && ev.click_count == 1
-                    && let Some(selection) = &mut self.screen.term.selection
+                    && self.screen.term.selection.is_some()
                 {
-                    selection.update(cell, side);
+                    self.update_selection(cell, ev.position);
                 } else {
                     let kind = match ev.click_count {
                         _ if ev.modifiers.alt => SelectionType::Block,
@@ -223,6 +218,7 @@ impl Terminal {
                         3.. => SelectionType::Lines,
                         _ => SelectionType::Simple,
                     };
+                    let (cell, side) = self.selection_anchor(cell, ev.position, kind);
                     self.screen.term.selection = Some(Selection::new(kind, cell, side));
                 }
                 cx.notify();
@@ -254,7 +250,7 @@ impl Terminal {
                 self.extend_selection(ev.position, cx);
             }
             PressOwner::Application if self.screen.term.mode().intersects(TermMode::MOUSE_MODE) => {
-                let (mut cell, _) = self.cell_at(ev.position);
+                let mut cell = self.cell_at(ev.position);
                 cell.line.0 = cell.line.0.max(0);
                 self.report(Report::Release(button), cell, ev.modifiers);
             }
@@ -280,7 +276,7 @@ impl Terminal {
         } else if ev.modifiers.shift || !mode.contains(TermMode::MOUSE_MOTION) {
             return;
         }
-        let (cell, _) = self.cell_at(ev.position);
+        let cell = self.cell_at(ev.position);
         if self.pointer.last_cell != Some(cell) {
             self.report(Report::Move(button), cell, ev.modifiers);
         }
@@ -323,7 +319,7 @@ impl Terminal {
                 return;
             }
             WheelTarget::Mouse => {
-                let (cell, _) = self.cell_at(ev.position);
+                let cell = self.cell_at(ev.position);
                 let report = if lines > 0 {
                     Report::WheelUp
                 } else {

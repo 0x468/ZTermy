@@ -28,6 +28,32 @@
     Write-Output "PASS SSH drag top row $bottom to $upper, reversed to $lower, released at $released"
 }
 
+function Test-SshGlyphSelection {
+    $columns = Read-RemoteColumns 'GLYPH-GRID'
+    Send-Line 'printf "\033[2J\033[HA\347\225\214B\n"'
+    $null = Wait-Text '\AA界B'
+    $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
+    $pad = 10 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    $cell = ($bounds.Width - 2 * $pad) / $columns
+    $x = $bounds.Left + $pad
+    $y = $bounds.Top + 2 * $pad
+    # Read back the selection via the search field without touching the clipboard.
+    foreach ($drag in @(0.1, 1.75, 'A'), @(2.25, 0.1, 'A界'), @(1.15, 2.85, '界'), @(2.85, 1.15, '界')) {
+        [TerminalWindowInput]::MovePointer($handle, ($x + $drag[0] * $cell), $y)
+        [TerminalWindowInput]::LeftButton($true)
+        try {
+            [TerminalWindowInput]::MovePointer($handle, ($x + $drag[1] * $cell), $y)
+        } finally { [TerminalWindowInput]::LeftButton($false) }
+        [TerminalWindowInput]::Chord($handle, @(17,16,114))
+        $field = Wait-FindField
+        $query = $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
+        if ($query -cne $drag[2]) { throw 'SSH drag crossed the wrong half of a wide character' }
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+    }
+    'PASS wide character boundaries in both SSH drag directions'
+}
+
 function Test-SshHistoryKeys {
     Send-Line 'saved=$(stty -g); stty -echo; printf "\033[?1049h\033[H%s" KEYS-READY; IFS= read -r keys; stty "$saved"; printf "\033[?1049l\nKEYS<"; printf %s "$keys" | od -An -tx1 | tr -d " \n"; printf ">\n"'
     $null = Wait-Text '\AKEYS-READY\s*$'

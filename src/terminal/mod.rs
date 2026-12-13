@@ -2,6 +2,7 @@ mod conpty;
 pub mod palette;
 pub mod path;
 mod redraw;
+mod reflow;
 pub mod search;
 
 use std::{

@@ -1,7 +1,9 @@
 //! Readline erases the rows it drew before SIGWINCH. The grid has already
 //! reflowed them, so the same erase may leave a prefix or reach prior output.
 
-use super::{GridSize, Replies, Screen, Term, TermMode};
+use std::collections::VecDeque;
+
+use super::{GridSize, Replies, Screen, Term, TermMode, reflow::CursorOffset};
 use alacritty_terminal::{
     index::{Column, Line},
     vte::ansi::Handler,
@@ -49,7 +51,8 @@ pub(super) struct Redraw {
     erase: Vec<u8>,
     matched: usize,
     immediate: usize,
-    following: Option<CursorLine>,
+    longer: Option<(usize, usize)>,
+    following: VecDeque<CursorLine>,
     in_prompt: bool,
 }
 
@@ -66,9 +69,51 @@ impl Redraw {
             erase: old.erase_sequence(),
             matched: 0,
             immediate,
-            following: None,
+            longer: None,
+            following: VecDeque::new(),
             in_prompt: false,
         }
+    }
+
+    fn match_erase(&mut self, bytes: &[u8]) -> Option<usize> {
+        if self.matched == 0 && bytes.first().is_some_and(|b| *b != b'\r') {
+            return None;
+        }
+        loop {
+            let remaining = &self.erase[self.matched..];
+            let count = remaining.len().min(bytes.len());
+            if remaining[..count] == bytes[..count] {
+                return Some(count);
+            }
+            if self.longer.is_some() {
+                return None;
+            }
+            // SIGWINCH may skip an intermediate width. A later erase must
+            // still account for the exact prefix received in earlier packets.
+            let next = self.following.pop_front()?.erase_sequence();
+            if next.starts_with(&self.erase[..self.matched]) {
+                self.erase = next;
+            }
+        }
+    }
+
+    // A longer erase starts with the complete shorter one. Only consume the
+    // skipped widths once the extension is confirmed, since a colored prompt
+    // also starts with ESC and may be split between packets.
+    fn expect_extension(&mut self) -> bool {
+        let candidate = self
+            .following
+            .iter()
+            .enumerate()
+            .map(|(index, line)| (index, line.erase_sequence()))
+            .filter(|(_, seq)| seq.len() > self.erase.len() && seq.starts_with(&self.erase))
+            .min_by_key(|(_, seq)| seq.len());
+        let Some((index, seq)) = candidate else {
+            return false;
+        };
+        self.longer = Some((self.erase.len(), index));
+        self.erase = seq;
+        true
     }
 }
 
@@ -85,15 +130,20 @@ impl Screen {
             .then(|| CursorLine::measure(&self.term))
             // A repaint cannot address rows already in scrollback.
             .filter(|line| line.above <= self.term.grid().cursor.point.line.0 as usize);
+        let offset = (size.cols < self.size.cols
+            && !self.term.mode().contains(TermMode::ALT_SCREEN))
+        .then(|| CursorOffset::capture(&self.term));
         self.term.resize(size);
+        if let Some(offset) = offset {
+            offset.restore(self);
+        }
         let Some(before) = before else { return };
         let current = CursorLine::measure(&self.term);
         if before == current {
             return;
         }
         if let Some(redraw) = &mut self.redraw {
-            // A second SIGWINCH can arrive before the first repaint does.
-            redraw.following = Some(before);
+            redraw.following.push_back(before);
         } else {
             self.redraw = Some(Redraw::new(before, &current));
         }
@@ -120,27 +170,37 @@ impl Screen {
             }
             redraw.in_prompt = bytes.is_empty();
         }
-        let remaining = &redraw.erase[redraw.matched..];
-        let count = remaining.len().min(bytes.len());
         let passed = redraw.matched.min(redraw.immediate);
-        if remaining[..count] != bytes[..count] {
-            self.parser
-                .advance(&mut self.term, &redraw.erase[passed..redraw.matched]);
+        let Some(count) = redraw.match_erase(bytes) else {
+            if let Some((short, _)) = redraw.longer {
+                let prefix = redraw.erase.split_off(short);
+                let consumed = redraw.matched - short;
+                self.begin_repaint(redraw, prefix[0]);
+                self.parser.advance(&mut self.term, &prefix[..consumed]);
+            } else {
+                self.parser
+                    .advance(&mut self.term, &redraw.erase[passed..redraw.matched]);
+            }
             return bytes;
-        }
+        };
         redraw.matched += count;
         let now = redraw.matched.min(redraw.immediate);
         self.parser.advance(&mut self.term, &bytes[..now - passed]);
         let rest = &bytes[count..];
-        if redraw.matched < redraw.erase.len() || rest.is_empty() {
-            self.redraw = Some(redraw);
-        } else {
-            self.begin_repaint(redraw, rest[0]);
+        if redraw.matched == redraw.erase.len() && !rest.is_empty() {
+            if let Some((_, index)) = redraw.longer.take() {
+                redraw.following.drain(..=index);
+            }
+            if rest[0] != b'\x1b' || !redraw.expect_extension() {
+                self.begin_repaint(redraw, rest[0]);
+                return rest;
+            }
         }
+        self.redraw = Some(redraw);
         rest
     }
 
-    fn begin_repaint(&mut self, redraw: Redraw, next: u8) {
+    fn begin_repaint(&mut self, mut redraw: Redraw, next: u8) {
         let cursor = self.term.grid().cursor.point;
         let first = self.term.line_search_left(cursor).line;
         let last = self.term.line_search_right(cursor).line;
@@ -153,8 +213,9 @@ impl Screen {
         {
             return;
         }
-        if let Some(old) = redraw.following {
+        if let Some(old) = redraw.following.pop_front() {
             let mut follow = Redraw::new(old, &CursorLine::measure(&self.term));
+            follow.following = redraw.following;
             follow.in_prompt = true;
             self.redraw = Some(follow);
         }
@@ -165,99 +226,4 @@ impl Screen {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use alacritty_terminal::grid::Scroll;
-
-    fn editing(cols: u16, draft: &str) -> Screen {
-        let mut screen = Screen::new(GridSize::new(cols, 10));
-        screen.feed(b"keep\r\n\x1b[?2004h", |_| {});
-        screen.feed(draft.as_bytes(), |_| {});
-        screen
-    }
-
-    #[test]
-    fn resize_during_fragmented_redraw_preserves_previous_output_and_wide_input() {
-        let draft = "user$ echo 项目测试";
-        let mut screen = editing(28, draft);
-        screen.resize(GridSize::new(15, 10));
-        screen.feed(b"\r\x1b[", |_| {});
-        screen.resize(GridSize::new(12, 10));
-        screen.feed(b"K\r", |_| {});
-        screen.feed(draft.as_bytes(), |_| {});
-        screen.term.scroll_display(Scroll::Top);
-        assert_eq!(screen.visible_text().trim(), "keep\nuser$ echo\n项目测试");
-
-        screen.resize(GridSize::new(32, 10));
-        for byte in b"\r\x1b[K\r\x1b[A\x1b[K\r" {
-            screen.feed(&[*byte], |_| {});
-        }
-        screen.feed(draft.as_bytes(), |_| {});
-        assert_eq!(screen.visible_text().trim(), format!("keep\n{draft}"));
-    }
-
-    #[test]
-    fn widening_with_cursor_in_middle_keeps_the_editing_position() {
-        let draft = "abc$ abcdefghijklmnop";
-        let mut screen = editing(13, draft);
-        screen.feed(b"\r\x1b[A\x1b[6C", |_| {});
-        screen.resize(GridSize::new(40, 10));
-        screen.feed(
-            b"\r\r\n\r\x1b[K\r\x1b[A\x1b[K\rabc$ abcdefghijklmnop\r\x1b[6CX",
-            |_| {},
-        );
-        assert_eq!(screen.visible_text().trim(), "keep\nabc$ aXcdefghijklmnop");
-    }
-
-    #[test]
-    fn redraw_after_clear_does_not_leave_a_duplicate_in_scrollback() {
-        let mut screen = Screen::new(GridSize::new(60, 8));
-        screen.feed(b"\x1b[?2004huser$ echo red green blue", |_| {});
-        screen.resize(GridSize::new(14, 8));
-        screen.feed(b"\r\x1b[K\ruser$ echo red green blue", |_| {});
-        screen.term.scroll_display(Scroll::Top);
-        assert_eq!(screen.visible_text().trim(), "user$ echo red\n green blue");
-    }
-
-    #[test]
-    fn two_redraws_in_one_packet_do_not_erase_the_previous_result() {
-        let mut screen = editing(40, "abc$ echo 123456789");
-        screen.resize(GridSize::new(13, 10));
-        screen.resize(GridSize::new(40, 10));
-        screen.feed(
-            b"\r\x1b[K\rabc$ echo 123456789\r\x1b[K\r\x1b[A\x1b[K\rabc$ echo 123456789",
-            |_| {},
-        );
-        assert_eq!(screen.visible_text().trim(), "keep\nabc$ echo 123456789");
-    }
-
-    #[test]
-    fn partial_erase_takes_effect_before_any_more_output() {
-        let mut screen = editing(40, "abcdefghijklmnop");
-        screen.resize(GridSize::new(12, 10));
-        screen.feed(b"\r", |_| {});
-        assert_eq!(screen.term.grid().cursor.point.column.0, 0);
-        screen.feed(b"\x1b[K", |_| {});
-        assert_eq!(screen.visible_text(), "abcdefghijkl");
-        screen.feed(b"\r", |_| {});
-        screen.feed(b"done", |_| {});
-        assert_eq!(screen.visible_text(), "abcdefghijkl\ndone");
-    }
-
-    #[test]
-    fn ordinary_output_reflows_and_a_different_escape_sequence_still_runs() {
-        let mut screen = editing(40, "12345678901234567890123 ls -la");
-        screen.resize(GridSize::new(26, 10));
-        screen.term.scroll_display(Scroll::Top);
-        assert_eq!(
-            screen.visible_text().trim(),
-            "keep\n12345678901234567890123 ls\n -la"
-        );
-        screen.feed(b"\r\x1b[", |_| {});
-        screen.feed(b"2Kdone", |_| {});
-        assert_eq!(
-            screen.visible_text().trim(),
-            "keep\n12345678901234567890123 ls\ndone"
-        );
-    }
-}
+mod tests;

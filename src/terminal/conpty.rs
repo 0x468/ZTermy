@@ -1,7 +1,7 @@
 //! ConPTY addresses rows relative to its active screen. Enlarging that screen
 //! leaves room below the text, even when the terminal has scrollback available.
 
-use super::{GridSize, Replies, Screen, Term, TermMode};
+use super::{GridSize, Replies, Screen, Term, TermMode, reflow::wrap_width};
 use alacritty_terminal::{
     grid::{Dimensions, Scroll},
     index::Line,
@@ -12,13 +12,6 @@ use alacritty_terminal::{
 struct RowAnchor {
     breaks: usize,
     remaining: Option<usize>,
-}
-
-fn wrap_width(term: &Term<Replies>, row: Line) -> Option<usize> {
-    let flags = term.grid()[row][term.last_column()].flags;
-    flags
-        .contains(Flags::WRAPLINE)
-        .then(|| term.columns() - usize::from(flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)))
 }
 
 fn end_width(term: &Term<Replies>, row: Line) -> usize {
@@ -117,20 +110,7 @@ impl Screen {
             self.term.scroll_up(shift as usize);
             self.term.grid_mut().cursor.point.line -= shift;
         } else if shift < 0 {
-            // A narrower window can use empty rows below the cursor before
-            // scrolling. Trim just those rows and refill them from history.
-            let grid = self.term.grid_mut();
-            let height = grid.screen_lines();
-            let width = grid.columns();
-            let spare = (grid.cursor.point.line.0 + 1..height as i32)
-                .rev()
-                .take((-shift) as usize)
-                .take_while(|&i| grid[Line(i)].is_clear())
-                .count();
-            if spare > 0 {
-                grid.resize(false, height - spare, width);
-                grid.resize(false, height, width);
-            }
+            self.reclaim_blank_rows((-shift) as usize);
         }
     }
 }
