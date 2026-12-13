@@ -2,12 +2,12 @@ use std::time::Duration;
 
 use gpui_kit::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollDelta, ScrollEvent,
-    Styled, TestAppContext, VisualTestContext, Window, base::Root, div, point, px, size,
+    Styled, TestAppContext, VisualTestContext, Window, base::Root, div, point, px,
     test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 
-use super::{Command, Output, Terminal, input_bytes, terminal_window};
+use super::{Command, Output, Terminal, input_bytes, resize, terminal_window};
 use crate::app::terminal::FindChanged;
 
 struct SearchView(Entity<Terminal>);
@@ -50,12 +50,6 @@ fn open_query(
     });
     ui.simulate_keystrokes("ctrl-shift-f e r r");
     (terminal, commands, output, ui)
-}
-
-fn resize(ui: &mut VisualTestContext, width: f32) {
-    ui.simulate_resize(size(px(width), px(350.)));
-    ui.update(|window, cx| window.render_frame(cx));
-    ui.run_until_parked();
 }
 
 fn wheel(terminal: &Entity<Terminal>, ui: &mut VisualTestContext, lines: f32) {

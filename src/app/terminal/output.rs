@@ -45,6 +45,10 @@ impl SessionScreen {
         }
     }
 
+    pub(super) fn idle_screen(&mut self) -> Option<&mut Screen> {
+        self.local.get_mut().map(Box::as_mut)
+    }
+
     fn defer(
         &mut self,
         data: Vec<Bytes>,
@@ -194,6 +198,7 @@ impl Terminal {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
         self.graphics.update(&mut self.screen, cx);
+        self.resume_history_trim(cx);
         cx.notify();
         // Let the first reply paint without waiting for the next paced frame.
         if let Some(window) = self.echo_window.take()

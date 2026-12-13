@@ -177,7 +177,8 @@ impl Terminal {
             height: cell_height,
             font_size,
         };
-        if self.screen.size() != grid {
+        let previous = self.screen.size();
+        if previous != grid {
             self.show_grid_size(window, cx);
             let reflow = if self.remote.is_some() {
                 self.screen.resize(grid)
@@ -186,6 +187,9 @@ impl Terminal {
             };
             if reflow {
                 self.find_grid_changed(cx);
+            }
+            if previous.cols != grid.cols {
+                self.schedule_history_trim(cx);
             }
             let _ = self.input.send(Command::Resize(grid));
         }

@@ -1,11 +1,13 @@
 mod find;
+mod resize;
 
 use std::time::Duration;
 
 use bytes::Bytes;
 use gpui_kit::{
     AppContext, ClipboardItem, Entity, EntityInputHandler, FocusHandle, Modifiers, MouseButton,
-    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, test::TestWindowExt,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+    test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 use ztermy::terminal::GridSize;
@@ -22,6 +24,12 @@ fn terminal_window(
     cx.add_window_view(|window, cx| {
         Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
     })
+}
+
+fn resize(ui: &mut VisualTestContext, width: f32) {
+    ui.simulate_resize(size(px(width), px(350.)));
+    ui.update(|window, cx| window.render_frame(cx));
+    ui.run_until_parked();
 }
 
 fn focus_terminal(view: &Entity<Terminal>, ui: &mut VisualTestContext) -> FocusHandle {
