@@ -79,7 +79,10 @@ impl Pane {
                 match result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Ok((connection, None)) => pane.open_sftp(login, connection, ".".into(), window, cx),
                     Ok((connection, Some(shell))) => {
-                        let terminal = cx.new(|cx| Terminal::ssh(std::future::ready(Ok(shell)), connection.clone(), &pane.runtime, initial, window, cx));
+                        let terminal = cx.new(|cx| Terminal::ssh(
+                            std::future::ready(Ok(shell)), &login.endpoint.host, connection.clone(),
+                            &pane.runtime, initial, window, cx,
+                        ));
                         pane.install_terminal(login, connection, terminal, window, cx);
                     }
                     Err(error) => pane.error = Some(format!("{error:#}")),

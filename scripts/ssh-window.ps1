@@ -161,11 +161,12 @@ try {
         Wait-SessionStatus $keyTitle
         Wait-Tab $keyTitle
         Focus-Terminal
-        Send-Line "printf 'AFTER-%s\n' 43"
+        Send-Line "printf '\033]7;file:///tmp\007AFTER-%s\n' 43"
         $null = Wait-Text '(?m)^AFTER-43\s*$'
         if ((Read-Terminal) -match '(?m)^(BEFORE-42|STALE-99)\s*$') { throw 'Old input or output leaked into the replacement shell' }
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'SFTP after reconnect'
+        $null = Wait-For { Find-Button '定位终端目录' } 'directory reported before opening the panel'
         $part = Test-InterruptedUpload $link $directory $payload
         Invoke-Button '重新连接'
         $link = Accept-TestLink
@@ -175,6 +176,7 @@ try {
             $partial = Find-Button $part
             $partial -and $partial.Current.IsEnabled -and (Find-StagingNotice $directory) -eq $part
         } 'same directory, same error and the actual partial file after reauthentication'
+        if (Find-Button '定位终端目录') { throw 'New PTY inherited the interrupted shell directory' }
         if (Find-Button 'payload.bin') { throw 'Interrupted upload unexpectedly occupied its final name' }
         if ($SilentLink) {
             Invoke-Button '收起文件'

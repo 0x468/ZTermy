@@ -127,6 +127,7 @@ impl Files {
             .flex()
             .items_center()
             .min_w_0()
+            .overflow_hidden()
             .on_prepaint(move |bounds, _, cx| {
                 if bounds.size.width != width {
                     owner.update(cx, |files, cx| {
@@ -166,6 +167,8 @@ impl Files {
                 .small()
                 .ghost()
                 .px_1()
+                .flex_shrink_1()
+                .min_w_0()
                 .max_w(relative(0.42))
                 .accessibility_label(format!("转到 {full}"))
                 .disabled(self.busy())

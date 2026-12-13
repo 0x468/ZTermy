@@ -85,16 +85,19 @@ function Test-SshPaneZoom {
     } 'expanded key session'
     $expanded = Read-RemoteColumns 'FULL'
     if ($expanded -le $before) { throw "Zoom left the remote PTY at $expanded columns" }
+    Send-Line 'printf "\033]7;file://%s\007" "$PWD"'
+    $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'key pane reported its shell directory'
     [TerminalWindowInput]::Chord($handle, @(17,18,39))
     Wait-SessionStatus $passwordTitle
     $null = Wait-For {
-        (Find-Button "还原窗格 $passwordTitle") -and (Get-FileWidthControl).Current.Value -eq $width
-    } 'zoom follows the other account without changing the file width'
+        (Find-Button "还原窗格 $passwordTitle") -and (Get-FileWidthControl).Current.Value -eq $width -and !(Find-Button '定位终端目录')
+    } 'password pane retained the width without inheriting the key pane directory action'
     Confirm-RemoteDirectory $passwordHome
     Invoke-LayoutItem '还原窗格'
     $null = Wait-For { Get-SplitPanes } 'split restored from the file list'
     (Get-SplitPanes)[0].SetFocus()
     Confirm-SplitPane 0 $keyTitle '/' -Resume
+    $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'returning to the key pane restored its directory action'
     $after = Read-RemoteColumns 'BACK'
     if ($after -ne $before) { throw "Restored PTY has $after columns instead of $before" }
     Write-Output "PASS SSH zoom switched accounts, restored both directories and PTY columns $before -> $expanded -> $after"

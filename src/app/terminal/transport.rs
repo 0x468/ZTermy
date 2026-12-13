@@ -3,6 +3,8 @@ use russh::{Channel, ChannelMsg, client};
 use tokio::{runtime::Handle, sync::mpsc};
 use ztermy::terminal::GridSize;
 
+use super::directory::{Reports, ShellDirectory};
+
 pub(super) enum Command {
     Input(Vec<u8>),
     Resize(GridSize),
@@ -10,6 +12,7 @@ pub(super) enum Command {
 pub(super) enum Output {
     Opened,
     Data(Bytes),
+    Directory(ShellDirectory),
     Closed(String),
 }
 
@@ -18,6 +21,7 @@ pub(super) type Channels = (mpsc::UnboundedSender<Command>, mpsc::Receiver<Outpu
 
 pub(super) fn start(
     open: impl Future<Output = anyhow::Result<Channel<client::Msg>>> + Send + 'static,
+    host: String,
     runtime: &Handle,
 ) -> Channels {
     let (send, mut input) = mpsc::unbounded_channel();
@@ -36,11 +40,18 @@ pub(super) fn start(
         let _ = output.send(Output::Opened).await;
         let (mut read, write) = channel.split();
         let reader = async {
+            let mut reports = Reports::default();
             let mut reason = "连接已断开".to_owned();
             while let Some(packet) = read.wait().await {
                 match packet {
                     ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                        let directory = reports.read(&host, &data);
                         if output.send(Output::Data(data)).await.is_err() {
+                            break;
+                        }
+                        if let Some(directory) = directory
+                            && output.send(Output::Directory(directory)).await.is_err()
+                        {
                             break;
                         }
                     }

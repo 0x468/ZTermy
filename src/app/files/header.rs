@@ -144,6 +144,23 @@ impl Files {
                 .items_center()
                 .gap_1()
                 .child(path.flex_1())
+                .when_some(self.terminal_directory(cx), |row, directory| {
+                    row.child(
+                        Button::new("locate-terminal-directory")
+                            .small()
+                            .ghost()
+                            .icon(gpui_kit::assets::IconName::LocateFixed)
+                            .accessibility_label("定位终端目录")
+                            .tooltip(format!(
+                                "定位终端目录 · Ctrl+Shift+L\n{}",
+                                display_path(directory)
+                            ))
+                            .disabled(self.busy())
+                            .on_click(cx.listener(|files, _, window, cx| {
+                                files.locate_terminal_directory(window, cx);
+                            })),
+                    )
+                })
                 .child(
                     Button::new("insert-cd")
                         .small()

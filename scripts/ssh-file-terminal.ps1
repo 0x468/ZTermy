@@ -35,6 +35,53 @@ function Test-InsertDirectory([string]$Directory, [string]$Selected) {
     Write-Output 'PASS inserted quoted cd preserved the draft, waited for Enter and changed only the attached Shell directory'
 }
 
+function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$Selected) {
+    $jump = '定位终端目录'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    # Report a stale directory first. Pass the encoded path as data, not the printf format.
+    Send-Line ('cd -- "$HOME/{0}" && printf "\033]7;file://%s/gone\007" "${{PWD// /%20}}"' -f $Parent)
+    $null = Wait-For { Find-Button $jump } 'OSC 7 enabled directory navigation'
+    Return-ToFileRow $Selected $false
+    if ((Find-Button '编辑远端路径').Current.BoundingRectangle.Right -gt (Find-Button $jump).Current.BoundingRectangle.Left) {
+        throw 'Remote breadcrumb overlaps the terminal directory action'
+    }
+    Invoke-Button $jump
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '路径不存在')) } 'stale shell directory reported'
+    Wait-FileRow $Selected
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    # Run the bundled hook in a child shell only. Its first prompt must
+    # replace the stale path without moving the file panel on its own.
+    $hook = Join-Path $PSScriptRoot '../resources/ztermy.bash'
+    $source = [Convert]::ToBase64String([IO.File]::ReadAllBytes($hook))
+    $rc = "$Parent/.ztermy-test.bash"
+    Invoke-FixtureCommand "umask 077 && printf '%s' '$source' | base64 -d > '$rc'"
+    try {
+        Send-Line 'HISTFILE=/dev/null bash --noprofile --rcfile ./.ztermy-test.bash -i; printf "DIR-%s\n" DONE'
+        Send-Line 'declare -F __ztermy_osc7 >/dev/null && printf "DIR-%s\n" READY'
+        $null = Wait-Text '(?m)^DIR-READY\r?$'
+    } finally {
+        Invoke-FixtureCommand "rm -- '$rc'"
+    }
+    Return-ToFileRow $Selected $false
+    [TerminalWindowInput]::Chord($handle, @(17,16,76))
+    Wait-FileRow 'nightly'
+    Confirm-RemoteDirectory "$RemoteHome/$Parent"
+    Invoke-Button '后退'
+    Wait-FileRow $Selected
+
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    Send-Line 'exit'
+    $null = Wait-Text '(?m)^DIR-DONE\r?$'
+    Send-Line 'cd ~ && printf "\033]7;file://other.invalid/tmp\007"'
+    $null = Wait-For { !(Find-Button $jump) } 'another host invalidated the prior directory'
+    Return-ToFileRow $Selected $false
+    Write-Output 'PASS OSC 7 ignored a foreign host, kept the selected file on failure and restored it after a manual directory jump'
+}
+
 function Test-FileTerminal([string]$Path, [string]$Method) {
     $name = [IO.Path]::GetFileName($Path)
     $narrow = $Method -eq 'KEY'

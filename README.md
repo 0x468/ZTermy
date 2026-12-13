@@ -98,6 +98,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 双栏传输 | F6 换栏，Ctrl+L 编辑路径。选中文件按 Enter 或点击“上传”“下载”，复制到对侧当前目录。也可直接拖到对侧文件夹，拖到文件行或空白处则复制到当前目录。Esc 取消拖动。同名文件保留，右击远端文件可选“另存为…”。 |
 | 从 Windows 上传 | 从资源管理器拖入一个或多个文件，或在 SSH 文件栏点“上传”多选。框住文件夹时传入该文件夹，框住整列时传到当前目录。多选遇同名会跳过，取消或出错会停止后续文件，混入文件夹则整批不传。 |
 | 从 SSH 输出定位文件 | 按住 Ctrl，单击带下划线的绝对路径或 `~/` 路径。含空格的路径可选中后按 Ctrl+Shift+E。目录直接打开，文件定位到所在行，再按 Enter 选择下载位置。 |
+| 文件栏转到 Shell 目录 | 远端 Shell 报告目录后，点击“定位终端目录”，或在附属文件栏按 Ctrl+Shift+L。Alt+← 返回原位置。 |
+| Shell 转到文件栏目录 | 点击“插入 cd 命令”，核对输入后按回车。浏览目录不会执行命令。 |
 | 终端与文件栏往返 | Ctrl+Shift+E 切换焦点，保留目录和筛选。窄窗切换到对应页签。终端有选中的路径时优先定位。 |
 | 插入远端路径 | 将文件或目录拖到所属 SSH 终端，或在文件行按 Ctrl+Enter。路径按 POSIX Shell 的独立参数引用，不自动执行。仅适用于开启括号粘贴的主屏。 |
 | 跳到上层目录 | 点击路径中的目录名，或从左侧“…”选择更远的上层目录。进入后会选中刚才经过的子目录。 |
@@ -118,6 +120,12 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离不同配置。密码和私钥口令只在当前连接请求中使用。
 
 如果远端 Shell 编辑中文时丢字，运行 `locale charmap` 查看字符集。若显示 `ANSI_X3.4-1968`，在 SSH 连接表单展开“终端选项”，勾选“请求 UTF-8 字符环境”再连接。服务器接受 `LC_CTYPE` 且支持 `C.UTF-8` 时，`locale charmap` 应返回 `UTF-8`。保存连接后下次会沿用此选项。[OpenSSH 环境变量设置](https://man.openbsd.org/sshd_config#AcceptEnv)
+
+### 让 Bash 报告当前目录
+
+如果远端已发送 [OSC 7](https://ghostty.org/docs/vt/osc/7)，无需配置。报告中的主机名须为空或与 SSH 连接地址一致。使用 IP 登录时，服务器报告的短主机名可能与连接地址不同。
+
+在没有目录报告的 Bash 5.1 及以上版本，可用 SFTP 将 [ztermy.bash](resources/ztermy.bash) 上传到远端主目录，再在该终端运行 `source ~/ztermy.bash`。脚本在每次显示提示符前报告目录，仅对当前 Shell 生效。无需修改启动文件。
 
 ### 在远端 Codex 中显示宠物
 

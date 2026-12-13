@@ -72,7 +72,7 @@ impl Pane {
             files
         });
         files.update(cx, |files, cx| {
-            files.terminal = Some(terminal.downgrade());
+            files.attach(terminal, cx);
             if let Some(path) = path {
                 files.locate_path(path, window, cx);
             } else {

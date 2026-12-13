@@ -1,3 +1,4 @@
+mod directory;
 mod find;
 mod graphics;
 mod history;
@@ -21,6 +22,7 @@ use std::{sync::Arc, time::Instant};
 use tokio::sync::mpsc;
 use ztermy::terminal::{GridSize, Screen};
 
+pub(super) use directory::ShellDirectory;
 pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
 pub(super) use local::Shell;
 use transport::{Command, Output};
@@ -29,6 +31,7 @@ const DEFAULT_FONT_SIZE: i32 = 15;
 
 struct Remote {
     connection: Arc<ztermy::ssh::Connection>,
+    directory: Entity<ShellDirectory>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -80,19 +83,25 @@ impl Terminal {
 
     pub(super) fn ssh(
         open: impl Future<Output = anyhow::Result<Channel<client::Msg>>> + Send + 'static,
+        host: &str,
         connection: Arc<ztermy::ssh::Connection>,
         runtime: &tokio::runtime::Handle,
         initial: GridSize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (input, output) = transport::start(open, runtime);
+        let (input, output) = transport::start(open, host.to_owned(), runtime);
         let mut term = Self::new(input, output, initial, window, cx);
         term.remote = Some(Remote {
             connection,
+            directory: cx.new(|_| ShellDirectory::default()),
             runtime: runtime.clone(),
         });
         term
+    }
+
+    pub(super) fn shell_directory(&self) -> &Entity<ShellDirectory> {
+        &self.remote.as_ref().unwrap().directory
     }
 
     fn new(

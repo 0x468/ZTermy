@@ -90,13 +90,12 @@ impl Files {
             } else {
                 ROW
             })
-            .when_some(self.terminal.clone(), |row, target| {
-                self.drag_row(row, index, target, cx).on_action(cx.listener(
-                    move |files, _: &InsertPath, window, cx| {
+            .when_some(self.terminal.as_ref(), |row, terminal| {
+                self.drag_row(row, index, terminal.target.clone(), cx)
+                    .on_action(cx.listener(move |files, _: &InsertPath, window, cx| {
                         let selected = files.selected_row().map(|row| files.entry_index(row));
                         files.return_to_terminal(selected.map(|i| files.argument(i)), window, cx);
-                    },
-                ))
+                    }))
             })
             .when(
                 can_save_as && self.can_write() && self.local_directory(cx).is_some(),

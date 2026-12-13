@@ -152,7 +152,23 @@ impl Terminal {
     fn finish_output(&mut self, event: Option<Output>, cx: &mut Context<Self>) {
         match event {
             Some(Output::Opened) => cx.emit(ShellOpened),
+            Some(Output::Directory(directory)) => {
+                let current = self.shell_directory();
+                if current.read(cx) != &directory {
+                    current.update(cx, |path, cx| {
+                        *path = directory;
+                        cx.notify();
+                    });
+                }
+            }
             Some(Output::Closed(message)) => {
+                if let Some(remote) = &self.remote {
+                    remote.directory.update(cx, |path, cx| {
+                        if path.0.take().is_some() {
+                            cx.notify();
+                        }
+                    });
+                }
                 self.cancel_image_paste(cx);
                 if self.screen.sync_deadline().is_some() {
                     self.finish_sync();

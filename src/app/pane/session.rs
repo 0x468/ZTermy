@@ -50,8 +50,17 @@ impl Pane {
         let options = login.terminal;
         let shared = connection.clone();
         let open = async move { shared.shell(initial, options).await };
-        let terminal = cx
-            .new(|cx| Terminal::ssh(open, connection.clone(), &self.runtime, initial, window, cx));
+        let terminal = cx.new(|cx| {
+            Terminal::ssh(
+                open,
+                &login.endpoint.host,
+                connection.clone(),
+                &self.runtime,
+                initial,
+                window,
+                cx,
+            )
+        });
         self.install_terminal(login, connection, terminal, window, cx);
     }
 

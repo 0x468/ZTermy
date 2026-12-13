@@ -79,9 +79,14 @@ enum TransferNotice {
     CheckStaging(transfer::UnconfirmedUpload),
 }
 
+struct AttachedTerminal {
+    target: WeakEntity<super::terminal::Terminal>,
+    directory: Entity<super::terminal::ShellDirectory>,
+}
+
 pub(super) struct Files {
     owner: FileWindow,
-    pub(super) terminal: Option<WeakEntity<super::terminal::Terminal>>,
+    terminal: Option<AttachedTerminal>,
     connection: Arc<Connection>,
     workspace: Option<FileWorkspace>,
     sftp: Option<Arc<SftpSession>>,
@@ -125,7 +130,15 @@ impl Files {
         }
     }
 
+    pub(super) fn attach(&mut self, terminal: &Entity<super::terminal::Terminal>, cx: &App) {
+        self.terminal = Some(AttachedTerminal {
+            target: terminal.downgrade(),
+            directory: terminal.read(cx).shell_directory().clone(),
+        });
+    }
+
     pub fn reconnect(&mut self, connection: Arc<Connection>) {
+        self.terminal = None;
         self.listing = None;
         self.new_folder = None;
         self.navigation.editing = false;
