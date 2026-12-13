@@ -254,7 +254,13 @@ impl Render for Files {
             .bg(cx.theme().background)
             .child(content.flex_1().min_h_0())
             .when_some(self.transfer_message.as_ref(), |panel, notice| {
-                let footer = div().p_2().border_t_1().border_color(cx.theme().border);
+                let footer = div()
+                    .p_2()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .when(self.workspace.is_none(), |footer| {
+                        footer.capture_key_down(cx.listener(Self::panel_key))
+                    });
                 panel.child(match notice {
                     TransferNotice::Completed(text, download) => footer
                         .flex()

@@ -145,6 +145,16 @@ impl Files {
                 .gap_1()
                 .child(path.flex_1())
                 .child(
+                    Button::new("insert-cd")
+                        .small()
+                        .ghost()
+                        .icon(IconName::SquareTerminal)
+                        .accessibility_label("插入 cd 命令")
+                        .tooltip("插入 cd 命令")
+                        .disabled(!self.can_write())
+                        .on_click(cx.listener(|files, _, window, cx| files.insert_cd(window, cx))),
+                )
+                .child(
                     Button::new("open-sftp")
                         .small()
                         .ghost()

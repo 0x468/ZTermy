@@ -66,8 +66,10 @@ function Test-SftpSelection {
         [TerminalWindowInput]::PressKeys($handle, 40)
         Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(17,65))
-        $null = Wait-For { Find-Button '下载 (3)' } 'Ctrl+A selects matching files and skips the folder'
-        [TerminalWindowInput]::Enter($handle)
+        $null = Wait-For {
+            (Find-Button '下载 (3)').Current.IsEnabled -and (Find-Button $a).Current.HasKeyboardFocus
+        } 'Ctrl+A selects matching files and keeps focus on the first file'
+        [TerminalWindowInput]::PressKeys($handle, 13)
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '“z:stream.log”无法在 Windows 中保存，请单独另存')) } 'identified the incompatible name before writing'
         if ([IO.Directory]::GetFiles($receive).Length) { throw 'Downloaded a prefix of an invalid selection' }
 
@@ -76,7 +78,7 @@ function Test-SftpSelection {
         $null = Wait-For { Find-Button '下载 (2)' } 'excluded focused file'
         $origin.HoldReplies()
         try {
-            [TerminalWindowInput]::Enter($handle)
+            [TerminalWindowInput]::PressKeys($handle, 13)
             $null = Wait-For { $origin.HoldingReply -and (Find-Button '取消传输') } 'Enter started only the selected files'
             Invoke-Button '取消传输'
             $null = Wait-For { !(Find-Button '取消传输').Current.IsEnabled } 'cancelled the download batch'

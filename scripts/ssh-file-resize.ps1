@@ -39,7 +39,7 @@ function Open-NarrowFilePanel([string]$Selected) {
     Wait-FileRow $Selected
 }
 
-function Test-ReadlineResize($Wide, [double]$Scale, [int]$Columns) {
+function Test-ReadlineResize($Wide, [double]$Scale, [int]$Columns, [SshTestLink]$Link) {
     $document = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)
     $width = $document.Current.BoundingRectangle.Width
     Send-Line 'PS1="GRID>" PROMPT_COMMAND= HISTFILE=/dev/null INPUTRC=/dev/null bash --noprofile --norc -i; echo GRID-DONE'
@@ -52,8 +52,18 @@ function Test-ReadlineResize($Wide, [double]$Scale, [int]$Columns) {
     $argument = 'q' * ($Columns - $prefix.Length - 4)
     [TerminalWindowInput]::Text($handle, "echo $argument")
     $null = Wait-Text "(?m)^$prefix$argument\s*\z"
-    [TerminalWindowInput]::Resize($handle, [int](812 * $Scale), $Wide.Height)
-    $null = Wait-For { $document.Current.BoundingRectangle.Width -lt $width } 'narrow SSH terminal'
+    # Let the PTY receive each resize while its first redraw is still in flight.
+    $Link.HoldReplies()
+    try {
+        foreach ($narrow in $true, $false, $true) {
+            $target = if ($narrow) { [int](812 * $Scale) } else { $Wide.Width }
+            [TerminalWindowInput]::Resize($handle, $target, $Wide.Height)
+            $null = Wait-For {
+                ($document.Current.BoundingRectangle.Width -lt $width) -eq $narrow
+            } 'SSH terminal followed the resize'
+            $null = Wait-For { $Link.HoldingReply } 'Bash redraw in flight'
+        }
+    } finally { $Link.ResumeReplies() }
     # Wait for Bash's echo, since the local grid reflows before the remote redraw.
     [TerminalWindowInput]::Text($handle, '7')
     $screen = (Wait-Text '(?s)\A.*7\s*\z').Value.Trim()
@@ -70,7 +80,7 @@ function Test-ReadlineResize($Wide, [double]$Scale, [int]$Columns) {
     Write-Output 'PASS SSH shrink and restore preserved the preceding output, a single Bash prompt and the executed argument'
 }
 
-function Test-FilePanelResize($Wide, [string]$Selected) {
+function Test-FilePanelResize($Wide, [string]$Selected, [SshTestLink]$Link) {
     $role = [System.Windows.Automation.ControlType]::Document
     $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
     $original = Read-RemoteColumns 'SPLIT-ORIGINAL'
@@ -112,5 +122,5 @@ function Test-FilePanelResize($Wide, [string]$Selected) {
     $reset = Read-RemoteColumns 'SPLIT-RESET'
     if ($reset -ne $original) { throw "Remote PTY reset to $reset columns instead of $original" }
     Write-Output "PASS file panel drag, narrow return, double click, focus and SSH columns $original -> $reduced -> $reset"
-    Test-ReadlineResize $Wide $scale $reset
+    Test-ReadlineResize $Wide $scale $reset $Link
 }

@@ -57,6 +57,10 @@ impl CopyFileText {
             Self::Name => name.clone(),
             Self::Path | Self::ShellArgument => directory.join(name),
         };
+        self.format(bytes)
+    }
+
+    pub(super) fn format(&self, bytes: SftpString) -> Result<String, &'static str> {
         let value = bytes.into_string().map_err(|_| "路径不是 UTF-8 编码")?;
         if value.chars().any(char::is_control) {
             return Err("路径含控制字符");
@@ -90,7 +94,7 @@ impl Files {
                 self.drag_row(row, index, target, cx).on_action(cx.listener(
                     move |files, _: &InsertPath, window, cx| {
                         let selected = files.selected_row().map(|row| files.entry_index(row));
-                        files.return_to_terminal(selected, window, cx);
+                        files.return_to_terminal(selected.map(|i| files.argument(i)), window, cx);
                     },
                 ))
             })

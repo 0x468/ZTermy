@@ -16,6 +16,25 @@ function Move-FileToTerminal([string]$Name, $Target, [switch]$Cancel) {
     Move-SplitItem ($row.Left + $row.Width / 2) ($row.Top + $row.Height / 2) $x $y -Cancel:$Cancel
 }
 
+function Test-InsertDirectory([string]$Directory, [string]$Selected) {
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    [TerminalWindowInput]::Text($handle, 'builtin ')
+    $null = Wait-Text 'builtin\s*\z'
+    Return-ToFileRow $Selected $false
+    Invoke-Button '插入 cd 命令'
+    Focus-Terminal
+    $draft = "builtin cd '$Directory'" -replace '\s', ''
+    $null = Wait-For { ((Read-Terminal) -replace '\s', '').EndsWith($draft) } 'cd inserted after existing input without Enter'
+    Send-Line ' && printf "JUMP-%s\n" "$PWD"'
+    $expected = "JUMP-$Directory" -replace '\s', ''
+    $null = Wait-For { ((Read-Terminal) -replace '\s', '').Contains($expected) } 'shell reached the requested directory after Enter'
+    Send-Line 'cd ~ && printf "JUMP-%s\n" HOME'
+    $null = Wait-Text '(?m)^JUMP-HOME\r?$'
+    Return-ToFileRow $Selected $false
+    Write-Output 'PASS inserted quoted cd preserved the draft, waited for Enter and changed only the attached Shell directory'
+}
+
 function Test-FileTerminal([string]$Path, [string]$Method) {
     $name = [IO.Path]::GetFileName($Path)
     $narrow = $Method -eq 'KEY'

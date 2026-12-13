@@ -269,7 +269,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         $null = Wait-For { (Read-Terminal) -notmatch [regex]::Escape("~/$Directory") } 'Ctrl+L cleared the path from the Shell'
         Send-Line 'printf "NAV-FOCUS-%s\n" SHELL'
         $null = Wait-Text '(?m)^NAV-FOCUS-SHELL\s*$'
-        Test-FilePanelResize $wide 'nightly'
+        Test-FilePanelResize $wide 'nightly' $Link
         Open-NarrowFilePanel 'nightly'
         [TerminalWindowInput]::Chord($handle, @(18,37))
         Wait-FileRow 'build outputs'
@@ -303,6 +303,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Write-Output 'PASS Shell keeps Alt+Left, output navigation replaces Forward, cancelled Back retries and Forward restores the downloaded report'
         [TerminalWindowInput]::Resize($handle, [int]$wide.Width, [int]$wide.Height)
         Test-FileListResize $wide $last $report
+        Test-InsertDirectory "$RemoteHome/$logs" $report
         Test-FileTerminal $reportPath 'DROP'
         Test-FileTerminal $reportPath 'MENU'
         Test-RejectedFilePath $report

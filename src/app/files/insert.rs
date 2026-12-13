@@ -27,17 +27,24 @@ struct Preview {
 }
 
 impl Files {
-    fn argument(&self, index: usize) -> Result<String, &'static str> {
+    pub(super) fn argument(&self, index: usize) -> Result<String, &'static str> {
         CopyFileText::ShellArgument.text(&self.path, &self.entries[index].name)
+    }
+
+    pub(super) fn insert_cd(&self, window: &mut Window, cx: &mut App) {
+        let command = CopyFileText::ShellArgument
+            .format(self.path.clone())
+            .map(|directory| format!("cd {directory}"));
+        self.return_to_terminal(Some(command), window, cx);
     }
 
     pub(super) fn return_to_terminal(
         &self,
-        index: Option<usize>,
+        text: Option<Result<String, &'static str>>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let argument = match index.map(|i| self.argument(i)).transpose() {
+        let argument = match text.transpose() {
             Ok(argument) => argument,
             Err(reason) => return theme::warn::<CopyFileText>(reason, window, cx),
         };

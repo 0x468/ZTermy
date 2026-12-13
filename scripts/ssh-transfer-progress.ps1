@@ -13,7 +13,10 @@
 
 function Test-DownloadLocation([string]$Saved) {
     $label = "在文件夹中显示 · $Saved"
-    Assert-VisibleControl (Wait-For { Find-Button $label } 'saved name in the file panel')
+    $button = Wait-For { Find-Button $label } 'saved name in the file panel'
+    Assert-VisibleControl $button
+    $button.SetFocus()
+    $null = Wait-For { (Find-Button $label).Current.HasKeyboardFocus } 'download location button focused'
     $shell = New-Object -ComObject Shell.Application
     $parent = [IO.Path]::GetDirectoryName($Saved)
     Invoke-Button $label
@@ -38,12 +41,14 @@ function Test-DownloadHistory([string]$Saved) {
     Assert-VisibleControl (Wait-For { Find-Button $label } 'saved path in transfer history')
     [IO.File]::Delete($Saved)
     Invoke-Button $label
-    $null = Wait-For {
-        $window.FindFirst($tree::Descendants, (Named '找不到已下载的文件，请检查保存位置'))
-    } 'missing download reported in the invoking window'
+    $missing = Named '找不到已下载的文件，请检查保存位置'
+    $null = Wait-For { $window.FindFirst($tree::Descendants, $missing) } 'missing download reported in the invoking window'
     Invoke-Button '清除记录'
     $null = Wait-For { !(Find-Button $label) -and !(Find-Button '清除记录') } 'download removed from history'
+    # The notification slides over the caption buttons on its way into the window.
+    $null = Wait-For { !$window.FindFirst($tree::Descendants, $missing) } 'download notification dismissed'
     Invoke-LayoutItem '文件传输'
+    $null = Wait-For { !(Find-Button '关闭文件传输面板') } 'transfer history closed'
 }
 
 function Test-TransferProgress([string]$Directory, [string]$StagePath, [string]$Payload, [string]$Saved, [SshTestLink]$Link) {
