@@ -141,12 +141,10 @@ async fn interact(
 async fn read_output(pipe: &mut OwnedReadHalf, output: &mpsc::Sender<Output>) -> Result<()> {
     const SMALL_READ: usize = 4 * 1024;
     let mut buffer = vec![0; 32 * 1024];
-    let mut bytes_until_pause = 0usize;
+    let mut bytes_until_pause = SMALL_READ;
     loop {
         let count = pipe.read(&mut buffer).await.context("无法读取本机终端")?;
         bytes_until_pause = bytes_until_pause.saturating_sub(count);
-        let coalesce_next_read =
-            bytes_until_pause == 0 && count < SMALL_READ && output.capacity() < OUTPUT_CAPACITY;
         if count == 0
             || output
                 .send(Output::Data(Bytes::copy_from_slice(&buffer[..count])))
@@ -155,10 +153,10 @@ async fn read_output(pipe: &mut OwnedReadHalf, output: &mpsc::Sender<Output>) ->
         {
             return Ok(());
         }
-        if coalesce_next_read {
-            // Let ConPTY combine short writes when the view already has output.
-            // Deliver at least 8 KiB before giving the pipe another gathering interval.
-            bytes_until_pause = 2 * SMALL_READ;
+        if bytes_until_pause == 0 && count < SMALL_READ {
+            // Deliver the current bytes first. A fast consumer can empty the queue
+            // between short writes even during a sustained burst.
+            bytes_until_pause = SMALL_READ;
             tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_micros(500))).await?;
         }
     }

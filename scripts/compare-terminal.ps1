@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [ValidateRange(1, 8)][int]$Pairs = 2,
     [string]$BaselineExecutable,
+    [switch]$Ansi,
     [switch]$Paced,
     [switch]$Stream,
     [ValidateRange(1, 200)][int]$StreamSamples = 12
@@ -73,6 +74,7 @@ function Compare-Window([string]$Name) {
     $tag = 'ZT-' + [guid]::NewGuid().ToString('N')
     $ready = Join-Path $stage "$tag.json"
     $command = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $workload + '" -ReadyFile "' + $ready + '"'
+    if ($Ansi) { $command += ' -Ansi' }
     $window = $null
     $process = $null
     $consoleProcess = $null
@@ -126,7 +128,7 @@ function Compare-Window([string]$Name) {
         $result = [ordered]@{
             terminal = $Name; version = $process.MainModule.FileVersionInfo.ProductVersion; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash
             client_px = [TerminalPixel]::ClientSize($handle)
-            grid = $grid; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
+            grid = $grid; ansi = $Ansi.IsPresent; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
             idle = $idle; console_host = $console; echo = $echo; burst = $burst
         }
         if ($Paced) {

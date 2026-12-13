@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-param([Parameter(Mandatory)][string]$ReadyFile)
+param([Parameter(Mandatory)][string]$ReadyFile, [switch]$Ansi)
 
 $ErrorActionPreference = 'Stop'
 $esc = [char]27
@@ -8,10 +8,17 @@ $rows = [Console]::WindowHeight
 $column = [int]($cols / 2) - 10
 $row = [int]($rows / 2) - 3
 $tile = -join (0..5 | ForEach-Object { "$esc[$($row + $_);${column}H" + (' ' * 20) })
-$frames = foreach ($rgb in '38;147;201', '209;111;36') { "$esc[48;2;${rgb}m$tile$esc[0m" }
+# The ANSI case must also render an inverse foreground as the expected tile.
+$second = if ($Ansi) { '7;38' } else { '48' }
+$frames = @("$esc[48;2;38;147;201m$tile$esc[0m", "$esc[$second;2;209;111;36m$tile$esc[0m")
 $lines = [Text.StringBuilder]::new()
 foreach ($index in 1..2048) {
-    $null = $lines.Append($index.ToString('D4')).Append(' ').Append('0123456789abcdef' * 4).AppendLine()
+    if ($Ansi) {
+        $level = if ($index % 5) { "$esc[36mINFO" } else { "$esc[33mWARN" }
+        $null = $lines.Append("$esc[38;5;110m$index $level$esc[0m size=$($index * 197) $esc[38;2;223;80;84mnetwork$esc[0m connect /tmp/files/report-$index.log").AppendLine()
+    } else {
+        $null = $lines.Append($index.ToString('D4')).Append(' ').Append('0123456789abcdef' * 4).AppendLine()
+    }
 }
 $burst = "$esc[$($rows);1H" + $lines.ToString()
 $streamBursts = 32
