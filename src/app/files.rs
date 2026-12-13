@@ -4,6 +4,7 @@ mod columns;
 mod create;
 mod directory;
 mod drag;
+mod editor;
 mod entry;
 mod export;
 mod filter;
@@ -96,6 +97,7 @@ struct AttachedTerminal {
 
 pub(super) struct Files {
     owner: FileWindow,
+    host: SharedString,
     terminal: Option<AttachedTerminal>,
     follow: Option<Follow>,
     connection: Arc<Connection>,
@@ -123,6 +125,7 @@ impl Files {
     ) -> Self {
         Self {
             owner: FileWindow::new(window),
+            host: SharedString::default(),
             terminal: None,
             follow: None,
             connection,

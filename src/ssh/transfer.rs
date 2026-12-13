@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use russh_sftp::{
     client::{SftpSession, error::Error as SftpError, fs::File as RemoteFile},
-    protocol::{OpenFlags, SftpString, StatusCode},
+    protocol::{FileAttributes, OpenFlags, SftpString, StatusCode},
 };
 use tokio::{
     fs::File,
@@ -56,6 +56,44 @@ impl fmt::Display for UnconfirmedUpload {
     }
 }
 
+pub(super) async fn stage(
+    sftp: &SftpSession,
+    remote: &SftpString,
+    attributes: FileAttributes,
+) -> Result<(SftpString, RemoteFile)> {
+    let bytes = remote.as_bytes();
+    let directory_end = bytes.iter().rposition(|&b| b == b'/').map_or(0, |n| n + 1);
+    let name = format!(".ztermy-{}.part", Uuid::new_v4().simple());
+    let mut staging = SftpString::from(&bytes[..directory_end]);
+    staging.push_str(name);
+    let file = sftp
+        .open_with_flags_and_attributes(
+            &staging,
+            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+            attributes,
+        )
+        .await
+        .map_err(|error| match error {
+            SftpError::Status(_) => anyhow::Error::new(error).context("无法创建远端暂存文件"),
+            _ => anyhow::Error::new(error).context(UnconfirmedUpload {
+                path: staging.clone(),
+            }),
+        })?;
+    Ok((staging, file))
+}
+
+pub(super) async fn discard(
+    sftp: &SftpSession,
+    staging: SftpString,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    match sftp.remove_file(&staging).await {
+        Ok(()) => error,
+        Err(SftpError::Status(status)) if status.status_code == StatusCode::NoSuchFile => error,
+        Err(_) => error.context(UnconfirmedUpload { path: staging }),
+    }
+}
+
 /// Uploads to a new name. An interrupted stream never truncates the destination.
 pub async fn upload(
     sftp: &SftpSession,
@@ -71,23 +109,7 @@ pub async fn upload(
         .context("无法读取本地文件大小")?
         .len();
     let remote = remote.into();
-    let bytes = remote.as_bytes();
-    let directory_end = bytes.iter().rposition(|&b| b == b'/').map_or(0, |n| n + 1);
-    let name = format!(".ztermy-{}.part", Uuid::new_v4().simple());
-    let mut staging = SftpString::from(&bytes[..directory_end]);
-    staging.push_str(name);
-    let mut dest = sftp
-        .open_with_flags(
-            &staging,
-            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-        )
-        .await
-        .map_err(|error| match error {
-            SftpError::Status(_) => anyhow::Error::new(error).context("无法创建远端暂存文件"),
-            _ => anyhow::Error::new(error).context(UnconfirmedUpload {
-                path: staging.clone(),
-            }),
-        })?;
+    let (staging, mut dest) = stage(sftp, &remote, FileAttributes::empty()).await?;
     let written = copy(source, &mut dest, UPLOAD_BUFFER, minimum, cancel, progress).await;
     let closed = dest.shutdown().await;
     drop(dest);
@@ -109,13 +131,7 @@ pub async fn upload(
     }
     .await;
     let Err(error) = result else { return result };
-    match sftp.remove_file(&staging).await {
-        Ok(()) => Err(error),
-        Err(SftpError::Status(status)) if status.status_code == StatusCode::NoSuchFile => {
-            Err(error)
-        }
-        Err(_) => Err(error.context(UnconfirmedUpload { path: staging })),
-    }
+    Err(discard(sftp, staging, error).await)
 }
 
 async fn prefetch_download(source: &mut BufReader<RemoteFile>) -> Result<u64> {

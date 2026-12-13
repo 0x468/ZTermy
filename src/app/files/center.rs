@@ -39,6 +39,7 @@ impl Files {
         title: SharedString,
         cx: &mut Context<Self>,
     ) {
+        self.host = title.clone();
         let files = cx.entity();
         let source = files.entity_id();
         center.update(cx, |_, cx| {

@@ -25,6 +25,7 @@ trap {
 . (Join-Path $PSScriptRoot 'ssh-create-folder.ps1')
 . (Join-Path $PSScriptRoot 'ssh-transfer-progress.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
+. (Join-Path $PSScriptRoot 'sftp-editor-fixture.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
 $knownHosts = (Resolve-Path (Join-Path $Lab 'known_hosts')).Path
 $fingerprints = @(Get-LabFingerprints $fixture $knownHosts)
@@ -51,6 +52,7 @@ try {
     $start.WorkingDirectory = $stage
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
     $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
+    if (!$NavigationOnly) { New-EditorFixture $start $stage }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-ForSshWindow
@@ -243,7 +245,7 @@ try {
         Invoke-Button '关闭标签页'
         $null = Wait-For { Find-Button '收起文件' } 'original key session with its file panel'
         Wait-SessionStatus $keyTitle
-        $keyLink.Dispose()
+        Test-EditorDisconnect $directory $keyLink
         $keyLink = $null
         $null = Wait-For { Find-Button '重新连接' } 'key session closed before its directory disappears'
         Invoke-FixtureCommand "rm -- $directory/$part && rmdir -- $directory"
@@ -337,6 +339,7 @@ try {
     [IO.File]::Delete($payload)
     [IO.File]::Delete((Join-Path $stage 'settings.json'))
     [IO.File]::Delete($download)
+    Remove-EditorFixture $stage
     [IO.Directory]::Delete($stage)
     if ($created) {
         Invoke-FixtureCommand "find $directory -maxdepth 1 -type f \( -name '.ztermy-*.part' -o -name 'payload.bin' \) -delete && rmdir -- $directory"

@@ -1,4 +1,5 @@
 pub mod clipboard;
+pub mod edit;
 pub mod profiles;
 pub mod transfer;
 mod trust;
@@ -73,6 +74,7 @@ pub enum Credentials {
 }
 
 pub struct Connection {
+    peer: std::net::SocketAddr,
     handle: Arc<client::Handle<trust::HostVerifier>>,
     lifetime: watch::Sender<()>,
 }
@@ -100,6 +102,7 @@ impl Connection {
         .context("连接主机超时")?
         .context("无法连接主机")?;
         socket.set_nodelay(true)?;
+        let peer = socket.peer_addr()?;
         // The SSH driver owns the verifier until it exits. File-only sessions
         // have no shell channel from which to observe transport shutdown.
         let (lifetime, driver) = watch::channel(());
@@ -136,6 +139,7 @@ impl Connection {
             .context("身份验证超时")??;
         ensure!(result.success(), "身份验证失败，请检查用户名和凭据");
         Ok(Self {
+            peer,
             handle: Arc::new(handle),
             lifetime,
         })

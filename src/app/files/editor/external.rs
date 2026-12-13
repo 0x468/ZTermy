@@ -1,0 +1,289 @@
+use std::{
+    env, fs,
+    io::{self, Read},
+    os::windows::fs::MetadataExt,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
+
+use anyhow::{Context as _, Result, ensure};
+use sha2::{Digest, Sha256};
+use tempfile::TempDir;
+use ztermy::ssh::edit::LIMIT;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Program {
+    Notepad,
+    Code,
+}
+
+impl Program {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Notepad => "记事本",
+            Self::Code => "VS Code",
+        }
+    }
+
+    pub(super) fn available(self) -> bool {
+        self.executable().is_some()
+    }
+
+    fn executable(self) -> Option<PathBuf> {
+        if self == Self::Notepad {
+            let exe = PathBuf::from(env::var_os("SystemRoot")?).join(r"System32\notepad.exe");
+            return (exe.is_absolute() && exe.is_file()).then_some(exe);
+        }
+        let installations = [
+            ("LOCALAPPDATA", r"Programs\Microsoft VS Code"),
+            ("ProgramFiles", "Microsoft VS Code"),
+            ("ProgramFiles(x86)", "Microsoft VS Code"),
+        ];
+        for (key, relative) in installations {
+            if let Some(root) = env::var_os(key) {
+                let exe = PathBuf::from(root).join(relative).join("Code.exe");
+                if exe.is_absolute() && exe.is_file() {
+                    return Some(exe);
+                }
+            }
+        }
+        // VS Code normally adds its bin directory to PATH. Launch Code.exe directly.
+        for dir in env::split_paths(&env::var_os("PATH")?).filter(|p| p.is_absolute()) {
+            let exe = dir.join("Code.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+            if dir.join("code.cmd").is_file()
+                && let Some(root) = dir.parent()
+                && root.join("Code.exe").is_file()
+            {
+                return Some(root.join("Code.exe"));
+            }
+        }
+        None
+    }
+}
+
+pub(super) struct CopyFile {
+    _directory: TempDir,
+    path: PathBuf,
+    program: Program,
+    executable: PathBuf,
+    original: [u8; 32],
+}
+
+impl CopyFile {
+    pub(super) fn open(program: Program, name: &str, bytes: &[u8]) -> Result<Self> {
+        let executable = program
+            .executable()
+            .with_context(|| format!("找不到{}", program.label()))?;
+        let copy = Self::prepare(program, executable, name, bytes)?;
+        copy.reopen()?;
+        Ok(copy)
+    }
+
+    fn prepare(program: Program, executable: PathBuf, name: &str, bytes: &[u8]) -> Result<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("ztermy-")
+            .tempdir()
+            .context("无法创建本机临时目录")?;
+        let mut path = directory.path().join(name);
+        // A .code-workspace argument opens the described workspace instead of its JSON.
+        if program == Program::Code && name.to_ascii_lowercase().ends_with(".code-workspace") {
+            path.as_mut_os_string().push(".txt");
+        }
+        fs::write(&path, bytes).context("无法创建本机副本")?;
+        Ok(Self {
+            _directory: directory,
+            path,
+            program,
+            executable,
+            original: Sha256::digest(bytes).into(),
+        })
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn reopen(&self) -> Result<()> {
+        let mut command = Command::new(&self.executable);
+        if self.program == Program::Code {
+            command
+                .env_remove("ELECTRON_RUN_AS_NODE")
+                .arg("--new-window");
+        }
+        command
+            .arg(&self.path)
+            .spawn()
+            .with_context(|| format!("无法启动{}", self.program.label()))?;
+        Ok(())
+    }
+
+    pub(super) fn watcher(&self) -> Watcher {
+        Watcher {
+            path: self.path.clone(),
+            digest: self.original,
+            seen: None,
+            error: None,
+        }
+    }
+
+    pub(super) fn read(&self) -> Result<Vec<u8>> {
+        let meta = fs::symlink_metadata(&self.path).context("无法访问本机副本")?;
+        read_copy(&self.path, &meta)
+    }
+
+    // Check for file locks while the editor can still let the user retry.
+    // TempDir removes the containing directory when the session is released.
+    pub(super) fn cleanup(&self) -> Result<()> {
+        match fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error).context("无法删除本机副本，请关闭外部编辑器后重试"),
+        }
+    }
+}
+
+fn read_copy(path: &Path, meta: &fs::Metadata) -> Result<Vec<u8>> {
+    ensure!(meta.is_file(), "本机副本不是普通文件");
+    ensure!(meta.len() <= LIMIT as u64, "本机副本超过 1 MiB");
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    fs::File::open(path)
+        .and_then(|file| file.take(LIMIT as u64 + 1).read_to_end(&mut bytes))
+        .context("无法读取本机副本，请关闭占用它的程序")?;
+    ensure!(bytes.len() <= LIMIT, "本机副本超过 1 MiB");
+    Ok(bytes)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
+    created: u64,
+    written: u64,
+    size: u64,
+}
+
+impl From<&fs::Metadata> for Stamp {
+    fn from(meta: &fs::Metadata) -> Self {
+        Self {
+            created: meta.creation_time(),
+            written: meta.last_write_time(),
+            size: meta.len(),
+        }
+    }
+}
+
+pub(super) struct Watcher {
+    path: PathBuf,
+    digest: [u8; 32],
+    seen: Option<Stamp>,
+    error: Option<String>,
+}
+
+impl Watcher {
+    pub(super) async fn changed(&mut self) -> Result<Vec<u8>> {
+        loop {
+            tokio::time::sleep(Duration::from_millis(450)).await;
+            // Observe the path, not an open file handle. Editors may replace the file on save.
+            let meta = tokio::fs::symlink_metadata(&self.path).await;
+            let stamp = meta.as_ref().ok().map(Stamp::from);
+            if stamp.is_some() && stamp == self.seen && self.error.is_none() {
+                continue;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let path = self.path.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let meta = fs::symlink_metadata(&path).context("无法访问本机副本")?;
+                if Some(Stamp::from(&meta)) != stamp {
+                    return Ok(None);
+                }
+                let bytes = read_copy(&path, &meta)?;
+                let after = fs::symlink_metadata(&path).context("无法访问本机副本")?;
+                Ok::<_, anyhow::Error>((Some(Stamp::from(&after)) == stamp).then_some(bytes))
+            })
+            .await?;
+            match result {
+                Ok(Some(bytes)) => {
+                    let recovered = self.error.take().is_some();
+                    self.seen = stamp;
+                    let hash: [u8; 32] = Sha256::digest(&bytes).into();
+                    if recovered || hash != self.digest {
+                        self.digest = hash;
+                        return Ok(bytes);
+                    }
+                }
+                Ok(None) => continue,
+                Err(error) => {
+                    let message = error.to_string();
+                    if self.error.as_ref() != Some(&message) {
+                        self.error = Some(message);
+                        return Err(error);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+    use tokio::time::timeout;
+
+    #[tokio::test]
+    async fn coalesces_saves_and_follows_replacement_even_after_an_oversized_edit() {
+        let copy = CopyFile::prepare(
+            Program::Code,
+            PathBuf::new(),
+            "远端.code-workspace",
+            b"base",
+        )
+        .unwrap();
+        assert_eq!(copy.path().extension().unwrap(), "txt");
+        let mut watcher = copy.watcher();
+        let next = async |watch: &mut Watcher| {
+            timeout(Duration::from_secs(5), watch.changed())
+                .await
+                .unwrap()
+        };
+        fs::write(copy.path(), b"editing").unwrap();
+        assert_eq!(next(&mut watcher).await.unwrap(), b"editing");
+        fs::write(copy.path(), vec![0; LIMIT + 1]).unwrap();
+        assert!(
+            next(&mut watcher)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("1 MiB")
+        );
+
+        let replacement = copy.path().with_extension("tmp");
+        fs::write(&replacement, b"final").unwrap();
+        fs::rename(replacement, copy.path()).unwrap();
+        assert_eq!(next(&mut watcher).await.unwrap(), b"final");
+        fs::write(copy.path(), b"final").unwrap();
+        assert!(
+            timeout(Duration::from_millis(950), watcher.changed())
+                .await
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn locked_copy_stays_available_until_cleanup_is_retried() {
+        let copy =
+            CopyFile::prepare(Program::Notepad, PathBuf::new(), "草稿.txt", b"base").unwrap();
+        let locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(copy.path())
+            .unwrap();
+        assert!(copy.cleanup().is_err());
+        drop(locked);
+        assert_eq!(copy.read().unwrap(), b"base");
+        copy.cleanup().unwrap();
+        assert!(!copy.path().exists());
+    }
+}

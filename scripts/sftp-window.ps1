@@ -1,6 +1,7 @@
 ﻿. (Join-Path $PSScriptRoot 'sftp-drop.ps1')
 . (Join-Path $PSScriptRoot 'sftp-selection.ps1')
 . (Join-Path $PSScriptRoot 'sftp-folders.ps1')
+. (Join-Path $PSScriptRoot 'sftp-edit.ps1')
 
 function Wait-SftpWorkspace([string]$Title) {
     Wait-Tab "SFTP · $Title"
@@ -234,6 +235,7 @@ function Test-SftpWorkspace {
         Wait-FileRow 'targets'
         Test-ExternalSidebar
         Test-SftpFolderPicker
+        Test-RemoteEditor $remote -Sidebar
         Invoke-Button '在独立 SFTP 中打开'
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"
@@ -251,6 +253,7 @@ function Test-SftpWorkspace {
         Wait-SftpWorkspace $keyTitle
         Confirm-RemoteDirectory "$keyHome/$remote"
         $terminalWindow = $handle
+        Test-RemoteEditor $remote
         Test-ExternalSftp
         Test-SftpSelection
         Test-SftpDrop

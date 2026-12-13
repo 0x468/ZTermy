@@ -20,6 +20,8 @@ use ztermy::ssh::{Connection, Credentials, Endpoint, HostQuestion, transfer};
 mod channels;
 #[path = "ssh_live/clipboard.rs"]
 mod clipboard;
+#[path = "ssh_live/edit.rs"]
+mod edit;
 #[path = "ssh_live/interruption.rs"]
 mod interruption;
 #[path = "ssh_live/throughput.rs"]
@@ -224,6 +226,7 @@ async fn files(session: &Connection, local: &Path) -> Result<()> {
             .await
             .is_err()
         );
+        edit::exercise(session, &sftp, &remote).await?;
         let names: Vec<_> = sftp
             .read_dir(&*directory)
             .await?
