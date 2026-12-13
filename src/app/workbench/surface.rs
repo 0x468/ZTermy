@@ -81,10 +81,7 @@ impl Workspace {
             })
             .on_drop(cx.listener(Self::drop_on_surface));
         if multiple {
-            body = body
-                .key_context("SplitPanes")
-                .on_action(cx.listener(Self::focus_neighbor))
-                .bg(cx.theme().tokens.tab_bar);
+            body = Self::pane_navigation(body, cx).bg(cx.theme().tokens.tab_bar);
             let layout = task.visible_layout(self.surface);
             let visible = if task.zoomed {
                 std::slice::from_ref(task.current())

@@ -89,6 +89,19 @@ fn refining_during_live_output_copies_the_new_columns_before_refresh(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn stepping_after_screen_and_history_clear_updates_the_search_bar(cx: &mut TestAppContext) {
+    let (terminal, _commands, output, ui) = open_query(cx);
+    output
+        .try_send(Output::Data(b"\x1b[2J\x1b[3JOK".as_slice().into()))
+        .unwrap();
+    ui.run_until_parked();
+    let mut changes = ui.events::<FindChanged, _>(&terminal);
+    ui.simulate_keystrokes("f3");
+    assert!(terminal.read_with(ui, |view, _| view.screen.term.selection.is_none()));
+    assert!(changes.try_recv().is_ok());
+}
+
+#[gpui_kit::test]
 fn dragging_does_not_flash_the_selected_match_on_every_timer_tick(cx: &mut TestAppContext) {
     let (terminal, _commands, _output, ui) = open_query(cx);
     ui.simulate_keystrokes("shift-enter");

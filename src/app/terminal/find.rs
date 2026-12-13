@@ -29,6 +29,7 @@ enum Pending {
 
 pub(super) struct FindBar {
     pub(super) field: Entity<InputState>,
+    focus: FocusHandle,
     search: Option<Search>,
     too_long: bool,
     active: Option<usize>,
@@ -40,6 +41,11 @@ pub(super) struct FindBar {
 }
 
 impl FindBar {
+    pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        // The field can receive focus before its toolbar's first frame.
+        self.field.focus_handle(cx).is_focused(window) || self.focus.contains_focused(window, cx)
+    }
+
     pub(super) fn highlights(&mut self, grid: &Grid<Cell>) -> &[Hit] {
         if self.pending.is_some() {
             return &[];
@@ -67,6 +73,10 @@ impl FindBar {
         };
         div()
             .id("terminal-find")
+            .track_focus(&self.focus)
+            .when(!self.field.read(cx).is_composing(), |bar| {
+                bar.key_context("TerminalFind")
+            })
             .flex()
             .items_center()
             .justify_end()
@@ -167,6 +177,7 @@ impl Terminal {
         });
         self.find = Some(FindBar {
             field,
+            focus: cx.focus_handle(),
             search: None,
             too_long: false,
             active: None,
@@ -337,11 +348,11 @@ impl Terminal {
     }
 
     fn step_find(&mut self, previous: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self
+        let pending = self
             .find
             .as_ref()
-            .is_some_and(|find| find.pending.is_some())
-        {
+            .is_some_and(|find| find.pending.is_some());
+        if pending {
             self.refresh_find(false);
         }
         let Some(find) = &mut self.find else { return };
@@ -354,8 +365,10 @@ impl Terminal {
             });
             window.focus(&find.field.focus_handle(cx), cx);
             self.select_find_result(true);
-            cx.emit(FindChanged);
-            cx.notify();
+        } else if !pending {
+            return;
         }
+        cx.emit(FindChanged);
+        cx.notify();
     }
 }

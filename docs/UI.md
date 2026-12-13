@@ -59,7 +59,7 @@
 - 界面只显示完成操作所需的信息。长说明、架构与诊断细节进入文档或按需打开的详情。终端输入与渲染优先于装饰效果。
 - 终端开始组词即回到当前输入行，组词期间该行保持可见。预编辑与系统候选共用插入位置。靠近右边缘时向左让出组词空间，单行放不下时跟随插入光标。取消清除预编辑，确认才把最终文本交给 Shell。
 - 终端字号按会话调整，默认 15，范围 8 至 48，按系统比例绘制。Ctrl+滚轮只缩放指针下的终端。输入法组词期间保留请求，确认或取消后一次应用。标签栏、查找框与远端文件面板沿用界面字号。[Windows Terminal 字号操作](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#adjust-font-size)
-- 终端查找以实色标记当前匹配，同色弱化其余匹配。以最终绘制的文字和底色核对对比度，普通字号至少 4.5∶1。[W3C 对比度说明](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+- 只在查找栏有焦点的窗格用实色标记当前匹配，同色弱化其余匹配。焦点在输入框和按钮之间移动时保持高亮，其他窗格保留普通选区。以最终绘制的文字和底色核对对比度，普通字号至少 4.5∶1。[W3C 对比度说明](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 - 连续改变终端行列数时暂停按旧位置高亮。尺寸稳定 100 毫秒后更新结果，期间按 Ctrl+Shift+C 或跳转匹配时立即使用新网格。查找框内的 Ctrl+C 仍复制输入框选区。
 - 终端有历史时，Kit 滚动条使用右侧原有留白，滑块取当前终端前景色。输出增加、换屏和控件出现均保持 PTY 宽度。滚动位置可用鼠标、键盘或辅助技术调整。[Motty 的终端滚动条](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/terminal_scrollbar.go#L55) · [Windows 独立滚动控件](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supportscrollbarcontroltype)
 - 宽窗中，Kit 分隔线的拖动区放在文件面板内，避开终端滚动条。左拖加宽，双击复位。文件名过长时省略中间部分，保留头尾，悬停显示全名。[Motty 的面板上限](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/workspace_ui.go#L118-L122) · [Arke 的拖动与复位](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/explorer/preview.rs#L861-L917)

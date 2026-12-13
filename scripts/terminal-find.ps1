@@ -16,6 +16,45 @@ function Wait-FindCount([string]$Text) {
     }
 }
 
+function Test-SplitFind {
+    function Wait-PaneQuery([string]$Title, [string]$Query) {
+        $null = Wait-For {
+            $field = Find-Control '查找终端内容' ([System.Windows.Automation.ControlType]::Edit)
+            $window.Current.Name -ceq "$Title — ztermy" -and $field.Current.HasKeyboardFocus -and
+                $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -ceq $Query
+        } "focused query $Query in $Title"
+    }
+    Invoke-Button '查找终端内容'
+    $null = Wait-FindField
+    [TerminalWindowInput]::Text($handle, 'READY-A-')
+    Wait-FindCount '1 / 1'
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    Wait-SplitFocus 0 'PowerShell · 2'
+    Invoke-Button '查找终端内容'
+    $null = Wait-FindField
+    [TerminalWindowInput]::Text($handle, 'READY-B-')
+    Wait-FindCount '1 / 1'
+    # An arrow at the outer edge must leave the query in the same pane.
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    $null = Wait-For { Find-Button '还原窗格 PowerShell · 2' } 'zoom from the left query'
+    [TerminalWindowInput]::PressKeys($handle, 9)
+    $null = Wait-For { (Find-Button '上一个匹配').Current.HasKeyboardFocus } 'previous match button focused'
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
+    Wait-PaneQuery 'PowerShell' 'READY-A-'
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    $null = Wait-For { Get-SplitPanes } 'restore both panes from the right query'
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    Wait-PaneQuery 'PowerShell · 2' 'READY-B-'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-SplitFocus 0 'PowerShell · 2'
+    [TerminalWindowInput]::Chord($handle, @(17,18,39))
+    Wait-PaneQuery 'PowerShell' 'READY-A-'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-SplitFocus 1 'PowerShell'
+    'PASS two independent queries, keyboard pane navigation, zoom, restore and local Escape'
+}
+
 function Test-TerminalFindNavigation {
     $terminalBounds = $window.FindFirst($tree::Descendants, (Named '终端')).Current.BoundingRectangle
     # Ctrl+Shift+F may be reserved by the active IME.

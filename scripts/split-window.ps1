@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
+. (Join-Path $PSScriptRoot 'terminal-find.ps1')
 
 function Measure-SplitInput {
     . (Join-Path $PSScriptRoot 'terminal-load.ps1')
@@ -231,6 +232,7 @@ try {
     $null = Wait-Text 'DRAFT-B-\s*$'
     Move-SplitItem @drop
     Wait-SplitFocus 1 'PowerShell'
+    Test-SplitFind
     # Cancelling a pane drag must leave the other shell ready to finish its draft.
     $a, $b = Get-SplitPanes
     $from = $a.Current.BoundingRectangle

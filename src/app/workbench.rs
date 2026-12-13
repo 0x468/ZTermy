@@ -114,14 +114,14 @@ impl Workspace {
             )
             .unwrap()
         };
-        let panes = Some("SplitPanes > Terminal");
+        let panes = Some("SplitPanes > (Terminal || TerminalFind)");
         cx.bind_keys([
             split("alt-shift-=", Edge::Right),
             split("alt-shift--", Edge::Bottom),
             KeyBinding::new(
                 "ctrl-shift-enter",
                 TogglePaneZoom,
-                Some("(SplitPanes > Terminal) || LayoutControls"),
+                Some("(SplitPanes > (Terminal || TerminalFind)) || LayoutControls"),
             ),
             KeyBinding::new("ctrl-alt-left", FocusPane(Edge::Left), panes),
             KeyBinding::new("ctrl-alt-right", FocusPane(Edge::Right), panes),
@@ -139,6 +139,11 @@ impl Workspace {
         let task = &mut self.tabs[self.active];
         task.zoomed = !task.zoomed;
         self.focus_pane(id, window, cx);
+    }
+
+    pub(super) fn pane_navigation(area: Div, cx: &Context<Self>) -> Div {
+        area.key_context("SplitPanes")
+            .on_action(cx.listener(Self::focus_neighbor))
     }
 
     fn focus_neighbor(&mut self, action: &FocusPane, window: &mut Window, cx: &mut Context<Self>) {

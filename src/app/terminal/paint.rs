@@ -211,14 +211,13 @@ impl Terminal {
         let family = cx.theme().mono_font_family.clone();
         let background = ink(palette::background(self.screen.term.colors()));
         let focused = self.has_input_focus(window);
-        let find_colors = self.find.as_ref().map(|_| {
+        let find = self.find.as_mut().filter(|find| find.has_focus(window, cx));
+        let find_colors = find.as_ref().map(|_| {
             let current = cx.theme().warning;
             let other = background.blend(current.opacity(0.32));
             (match_ink(current), current, match_ink(other), other)
         });
-        let mut matches = self
-            .find
-            .as_mut()
+        let mut matches = find
             .map_or(&[][..], |find| find.highlights(self.screen.term.grid()))
             .iter()
             .peekable();

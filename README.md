@@ -67,7 +67,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 切换标签页 | Ctrl+Tab、Ctrl+Shift+Tab 或在标签栏滚动鼠标滚轮。 |
 | 排列标签页 | 拖到标签边缘排序，停在栏边可滚动，按 Escape 取消。用右键菜单或 Ctrl+Alt+Shift+← / → 移动一位。 |
 | 分屏 | Alt+Shift+= 向右、Alt+Shift+- 向下新开同类终端，也可从“自定义布局”选择。拖到另一个终端标签中央，在右侧并排。拖到终端区域的上、下、左、右侧可指定方向。 |
-| 切换窗格 | 终端内按 Ctrl+Alt+方向键，切到该方向相邻的终端。到边界停下，反向可原路返回。单窗格时按键交给终端程序。 |
+| 切换窗格 | 在终端或查找框按 Ctrl+Alt+方向键，切到相邻窗格。到边界停下，反向可原路返回。单窗格时按键交给终端程序。 |
 | 放大或还原窗格 | 双击窗格标题、点击标题上的放大按钮或按 Ctrl+Shift+Enter。放大后仍可用 Ctrl+Alt+方向键切换，还原时保留原分屏比例。 |
 | 移动窗格 | 拖动窗格标题调整位置，拖回标签栏空白处或按 Ctrl+Alt+Shift+T 成为独立标签。拖动分隔线调整比例，双击恢复均分。 |
 | 移到别的窗口 | 把标签或窗格标题拖到窗外。也可用“移至新窗口”或 Ctrl+Alt+Shift+N 移出整个标签。拖回同一进程的另一窗口时，放在标签边缘插入，放在终端内按预览分屏。 |
@@ -83,7 +83,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 | 复制、粘贴 | 选中文字后右击或按 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴。Ctrl+C 交给前台程序。 |
 | 复制远端程序的文字 | 支持 OSC 52 的程序可以把文字复制到 Windows。若程序接管鼠标，可按住 Shift 拖选，再按 Ctrl+Shift+C。 |
 | 粘贴截图到远端 | 在 SSH 标签按 Ctrl+Shift+V 或 Alt+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。剪贴板里没有图片时，Alt+V 交给前台程序。 |
-| 查找终端内容 | Ctrl+Shift+F 或点击放大镜。快捷键被占用时可用 Ctrl+Shift+F3。Enter 下一个，Shift+Enter 上一个。Ctrl+Shift+C 复制匹配原文，Escape 返回终端。 |
+| 查找终端内容 | Ctrl+Shift+F、Ctrl+Shift+F3 或点击放大镜。Enter 或 F3 下一个，加 Shift 上一个。Ctrl+Shift+C 复制匹配原文。各窗格独立查找，Escape 只退出当前查找。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | 调整当前终端字号 | Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 恢复默认。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
 | SSH 断线后继续 | 标签名前的圆圈斜线表示会话已结束，悬停可看原因。切回该标签点击“重新连接”。无口令私钥直接连接，密码或私钥口令每次重输。取消或失败后仍可查看断线前的输出。 |

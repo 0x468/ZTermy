@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'terminal-find.ps1')
+. (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'ime-input.ps1')
 
 function Start-Reading([string]$Variable, [string]$Prompt) {
@@ -176,6 +177,20 @@ try {
     Wait-Tab $candidate
     Focus-Terminal
     Write-Output 'PASS tab search leaves composing Escape to Pinyin and confirms the committed tab name'
+
+    Invoke-LayoutItem '向右拆分'
+    $left, $right = Wait-For { Get-SplitPanes } 'two terminals'
+    $null = Wait-For { $right.Current.HasKeyboardFocus } 'new terminal focused'
+    Invoke-Button '查找终端内容'
+    $search = (Wait-FindField).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $panel = Start-Pinyin
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    $candidate = Select-Candidate $panel
+    $null = Wait-For { $search.Current.Value -ceq $candidate -and (Get-SplitPanes) } 'composed query still in the right pane'
+    [TerminalWindowInput]::Chord($handle, @(17,18,37))
+    $null = Wait-For { $left.Current.HasKeyboardFocus } 'navigation after Pinyin commit'
+    Write-Output 'PASS pane navigation and zoom leave Pinyin in the query until commit'
 } finally {
     try {
         if (-not $process.HasExited -and $previous -and [TerminalWindowInput]::Layout($handle) -ne $previous) {

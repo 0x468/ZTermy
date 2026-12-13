@@ -80,7 +80,12 @@ impl Workspace {
             )
             .when_some(terminal, |bar, terminal| {
                 if let Some(find) = find {
-                    return bar.child(div().w(find_width).flex_shrink_0().child(find));
+                    let search = div().w(find_width).flex_shrink_0().child(find);
+                    return bar.child(
+                        search.when(self.tabs[self.active].sessions.len() > 1, |area| {
+                            Self::pane_navigation(area, cx)
+                        }),
+                    );
                 }
                 bar.child(
                     Button::new("find-terminal")

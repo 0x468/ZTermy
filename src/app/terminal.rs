@@ -58,6 +58,7 @@ impl EventEmitter<ShellOpened> for Terminal {}
 pub(super) struct Exited(pub String);
 impl EventEmitter<Exited> for Terminal {}
 
+#[derive(Clone)]
 pub(super) struct FindChanged;
 impl EventEmitter<FindChanged> for Terminal {}
 
@@ -169,7 +170,7 @@ impl Terminal {
             || self
                 .find
                 .as_ref()
-                .is_some_and(|find| find.field.focus_handle(cx).is_focused(window))
+                .is_some_and(|find| find.has_focus(window, cx))
     }
 
     fn report_focus(&mut self, focused: bool) {
