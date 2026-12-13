@@ -28,12 +28,12 @@ function Test-FrameAppearance {
     foreach ($mode in ($modes + '跟随系统')) {
         Click-VisibleButton '外观菜单'
         Click-FrameMenuItem $mode
-        Focus-Terminal
         $null = Wait-For {
             !(Find-Control $mode ([System.Windows.Automation.ControlType]::MenuItem)) -and
                 (Test-LightCaption $point) -eq $light -and [IO.File]::Exists($appearance) -and
                 ([IO.File]::ReadAllText($appearance) | ConvertFrom-Json) -ceq $values[$mode]
         } "caption and saved appearance after $mode"
+        Focus-Terminal
         $light = !$light
     }
 }

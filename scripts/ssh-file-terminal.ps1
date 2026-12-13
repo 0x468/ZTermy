@@ -64,13 +64,15 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
     # Run the bundled hook in a child shell only. Its first prompt must
     # replace the stale path without moving the file panel on its own.
     $hook = Join-Path $PSScriptRoot '../resources/ztermy.bash'
-    $source = [Convert]::ToBase64String([IO.File]::ReadAllBytes($hook))
+    # The first prompt runs after PROMPT_COMMAND. Avoid racing a second line of input
+    # against the parent shell handing the terminal to the new interactive Bash.
+    $init = [IO.File]::ReadAllText($hook) + "`ndeclare -F __ztermy_osc7 >/dev/null && PS1='DIR-READY>'`n"
+    $source = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($init))
     $rc = "$Parent/.ztermy-test.bash"
     Invoke-FixtureCommand "umask 077 && printf '%s' '$source' | base64 -d > '$rc'"
     try {
         Send-Line 'HISTFILE=/dev/null bash --noprofile --rcfile ./.ztermy-test.bash -i; printf "DIR-%s\n" DONE'
-        Send-Line 'declare -F __ztermy_osc7 >/dev/null && printf "DIR-%s\n" READY'
-        $null = Wait-Text '(?m)^DIR-READY\r?$'
+        $null = Wait-Text '(?m)^DIR-READY>\s*\z'
     } finally {
         Invoke-FixtureCommand "rm -- '$rc'"
     }
