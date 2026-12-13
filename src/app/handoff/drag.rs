@@ -1,7 +1,7 @@
 use gpui_kit::{base::Root, component::WindowExt, *};
-use winsafe::{GetCursorPos, HWND, co};
+use winsafe::{GetCursorPos, HWND, POINT, co};
 
-use super::{Landing, Source, TaskTab, Workspace};
+use super::{Landing, Placement, Source, TaskTab, Workspace};
 use crate::app::tab_order::{DraggedTab, Marker, PeerMarker, PeerPreview, Preview, drop_slot};
 
 struct Peer {
@@ -10,11 +10,15 @@ struct Peer {
     mouse: Point<Pixels>,
 }
 
+enum Outside<'a> {
+    Workspace(Peer, &'a TaskTab),
+    Desktop(Placement),
+}
+
 impl Peer {
     // The source HWND owns mouse capture. The window under the cursor can be
     // obscured by another process or use a different display scale.
-    fn under_cursor(window: &Window, cx: &App) -> Option<Self> {
-        let screen = GetCursorPos().ok()?;
+    fn under_cursor(screen: POINT, window: &Window, cx: &App) -> Option<Self> {
         let hwnd = HWND::WindowFromPoint(screen)?.GetAncestor(co::GA::ROOT)?;
         let id = hwnd.ptr() as isize;
         cx.windows()
@@ -113,6 +117,18 @@ impl Preview {
 }
 
 impl Workspace {
+    fn outside<'a>(&'a self, preview: &Preview, window: &Window, cx: &App) -> Option<Outside<'a>> {
+        let index = self.movable_task(&preview.drag, cx)?;
+        let screen = GetCursorPos().ok()?;
+        if let Some(peer) = Peer::under_cursor(screen, window, cx) {
+            return Some(Outside::Workspace(peer, &self.tabs[index]));
+        }
+        if !self.can_detach(&preview.drag) {
+            return None;
+        }
+        Placement::at(screen, preview.desktop, window, cx).map(Outside::Desktop)
+    }
+
     fn landing(
         &self,
         drag: &DraggedTab,
@@ -139,20 +155,24 @@ impl Workspace {
         let mouse = event.event.position;
         preview.update(cx, |preview, cx| {
             let old = preview.peer.as_ref().map(|p| p.handle);
-            preview.peer = if !event.bounds.contains(&mouse)
-                && let Some(index) = self.movable_task(&preview.drag, cx)
-                && let Some(peer) = Peer::under_cursor(window, cx)
-            {
-                if preview
-                    .peer
-                    .as_ref()
-                    .is_some_and(|p| p.handle == peer.handle && p.mouse == peer.mouse)
-                {
-                    return;
-                }
-                peer.track(preview, &self.tabs[index], cx)
-            } else {
+            let target = if event.bounds.contains(&mouse) {
                 None
+            } else {
+                self.outside(preview, window, cx)
+            };
+            (preview.peer, preview.desktop) = match target {
+                Some(Outside::Workspace(peer, task)) => {
+                    if preview
+                        .peer
+                        .as_ref()
+                        .is_some_and(|p| p.handle == peer.handle && p.mouse == peer.mouse)
+                    {
+                        return;
+                    }
+                    (peer.track(preview, task, cx), None)
+                }
+                Some(Outside::Desktop(placement)) => (None, Some(placement)),
+                None => (None, None),
             };
             if preview.peer.is_none() {
                 preview
@@ -181,30 +201,30 @@ impl Workspace {
     ) {
         if !cx.has_active_drag()
             || Bounds::new(Point::default(), window.viewport_size()).contains(&event.position)
+            || window.has_active_dialog(cx)
         {
             return;
         }
         let Some(preview) = self.outgoing.take().and_then(|p| p.upgrade()) else {
             return;
         };
-        let drag = preview.read(cx).drag.clone();
-        let Some(index) = self.movable_task(&drag, cx) else {
+        let Some(target) = self.outside(preview.read(cx), window, cx) else {
             return;
         };
-        if let Some(peer) = Peer::under_cursor(window, cx) {
-            if let Some((landing, _)) =
-                peer.view
-                    .read(cx)
-                    .landing(&drag, &self.tabs[index], peer.mouse, cx)
-            {
+        let drag = preview.read(cx).drag.clone();
+        match target {
+            Outside::Desktop(placement) => self.open_detached(drag, placement, window, cx),
+            Outside::Workspace(peer, task) => {
+                let Some((landing, _)) = peer.view.read(cx).landing(&drag, task, peer.mouse, cx)
+                else {
+                    return;
+                };
                 let source = Source {
                     handle: window.window_handle(),
                     drag,
                 };
                 cx.defer(move |cx| peer.receive(source, landing, preview, cx));
             }
-        } else {
-            self.open_detached(drag, event.position, window, cx);
         }
     }
 }

@@ -394,6 +394,10 @@ fn hide(panel: &mut Panel) {
         let _ = unsafe { ShowWindow(panel.visual, SW_HIDE) };
         panel.visible = false;
     }
+    // Reuse the HWND pair, but do not retain a window-sized drag surface.
+    if panel.shape.as_ref().is_some_and(Vec::is_empty) {
+        panel.surface = None;
+    }
     // Shaped again for whatever it shows next.
     panel.shape = None;
 }

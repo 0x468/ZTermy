@@ -108,7 +108,8 @@ pub(super) struct Preview {
     pub(super) drag: DraggedTab,
     source: AnyWindowHandle,
     pub(super) peer: Option<PeerPreview>,
-    title: SharedString,
+    pub(super) desktop: Option<super::handoff::Placement>,
+    pub(super) title: SharedString,
     offset: Point<Pixels>,
     scroll: ScrollHandle,
     pub(super) edge: EdgeScroll,
@@ -144,6 +145,7 @@ impl DraggedTab {
                 Preview {
                     source: window.window_handle(),
                     peer: None,
+                    desktop: None,
                     drag: drag.clone(),
                     title: title.clone(),
                     offset,

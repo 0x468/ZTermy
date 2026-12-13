@@ -30,10 +30,12 @@ Cargo 通过 `[patch.crates-io]` 使用下列发布包的本地副本，保留 A
 
 | 包 | SHA-256 | 项目改动 |
 | --- | --- | --- |
-| [gpui-fast 0.1.22](https://crates.io/crates/gpui-fast/0.1.22) | `0000afd34f9b52f967d3a77ccc6d9c6316b7c8478c3630e4ed6afe4df2633ad3` | 输入法位置更新、窗口控件命中回调及测试平台签名 |
-| [gpui-fast-windows 0.1.22](https://crates.io/crates/gpui-fast-windows/0.1.22) | `9acec2e0b37a3f2368cec3570173e5f70d645d6ac7cd7d5aa4f9bdc88b833878` | `src/events.rs` 和 `src/window.rs` 传递 [Windows 标题栏查询点](0011-window-frame.md)，组词期间缩放时及时绘制 |
+| [gpui-fast 0.1.22](https://crates.io/crates/gpui-fast/0.1.22) | `0000afd34f9b52f967d3a77ccc6d9c6316b7c8478c3630e4ed6afe4df2633ad3` | 输入法位置更新、窗口控件命中回调、测试平台签名与无交互浮层的绘制范围 |
+| [gpui-fast-windows 0.1.22](https://crates.io/crates/gpui-fast-windows/0.1.22) | `9acec2e0b37a3f2368cec3570173e5f70d645d6ac7cd7d5aa4f9bdc88b833878` | `src/events.rs` 和 `src/window.rs` 传递 [Windows 标题栏查询点](0011-window-frame.md)，组词期间缩放时及时绘制。修正自绘标题栏的还原位置，回收纯显示浮层的绘制缓冲 |
 
 只维护 Windows 目标。窗口回调签名变动需要两个包配套使用。上游发布版支持按查询点判断命中时，复测鼠标静止查询、拖动、缩放和跨窗口操作，移除这组补丁。输入法更新可独立通过快速缩窗组词测试后移除。每个包不再需要改动时移除相应副本、路径覆盖和 Git 属性，恢复注册表锁定。
+
+[拖出窗口](0012-window-handoff.md)会在指针移动时反复重画。无命中区域的浮层按当前画面移动，避免把沿途经过的区域都并入绘制缓冲。隐藏时保留窗口句柄供复用，释放无交互浮层的 DirectComposition 资源。带交互的弹出菜单沿用上游策略。自绘标题栏已将客户区延伸到顶部，还原位置换算时只在底部计入垂直边框。上游可在连续拖动时保持绘制尺寸并在隐藏后释放缓冲，且还原坐标与客户区一致时，复测屏幕边缘、标题栏和重复取消后分别移除补丁。
 
 ## 复核
 

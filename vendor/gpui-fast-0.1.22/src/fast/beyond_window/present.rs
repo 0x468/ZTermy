@@ -137,12 +137,23 @@ pub(crate) fn present_popups(window: &mut Window) -> Option<Vec<Range<usize>>> {
                 let moved = point(moved.x.round(), moved.y.round());
                 Bounds::new(shown.frame.origin + moved, shown.frame.size)
             });
-        let frame = frame(
-            previous,
-            painted,
-            popup_room.scale(scale),
-            ScaledPixels(MOTION_MARGIN * scale),
-        );
+        // A click-through drag preview can travel across the whole monitor.
+        // Move its surface instead of allocating the union of all past positions.
+        let interactive = scene
+            .fast_popups
+            .hitboxes
+            .popup_ranges(window.rendered_frame.hitboxes.len())
+            .any(|(index, _)| index == band);
+        let frame = if interactive {
+            frame(
+                previous,
+                painted,
+                popup_room.scale(scale),
+                ScaledPixels(MOTION_MARGIN * scale),
+            )
+        } else {
+            frame(None, painted, popup_room.scale(scale), ScaledPixels(0.))
+        };
         let mut moved = std::mem::take(&mut popups.scene);
         if let Err(error) = moved_copy(
             &mut moved,

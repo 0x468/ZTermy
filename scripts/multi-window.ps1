@@ -15,6 +15,7 @@ trap {
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'workspace-window.ps1')
 Add-Type -AssemblyName System.Windows.Forms
+. (Join-Path $PSScriptRoot 'tear-preview.ps1')
 
 function Set-WorkspaceSide([switch]$Right) {
     $screen = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
@@ -30,7 +31,7 @@ function Set-WorkspaceSide([switch]$Right) {
 }
 
 function Move-Session([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [IntPtr]$Target = [IntPtr]::Zero,
-                      [switch]$Cancel, [scriptblock]$WhileHeld, [switch]$RightCancel) {
+                      [switch]$Cancel, [scriptblock]$WhileHeld, [switch]$RightCancel, [switch]$TearOff) {
     [TerminalWindowInput]::MovePointer($handle, $X, $Y)
     [TerminalWindowInput]::LeftButton($true)
     try {
@@ -44,9 +45,16 @@ function Move-Session([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [IntPtr]$Target = 
         [WorkspaceWindows]::Move($ToX, $ToY, $Target)
         if ($WhileHeld) { & $WhileHeld }
         Start-Sleep -Milliseconds 90
+        if ($TearOff) { $preview = Wait-TearPreview $ToX $ToY }
+        if ($Target -ne [IntPtr]::Zero -and $Target -ne $handle) { Wait-TearPreviewHidden }
         if ($Cancel) { [TerminalWindowInput]::PressKeys($handle, 27) }
         if ($RightCancel) { [TerminalWindowInput]::RightClick() }
+        if ($TearOff -and ($Cancel -or $RightCancel)) { Wait-TearPreviewHidden }
     } finally { [TerminalWindowInput]::LeftButton($false) }
+    if ($TearOff -and !$Cancel -and !$RightCancel) {
+        Wait-TearPreviewHidden
+        $preview
+    }
 }
 
 function Move-TabHome([int]$X, [int]$Y, [scriptblock]$WhileHeld, [switch]$Cancel) {
@@ -60,8 +68,9 @@ function Move-TabHome([int]$X, [int]$Y, [scriptblock]$WhileHeld, [switch]$Cancel
     $script:handle = $homeHandle
 }
 
-function Wait-DetachedShell {
+function Wait-DetachedShell($Preview) {
     Wait-Workspace $homeHandle
+    Assert-TearPlacement $Preview
     Set-WorkspaceSide -Right
     Wait-Tab 'PowerShell'
     Focus-Terminal
@@ -239,8 +248,11 @@ try {
     (Find-Control '用户名' $edit).SetFocus()
     $null = Wait-For { (Find-Control '用户名' $edit).Current.HasKeyboardFocus } 'username before background drag'
     $tab = (Find-Tab 'SFTP 连接').Current.BoundingRectangle
-    Move-Session ($tab.Left + $tab.Width / 2) ($tab.Top + $tab.Height / 2) $outsideX $outsideY
+    $screen = [Windows.Forms.Screen]::FromHandle($handle).WorkingArea
+    $preview = Move-Session ($tab.Left + $tab.Width / 2) ($tab.Top + $tab.Height / 2) ($screen.Right - 21) ($screen.Bottom - 29) -TearOff
     Wait-Workspace $homeHandle
+    Assert-TearPlacement $preview
+    if (!$screen.Contains($preview)) { throw "Preview did not fit the monitor work area $screen" }
     Wait-Tab 'SFTP 连接'
     $value = [System.Windows.Automation.ValuePattern]::ValueProperty
     $null = Wait-For { (Find-Control '主机' $edit).GetCurrentPropertyValue($value) -eq 'files.example' } 'SFTP draft after drag'
@@ -279,16 +291,22 @@ try {
     if (Find-Control '重命名标签页' ([System.Windows.Automation.ControlType]::MenuItem)) {
         throw 'Right-click cancellation opened a tab menu'
     }
-    Move-Session $x $y $outsideX $outsideY -Cancel
+    # Crossing back and out again must not end mouse capture or leave a stale popup.
+    Move-Session $x $y $outsideX $outsideY -Cancel -TearOff -WhileHeld {
+        $null = Wait-TearPreview $outsideX $outsideY
+        [WorkspaceWindows]::Move($x, $y, $homeHandle)
+        Wait-TearPreviewHidden
+        [WorkspaceWindows]::Move($outsideX, $outsideY, [IntPtr]::Zero)
+    }
     Wait-Tab 'PowerShell'
     Focus-Terminal
     $null = Wait-Text 'DRAFT-\s*$'
-    Move-Session ($x - 12) $y $outsideX $outsideY
+    $preview = Move-Session ($x - 12) $y $outsideX $outsideY -TearOff
     $null = Wait-For { !(Find-Tab 'PowerShell') } 'task left original window'
     Wait-Tab '命令提示符'
     $null = Wait-Text 'CMD-\s*$'
     $body = $homeWindow.FindFirst($tree::Descendants, $documents).Current.BoundingRectangle
-    Wait-DetachedShell
+    Wait-DetachedShell $preview
     $detached = $handle
     Select-WorkspaceContent $homeHandle
     Send-Line '%ZT_MOVE%'
@@ -320,10 +338,13 @@ try {
         $panes = Get-SplitPanes
         $panes -and $panes[1].Current.HasKeyboardFocus -and $panes[1].Current.BoundingRectangle.Top -eq $bottom.Top
     } 'right-click retained the lower pane and its focus'
-    Move-Session $headerX $headerY $outsideX $outsideY
+    Move-Session $headerX $headerY $outsideX $outsideY -TearOff -RightCancel
+    $null = Wait-For { (Get-SplitPanes)[1].Current.HasKeyboardFocus } 'right-click cancelled the pane preview'
+    $preview = Move-Session $headerX $headerY $outsideX $outsideY -TearOff
     Wait-Tab '命令提示符'
     $null = Wait-For { $window.FindAll($tree::Descendants, $documents).Count -eq 1 } 'one terminal left after moving the pane'
-    Wait-DetachedShell
+    Wait-DetachedShell $preview
+    Write-Output 'PASS non-activating, click-through desktop previews matched detached tabs and panes and cleared after Escape and right-click'
     $null = Wait-Text "(?m)^SPLIT-$childId\s*$"
     Test-NumberedDrop
     Test-OverflowDrop

@@ -285,7 +285,7 @@ impl WindowsWindowInner {
     }
 
     fn new(context: &mut WindowCreateContext, hwnd: HWND, cs: &CREATESTRUCTW) -> Result<Rc<Self>> {
-        let state = WindowsWindowState::new(
+        let mut state = WindowsWindowState::new(
             hwnd,
             &context.graphics,
             cs,
@@ -296,6 +296,7 @@ impl WindowsWindowInner {
             context.appearance,
             context.draw_coordinator.clone(),
         )?;
+        state.border_offset.hide_title_bar = context.hide_title_bar;
 
         Ok(Rc::new(Self {
             hwnd,
@@ -1466,11 +1467,22 @@ type Color = (u8, u8, u8, u8);
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct WindowBorderOffset {
+    hide_title_bar: bool,
     pub(crate) width_offset: Cell<i32>,
     pub(crate) height_offset: Cell<i32>,
 }
 
 impl WindowBorderOffset {
+    fn top(&self) -> i32 {
+        // WM_NCCALCSIZE keeps the original top for a custom title bar.
+        // All of the restored window's vertical frame is below the client.
+        if self.hide_title_bar {
+            0
+        } else {
+            self.height_offset.get() / 2
+        }
+    }
+
     pub(crate) fn update(&self, hwnd: HWND) -> anyhow::Result<()> {
         let window_rect = unsafe {
             let mut rect = std::mem::zeroed();
@@ -1624,7 +1636,7 @@ fn calculate_window_rect(bounds: Bounds<DevicePixels>, border_offset: &WindowBor
         bottom: bounds.bottom().0,
     };
     let left_offset = border_offset.width_offset.get() / 2;
-    let top_offset = border_offset.height_offset.get() / 2;
+    let top_offset = border_offset.top();
     let right_offset = border_offset.width_offset.get() - left_offset;
     let bottom_offset = border_offset.height_offset.get() - top_offset;
     rect.left -= left_offset;
@@ -1640,7 +1652,7 @@ fn calculate_client_rect(
     scale_factor: f32,
 ) -> Bounds<Pixels> {
     let left_offset = border_offset.width_offset.get() / 2;
-    let top_offset = border_offset.height_offset.get() / 2;
+    let top_offset = border_offset.top();
     let right_offset = border_offset.width_offset.get() - left_offset;
     let bottom_offset = border_offset.height_offset.get() - top_offset;
     let left = rect.left + left_offset;

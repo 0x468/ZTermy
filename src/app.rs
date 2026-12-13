@@ -262,6 +262,7 @@ impl Render for Workspace {
             .child(self.title_bar(window, cx))
             .child(self.toolbar(cx))
             .child(div().flex_1().min_h_0().child(self.workbench(window, cx)))
+            .children(self.detach_preview(window, cx))
     }
 }
 

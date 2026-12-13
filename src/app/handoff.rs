@@ -1,4 +1,5 @@
 mod drag;
+mod placement;
 
 use gpui_kit::{
     component::{TitleBar, WindowExt},
@@ -7,6 +8,7 @@ use gpui_kit::{
 use raw_window_handle::RawWindowHandle;
 
 use super::{TaskTab, Workspace, tab_order::DraggedTab, theme, workbench::Destination};
+pub(super) use placement::Placement;
 
 pub(super) fn window_options(bounds: WindowBounds) -> WindowOptions {
     WindowOptions {
@@ -53,7 +55,7 @@ impl Source {
                     .owner
                     .update(cx, |from, cx| {
                         if window.has_active_dialog(cx)
-                            || (standalone && !self.drag.single && from.tabs.len() == 1)
+                            || (standalone && !from.can_detach(&self.drag))
                         {
                             return None;
                         }
@@ -70,7 +72,17 @@ impl Source {
 impl Workspace {
     pub(super) fn detach_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let drag = DraggedTab::new(self.tabs[index].current().id(), false, cx);
-        self.open_detached(drag, point(px(112.), px(60.)), window, cx);
+        if self.can_detach(&drag)
+            && self.movable_task(&drag, cx).is_some()
+            && !window.has_active_dialog(cx)
+            && let Some(placement) = Placement::cascade(window, cx)
+        {
+            self.open_detached(drag, placement, window, cx);
+        }
+    }
+
+    fn can_detach(&self, drag: &DraggedTab) -> bool {
+        drag.single || self.tabs.len() > 1
     }
 
     fn movable_task(&self, drag: &DraggedTab, cx: &App) -> Option<usize> {
@@ -83,44 +95,16 @@ impl Workspace {
     fn open_detached(
         &self,
         drag: DraggedTab,
-        at: Point<Pixels>,
+        placement: Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if (!drag.single && self.tabs.len() == 1)
-            || self.movable_task(&drag, cx).is_none()
-            || window.has_active_dialog(cx)
-        {
-            return;
-        }
         let source = Source {
             handle: window.window_handle(),
             drag,
         };
         let shared = self.shared.clone();
-        let cursor = window.bounds().origin + at;
-        let mut bounds = window.bounds();
-        bounds.origin = cursor - point(px(80.), px(28.));
-        if let Some(display) = cx
-            .displays()
-            .iter()
-            .find(|d| d.bounds().contains(&cursor))
-            .cloned()
-            .or_else(|| window.display(cx))
-        {
-            let screen = display.bounds();
-            bounds.size.width = bounds.size.width.min(screen.size.width);
-            bounds.size.height = bounds.size.height.min(screen.size.height);
-            bounds.origin.x = bounds
-                .origin
-                .x
-                .clamp(screen.left(), screen.right() - bounds.size.width);
-            bounds.origin.y = bounds
-                .origin
-                .y
-                .clamp(screen.top(), screen.bottom() - bounds.size.height);
-        }
-        let options = window_options(WindowBounds::Windowed(bounds));
+        let options = placement.options();
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {
             // The OS window exists before we remove anything from the source.
             let moved = source.take(cx, true);

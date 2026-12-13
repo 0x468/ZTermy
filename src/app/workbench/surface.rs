@@ -157,7 +157,8 @@ impl Workspace {
             .use_keyed_state(("close-pane", id), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let label = session.details(session.numbered(&session.caption(cx)), " · ", cx);
+        let title = session.numbered(&session.caption(cx));
+        let label = session.details(title.clone(), " · ", cx);
         let theme = theme::terminal(cx);
         let button = ButtonCustomVariant::new(cx)
             .foreground(theme.tab_foreground)
@@ -202,7 +203,7 @@ impl Workspace {
             } else {
                 theme.muted_foreground
             })
-            .child(drag.attach(handle, session.source_title(), self.tab_scroll.clone()))
+            .child(drag.attach(handle, title, self.tab_scroll.clone()))
             .child(
                 Button::new(("zoom-pane", id))
                     .custom(button)
