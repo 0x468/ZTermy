@@ -10,6 +10,8 @@ use super::{
 
 pub(super) struct NameFilter {
     pub field: Entity<InputState>,
+    pub in_results: bool,
+    pub results_focus: Subscription,
     matches: Option<Matches>,
     _events: Subscription,
 }
@@ -22,6 +24,16 @@ struct Matches {
 }
 
 impl NameFilter {
+    pub(super) fn watch_results(
+        list: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Files>,
+    ) -> Subscription {
+        cx.on_focus_in(list, window, |files, _, _| {
+            files.navigation.filter.as_mut().unwrap().in_results = true;
+        })
+    }
+
     pub(super) fn includes(&self, index: usize) -> bool {
         self.matches
             .as_ref()
@@ -96,6 +108,9 @@ impl Files {
             let field = cx.new(|cx| InputState::new(window, cx).placeholder("筛选文件名"));
             let events =
                 cx.subscribe_in(&field, window, |files, _, event, window, cx| match event {
+                    InputEvent::Focus => {
+                        files.navigation.filter.as_mut().unwrap().in_results = false;
+                    }
                     InputEvent::Change => {
                         files.refilter(cx);
                         files.reveal_selection();
@@ -108,6 +123,8 @@ impl Files {
                 });
             NameFilter {
                 field,
+                in_results: false,
+                results_focus: NameFilter::watch_results(&self.navigation.list.focus, window, cx),
                 matches: None,
                 _events: events,
             }

@@ -96,15 +96,26 @@ impl Files {
             } else {
                 window.focus(&edit.field.focus_handle(cx), cx);
             }
-        } else if nav.editing {
+            return;
+        }
+        if nav.editing {
             window.focus(&nav.field.focus_handle(cx), cx);
-        } else if let Some(filter) = &nav.filter {
+            return;
+        }
+
+        let row = self.selected_row();
+        if let Some(filter) = &nav.filter
+            && (!filter.in_results || row.is_none())
+        {
             window.focus(&filter.field.focus_handle(cx), cx);
-        } else if self.selected_row().is_some() && self.sftp.is_some() && !self.busy() {
-            self.reveal_selection();
-            window.focus(&nav.row, cx);
         } else if self.busy() {
+            // Keep the row as the return target while a refresh disables the list.
             window.focus(&nav.panel, cx);
+        } else if let Some(row) = row
+            && self.sftp.is_some()
+        {
+            nav.list.reveal(row);
+            window.focus(&nav.row, cx);
         } else {
             window.focus(&nav.location, cx);
         }

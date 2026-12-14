@@ -2,9 +2,7 @@
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
     if ($Filtered) {
         Wait-Tab '远端文件面板'
-        Wait-FileFilter
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '1 / 38')) } 'one filtered report after switching tabs'
-        [TerminalWindowInput]::PressKeys($handle, 40)
     }
     Wait-FileRow $Name
 }

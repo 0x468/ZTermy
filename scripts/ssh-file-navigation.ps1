@@ -98,7 +98,7 @@ function Open-FileMenu([string]$Name) {
     } 'file context menu'
 }
 
-function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sample) {
+function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sample, [SshTestLink]$Link) {
     $Report = [IO.Path]::GetFileName($ReportPath)
     [TerminalWindowInput]::PressKeys($handle, 36)
     Wait-FileRow 'part-00.log'
@@ -131,6 +131,16 @@ function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sampl
     [TerminalWindowInput]::PressKeys($handle, 40)
     Wait-FileRow 'part-19.log'
     [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-FileRow 'part-18.log'
+    $Link.HoldReplies()
+    try {
+        Invoke-Button '刷新'
+        $null = Wait-For { $Link.HoldingReply } 'filtered listing reply held'
+        [TerminalWindowInput]::Chord($handle, @(17,16,84))
+        Wait-Tab '新建连接'
+        [TerminalWindowInput]::Chord($handle, @(17,16,87))
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'return to the pending filtered listing'
+    } finally { $Link.ResumeReplies() }
     Wait-FileRow 'part-18.log'
     Click-VisibleButton '远端按名称排序'
     Wait-FileRow 'part-18.log'
@@ -330,7 +340,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Wait-FileRow $report
         if ((Find-Button '前进').Current.IsEnabled) { throw 'Opening a different directory kept the old forward destination' }
         $reportPath = "$RemoteHome/$logs/$report"
-        Test-FileFilter $local $reportPath $sample
+        Test-FileFilter $local $reportPath $sample $Link
         $Link.HoldReplies()
         try {
             [TerminalWindowInput]::Chord($handle, @(18,37))
@@ -402,13 +412,19 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Test-DiagnosticEditor $logs $report $Link $wide
 
         Edit-RemoteAddress
-        Set-Field '远端路径' "nightly/$report"
+        $draft = "nightly/$report-"
+        Set-Field '远端路径' $draft
+        $null = Wait-For { (Read-Field '远端路径') -ceq $draft } 'draft before opening a new tab'
+        [TerminalWindowInput]::PressKeys($handle, 35)
+        [TerminalWindowInput]::Chord($handle, @(16,37))
         Invoke-Button '新建标签页'
-        $null = Wait-For { Find-Button '连接' } 'second session tab'
+        Wait-Tab '新建连接'
+        $null = Wait-For { Find-Button '连接' } 'SSH form on the new tab'
         Invoke-Button '关闭标签页'
-        $edit = Wait-RemoteAddress
-        if ($edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne "nightly/$report") { throw 'The address draft changed across tabs' }
-        [TerminalWindowInput]::PressKeys($handle, 13)
+        $null = Wait-RemoteAddress
+        [TerminalWindowInput]::PressKeys($handle, 46)
+        $null = Wait-For { (Read-Field '远端路径') -ceq "nightly/$report" } 'Delete removed only the selected suffix after switching tabs'
+        [TerminalWindowInput]::Enter($handle)
         Wait-FileRow $report
         Edit-RemoteAddress
         Submit-RemoteAddress '/'

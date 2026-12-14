@@ -130,11 +130,17 @@ function Test-SftpSelection {
         Invoke-FixtureCommand "touch '$remote/multi/$invalid'"
         Invoke-Button '刷新'
         $null = Wait-For { (Find-Button $invalid).Current.IsEnabled -and (Find-Button '下载 (2)') } 'refresh kept the two visible selections'
+        Click-VisibleButton 'into'
+        Wait-FileRow 'into'
         Click-VisibleButton $a
         Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(17,70))
         Wait-FileFilter
         [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow $a
+        [TerminalWindowInput]::PressKeys($handle, 117)
+        Wait-FileRow 'into'
+        [TerminalWindowInput]::PressKeys($handle, 117)
         Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(17,65))
         $null = Wait-For {
