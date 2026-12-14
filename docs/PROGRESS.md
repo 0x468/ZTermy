@@ -1,5 +1,39 @@
 # 阶段记录
 
+## 2026-12-14 · M4 同机终端交互对照
+
+Windows 11 x64 10.0.26300.9974，i5-13600K，RTX 4060 Ti，2560 × 1440，180 Hz。ztermy `a894640` Release（SHA-256 前缀 `E22CE93E9E`）和 Motty 0.4.77（`2793157DAB`）。两边使用独立配置、CMD `/D`、Windows PowerShell `-NoProfile` 和同一份 [输出脚本](../scripts/compare/workload.ps1)。实测 16 组客户区尺寸，选取两边均为 1520 × 825 像素、181 × 33 字符的一组。字号 15，Motty 行高 130%。两边保留随应用提供的 OpenConsole，分别为 1.25.261109001 和 1.25.260930003。对照包含宿主差异。
+
+在 Windows PowerShell 5.1 `-MTA` 运行以下两组。每组先 ztermy 后 Motty，再反转顺序。Motty 模式单独使用 Python 3.13 标准库，按[临时配置格式](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/configstore/store.go#L69-L89)生成空白目录，结束后移除。环境变量未传到 Motty 的 CMD，启动命令改由临时配置直接提供。Motty 启动时报告全局呼出热键占用，未更改系统热键。测试窗口保持前台。
+
+```powershell
+$exe = '.\target\x86_64-pc-windows-msvc\release\ztermy.exe'
+$motty = "$env:LOCALAPPDATA\Programs\Motty\motty.exe"
+.\scripts\compare-terminal.ps1 -Executable $exe -MottyExecutable $motty -Pairs 2 -Paced -Stream -StreamSamples 10
+.\scripts\compare-terminal.ps1 -Executable $exe -MottyExecutable $motty -Pairs 2 -Paced -Stream -StreamSamples 10 -Ansi
+```
+
+从发键到首次读到客户区中心的新颜色，单位 ms。合并两轮样本计算 P50 / P95。每轮短场景预热 10 次，采集 40 次。长输出预热 2 次，采集 10 次。间隔组每次发键前等 90 ms，等待不计入延迟。CPU 列为每次操作的[窗口进程 CPU 时间](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.totalprocessortime)均值，不含 OpenConsole。长输出样本少，尾部仅供定位。
+
+| 场景 | ztermy P50 / P95 | Motty P50 / P95 | CPU，ztermy / Motty |
+| --- | ---: | ---: | ---: |
+| 连续按键 | 11.14 / 16.75 | 11.19 / 17.00 | 2.15 / 1.56 |
+| 间隔按键 | 11.48 / 21.81 | 12.30 / 21.34 | 1.95 / 6.05 |
+| 普通 2,048 行 | 21.43 / 23.89 | 28.23 / 37.19 | 6.05 / 21.88 |
+| 普通 65,536 行 | 249.99 / 266.29 | 349.77 / 366.79 | 122.66 / 406.25 |
+| 彩色组连续按键 | 11.27 / 14.32 | 10.68 / 15.46 | 1.56 / 1.37 |
+| 彩色组间隔按键 | 11.21 / 16.82 | 12.50 / 19.52 | 2.93 / 5.47 |
+| 彩色 2,048 行 | 23.30 / 27.81 | 38.35 / 45.26 | 6.84 / 32.81 |
+| 彩色 65,536 行 | 416.83 / 445.16 | 541.63 / 566.57 | 185.16 / 629.69 |
+
+四次独立启动后，在测量按键前采集[进程私有字节](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.privatememorysize64)。ztermy 为 89.01–91.44 MiB，Motty 为 143.06–146.30 MiB。连续输出后分别为 128.31–131.34 和 178.00–190.32 MiB。历史容量和保留方式沿用各自默认设置。空闲 CPU 只测了 3 秒，波动大，未据此排名。
+
+另外省略 `-MottyExecutable`，以 `-Pairs 2 -Paced -Stream -StreamSamples 6` 对照 Windows Terminal 1.25.261109001。OpenConsole 版本相同，均为 111 × 25 字符。客户区分别为 940 × 640 和 1143 × 532 像素，不能直接与上表横比。连续按键 P50 / P95 分别为 11.26 / 15.04 和 6.78 / 13.36 ms，间隔按键为 10.46 / 16.37 和 8.79 / 13.63 ms。2,048 行输出为 20.54 / 25.04 和 22.76 / 28.13 ms。首轮桌面取色即命中分别有 20 / 80 和 56 / 80 次，后续需区分提交时机和显示采样的影响。
+
+本机两组日志输出中 ztermy 均较快。单键回显与 Motty 接近，Windows Terminal 的连续回显仍值得跟进。本轮没有测 SSH 往返、冷启动和长时间运行。Netcatty 启动会尝试应用协议处理程序和资源管理器菜单偏好，留到独立 Windows 环境再测。
+
+脚本还修复了奇数次回显样本使下一组等待错误颜色的问题。修改前 `-EchoSamples 1` 在下一组超时，修复后 Windows Terminal 1 次、Motty 101 次均通过。表中使用偶数样本，预热序列不变。 `scripts/check.ps1` 通过格式、Clippy、153 项常规测试和 Release 构建。
+
 ## 2026-12-14 · M2 登录目标与端口输入
 
 打开已保存账号时，凭据页显示名称、协议和实际账号。名称与地址各占一行，过长时从中间省略。未命名的账号直接用地址做标题。协议标记与主机行共用同一组协议名称。目录里限制标签所占比例，长名称旁的两个短标签不再被压成省略号。

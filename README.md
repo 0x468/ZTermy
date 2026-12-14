@@ -64,6 +64,8 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
 
+用 `-MottyExecutable <motty.exe 路径>` 对照 Motty 0.4.77。此模式另需 Python 3（含 sqlite3），脚本在独立临时目录生成空白配置，退出后移除。桌面需容纳 1520 × 825 像素客户区。两端行列数不同会停止采样。[本机参数和结果](docs/PROGRESS.md#2026-12-14--m4-同机终端交互对照)。
+
 `-Paced` 在连续按键之外，再测每次回显后停 90 毫秒再按键的延迟，停顿不计入延迟。`-Stream` 追加连续输出 65,536 行的耗时、CPU 和输出结束后的空闲内存。用 `-StreamSamples` 指定每轮的测量次数。
 
 ## 常用操作

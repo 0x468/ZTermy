@@ -1,9 +1,10 @@
 ﻿#Requires -Version 5.1
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Baseline')]
 param(
     [Parameter(Mandatory)][string]$Executable,
     [ValidateRange(1, 8)][int]$Pairs = 2,
-    [string]$BaselineExecutable,
+    [Parameter(ParameterSetName='Baseline')][string]$BaselineExecutable,
+    [Parameter(ParameterSetName='Motty')][string]$MottyExecutable,
     [switch]$Ansi,
     [ValidateRange(1, 1000)][int]$EchoSamples = 40,
     [switch]$Paced,
@@ -17,7 +18,12 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'compare/pixel.ps1')
 $workload = Join-Path $PSScriptRoot 'compare/workload.ps1'
 $builds = @{ ztermy = (Resolve-Path -LiteralPath $Executable).ProviderPath }
-$comparison = if ($BaselineExecutable) {
+$comparison = if ($MottyExecutable) {
+    $motty = (Resolve-Path -LiteralPath $MottyExecutable).ProviderPath
+    $width = 1520
+    $height = 825
+    'Motty'
+} elseif ($BaselineExecutable) {
     $builds.baseline = (Resolve-Path -LiteralPath $BaselineExecutable).ProviderPath
     'baseline'
 } else {
@@ -41,6 +47,8 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
     $samples = [Collections.Generic.List[double]]::new()
     $lower = [Collections.Generic.List[double]]::new()
     $colors = @(0xC99326, 0x246FD1) # COLORREF for the two workload frames
+    # Every group starts on blue. An odd sample count needs the opposite warmup parity.
+    $Warmup += ($Warmup + $Count) % 2
     $cpu = $null
     foreach ($i in 1..($Warmup + $Count)) {
         if ($i -eq ($Warmup + 1)) {
@@ -80,6 +88,7 @@ function Compare-Window([string]$Name) {
     $process = $null
     $consoleProcess = $null
     $pixel = $null
+    $profileDir = $null
     $dedicated = $true
     try {
         $existingConsoles = @(Get-Process -Name OpenConsole, conhost -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
@@ -92,9 +101,29 @@ function Compare-Window([string]$Name) {
             $process = [Diagnostics.Process]::Start($start)
             $window = Wait-ForSshWindow
             $handle = [IntPtr]$window.Current.NativeWindowHandle
+            if ($MottyExecutable) {
+                # Resize the outer window by the client-area delta.
+                $frame = $window.Current.BoundingRectangle
+                $size = [TerminalPixel]::ClientSize($handle).Split('x')
+                [TerminalWindowInput]::Resize($handle, ($width + $frame.Width - $size[0]), ($height + $frame.Height - $size[1]))
+            }
             Select-Shell '命令提示符'
             $null = Wait-Text '(?m)^ZT>\s*$'
             Send-Line $command
+        } elseif ($Name -eq 'Motty') {
+            $profileDir = Join-Path $stage $tag
+            $OutputEncoding = [Text.UTF8Encoding]::new($false)
+            $command | & python -I (Join-Path $PSScriptRoot 'compare/motty-profile.py') $profileDir $env:ComSpec $width $height
+            if ($LASTEXITCODE) { throw 'Cannot create the isolated Motty profile' }
+            $start = [Diagnostics.ProcessStartInfo]::new($motty)
+            $start.UseShellExecute = $false
+            $start.EnvironmentVariables['MOTTY_DATA_DIR'] = $profileDir
+            $start.Arguments = "--local-shell=$env:ComSpec"
+            $process = [Diagnostics.Process]::Start($start)
+            $handle = Wait-For {
+                $process.Refresh()
+                if ($process.MainWindowHandle -ne [IntPtr]::Zero) { $process.MainWindowHandle }
+            } 'isolated Motty window'
         } else {
             $existing = @(Get-Process -Name WindowsTerminal -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
             $start = [Diagnostics.ProcessStartInfo]::new($wt)
@@ -109,6 +138,8 @@ function Compare-Window([string]$Name) {
         $null = Wait-For { [IO.File]::Exists($ready) } 'identical console workload initialized'
         $info = [IO.File]::ReadAllText($ready) | ConvertFrom-Json
         $actualGrid = "$($info.columns),$($info.rows)"
+        $client = [TerminalPixel]::ClientSize($handle)
+        if ($MottyExecutable -and $client -ne "${width}x$height") { throw "Unexpected $Name client size $client" }
         if ($script:grid -and $script:grid -ne $actualGrid) { throw "Expected grid $grid, got $actualGrid" }
         $script:grid = $actualGrid
         $pixel = [TerminalPixel]::new($handle)
@@ -128,7 +159,7 @@ function Compare-Window([string]$Name) {
         $burst = Measure-Frames $Name '2048_lines_to_tile' 0x77 $dedicated
         $result = [ordered]@{
             terminal = $Name; version = $process.MainModule.FileVersionInfo.ProductVersion; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash
-            client_px = [TerminalPixel]::ClientSize($handle)
+            client_px = $client
             grid = $grid; ansi = $Ansi.IsPresent; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
             idle = $idle; console_host = $console; echo = $echo; burst = $burst
         }
@@ -144,7 +175,7 @@ function Compare-Window([string]$Name) {
         [TerminalWindowInput]::PressKeys($handle, 27)
     } finally {
         if ($pixel) { $pixel.Dispose() }
-        if ($builds.ContainsKey($Name) -and $process -and -not $process.HasExited) {
+        if (($builds.ContainsKey($Name) -or $profileDir) -and $process -and -not $process.HasExited) {
             if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
         } elseif ($window) {
             try {
@@ -155,6 +186,12 @@ function Compare-Window([string]$Name) {
         }
         if ($consoleProcess) { $consoleProcess.Dispose() }
         if ($process) { $process.Dispose() }
+        if ($profileDir -and [IO.Directory]::Exists($profileDir)) {
+            $owned = Get-Item -LiteralPath $profileDir
+            if ($owned.Parent.FullName -eq $stage -and $owned.Name -eq $tag) {
+                Remove-Item -LiteralPath $owned.FullName -Recurse -Force
+            }
+        }
         foreach ($file in @($ready, "$ready.new")) {
             if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
         }
