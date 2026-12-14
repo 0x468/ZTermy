@@ -13,7 +13,6 @@ use gpui_kit::{
 use ztermy::ssh::profiles::Login;
 
 use super::{HostAction, catalog::Row, drag, menu, sidebar::HostSidebar};
-use crate::app::pane::Purpose;
 
 pub(super) const ROW_HEIGHT: Pixels = px(42.);
 
@@ -83,8 +82,9 @@ fn login_button(
                     line.child(
                         Tag::secondary()
                             .small()
+                            .flex_shrink_0()
                             .min_w_0()
-                            .max_w(relative(0.52))
+                            .max_w(relative(0.42))
                             .child(div().truncate().text_color(cx.theme().primary).child(label)),
                     )
                 }),
@@ -220,10 +220,7 @@ pub(super) fn directory_rows<V: HostSidebar>(
                     let title = entry.display_title();
                     let purpose = owner.purpose();
                     let alternate = purpose.alternate();
-                    let protocol = match alternate {
-                        Purpose::Terminal => "SSH",
-                        Purpose::Sftp => "SFTP",
-                    };
+                    let protocol = alternate.protocol();
                     let entries = list.entries.clone();
                     let pinned = list.access.pinned.contains(&entry.endpoint);
                     let open = login_button(index, entry, title.clone(), active, pinned, cx)

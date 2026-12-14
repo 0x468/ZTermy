@@ -95,11 +95,17 @@ impl Pane {
         cx: &mut Context<Self>,
     ) -> bool {
         let form = &self.form;
-        if field != &form.host && field != &form.user {
+        if field == &form.port {
+            if let Err(error) = Endpoint::parse_port(&form.port.read(cx).value()) {
+                self.error = Some(error.to_string());
+                cx.notify();
+                return true;
+            }
+        } else if field != &form.host && field != &form.user {
             return false;
         }
         let missing_user = form.user.read(cx).value().trim().is_empty();
-        let next = if missing_user && field == &form.host {
+        let next = if missing_user && field != &form.user {
             form.user.focus_handle(cx)
         } else if !missing_user && !form.key_auth && form.secret.read(cx).text().len() == 0 {
             form.secret.focus_handle(cx)

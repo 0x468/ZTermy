@@ -78,9 +78,24 @@ try {
     Wait-Focused '主机'
     [TerminalWindowInput]::Enter($handle)
     Wait-Focused '用户名'
+    Set-Field '端口' '65536'
+    (Find-Control '端口' $editRole).SetFocus()
+    Wait-Focused '端口'
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '端口范围为 1–65535')) } 'port error before username'
+    Wait-Focused '端口'
+    Set-Field '端口' '2201'
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Focused '用户名'
     Set-Field '用户名' 'builder'
     [TerminalWindowInput]::Enter($handle)
     Wait-Focused '密码'
+    Set-Field '端口' '2202'
+    (Find-Control '端口' $editRole).SetFocus()
+    Wait-Focused '端口'
+    [TerminalWindowInput]::Enter($handle)
+    Wait-Focused '密码'
+    Write-Output 'PASS Enter in port reports an invalid value and advances to the missing username or password'
     Set-Field '主机' 'ops@[2001:db8::25]:2203'
     (Find-Control '主机' $editRole).SetFocus()
     Wait-Focused '主机'
@@ -142,6 +157,7 @@ try {
     [TerminalWindowInput]::Chord($handle, @(18,13))
     Wait-Tab 'SFTP 连接'
     Wait-SavedPrompt $first
+    Assert-VisibleControl (Find-Control 'SFTP' ([System.Windows.Automation.ControlType]::Text))
     [TerminalWindowInput]::Chord($handle, @(17,70))
     Wait-Focused $filter
     Set-Field $filter 'OPS 48'
@@ -237,6 +253,8 @@ try {
     Click-VisibleButton "编辑 $last"
     $null = Wait-For { Find-Button '保存更改' } 'editing the filtered connection'
     Set-Field '主机' 'renamed.example.invalid'
+    $longName = '上海 · ' + ('数据库归档-' * 8) + '09'
+    Set-Field '连接名称' $longName
     Click-VisibleButton '保存更改'
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的连接')) } 'edited row leaving the filter'
     Wait-Focused $filter
@@ -245,8 +263,17 @@ try {
     Select-TabItem '已保存的连接'
     Wait-Focused $filter
     Set-Field $filter 'renamed'
-    $null = Wait-For {Find-Button 'ops@renamed.example.invalid:2222'} 'updated address available in the catalog'
-    Write-Output 'PASS narrow window, no-match Enter, Escape, direct match, persisted rename, draft and filter focus'
+    $account = 'ops@renamed.example.invalid:2222'
+    $null = Wait-For { Find-Button "$longName · $account" } 'updated address available in the catalog'
+    [TerminalWindowInput]::Enter($handle)
+    Wait-SavedPrompt $account
+    foreach ($label in @($longName, 'SSH', $account)) {
+        Assert-VisibleControl (Find-Control $label ([System.Windows.Automation.ControlType]::Text))
+    }
+    Assert-VisibleControl (Find-Button '连接')
+    [TerminalWindowInput]::PressKeys($handle,27)
+    Wait-Focused "$longName · $account"
+    Write-Output 'PASS narrow window, no-match Enter, persisted rename, full SSH identity, draft and filter focus'
 
     Select-TabItem '新建 SSH'
     Wait-Focused '主机'

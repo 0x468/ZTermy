@@ -191,6 +191,8 @@ pub(super) fn login_heading(icon: IconName, title: impl Into<SharedString>, cx: 
         .child(
             Label::new(title)
                 .min_w_0()
+                .truncate()
+                .text_ellipsis_middle()
                 .text_size(heading.size)
                 .line_height(heading.line_height)
                 .font_weight(FontWeight::SEMIBOLD),

@@ -21,6 +21,13 @@ pub(in crate::app) enum HostAction {
 }
 
 impl Purpose {
+    pub(super) fn protocol(self) -> &'static str {
+        match self {
+            Self::Terminal => "SSH",
+            Self::Sftp => "SFTP",
+        }
+    }
+
     pub(in crate::app) fn host_icon(self) -> gpui_kit::assets::IconName {
         use gpui_kit::assets::IconName;
         match self {

@@ -4,6 +4,8 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         input::{Input, InputContentType},
         label::Label,
+        tag::Tag,
+        tooltip::Tooltip,
     },
     prelude::FluentBuilder,
     *,
@@ -18,6 +20,37 @@ use crate::app::{
 };
 
 impl Pane {
+    fn saved_identity(&self, login: &Login, cx: &App) -> impl IntoElement {
+        let account = login.title();
+        let named = !login.name.is_empty();
+        let title = if named { &login.name } else { &account };
+        let heading = login_heading(self.purpose.host_icon(), title.clone(), cx).child(
+            Tag::secondary().small().flex_shrink_0().child(
+                Label::new(self.purpose.protocol())
+                    .text_xs()
+                    .line_height(rems(1.))
+                    .text_color(cx.theme().primary),
+            ),
+        );
+        let detail = login.display_title();
+        div()
+            .id("saved-identity")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(heading)
+            .when(named, |body| {
+                body.child(
+                    Label::new(account)
+                        .text_sm()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .text_color(cx.theme().muted_foreground),
+                )
+            })
+            .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
+    }
+
     pub(in crate::app) fn dismiss_saved_prompt(
         &mut self,
         window: &mut Window,
@@ -61,7 +94,7 @@ impl Pane {
             .flex()
             .flex_col()
             .gap_4()
-            .child(login_heading(self.purpose.host_icon(), login.title(), cx));
+            .child(self.saved_identity(login, cx));
         if busy {
             body = body.child(Label::new("正在连接…").text_color(cx.theme().muted_foreground));
         } else if login.requires_secret() {
