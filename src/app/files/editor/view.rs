@@ -26,20 +26,37 @@ pub(super) fn new_input(
             .soft_wrap(false)
             .default_value(text)
     });
-    if let Some(location) = location {
-        input.update(cx, |state, cx| {
-            // The editor clamps its Unicode character column to the end of this line.
-            let row = (location.line - 1).min(state.text().lines_len() as u32 - 1);
-            state.set_cursor_position(CursorPosition::new(row, location.column - 1), window, cx);
-        });
-    } else {
-        input.focus_handle(cx).focus(window, cx);
-    }
+    focus_input(&input, location, window, cx);
     input
+}
+
+pub(super) fn focus_input(
+    input: &Entity<EditorState>,
+    location: Option<SourceLocation>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(location) = location else {
+        input.focus_handle(cx).focus(window, cx);
+        return;
+    };
+    input.update(cx, |state, cx| {
+        if state.search_session().open {
+            state.close_search(cx);
+        }
+        // Kit clamps the character column to the end of this line.
+        let row = (location.line - 1).min(state.text().lines_len() as u32 - 1);
+        state.set_cursor_position(CursorPosition::new(row, location.column - 1), window, cx);
+    });
 }
 
 impl RemoteEditor {
     fn visible_draft(&self) -> Option<&Draft> {
+        // Kit clears undo history when switched to read-only. Keep the editor
+        // state off screen until the replacement is ready.
+        if self.busy == Some(Operation::Load) {
+            return None;
+        }
         self.draft.as_ref().filter(|_| {
             self.local
                 .as_ref()
@@ -295,7 +312,7 @@ impl Render for RemoteEditor {
                         Editor::new(&draft.input)
                             .appearance(false)
                             .bordered(false)
-                            .readonly(self.program.is_some() || self.busy == Some(Operation::Load))
+                            .readonly(self.program.is_some())
                             .on_paste(|item, window, cx| {
                                 if let Some(text) = item.text()
                                     && let Err(error) = text::check_layout(&text)

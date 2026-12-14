@@ -259,6 +259,7 @@ function Test-SftpWorkspace {
         if ((Find-Button '后退').Current.IsEnabled) { throw 'Standalone tab inherited side panel history' }
         Select-TabItem "$keyTitle · 2"
         Wait-SessionStatus $keyTitle
+        Test-IndependentEditors $keyTitle
         Invoke-ButtonDoubleClick 'targets'
         Invoke-SftpExport -Row '外部 文件.bin' -Expected @{ '外部 文件.bin' = [IO.File]::ReadAllBytes($payload) }
         Invoke-Button '上一级'

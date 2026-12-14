@@ -33,7 +33,7 @@ impl RemoteEditor {
             .local
             .as_ref()
             .map(|local| (local.copy.clone(), local.pending.clone().unwrap()));
-        self.busy = Some(Operation::Save);
+        self.busy = Some(Operation::Save { close });
         self.staging = None;
         self.error = None;
         cx.notify();
@@ -67,7 +67,7 @@ impl RemoteEditor {
                 });
             }
             let _ = view.update_in(cx, |editor, window, cx| {
-                editor.busy = None;
+                let close = editor.busy.take() == Some(Operation::Save { close: true });
                 match result {
                     Ok((snapshot, clean)) => {
                         let draft = editor.draft.as_mut().unwrap();

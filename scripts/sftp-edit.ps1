@@ -38,134 +38,43 @@ function Wait-EditorPosition([string]$Name) {
     } "editor focused at $Name"
 }
 
-function Test-DraftNavigation {
-    [TerminalWindowInput]::Chord($handle, @(17,71))
-    $null = Wait-For { (Read-Field '转到行') -ceq '80:4' } 'jump from the unsaved insertion'
-    [TerminalWindowInput]::TypeAndConfirm($handle, '1')
-    Wait-EditorPosition '行 1，列 1'
-
-    Click-VisibleControl (Find-Button '查找')
-    $null = Wait-For {
-        $focused = $element::FocusedElement.Current
-        $focused.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $focused.Name -ne '远端文本'
-    } 'search field focused'
-    [TerminalWindowInput]::Text($handle, '中文!')
-    $null = Wait-For { Find-Button '行 80，列 4' } 'offscreen match in the unsaved draft'
-    [TerminalWindowInput]::Chord($handle, @(17,71))
-    $null = Wait-For { (Read-Field '转到行') -ceq '80:4' } 'jump from the match'
-    [TerminalWindowInput]::TypeAndConfirm($handle, '999')
-    Wait-EditorNotice '行号范围'
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    Wait-EditorPosition '行 80，列 4'
-    [TerminalWindowInput]::Text($handle, '替换')
-    Wait-EditorPosition '行 80，列 3'
+function Return-ToEditor([scriptblock]$Action) {
+    $editor = $handle
+    $native = $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+    $native.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
+    $handle = $owner
+    $window = $element::FromHandle($handle)
+    $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $handle } 'file panel after minimizing the editor'
+    & $Action
+    $null = Wait-For { [TerminalWindowInput]::GetForegroundWindow() -eq $editor } 'original editor restored and activated'
 }
 
-function Test-DiagnosticEditor([string]$Logs, [string]$Report, [SshTestLink]$Link, $Wide) {
-    Invoke-FixtureCommand "cd '$Logs' && (seq 79; printf '中文abc\n'; seq 81 160) > '$Report' && printf 'one\n终点' > part-00.log"
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    Focus-Terminal
-    function Show-ReportDiagnostic([int]$Line) {
-        Send-Line ('printf "\033[2J\033[H''%s'':{1}:3: error\n" "$HOME/{0}"/report*' -f $Logs,$Line)
-        $null = Wait-For { (Read-Terminal).Replace("`n", '').Contains("$Report':${Line}:3: error") } 'wrapped diagnostic with a quoted path'
-    }
-    Show-ReportDiagnostic 40
-    $Link.HoldReplies()
-    try {
-        Invoke-OutputPath
-        $null = Wait-For { $Link.HoldingReply -and $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'diagnostic lookup waiting on SFTP'
-        [TerminalWindowInput]::PressKeys($handle, 27)
-        Wait-FileRow 'nightly'
-        [TerminalWindowInput]::PressKeys($handle, 27)
-        Focus-Terminal
-    } finally { $Link.ResumeReplies() }
-    Show-ReportDiagnostic 80
-    Invoke-OutputPath
-    Invoke-EditorWindow {
-        $null = Wait-For {
-            $window.Current.Name -ceq "$Report — ztermy" -and
-                $window.FindFirst($tree::Descendants, (Named '行 80，列 3')) -and
-                $window.FindFirst($tree::Descendants, (Named '远端文本')).Current.HasKeyboardFocus
-        } 'editor focused past two Chinese characters on an offscreen line'
-        [TerminalWindowInput]::Text($handle, '!')
-        $null = Wait-For { (Find-Button '保存').Current.IsEnabled } 'insertion at the diagnostic column'
-        Test-DraftNavigation
-        [TerminalWindowInput]::Chord($handle, @(17,83))
-        $null = Wait-For { $window.Current.Name -ceq "$Report — ztermy" -and !(Find-Button '保存').Current.IsEnabled } 'diagnostic edit saved'
-        [TerminalWindowInput]::Chord($handle, @(17,87))
-    }
-    Wait-FileRow $Report
-    Invoke-FixtureCommand "(seq 79; printf '替换abc\n'; seq 81 160) | cmp - '$Logs/$Report'"
-    [TerminalWindowInput]::Chord($handle, @(18,37))
-    Wait-FileRow 'nightly'
-
-    # The file panel is in the parent. Only the Shell reports the folder containing part-00.log.
-    $narrow = $window.Current.BoundingRectangle
-    [TerminalWindowInput]::Resize($handle, [int]$Wide.Width, [int]$Wide.Height)
-    $null = Wait-For { Find-Control '终端' ([System.Windows.Automation.ControlType]::Document) } 'file panel next to the terminal'
-    [TerminalWindowInput]::Chord($handle, @(17,16,69))
-    Focus-Terminal
-    Send-Line ('(cd -- "$HOME/{0}" && printf "\033]7;file://%s\007\033[2J\033[Hpart-00.log:900:999: error\n" "${{PWD// /%20}}")' -f $Logs)
-    $null = Wait-Text '\Apart-00\.log:900:999: error'
-    $Link.HoldReplies()
-    try {
-        Invoke-OutputPath
-        $null = Wait-For { $Link.HoldingReply -and (Find-Control '远端路径' ([System.Windows.Automation.ControlType]::Edit)) } 'relative lookup awaiting a reply'
-        [TerminalWindowInput]::Chord($handle, @(17,16,69))
-        Focus-Terminal
-    } finally { $Link.ResumeReplies() }
-    $null = Wait-For { Find-Button 'part-00.log' } 'resolved path without opening a background editor'
-    Focus-Terminal
-    # The second click can use the already loaded directory.
-    Invoke-OutputPath
-    Invoke-EditorWindow {
-        $null = Wait-For {
-            $window.Current.Name -ceq 'part-00.log — ztermy' -and
-                $window.FindFirst($tree::Descendants, (Named '行 2，列 3'))
-        } 'relative diagnostic clamped to the end of the last line'
-        [TerminalWindowInput]::Chord($handle, @(17,87))
-    }
-    Wait-FileRow 'part-00.log'
-    [TerminalWindowInput]::Chord($handle, @(18,37))
-    Wait-FileRow 'nightly'
-    Test-PythonTraceback $Logs
-    [TerminalWindowInput]::Resize($handle, [int]$narrow.Width, [int]$narrow.Height)
-    $null = Wait-For { !(Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)) } 'narrow file page after Back'
-    Write-Output 'PASS SSH diagnostic cancellation, wrapped path, exact UTF-8 edit, background OSC 7 lookup, cached entry, clamping and Back'
-}
-
-function Test-PythonTraceback([string]$Logs) {
-    $file = 'trace case.py'
-    $source = '# original\n\nraise RuntimeError\n'
-    Invoke-FixtureCommand "cd '$Logs' && printf '$source' > '$file' && cp '$file' '../$file'"
-    try {
-        [TerminalWindowInput]::Chord($handle, @(17,16,69))
-        Focus-Terminal
-        # compile() preserves the relative filename on Python versions that absolutize script names.
-        $run = 'python3 -IS -c ''import sys; p = sys.argv[1]; exec(compile(open(p).read(), p, "exec"))'' "{0}" 2>&1 | grep -F ''File "{0}"''' -f $file
-        $report = 'printf "\033]7;file://%s\007" "${PWD// /%20}"'
-        Send-Line ('(cd -- "$HOME/{0}" && {1} && printf "\033[2J\033[H" && {2} && cd .. && {1} && echo MOVED)' -f $Logs,$report,$run)
-        $null = Wait-Text '\A  File "trace case\.py", line 3, in <module>\r?\nMOVED'
-        $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
-        $pad = 10 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96
-        [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + 12 * $pad), [int]($bounds.Top + $pad + 4))
-        Invoke-EditorWindow {
-            Wait-EditorPosition '行 3，列 1'
-            [TerminalWindowInput]::Text($handle, '#')
-            Wait-EditorPosition '行 3，列 2'
-            [TerminalWindowInput]::Chord($handle, @(17,83))
-            $null = Wait-For { $window.Current.Name -ceq "$file — ztermy" -and !(Find-Button '保存').Current.IsEnabled } 'traceback edit saved'
-            [TerminalWindowInput]::Chord($handle, @(17,87))
+function Test-IndependentEditors([string]$Title) {
+    Click-VisibleButton 'anchor.txt'
+    Wait-FileRow 'anchor.txt'
+    Invoke-InRemoteEditor 'anchor.txt' -Keys @(115) {
+        Set-RemoteDraft 'sidebar only'
+        Return-ToEditor {
+            Select-TabItem "SFTP · $Title"
+            Wait-SftpWorkspace $Title
+            Click-VisibleButton 'anchor.txt'
+            Wait-FileRow 'anchor.txt'
+            Invoke-InRemoteEditor 'anchor.txt' -Keys @(115) {
+                if ($handle -eq $editor) { throw 'Standalone SFTP inherited the sidebar draft' }
+                Wait-EditorPosition '行 1，列 1'
+                [TerminalWindowInput]::Chord($handle, @(17,87))
+            }
+            Select-TabItem "$Title · 2"
+            Wait-SessionStatus $Title
+            Click-VisibleButton 'anchor.txt'
+            Wait-FileRow 'anchor.txt'
+            [TerminalWindowInput]::PressKeys($handle, 115)
         }
-        Wait-FileRow $file
-        Invoke-FixtureCommand "cd '$Logs' && printf '# original\n\n#raise RuntimeError\n' | cmp - '$file' && printf '$source' | cmp - '../$file'"
-        # Only the diagnostic should use the old directory. The live jump must use the new one.
-        Invoke-Button '定位终端目录'
-        Wait-FileRow 'nightly'
-        Write-Output 'PASS Python traceback used the original OSC 7 directory and line after cd, leaving the namesake untouched'
-    } finally {
-        Invoke-FixtureCommand "cd '$Logs' && rm -f -- '$file' '../$file'"
+        Wait-EditorPosition '行 2，列 1'
+        [TerminalWindowInput]::Chord($handle, @(17,87))
+        Invoke-Button '放弃更改'
     }
+    Write-Output 'PASS the sidebar and standalone SFTP kept separate drafts for the same path'
 }
 
 function Test-EditorShortcut([switch]$Sidebar) {

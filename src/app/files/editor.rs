@@ -46,6 +46,7 @@ pub(in crate::app) fn available_editors(cx: &App) -> &[Program] {
 }
 
 pub(super) fn init(cx: &mut App) {
+    cx.set_global(BuiltInEditors(Vec::new()));
     cx.bind_keys([
         KeyBinding::new("ctrl-g", GoToLine, Some("RemoteEditor")),
         KeyBinding::new("ctrl-s", SaveRemote, Some("RemoteEditor")),
@@ -84,9 +85,12 @@ struct Source {
 
 enum Open {
     BuiltIn,
-    Created(Snapshot),
+    Created(Option<Snapshot>),
     External(Program),
 }
+
+struct BuiltInEditors(Vec<WeakEntity<RemoteEditor>>);
+impl Global for BuiltInEditors {}
 
 struct Draft {
     base: Arc<Snapshot>,
@@ -101,7 +105,7 @@ struct Draft {
 enum Operation {
     Load,
     Launch,
-    Save,
+    Save { close: bool },
     Export,
     Cleanup,
 }
@@ -111,7 +115,7 @@ impl Operation {
         match self {
             Self::Load => "正在读取…",
             Self::Launch => "正在打开…",
-            Self::Save => "正在保存…",
+            Self::Save { .. } => "正在保存…",
             Self::Export => "正在另存…",
             Self::Cleanup => "正在清理…",
         }
@@ -120,6 +124,7 @@ impl Operation {
 
 struct RemoteEditor {
     source: Source,
+    window: Option<AnyWindowHandle>,
     focus: FocusHandle,
     draft: Option<Draft>,
     program: Option<Program>,
@@ -130,15 +135,10 @@ struct RemoteEditor {
 }
 
 impl RemoteEditor {
-    fn new(source: Source, open: Open, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let owner = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            owner
-                .update(cx, |this, cx| this.should_close(window, cx))
-                .unwrap_or(true)
-        });
-        let mut editor = Self {
+    fn new(source: Source, cx: &mut Context<Self>) -> Self {
+        Self {
             source,
+            window: None,
             program: None,
             focus: cx.focus_handle(),
             draft: None,
@@ -146,20 +146,28 @@ impl RemoteEditor {
             busy: None,
             staging: None,
             error: None,
-        };
-        editor.focus.focus(window, cx);
-        editor.title(window);
+        }
+    }
+
+    fn attach(&mut self, open: Open, window: &mut Window, cx: &mut Context<Self>) {
+        self.window = Some(window.window_handle());
+        let owner = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            owner
+                .update(cx, |this, cx| this.should_close(window, cx))
+                .unwrap_or(true)
+        });
+        self.title(window);
         match open {
-            Open::BuiltIn => editor.load(window, cx),
-            Open::Created(base) => {
-                editor.show_draft(Arc::new(base), Format::default(), String::new(), window, cx)
+            Open::BuiltIn | Open::Created(None) => self.load(window, cx),
+            Open::Created(Some(base)) => {
+                self.show_draft(Arc::new(base), Format::default(), String::new(), window, cx)
             }
             Open::External(program) => {
-                editor.program = Some(program);
-                editor.load(window, cx);
+                self.program = Some(program);
+                self.load(window, cx);
             }
         }
-        editor
     }
 
     fn dirty(&self) -> bool {
@@ -172,6 +180,7 @@ impl RemoteEditor {
     }
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
         self.busy = Some(Operation::Load);
         self.staging = None;
         self.error = None;
@@ -192,12 +201,21 @@ impl RemoteEditor {
                 editor.busy = None;
                 match result {
                     Ok((base, format, text)) => editor.show_draft(base, format, text, window, cx),
-                    Err(error) => editor.failure(error),
+                    Err(error) => {
+                        editor.failure(error);
+                        editor.focus_draft(window, cx);
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn focus_draft(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(draft) = &self.draft {
+            view::focus_input(&draft.input, self.source.location.take(), window, cx);
+        }
     }
 
     fn show_draft(

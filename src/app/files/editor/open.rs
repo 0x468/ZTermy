@@ -91,7 +91,7 @@ impl Files {
         cx: &mut Context<Self>,
     ) {
         if let Some(source) = self.editor_source(cx.weak_entity(), &self.entries[index], None) {
-            source.open(snapshot.map_or(Open::BuiltIn, Open::Created), window, cx);
+            source.open(Open::Created(snapshot), window, cx);
         }
     }
 
@@ -165,11 +165,28 @@ impl Source {
     }
 
     fn open(&self, open: Open, window: &mut Window, cx: &mut App) {
-        let source = self.clone();
+        let built_in = !matches!(open, Open::External(_));
+        if built_in {
+            let existing = cx.update_global::<BuiltInEditors, _>(|editors, cx| {
+                editors.find(self, matches!(open, Open::Created(_)), cx)
+            });
+            if let Some(editor) = existing {
+                editor.update(cx, |editor, cx| editor.return_to(self.location, cx));
+                return;
+            }
+        }
+
+        // Register before Kit queues native window creation so a second open
+        // can already redirect the pending diagnostic.
+        let editor = cx.new(|cx| RemoteEditor::new(self.clone(), cx));
+        if built_in {
+            cx.global_mut::<BuiltInEditors>().0.push(editor.downgrade());
+        }
         let options = window_options(WindowBounds::centered(None, size(px(860.), px(610.)), cx));
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {
             prepare_window(window, cx);
-            cx.new(|cx| RemoteEditor::new(source, open, window, cx))
+            editor.update(cx, |editor, cx| editor.attach(open, window, cx));
+            editor
         });
         window
             .spawn(cx, async move |cx| {
@@ -180,6 +197,52 @@ impl Source {
                 }
             })
             .detach();
+    }
+}
+
+impl BuiltInEditors {
+    fn find(&mut self, source: &Source, created: bool, cx: &App) -> Option<Entity<RemoteEditor>> {
+        let mut found = None;
+        self.0.retain(|weak| {
+            let Some(editor) = weak.upgrade() else {
+                return false;
+            };
+            let current = &editor.read(cx).source;
+            if !Arc::ptr_eq(&current.sftp, &source.sftp) || current.path != source.path {
+                return true;
+            }
+            // An exclusively created file replaces the lookup, never the old draft.
+            if created {
+                return false;
+            }
+            found = Some(editor);
+            true
+        });
+        found
+    }
+}
+
+impl RemoteEditor {
+    fn return_to(&mut self, location: Option<SourceLocation>, cx: &mut Context<Self>) {
+        let Some(handle) = self.window else {
+            self.source.location = location.or(self.source.location);
+            return;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            window.activate_window();
+            if window.has_active_dialog(cx) {
+                return;
+            }
+            if let Some(Operation::Save { close }) = &mut self.busy {
+                *close = false;
+            }
+            if let Some(location) = location {
+                self.source.location = Some(location);
+                if self.busy != Some(Operation::Load) {
+                    self.focus_draft(window, cx);
+                }
+            }
+        });
     }
 }
 

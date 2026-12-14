@@ -418,6 +418,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Wait-FileRow 'nightly'
         Write-Output 'PASS Ctrl+click followed a quoted, wrapped report path with spaces and Back restored its parent'
         . (Join-Path $PSScriptRoot 'sftp-edit.ps1')
+        . (Join-Path $PSScriptRoot 'ssh-diagnostic.ps1')
         Test-DiagnosticEditor $logs $report $Link $wide
 
         Edit-RemoteAddress
