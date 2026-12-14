@@ -139,11 +139,7 @@ impl Directory {
                 &recent
             }
         };
-        let rows = if query.is_empty() {
-            hosts.iter().copied().map(Row::Host).collect()
-        } else {
-            self.search(hosts, query)
-        };
+        let rows = self.search(hosts, query, Row::Host);
         Rc::new(Catalog {
             matches: rows.len(),
             rows,
@@ -162,7 +158,31 @@ impl Directory {
         access.recent.iter().filter_map(|key| recent[key]).collect()
     }
 
-    fn search(&self, hosts: &[usize], query: &str) -> Vec<Row> {
+    pub(super) fn quick_order(&self, access: &Access) -> Vec<usize> {
+        if access.recent.is_empty() {
+            return self.order.clone();
+        }
+        let (pinned, rest) = self.order.split_at(self.pinned);
+        let recent = self.recent_hosts(access);
+        let mut seen = vec![false; self.len()];
+        let mut order = Vec::with_capacity(self.len());
+        for &i in pinned.iter().chain(&recent).chain(rest) {
+            if !seen[i] {
+                order.push(i);
+                seen[i] = true;
+            }
+        }
+        order
+    }
+
+    pub(super) fn quick_matches(&self, order: &[usize], query: &str) -> Vec<usize> {
+        self.search(order, query.trim(), |index| index)
+    }
+
+    fn search<T>(&self, hosts: &[usize], query: &str, row: impl Fn(usize) -> T) -> Vec<T> {
+        if query.is_empty() {
+            return hosts.iter().copied().map(row).collect();
+        }
         let terms: Vec<_> = query
             .split_whitespace()
             .map(|s| (s, s.to_lowercase()))
@@ -184,10 +204,10 @@ impl Directory {
                 } else {
                     full_matches
                 };
-                rows.insert(position, Row::Host(index));
+                rows.insert(position, row(index));
                 full_matches += 1;
             } else {
-                rows.push(Row::Host(index));
+                rows.push(row(index));
             }
         }
         rows

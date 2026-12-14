@@ -58,6 +58,7 @@ actions!(
         CloseTab,
         RenameTab,
         SwitchTab,
+        QuickConnect,
         TogglePanels,
         TogglePaneZoom,
         SeparatePane,
@@ -238,6 +239,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &SwitchTab, window, cx| this.switch_tabs(window, cx)))
             .on_action(
+                cx.listener(|this, _: &QuickConnect, window, cx| this.quick_connect(window, cx)),
+            )
+            .on_action(
                 cx.listener(|this, _: &MoveTabLeft, _, cx| {
                     this.shift_tab(this.target_tab(), -1, cx)
                 }),
@@ -281,6 +285,9 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-w", CloseTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-r", RenameTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-p", SwitchTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-h", QuickConnect, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-p", SwitchTab, Some("SessionPicker")),
+        KeyBinding::new("ctrl-shift-h", QuickConnect, Some("SessionPicker")),
         KeyBinding::new("ctrl-shift-b", TogglePanels, Some("Workspace")),
         KeyBinding::new("ctrl-alt-shift-t", SeparatePane, Some("Workspace")),
         KeyBinding::new("ctrl-alt-shift-left", MoveTabLeft, Some("Workspace")),

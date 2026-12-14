@@ -1,9 +1,11 @@
+mod picker;
+
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, IndexPath, Sizable, TITLE_BAR_HEIGHT, WindowExt,
-        command::{Command, CommandItem, CommandState},
+        command::{Command, CommandItem},
         dialog::DialogEntrance,
         label::Label,
         live_region::LiveRegion,
@@ -13,6 +15,7 @@ use gpui_kit::{
 };
 
 use super::{Pane, SessionTab, Workspace, tab_strip::TAB_STRIP_HEIGHT};
+use picker::{Mode, Picker};
 
 const MAP_WIDTH: Pixels = px(24.);
 const MAP_HEIGHT: Pixels = px(14.);
@@ -192,40 +195,22 @@ impl Workspace {
     }
 
     pub(super) fn switch_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let owner = cx.entity();
-        let positions = self.pane_positions(window.viewport_size());
-        let state = cx.new(|cx| CommandState::new(window, cx));
+        self.pick_session(Mode::Tabs, window, cx);
+    }
+
+    pub(super) fn quick_connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_session(Mode::Hosts, window, cx);
+    }
+
+    fn pick_session(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_active_drag(window);
+        let picker = Picker::new(cx.entity(), mode, window, cx);
         let opening = Cell::new(true);
-        let filtered = Cell::new(false);
         self.workspace_dialog(window, cx, move |dialog, window, cx| {
             let first = opening.replace(false);
             if first {
-                window.focus(&state.focus_handle(cx), cx);
+                picker.focus(window, cx);
             }
-            let workspace = owner.read(cx);
-            let current = workspace.tabs[workspace.active].current().id();
-            let query = state.read(cx).query(cx).to_lowercase();
-            let words = query
-                .split_whitespace()
-                .map(|word| SharedString::from(word.to_owned()))
-                .collect::<Vec<_>>();
-            let (indices, items): (Vec<_>, Vec<_>) = workspace
-                .tabs
-                .iter()
-                .flat_map(|task| &task.sessions)
-                .filter_map(|tab| {
-                    let id = tab.id();
-                    tab.switch_item(id == current, positions.get(&id).cloned(), &words, cx)
-                        .map(|item| (id, item))
-                })
-                .unzip();
-            let cleared = filtered.replace(!words.is_empty()) && words.is_empty();
-            let active_row = if first || cleared {
-                indices.iter().position(|id| *id == current)
-            } else {
-                None
-            };
-            let owner = owner.clone();
             // The exiting dialog still catches clicks. A narrow destination can
             // bring back a second row of tabs even if the source has none.
             let rows = if Pane::narrow(window) { 2. } else { 1. };
@@ -236,44 +221,85 @@ impl Workspace {
                 .distance_short
                 .to_pixels(window.rem_size());
             let top = (height * 0.1).max(TITLE_BAR_HEIGHT + TAB_STRIP_HEIGHT * rows + slide);
-            let list = Command::new(&state)
-                .aria_label("切换标签页")
-                .placeholder("搜索标签页")
-                .filterable(false)
-                .large()
-                .bordered(false)
-                .rounded(cx.theme().radius_lg)
-                .max_h(px(288.).min((height - top) * 0.75))
-                .items(items)
-                .empty(|_, _, cx| {
-                    LiveRegion::new("no-matching-tabs", "没有匹配的标签页")
-                        .w_full()
-                        .py_4()
-                        .text_sm()
-                        .text_center()
-                        .text_color(cx.theme().muted_foreground)
-                })
-                .on_confirm(move |path, window, cx| {
-                    window.close_dialog(cx);
-                    owner.update(cx, |this, cx| {
-                        this.focus_pane(indices[path.row], window, cx)
-                    });
-                });
-            // Install the full list before selecting. The next arrow key may
-            // already be dispatching during this draw.
-            let list = RenderOnce::render(list, window, cx).into_any_element();
-            if let Some(row) = active_row {
-                state.update(cx, |state, cx| {
-                    state.set_selected_index(Some(IndexPath::new(row)), window, cx)
-                });
-            }
+            let body = picker.header(cx);
+            let content = if let Some(hosts) = picker.hosts() {
+                hosts.into_any_element()
+            } else {
+                picker.tab_results((height - top - px(44.)) * 0.75, window, cx)
+            };
             dialog
                 .close_button(false)
                 .entrance(DialogEntrance::FadeSlide)
                 .margin_top(top)
                 .w(px(540.))
                 .p_0()
-                .child(list)
+                .child(body.child(content))
         });
+    }
+}
+
+impl Picker {
+    fn tab_results(&self, available: Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
+        let workspace = self.owner.read(cx);
+        let first = self.positions.get().is_none();
+        let positions = self
+            .positions
+            .get_or_init(|| workspace.pane_positions(window.viewport_size()));
+        let state = &self.tabs;
+        let current = workspace.tabs[workspace.active].current().id();
+        let query = state.read(cx).query(cx).to_lowercase();
+        let words = query
+            .split_whitespace()
+            .map(|word| SharedString::from(word.to_owned()))
+            .collect::<Vec<_>>();
+        let (indices, items): (Vec<_>, Vec<_>) = workspace
+            .tabs
+            .iter()
+            .flat_map(|task| &task.sessions)
+            .filter_map(|tab| {
+                let id = tab.id();
+                tab.switch_item(id == current, positions.get(&id).cloned(), &words, cx)
+                    .map(|item| (id, item))
+            })
+            .unzip();
+        let was_filtered = self.filtered.replace(!words.is_empty());
+        let active_row = if words.is_empty() && (first || was_filtered) {
+            indices.iter().position(|id| *id == current)
+        } else {
+            None
+        };
+        let owner = self.owner.clone();
+        let list = Command::new(state)
+            .aria_label("切换标签页")
+            .placeholder("搜索标签页")
+            .filterable(false)
+            .large()
+            .bordered(false)
+            .rounded(cx.theme().radius_lg)
+            .max_h(px(288.).min(available))
+            .items(items)
+            .empty(|_, _, cx| {
+                LiveRegion::new("no-matching-tabs", "没有匹配的标签页")
+                    .w_full()
+                    .py_4()
+                    .text_sm()
+                    .text_center()
+                    .text_color(cx.theme().muted_foreground)
+            })
+            .on_confirm(move |path, window, cx| {
+                window.close_dialog(cx);
+                owner.update(cx, |this, cx| {
+                    this.focus_pane(indices[path.row], window, cx)
+                });
+            });
+        // Install the full list before selecting. The next arrow key may
+        // already be dispatching during this draw.
+        let list = RenderOnce::render(list, window, cx).into_any_element();
+        if let Some(row) = active_row {
+            state.update(cx, |state, cx| {
+                state.set_selected_index(Some(IndexPath::new(row)), window, cx)
+            });
+        }
+        list
     }
 }

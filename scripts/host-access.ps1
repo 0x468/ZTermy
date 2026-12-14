@@ -4,6 +4,43 @@ function Wait-EnterTarget([string]$Protocol, [string]$Account) {
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named $target)) } $target
 }
 
+function Test-HostPicker([string]$Top, [string]$Target) {
+    $picker = '搜索已保存主机'
+    # Keep identical SFTP buttons in the underlying sidebar out of the results.
+    Set-Field $filter 'unmatched'
+    $null = Wait-For { !(Find-Button $Top) } 'independent sidebar filter'
+    Click-VisibleButton '切换标签页'
+    $null = Wait-TabSwitcher
+    Click-VisibleButton '主机'
+    Wait-Focused $picker
+    $link = "SFTP · $Top"
+    $null = Wait-For { Find-Button $link } 'first host in the picker'
+    Scroll-PastRow $link
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-For { Find-Button $link } 'revealed the offscreen target without opening it'
+    [TerminalWindowInput]::TypeAndConfirm($handle,'no-such-host')
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '没有匹配的主机')) } 'empty host results'
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { Find-Button $link } 'clearing the empty search'
+    [TerminalWindowInput]::PressKeys($handle,27)
+    Wait-Focused $filter
+    Wait-Draft
+
+    [TerminalWindowInput]::Chord($handle,@(17,16,72))
+    Wait-Focused $picker
+    [TerminalWindowInput]::PressKeys($handle,38)
+    Click-VisibleButton "SFTP · $Target"
+    Wait-Tab 'SFTP 连接'
+    Wait-SavedPrompt $Target
+    Invoke-Button '关闭标签页'
+    Wait-Draft
+    Wait-Focused $filter
+    if ((Read-Field $filter) -ne 'unmatched') { throw 'Picker replaced the sidebar search' }
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { Find-Button $Top } 'original sidebar after clearing its filter'
+    Write-Output 'PASS mouse picker, offscreen and missing hosts, Escape, wrap to last SFTP target, draft and focus'
+}
+
 function Open-HostMenu([string]$Title, [string]$Choice) {
     $target = Wait-For { Find-Button $Title } "context target $Title"
     Invoke-ControlRightClick $target

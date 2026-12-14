@@ -21,6 +21,7 @@ gpui_kit::assets::icon_assets!(
         ArrowLeftRight,
         CircleStop,
         Monitor,
+        PanelsTopLeft,
         Tags,
         ChevronsDownUp,
         ListFilter,

@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
+. (Join-Path $PSScriptRoot 'ssh-quick-open.ps1')
 . (Join-Path $PSScriptRoot 'host-access.ps1')
 . (Join-Path $PSScriptRoot 'sftp-window.ps1')
 $fixture = Get-Content -LiteralPath (Join-Path $Lab 'settings.json') -Raw | ConvertFrom-Json
@@ -231,6 +232,7 @@ try {
     Send-Line 'echo GROUP-AFTER-$$'
     $null = Wait-Text ('(?m)^GROUP-AFTER-' + $keyShell + '\s*$')
     Write-Output 'PASS dock editor preserved the search, SSH, SFTP and regrouping kept the original shell'
+    Test-QuickOpen $keyShell
 
     [TerminalWindowInput]::Chord($handle, @(17,16,83))
     Wait-Tab 'SFTP 连接'

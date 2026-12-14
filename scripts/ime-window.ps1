@@ -66,6 +66,32 @@ function Restart-Pinyin {
     Start-Pinyin
 }
 
+function Test-HostPickerPinyin {
+    [TerminalWindowInput]::Chord($handle, @(17,16,72))
+    $field = Wait-For {
+        $edit = Find-Control '搜索已保存主机' ([System.Windows.Automation.ControlType]::Edit)
+        if ($edit -and $edit.Current.HasKeyboardFocus) { $edit }
+    } 'focused host picker'
+    $query = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $null = Start-Pinyin
+    $null = Wait-For { Find-Button 'SFTP · ime@nihao.example.invalid' } 'matching host during composition'
+    # Microsoft Pinyin commits the spelling on Enter. SSH must not take that key.
+    [TerminalWindowInput]::PressKeys($handle,13)
+    $null = Wait-For {
+        !(Get-CandidatePanel) -and $field.Current.HasKeyboardFocus -and $query.Current.Value -ceq 'nihao'
+    } 'Enter committed the spelling and kept the host picker open'
+    $null = Start-Pinyin
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For {
+        !(Get-CandidatePanel) -and $field.Current.HasKeyboardFocus -and $query.Current.Value -ceq 'nihao'
+    } 'Escape cancelled only the second composition'
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { !$query.Current.Value -and $field.Current.HasKeyboardFocus } 'Escape cleared the host query'
+    [TerminalWindowInput]::PressKeys($handle,27)
+    Focus-Terminal
+    Write-Output 'PASS Pinyin Enter kept the matching SSH host closed, Escape cancelled composition, cleared search and restored the terminal'
+}
+
 function Test-CompositionResize([int]$Trial) {
     $variable = "ZTERMY_IME_B$Trial"
     $prompt = "IME-B$Trial>"
@@ -127,12 +153,23 @@ function Test-CompositionResize([int]$Trial) {
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
-$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+$stageName = 'ztermy-ime-' + [guid]::NewGuid().ToString('N')
+$stage = [IO.Directory]::CreateDirectory((Join-Path $tempRoot $stageName)).FullName
+$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $start.EnvironmentVariables['PROMPT'] = 'ZT$G'
-$process = [Diagnostics.Process]::Start($start)
+$process = $null
 $previous = $null
 try {
+    $entry = @{
+        endpoint = @{ host = 'nihao.example.invalid'; port = 22; user = 'ime' }
+        group = "ni'hao"
+        auth = @{ method = 'password' }
+    }
+    $catalog = @{ version = 1; connections = @($entry) } | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText((Join-Path $stage 'connections.json'), $catalog)
+    $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     Select-Shell '命令提示符'
@@ -237,6 +274,8 @@ try {
     Focus-Terminal
     Write-Output 'PASS tab search leaves composing Escape to Pinyin and confirms the committed tab name'
 
+    Test-HostPickerPinyin
+
     Invoke-LayoutItem '在右侧新建终端'
     $left, $right = Wait-For { Get-SplitPanes } 'two terminals'
     $null = Wait-For { $right.Current.HasKeyboardFocus } 'new terminal focused'
@@ -252,15 +291,21 @@ try {
     Write-Output 'PASS pane navigation and zoom leave Pinyin in the query until commit'
 } finally {
     try {
-        if (-not $process.HasExited -and $previous -and [TerminalWindowInput]::Layout($handle) -ne $previous) {
+        if ($previous -and -not $process.HasExited -and [TerminalWindowInput]::Layout($handle) -ne $previous) {
             [ImeKeyboard]::RequestLayout($handle, $previous)
             $null = Wait-For { [TerminalWindowInput]::Layout($handle) -eq $previous } 'previous test-window input profile restored'
         }
     } finally {
-        if (-not $process.HasExited -and (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000))) {
-            $process.Kill()
-            $process.WaitForExit()
+        if ($process) {
+            if (-not $process.HasExited -and (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000))) {
+                $process.Kill()
+                $process.WaitForExit()
+            }
+            $process.Dispose()
         }
-        $process.Dispose()
+        $owned = Get-Item -LiteralPath $stage
+        if ($owned.Parent.FullName -eq $tempRoot -and $owned.Name -eq $stageName) {
+            Remove-Item -LiteralPath $owned.FullName -Recurse -Force
+        }
     }
 }

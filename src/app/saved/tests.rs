@@ -120,6 +120,52 @@ fn direct_login_waits_for_the_tab_refresh_and_rejects_a_replaced_password(cx: &m
 }
 
 #[gpui_kit::test]
+fn replacing_a_quick_result_in_another_window_keeps_the_query_and_draft(cx: &mut TestAppContext) {
+    use crate::app::{Workspace, tests::workspace};
+    use gpui_kit::{base::Root, component::WindowExt, test::TestWindowExt};
+
+    let (_runtime, ui) = workspace(cx);
+    ui.run_until_parked();
+    let (workspace, saved) = ui.update(|window, cx| {
+        let workspace = Root::read(window, cx)
+            .view()
+            .clone()
+            .downcast::<Workspace>()
+            .unwrap();
+        let saved = workspace.read(cx).shared.saved.clone();
+        (workspace, saved)
+    });
+    let replace = |user: &str, saved: &mut SavedConnections| {
+        saved.replace(Some(vec![account(user)].into()), Ok(Default::default()));
+    };
+    saved.update(ui, |saved, cx| {
+        replace("ops", saved);
+        cx.notify();
+    });
+    ui.simulate_keystrokes("ctrl-shift-h o p s");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.find(("quick-sftp", 0usize)).visible());
+    });
+    saved.update(ui, |saved, cx| {
+        replace("other", saved);
+        cx.notify();
+    });
+    ui.simulate_keystrokes("enter");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert!(window.try_find(("quick-sftp", 0usize)).is_none());
+        assert_eq!(workspace.read(cx).tabs.len(), 1);
+    });
+    ui.simulate_keystrokes("escape");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.find(("quick-sftp", 0usize)).visible());
+    });
+}
+
+#[gpui_kit::test]
 fn reordering_recent_hosts_during_a_click_cannot_open_the_replacement(cx: &mut TestAppContext) {
     use super::{Hosts, OpenHost, access::Access, catalog::Scope, rows::ROW_HEIGHT};
     use gpui_kit::{Modifiers, MouseButton, point, px, size, test::TestWindowExt};

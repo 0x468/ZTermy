@@ -14,8 +14,8 @@ use gpui_kit::{
 
 use super::{
     CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NextTab,
-    OpenForwards, OpenMenu, OpenSettings, PreviousTab, RenameTab, SeparatePane, SwitchTab,
-    Workspace,
+    OpenForwards, OpenMenu, OpenSettings, PreviousTab, QuickConnect, RenameTab, SeparatePane,
+    SwitchTab, Workspace,
 };
 
 static APP_MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
@@ -72,7 +72,7 @@ impl Workspace {
             .ghost()
             .tab_stop(false)
             .accessibility_label("切换标签页")
-            .tooltip("切换标签页 · Ctrl+Shift+P")
+            .tooltip("切换标签页 · Ctrl+Shift+P\n连接主机 · Ctrl+Shift+H")
             .w(search_width)
             .icon(gpui_kit::assets::IconName::Search)
             .bg(theme.background)
@@ -301,6 +301,7 @@ impl Workspace {
                     .accessibility_label("会话")
                     .menu("新建 SSH 连接", Box::new(NewTab))
                     .menu("新建 SFTP 连接", Box::new(NewSftp))
+                    .menu("连接已保存主机…", Box::new(QuickConnect))
                     .separator()
                     .menu("PowerShell", Box::new(NewPowerShell))
                     .menu("命令提示符", Box::new(NewCmd))

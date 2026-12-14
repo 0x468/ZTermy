@@ -49,7 +49,7 @@ fn address(entry: &Login) -> Div {
     }
 }
 
-fn login_button(
+pub(super) fn login_button(
     index: usize,
     entry: &Login,
     title: String,

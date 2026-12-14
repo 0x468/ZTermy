@@ -66,6 +66,31 @@ fn enter_prefers_the_actual_user_to_an_alias_or_a_different_case() {
 }
 
 #[test]
+fn quick_connect_keeps_one_row_per_host_and_exact_logins_outrank_shortcuts() {
+    let mut alias = account("other", "A", &["db"]);
+    alias.name = "ops@server.invalid".into();
+    let entries = [
+        account("ops", "A", &["db"]),
+        account("writer", "B", &["db-test"]),
+        alias,
+        account("Ops", "A", &["db"]),
+        account("admin", "B", &["db"]),
+    ];
+    let access = Access {
+        pinned: HashSet::from([entries[2].endpoint.clone(), entries[4].endpoint.clone()]),
+        recent: [3, 4, 1].map(|i| entries[i].endpoint.clone()).into(),
+    };
+    let directory = directory(entries, &access);
+    let order = directory.quick_order(&access);
+    assert_eq!(order, [2, 4, 3, 1, 0]);
+    assert_eq!(directory.quick_matches(&order, "#DB"), [2, 4, 3, 0]);
+    assert_eq!(
+        directory.quick_matches(&order, "ops@server.invalid #db"),
+        [0, 3, 2]
+    );
+}
+
+#[test]
 fn search_reaches_hidden_hosts_and_clearing_it_restores_the_folded_groups() {
     let entries = [
         account("admin", "B", &[]),

@@ -5,6 +5,7 @@ mod hosts;
 mod list;
 mod menu;
 mod open;
+mod quick;
 mod rows;
 mod sidebar;
 #[cfg(test)]
@@ -25,6 +26,7 @@ use access::Access;
 use catalog::{Directory, Records, Row};
 pub(super) use hosts::{HostAction, Hosts, OpenHost};
 pub(super) use list::SavedList;
+pub(super) use quick::QuickHosts;
 
 pub(super) fn data_directory() -> Result<PathBuf> {
     if let Some(directory) = std::env::var_os("ZTERMY_DATA_DIR") {

@@ -151,6 +151,7 @@ try {
     [TerminalWindowInput]::Chord($handle, [int[]](17,70))
     Wait-Focused $filter
     $top = 'reader@node-01.example.invalid'
+    Test-HostPicker $top $last
     [TerminalWindowInput]::PressKeys($handle, 40)
     Wait-Focused $top
     $full = Test-PageNavigation

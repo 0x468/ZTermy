@@ -1,5 +1,17 @@
 # 阶段记录
 
+## 2026-12-14 · M2 工作区快速连接
+
+在标题栏的标签切换面板和会话菜单中加入已保存主机直达入口。纯终端、连接草稿和分屏中都能选择 SSH 或独立 SFTP，保留原标签、输入焦点和工具布局。搜索复用主机目录规则，置顶和最近使用优先，切换模式保留查询。验证键盘、鼠标、中文组字、空结果与取消、大目录和窄窗。连接始终由用户明确选择，不把没有匹配的标签查询自动送去登录。
+
+交互参考 [Arke 的原位切换](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/palette_overlay.rs#L30-L41)、[Motty 的连接选择](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/connect_picker.go#L37-L89)和 [Netcatty 的分组搜索](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/QuickSwitcher.tsx#L323-L384)。保留 Kit 的标签命令列表。主机使用固定行高的虚拟列表，复用侧栏的账号行、搜索和登录入口，免去逐行测高。后台更新最近使用不重排当前结果。若另一窗口已替换所选连接，保留查询并刷新列表，等待重新选择。
+
+Windows 11 x64 Release。320 个模拟账号下，窄窗可见四个完整账号，向上循环到最后一个结果，切换标签搜索后保留查询。修正了 Esc 无法退出空搜索和 Enter 只关闭面板的问题。48 个账号下，从标题栏用鼠标进入主机模式，滚出选中项再按 Enter 只定位。选择末行的文件夹，关闭独立 SFTP 后，原草稿、侧栏筛选和焦点保持。真实微软拼音 Enter 上屏时不登录，Esc 分别取消候选、清空和退出。
+
+`scripts/ssh-lab.ps1 -Saved` 通过。Debian 私钥会话保留半行命令，用别名和标签找到密码账号，Alt+Enter 打开独立 SFTP，关掉后补完原命令并验证 Shell PID。再次输入完整账号并立即确认，打开第二张 SSH 标签，远端账号正确。
+
+`scripts/check.ps1 -Native -Ime` 通过，含 Clippy、186 项常规测试、Windows 原生窗口与微软拼音。多窗口记录变更由 GPUI 测试覆盖。
+
 ## 2026-12-14 · M2 外部编辑的副本清理与实机保存
 
 从 SSH 文件栏用 F4 打开实际的 VS Code，核对确认上传前后的字节、临时副本清理和焦点返回。复现关闭确认期间再次保存无法预览内容时误删新版的问题。旧确认只能删除核对过的副本，保留无法预览的内容供用户处理，检查锁定、超限、丢失和重新保存。
