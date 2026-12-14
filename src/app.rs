@@ -31,7 +31,7 @@ mod workspace_layout;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::NAME;
-use gpui_kit::{component::ActiveTheme, *};
+use gpui_kit::*;
 use pane::Pane;
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
@@ -184,8 +184,6 @@ impl Render for Workspace {
             .flex_col()
             .key_context("Workspace")
             .track_focus(&self.focus)
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
             .child(tab_order::cancel_on_right_press())
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
             .on_drag_move(cx.listener(Self::drag_across))

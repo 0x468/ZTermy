@@ -1,5 +1,33 @@
 # 阶段记录
 
+## 2026-12-14 · M4 回显与桌面更新
+
+对照静置前后的连续输入和固定节拍输入，拆开发键、桌面更新和探针读回。核对不同显卡时钟下的差异，不改系统电源策略，不引入常驻刷新。仅在可重复改善前台体验且不增加空闲负担时调整产品。
+
+首次对照使用 `2D56B5538A` 和 Windows Terminal。以 [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) 每 50 ms 采样，交换两端启动顺序。静置前连续输入均落在 P0，显存 9001 MHz。静置后两端均在 P5，显存 810 MHz。相同状态下回显仍有差异，不能据此确定原因。
+
+[DXGI 探针](../scripts/compare/desktop.cpp)跳过发键前的旧帧。对命中帧分别记录桌面更新到 [AcquireNextFrame](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-acquirenextframe) 返回的时间 `frame_delivery_ms` 和随后到像素返回测试进程的时间 `pixel_copy_ms`。两者都在本次回显计时终点之后。固定节拍组和连续组开始前均静置 3.9 秒。
+
+按下文命令重新编译探针 DLL。Windows 11，180 Hz，111 × 25。PowerShell 5.1 `-MTA`，Release `D7D93FE043` 与 Windows Terminal `337C583DB0`。每行列出两轮各自的中位数，单位 ms。
+
+```powershell
+.\scripts\compare-terminal.ps1 -Executable .\target\x86_64-pc-windows-msvc\release\ztermy.exe -DesktopProbe .\target\desktop.dll -BeforeIdle -Pairs 2 -EchoSamples 113 -CadenceMs 53
+```
+
+| 发键至桌面更新 | ztermy | Windows Terminal |
+| --- | ---: | ---: |
+| 静置前连续 | 4.87 / 4.90 | 5.01 / 5.00 |
+| 静置后连续 | 8.87 / 8.94 | 4.17 / 4.01 |
+| 每 53 ms 一键 | 7.33 / 7.31 | 6.90 / 6.75 |
+
+连续组等探针读回后才发下一键。ztermy 静置前后取帧延迟均约 0.04 ms，像素读回从 0.60 / 0.58 ms 增至 2.11 / 1.85 ms。固定节拍每端各 226 键，发键误差 P95 均低于 0.59 ms，分别跳过 50 / 27 张旧帧。多帧合并各 124 / 155 次，桌面更新时间仍只代表观察上界。
+
+根窗口已提供背景和文字颜色，移除工作区重复铺色。单独省略终端背景会破坏独立视图的调色板测试，已撤回。普通和 1920 × 1000 窗口试验未证明回显稳定提速。保留默认图形调度。
+
+对照深色、浅色和浅色窗口固定深色终端。每组检查首页、终端、OSC 11 改色、OSC 111 复原和分屏。首次 14 组相同，固定深色分屏左下角有 14 个像素不同，同条件重跑该组全部相同，原因未确定。原生回归增加 PowerShell 实际改色并验证恢复。
+
+MSVC x64 `/W4 /WX`、默认取色的 ANSI 与固定节拍、`scripts/check.ps1 -Native` 通过，含 Clippy、156 项常规测试及 Windows 桌面回归。未重跑 SSH 联机用例。
+
 ## 2026-12-14 · M4 长日志历史的常驻内存
 
 在 Windows 11 x64 保留每个终端 10,000 行历史及现有列宽、属性与图片生命周期。对照普通、ANSI、密集超链接、组合字符，测量填满历史和继续输出后的进程私有内存、输出耗时与前台体验。优先缩小常规单元格，保持整行索引、重排、复制和搜索语义。

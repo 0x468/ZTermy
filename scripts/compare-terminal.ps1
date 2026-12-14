@@ -52,6 +52,9 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
     $lower = [Collections.Generic.List[double]]::new()
     if ($DesktopProbe) {
         $readback = [Collections.Generic.List[double]]::new()
+        $delivery = [Collections.Generic.List[double]]::new()
+        $copy = [Collections.Generic.List[double]]::new()
+        $stale = 0
         $updates = [Collections.Generic.List[int]]::new()
     }
     if ($IntervalMs) {
@@ -90,6 +93,9 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
             if ($DesktopProbe) {
                 $readback.Add([math]::Round($bounds[2], 2))
                 $updates.Add($bounds[3])
+                $delivery.Add([math]::Round($bounds[4], 3))
+                $copy.Add([math]::Round($bounds[5], 3))
+                $stale += [int]$bounds[6]
             }
         }
     }
@@ -101,6 +107,9 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
     $result | Add-Member -NotePropertyName first_ms -NotePropertyValue $first
     if ($DesktopProbe) {
         $result | Add-Member -NotePropertyName readback_ms -NotePropertyValue $readback.ToArray()
+        $result | Add-Member -NotePropertyName frame_delivery_ms -NotePropertyValue $delivery.ToArray()
+        $result | Add-Member -NotePropertyName pixel_copy_ms -NotePropertyValue $copy.ToArray()
+        $result | Add-Member -NotePropertyName skipped_old_frames -NotePropertyValue $stale
         $result | Add-Member -NotePropertyName desktop_updates -NotePropertyValue $updates.ToArray()
     }
     if ($IntervalMs) {
@@ -180,7 +189,8 @@ function Compare-Window([string]$Name) {
         if ($script:grid -and $script:grid -ne $actualGrid) { throw "Expected grid $grid, got $actualGrid" }
         $script:grid = $actualGrid
         $pixel = [TerminalPixel]::new($handle)
-        $null = $pixel.WaitFor(0xC99326, [Diagnostics.Stopwatch]::GetTimestamp())
+        # The initial tile can predate the probe. Subsequent frames must follow the key.
+        $null = $pixel.WaitFor(0xC99326, 0)
         $hostFilter = "ParentProcessId = $($process.Id) AND (Name = 'OpenConsole.exe' OR Name = 'conhost.exe')"
         $hosts = @(Get-CimInstance Win32_Process -Filter $hostFilter -Property ProcessId | Where-Object { $_.ProcessId -notin $existingConsoles })
         if ($hosts.Count -ne 1) { throw "Expected one new console host for $Name, found $($hosts.Count)." }
@@ -211,6 +221,8 @@ function Compare-Window([string]$Name) {
         }
         if ($BeforeIdle) { $result.before_idle = $early }
         if ($CadenceMs) {
+            # Give the GPU the same settling time after the burst as before continuous echo.
+            Start-Sleep -Milliseconds 3900
             $result.cadence = Measure-Frames $Name 'key_to_tile_fixed_rate' 0x76 $dedicated -IntervalMs $CadenceMs -Count $EchoSamples
         }
         if ($Paced) {

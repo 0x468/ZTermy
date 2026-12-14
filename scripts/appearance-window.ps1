@@ -1,14 +1,29 @@
-﻿function Test-LightPixel($Point) {
+﻿function Get-FramePixel($Point) {
     Add-Type -AssemblyName System.Drawing
     $pixel = [Drawing.Bitmap]::new(1, 1)
     $capture = [Drawing.Graphics]::FromImage($pixel)
     try {
         $capture.CopyFromScreen($Point.x, $Point.y, 0, 0, $pixel.Size)
-        $pixel.GetPixel(0, 0).GetBrightness() -gt 0.5
+        $pixel.GetPixel(0, 0)
     } finally {
         $capture.Dispose()
         $pixel.Dispose()
     }
+}
+
+function Test-LightPixel($Point) {
+    (Get-FramePixel $Point).GetBrightness() -gt 0.5
+}
+
+function Test-TerminalBackground {
+    $area = $window.FindFirst($tree::Descendants,(Named '终端')).Current.BoundingRectangle
+    # Sample the padding so command text and the cursor cannot cover the pixel.
+    $point = @{ x = [int]$area.Left + 4; y = [int]$area.Bottom - 24 }
+    $original = (Get-FramePixel $point).Name
+    Send-Line '[Console]::Write("$([char]27)]11;#235851$([char]7)")'
+    $null = Wait-For { (Get-FramePixel $point).Name -eq 'ff235851' } 'OSC 11 background'
+    Send-Line '[Console]::Write("$([char]27)]111$([char]7)")'
+    $null = Wait-For { (Get-FramePixel $point).Name -eq $original } 'OSC 111 restored the theme'
 }
 
 function Test-FrameAppearance {

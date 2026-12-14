@@ -103,28 +103,36 @@ public sealed class TerminalPixel : IDisposable {
     IntPtr desktop;
     [DllImport(Probe)] static extern int OpenDesktopProbe(IntPtr window, out IntPtr desktop);
     [DllImport(Probe)] static extern void CloseDesktopProbe(IntPtr desktop);
-    [DllImport(Probe)] static extern int ReadDesktopFrame(
-        IntPtr desktop, Point center, out uint color, out long time, out uint updates);
+    [DllImport(Probe)] static extern int SampleDesktopFrame(
+        IntPtr desktop, Point center, long start, out uint color, out long time, out uint updates, out long acquired);
 
     public double[] WaitFor(uint color, long start) {
         var previous = SetThreadDpiAwarenessContext((IntPtr)(-4));
         try {
             var center = ClientCenter();
             long lastMiss = start;
+            long deadline = Stopwatch.GetTimestamp() + 8 * Stopwatch.Frequency;
+            int stale = 0;
             do {
-                long stamp;
+                long stamp, acquired;
                 uint actual, updates;
-                Marshal.ThrowExceptionForHR(ReadDesktopFrame(desktop, center, out actual, out stamp, out updates));
+                int status = SampleDesktopFrame(desktop, center, start, out actual, out stamp, out updates, out acquired);
+                long returned = Stopwatch.GetTimestamp();
+                Marshal.ThrowExceptionForHR(status);
                 if (GetForegroundWindow() != window) throw new InvalidOperationException("Test window lost foreground focus.");
-                if (stamp == 0) continue;
+                if (status != 0) {
+                    if (stamp != 0) stale++;
+                    continue;
+                }
                 if (actual == color) {
                     double ms = 1000.0 / Stopwatch.Frequency;
                     return new double[] {
-                        (lastMiss - start) * ms, (stamp - start) * ms, (Stopwatch.GetTimestamp() - stamp) * ms, updates
+                        (lastMiss - start) * ms, (stamp - start) * ms, (returned - stamp) * ms,
+                        updates, (acquired - stamp) * ms, (returned - acquired) * ms, stale
                     };
                 }
                 lastMiss = Math.Max(lastMiss, stamp);
-            } while (Stopwatch.GetTimestamp() < start + 8 * Stopwatch.Frequency);
+            } while (Stopwatch.GetTimestamp() < deadline);
             throw new TimeoutException(String.Format("Expected COLORREF {0:X6} at client center.", color));
         } finally {
             SetThreadDpiAwarenessContext(previous);
@@ -141,7 +149,7 @@ public sealed class TerminalPixel : IDisposable {
         try {
             var center = ClientCenter();
             long lastMiss = start;
-            long deadline = start + 8 * Stopwatch.Frequency;
+            long deadline = Stopwatch.GetTimestamp() + 8 * Stopwatch.Frequency;
             uint actual;
             do {
                 if (GetForegroundWindow() != window) throw new InvalidOperationException("Test window lost foreground focus.");

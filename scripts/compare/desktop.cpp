@@ -58,8 +58,9 @@ extern "C" __declspec(dllexport) void CloseDesktopProbe(Desktop* desktop) {
     delete desktop;
 }
 
-extern "C" __declspec(dllexport) HRESULT ReadDesktopFrame(
-    Desktop* desktop, POINT center, COLORREF* color, LONGLONG* timestamp, UINT* updates
+extern "C" __declspec(dllexport) HRESULT SampleDesktopFrame(
+    Desktop* desktop, POINT center, LONGLONG start, COLORREF* color, LONGLONG* timestamp, UINT* updates,
+    LARGE_INTEGER* acquired
 ) {
     if (!PtInRect(&desktop->bounds, center)) return E_INVALIDARG;
     DXGI_OUTDUPL_FRAME_INFO info;
@@ -68,12 +69,15 @@ extern "C" __declspec(dllexport) HRESULT ReadDesktopFrame(
     // Let DXGI track dirty regions instead of copying updates while the reader waits.
     if (std::exchange(desktop->acquired, false)) CHECK(desktop->output->ReleaseFrame());
     const auto status = desktop->output->AcquireNextFrame(100, &info, &resource);
+    QueryPerformanceCounter(acquired);
     if (status == DXGI_ERROR_WAIT_TIMEOUT) return S_FALSE;
     CHECK(status);
     desktop->acquired = true;
 
-    // Cursor-only notifications carry no desktop image timestamp.
-    if (!info.LastPresentTime.QuadPart) return S_FALSE;
+    // A queued image from before this key cannot be its response. Avoid a
+    // synchronous GPU readback while the terminal is processing the key.
+    *timestamp = info.LastPresentTime.QuadPart;
+    if (*timestamp <= start) return S_FALSE;
     ComPtr<ID3D11Texture2D> texture;
     CHECK(resource.As(&texture));
     const UINT x = center.x - desktop->bounds.left;
@@ -87,7 +91,6 @@ extern "C" __declspec(dllexport) HRESULT ReadDesktopFrame(
     auto p = static_cast<const BYTE*>(mapped.pData);
     *color = RGB(p[2], p[1], p[0]);
     context->Unmap(staging, 0);
-    *timestamp = info.LastPresentTime.QuadPart;
     *updates = info.AccumulatedFrames;
     return S_OK;
 }

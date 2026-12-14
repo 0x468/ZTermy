@@ -259,6 +259,7 @@ function Test-FrameMenu {
     Send-Line '$PID"'
     $childId = (Wait-Text '(?m)^FRAME-SHELL=(\d+)\s*$').Groups[1].Value
     if ($childId -ne $shell.Id) { throw 'Caption menu changed the active shell' }
+    Test-TerminalBackground
 }
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
@@ -277,7 +278,7 @@ try {
     Test-SystemMenu
     Test-FrameMovement
     Test-FrameMenu
-    Write-Output 'PASS narrow caption tracks light, dark and system appearance, with focus back in PowerShell'
+    Write-Output 'PASS narrow caption tracks appearance, PowerShell keeps focus and OSC 11 resets to the theme'
     Write-Output 'PASS session menu, targeted Alt+Space, keyboard menus and the resizable caption switcher kept the PowerShell draft and focus'
     Select-Shell '命令提示符'
     $null = Wait-Text '>\s*$'
