@@ -43,10 +43,7 @@ function Test-ChildDirectories([string]$Parent, [string]$Report, [SshTestLink]$L
             [TerminalWindowInput]::PressKeys($handle, 27)
             Wait-FileRow $Report
         } finally { $Link.ResumeReplies() }
-        Click-VisibleButton "子目录 · $Parent"
-        $choice = Wait-For { Find-Control $peer $item } 'sibling directory after dismissing a pending query'
-        Click-VisibleControl $choice
-        Wait-FileRow 'marker.log'
+        Open-CompactSibling $Parent $peer $Report
         Test-GroupedDirectories $Parent $item
         [TerminalWindowInput]::Chord($handle, @(18,37))
         Wait-FileRow $Report
@@ -54,6 +51,56 @@ function Test-ChildDirectories([string]$Parent, [string]$Report, [SshTestLink]$L
     } finally {
         Invoke-FixtureCommand ("rm -f -- '{0}/marker.log' && rmdir -- '{0}'" -f $peer)
     }
+}
+
+function Open-CompactSibling([string]$Parent, [string]$Peer, [string]$Report) {
+    # The earlier OSC 7 test deliberately discarded the last reported directory.
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    Send-Line 'printf "\033]7;file://%s\007" "$PWD"'
+    $null = Wait-For { Find-Button '定位终端目录' } 'terminal directory actions alongside the breadcrumbs'
+    Return-ToFileRow $Report $false
+
+    $width = Get-DockRange '远端文件面板宽度'
+    $original = $width.Current.Value
+    $item = [System.Windows.Automation.ControlType]::MenuItem
+    try {
+        $width.SetValue($width.Current.Minimum)
+        $null = Wait-For {
+            $width.Current.Value -eq $width.Current.Minimum -and !(Find-Button "转到 $Parent")
+        } 'parent folded into the ancestor menu at minimum width'
+        # RangeValue.SetValue leaves keyboard focus on the divider.
+        Click-VisibleButton $Report
+        Wait-FileRow $Report
+        $right = 0
+        foreach ($name in '上级目录列表',"子目录 · $Parent",'编辑远端路径',"子目录 · $Parent/nightly",'定位终端目录') {
+            $button = Find-Button $name
+            Assert-VisibleControl $button
+            $rect = $button.Current.BoundingRectangle
+            if ($rect.Width -le 0 -or $rect.Left -lt $right) { throw "Overlapping or missing compact breadcrumb '$name'" }
+            $right = $rect.Right
+        }
+        Click-VisibleButton '上级目录列表'
+        $null = Wait-For { Find-Control $Parent $item } 'folded parent in the ancestor menu'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Wait-FileRow $Report
+        Click-VisibleButton "子目录 · $Parent"
+        Click-VisibleControl (Wait-For { Find-Control $Peer $item } 'sibling directory after dismissing a pending query')
+        Wait-FileRow 'marker.log'
+    } finally { $width.SetValue($original) }
+    $null = Wait-For { $width.Current.Value -eq $original } 'original file panel width'
+    Click-VisibleButton 'marker.log'
+    Wait-FileRow 'marker.log'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    Send-Line 'printf "\033]7;file://other.invalid/tmp\007"'
+    $null = Wait-For { !(Find-Button '定位终端目录') } 'cleared temporary terminal directory report'
+    Return-ToFileRow 'marker.log' $false
+    Click-VisibleButton "转到 $Parent"
+    Wait-FileRow 'other builds'
+    [TerminalWindowInput]::Chord($handle, @(18,37))
+    Wait-FileRow 'marker.log'
+    Write-Output 'PASS compact ancestor and sibling menus, direct parent navigation at restored width'
 }
 
 function Test-GroupedDirectories([string]$Parent, $Role) {

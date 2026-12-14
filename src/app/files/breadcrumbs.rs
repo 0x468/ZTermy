@@ -146,32 +146,48 @@ impl Files {
                 .shape_line(label.clone(), rem * 0.875, &[run], None)
                 .width
         };
-        // Prefer recent ancestors. Keep the immediate parent and current folder even when
-        // both must truncate, and reserve the first button for the rest of the path.
+        // The address shares its row with the Shell actions. Budget for both
+        // directory menus even when the parent's name moves under the ellipsis.
         let arrow = children::ARROW;
-        let current_width = (measure(&current) + rem * 2.5).min(width * 0.42);
-        let mut available = width - current_width - arrow;
+        let ellipsis = rem * 1.5;
+        let padding = rem * 0.5 + px(2.);
+        let leaf = measure(&current).ceil() + padding;
+        let preferred = leaf.min(width * 0.5);
+        let mut remaining = width - arrow;
         let mut visible = Vec::new();
         for target in ancestors(path) {
             let label = folder_name(target);
-            let space = measure(&label) + rem * 0.5 + arrow;
-            let overflow = if target == b"/" { px(0.) } else { rem * 1.75 };
-            if !visible.is_empty() && space + overflow > available {
+            let natural = measure(&label).ceil() + padding;
+            let overflow = if target == b"/" { px(0.) } else { ellipsis };
+            let room = remaining - arrow - overflow;
+            let slot = if visible.is_empty() {
+                let minimum = natural.min(rem * 2.5 + padding);
+                if room < minimum + leaf.min(rem * 4.) {
+                    row = row
+                        .child(self.ancestor_menu(cx))
+                        .child(self.child_menu(target, cx));
+                    remaining -= ellipsis + arrow;
+                    break;
+                }
+                natural.min((room - preferred).max(minimum))
+            } else if natural + preferred <= room {
+                natural
+            } else {
                 row = row.child(self.ancestor_menu(cx));
+                remaining -= ellipsis;
                 break;
-            }
-            available -= space;
-            visible.push((target, label));
+            };
+            remaining -= slot + arrow;
+            visible.push((target, label, slot));
         }
-        for (target, label) in visible.into_iter().rev() {
+        for (target, label, slot) in visible.into_iter().rev() {
             let full = display_bytes(target);
             let button = Button::new(("remote-ancestor", target.len()))
                 .small()
                 .ghost()
                 .px_1()
-                .flex_shrink_1()
-                .min_w_0()
-                .max_w(relative(0.42))
+                .w(slot)
+                .flex_shrink_0()
                 .accessibility_label(format!("转到 {full}"))
                 .disabled(self.busy())
                 .child(
@@ -192,7 +208,7 @@ impl Files {
                 .ghost()
                 .px_1()
                 .flex_1()
-                .min_w(current_width)
+                .min_w_0()
                 .track_focus(&self.navigation.location)
                 .accessibility_label("编辑远端路径")
                 .disabled(!self.can_edit_address())
@@ -206,11 +222,13 @@ impl Files {
                     })
                     .flex_1(),
                 )
-                .child(
-                    Icon::new(gpui_kit::assets::IconName::Pencil)
-                        .xsmall()
-                        .text_color(cx.theme().muted_foreground),
-                )
+                .when(remaining >= leaf + rem, |button| {
+                    button.child(
+                        Icon::new(gpui_kit::assets::IconName::Pencil)
+                            .xsmall()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                })
                 .on_click(cx.listener(|files, _, window, cx| files.edit_address(window, cx))),
         )
         .child(self.child_menu(path, cx))
