@@ -1,5 +1,44 @@
 # 阶段记录
 
+## 2026-12-14 · M4 按键回显的提交和显示时机
+
+Windows 11 x64、180 Hz，设备与下方同机对照相同。ztermy Release（`E22CE93E9E`）与 Windows Terminal 1.25.261109001，均为 111 × 25 字符，客户区分别为 940 × 640 和 1143 × 532 像素。每轮交换先后次序。
+
+默认测到 `GetPixel` 返回。可选[桌面探针](../scripts/compare/desktop.cpp)用 Windows SDK 的 DXGI Desktop Duplication，只把目标窗口中心一个像素读回 CPU，测量发键到首次观察到指定颜色的[桌面更新时刻](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info)。跳过只移动鼠标的通知。多帧合并时取最后一次更新，结果是观察上界。探针要求测试窗位于默认显卡的未旋转显示器上，失焦时终止。只在测试进程加载。
+
+在仓库根目录的 x64 Native Tools 命令提示符中编译，沿用 Release 构建生成的 `target` 目录。
+
+```bat
+cl /nologo /EHsc /O2 /W4 /WX /LD scripts\compare\desktop.cpp /Fotarget\desktop.obj /Fetarget\desktop.dll d3d11.lib user32.lib /link /IMPLIB:target\desktop.lib
+```
+
+在 Windows PowerShell 5.1 `-MTA` 下执行。
+
+```powershell
+$exe = '.\target\x86_64-pc-windows-msvc\release\ztermy.exe'
+.\scripts\compare-terminal.ps1 -Executable $exe -DesktopProbe .\target\desktop.dll -BeforeIdle -Pairs 2 -EchoSamples 241 -Paced -Stream -StreamSamples 6
+```
+
+合并两轮样本，单位 ms。静置前后均先预热 11 次，每轮各采集 241 次。静置包括 900 ms 等待和 3 秒空闲采样。间隔组每轮 40 次，发键前等待 90 ms。长输出只有 12 个样本。
+
+| 场景 | ztermy P50 / P95 | Windows Terminal P50 / P95 |
+| --- | ---: | ---: |
+| 静置前连续按键 | 4.86 / 5.19 | 4.95 / 5.29 |
+| 静置后连续按键 | 5.11 / 9.64 | 4.26 / 9.79 |
+| 间隔按键 | 7.45 / 10.52 | 6.64 / 10.10 |
+| 普通 2,048 行 | 16.04 / 20.53 | 20.67 / 21.11 |
+| 普通 65,536 行 | 257.45 / 320.07 | 281.98 / 331.89 |
+
+静置后 ztermy 两轮中位数分别为 4.84 和 8.86 ms，另一次同参数对照两轮均为 8.83 ms。Windows Terminal 四轮为 4.23–4.36 ms。静置后的差距会波动，单次合并结果无法代表稳定表现。每次读到新颜色才发下一键，`readback_ms` 记录从桌面更新到取回像素的时间。ztermy 在 4.84 与 8.86 ms 两轮中，这段等待的中位数分别为 0.69 和 1.96 ms。
+
+通过临时的 Shell 计时再对照一次，每端各 160 次。静置前后，ztermy 发键到 PowerShell 写完的中位数均为 1.86 ms。写完到桌面更新从 3.01 增至 6.72 ms，Windows Terminal 从 3.28 变为 2.67 ms。各段独立统计。PresentMon 本机未得到有效记录，应用提交、系统合成和显示器实际发光时间仍无法分开。
+
+另用临时脚本把每个发键时刻排在固定起点之后的整数周期上。第一次中途错过完整周期而停止，以下仅计重跑完成的两轮。每轮先预热 10 次，发键调度偏差 P95 均小于 0.61 ms。31 ms 周期各 280 次，ztermy 与 Windows Terminal 的 P50 / P95 分别为 7.41 / 10.45 和 7.18 / 11.02 ms。89 ms 周期各 160 次，分别为 8.20 / 12.66 和 7.51 / 11.76 ms。固定节奏差距小于部分连续组，仍需定位静置后连续回显变慢的条件。
+
+另用同一 Release 交替开关两项渲染设置。禁用 DirectComposition 在默认取色下的连续输入中位数从 10.59 降到 10.11 ms，P95 从 14.42 增到 15.01 ms，反序复测无稳定收益。启用局部重绘后，DXGI 静置后连续输入中位数从 8.91 变为 8.99 ms，进程私有内存增加约 10 MiB。保留产品默认设置。
+
+MSVC x64 `/W4 /WX` 通过。单独切换前台窗口确认探针拒绝继续取色。默认取色和 DXGI 分别用奇数样本 11 和 241 跑通后续场景。两组对照均未改应用或运行时依赖。 `scripts/check.ps1` 通过格式、Clippy、153 项常规测试及 Release 构建。本轮未重跑 SSH 联机用例。
+
 ## 2026-12-14 · M4 同机终端交互对照
 
 Windows 11 x64 10.0.26300.9974，i5-13600K，RTX 4060 Ti，2560 × 1440，180 Hz。ztermy `a894640` Release（SHA-256 前缀 `E22CE93E9E`）和 Motty 0.4.77（`2793157DAB`）。两边使用独立配置、CMD `/D`、Windows PowerShell `-NoProfile` 和同一份 [输出脚本](../scripts/compare/workload.ps1)。实测 16 组客户区尺寸，选取两边均为 1520 × 825 像素、181 × 33 字符的一组。字号 15，Motty 行高 130%。两边保留随应用提供的 OpenConsole，分别为 1.25.261109001 和 1.25.260930003。对照包含宿主差异。

@@ -5,6 +5,8 @@ param(
     [ValidateRange(1, 8)][int]$Pairs = 2,
     [Parameter(ParameterSetName='Baseline')][string]$BaselineExecutable,
     [Parameter(ParameterSetName='Motty')][string]$MottyExecutable,
+    [string]$DesktopProbe,
+    [switch]$BeforeIdle,
     [switch]$Ansi,
     [ValidateRange(1, 1000)][int]$EchoSamples = 40,
     [switch]$Paced,
@@ -15,7 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
-. (Join-Path $PSScriptRoot 'compare/pixel.ps1')
+. (Join-Path $PSScriptRoot 'compare/pixel.ps1') -ProbePath $DesktopProbe
 $workload = Join-Path $PSScriptRoot 'compare/workload.ps1'
 $builds = @{ ztermy = (Resolve-Path -LiteralPath $Executable).ProviderPath }
 $comparison = if ($MottyExecutable) {
@@ -46,6 +48,7 @@ function Wait-NamedWindow([string]$Tag) {
 function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated, [int]$Warmup = 10, [int]$Count = 40, [int]$PauseMs = 0) {
     $samples = [Collections.Generic.List[double]]::new()
     $lower = [Collections.Generic.List[double]]::new()
+    if ($DesktopProbe) { $readback = [Collections.Generic.List[double]]::new() }
     $colors = @(0xC99326, 0x246FD1) # COLORREF for the two workload frames
     # Every group starts on blue. An odd sample count needs the opposite warmup parity.
     $Warmup += ($Warmup + $Count) % 2
@@ -63,6 +66,7 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
         if ($i -gt $Warmup) {
             $lower.Add([math]::Round($bounds[0], 2))
             $samples.Add([math]::Round($bounds[1], 2))
+            if ($DesktopProbe) { $readback.Add([math]::Round($bounds[2], 2)) }
         }
     }
     $result = Get-SampleStats $Name $Action $samples.ToArray()
@@ -70,6 +74,7 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
     $result | Add-Member -NotePropertyName lower_ms -NotePropertyValue $bounds.samples_ms
     $result | Add-Member -NotePropertyName p50_lower_ms -NotePropertyValue $bounds.p50_ms
     $result | Add-Member -NotePropertyName p95_lower_ms -NotePropertyValue $bounds.p95_ms
+    if ($DesktopProbe) { $result | Add-Member -NotePropertyName readback_ms -NotePropertyValue $readback.ToArray() }
     $consoleProcess.Refresh()
     $result | Add-Member -NotePropertyName console_cpu_ms -NotePropertyValue ([math]::Round(($consoleProcess.TotalProcessorTime - $consoleCpu).TotalMilliseconds, 2))
     if ($Dedicated) {
@@ -148,7 +153,15 @@ function Compare-Window([string]$Name) {
         $hosts = @(Get-CimInstance Win32_Process -Filter $hostFilter -Property ProcessId | Where-Object { $_.ProcessId -notin $existingConsoles })
         if ($hosts.Count -ne 1) { throw "Expected one new console host for $Name, found $($hosts.Count)." }
         $consoleProcess = [Diagnostics.Process]::GetProcessById($hosts[0].ProcessId)
-        $idle = if ($dedicated) { Measure-IdleProcess $process }
+        if ($BeforeIdle) {
+            $early = Measure-Frames $Name 'key_to_tile_before_idle' 0x76 $dedicated -Count $EchoSamples
+        }
+        $idle = if ($dedicated) {
+            Measure-IdleProcess $process
+        } else {
+            # A shared Windows Terminal still needs the same settling and idle intervals.
+            Start-Sleep -Milliseconds 3900
+        }
         $consoleProcess.Refresh()
         $console = [ordered]@{
             name = $consoleProcess.ProcessName; version = $consoleProcess.MainModule.FileVersionInfo.ProductVersion
@@ -159,10 +172,12 @@ function Compare-Window([string]$Name) {
         $burst = Measure-Frames $Name '2048_lines_to_tile' 0x77 $dedicated
         $result = [ordered]@{
             terminal = $Name; version = $process.MainModule.FileVersionInfo.ProductVersion; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash
+            timing = if ($DesktopProbe) { 'dxgi_desktop_update' } else { 'getpixel_return' }
             client_px = $client
             grid = $grid; ansi = $Ansi.IsPresent; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
             idle = $idle; console_host = $console; echo = $echo; burst = $burst
         }
+        if ($BeforeIdle) { $result.before_idle = $early }
         if ($Paced) {
             $result.paced = Measure-Frames $Name 'key_to_tile_after_90ms' 0x76 $dedicated -PauseMs 90
         }

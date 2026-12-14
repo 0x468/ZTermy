@@ -1,4 +1,6 @@
-Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
+param([string]$ProbePath)
+
+$source = @'
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -7,14 +9,8 @@ using Microsoft.Win32.SafeHandles;
 
 public sealed class TerminalPixel : IDisposable {
     readonly IntPtr window;
-    readonly SafeWaitHandle timer;
     struct Rect { public int left, top, right, bottom; }
     struct Point { public int x, y; }
-    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-    static extern SafeWaitHandle CreateWaitableTimerExW(IntPtr attributes, string name, uint flags, uint access);
-    [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetWaitableTimer(
-        SafeWaitHandle timer, ref long due, int period, IntPtr callback, IntPtr argument, bool resume);
-    [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForSingleObject(SafeWaitHandle timer, uint timeout);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", SetLastError=true)] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
@@ -24,20 +20,17 @@ public sealed class TerminalPixel : IDisposable {
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll", SetLastError=true)] static extern bool SetWindowPos(IntPtr hwnd,
         IntPtr after, int x, int y, int width, int height, uint flags);
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
-    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
 
     public TerminalPixel(IntPtr window) {
         this.window = window;
         var previous = SetThreadDpiAwarenessContext((IntPtr)(-4));
-        try { ExposeCenter(); } finally { SetThreadDpiAwarenessContext(previous); }
-        // High-resolution one-shot timer, with TIMER_MODIFY_STATE and SYNCHRONIZE.
-        timer = CreateWaitableTimerExW(IntPtr.Zero, null, 2, 0x00100002);
-        if (timer.IsInvalid) throw new Win32Exception();
+        try {
+            ExposeCenter();
+            Open();
+        } finally {
+            SetThreadDpiAwarenessContext(previous);
+        }
     }
-
-    public void Dispose() { timer.Dispose(); }
 
     Point ClientCenter() {
         Rect area;
@@ -73,6 +66,59 @@ public sealed class TerminalPixel : IDisposable {
         }
     }
 
+#if DESKTOP_FRAMES
+    const string Probe = @"__PROBE_PATH__";
+    IntPtr desktop;
+    [DllImport(Probe)] static extern int OpenDesktopProbe(IntPtr window, out IntPtr desktop);
+    [DllImport(Probe)] static extern void CloseDesktopProbe(IntPtr desktop);
+    [DllImport(Probe)] static extern int ReadDesktopPixel(IntPtr desktop, Point center, out uint color, out long time);
+
+    void Open() { Marshal.ThrowExceptionForHR(OpenDesktopProbe(window, out desktop)); }
+    public void Dispose() { CloseDesktopProbe(desktop); desktop = IntPtr.Zero; }
+
+    public double[] WaitFor(uint color, long start) {
+        var previous = SetThreadDpiAwarenessContext((IntPtr)(-4));
+        try {
+            var center = ClientCenter();
+            long lastMiss = start;
+            do {
+                long stamp;
+                uint actual;
+                Marshal.ThrowExceptionForHR(ReadDesktopPixel(desktop, center, out actual, out stamp));
+                if (GetForegroundWindow() != window) throw new InvalidOperationException("Test window lost foreground focus.");
+                if (stamp == 0) continue;
+                if (actual == color) {
+                    double ms = 1000.0 / Stopwatch.Frequency;
+                    return new double[] {
+                        (lastMiss - start) * ms, (stamp - start) * ms, (Stopwatch.GetTimestamp() - stamp) * ms
+                    };
+                }
+                lastMiss = Math.Max(lastMiss, stamp);
+            } while (Stopwatch.GetTimestamp() < start + 8 * Stopwatch.Frequency);
+            throw new TimeoutException(String.Format("Expected COLORREF {0:X6} at client center.", color));
+        } finally {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+#else
+    SafeWaitHandle timer;
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern SafeWaitHandle CreateWaitableTimerExW(IntPtr attributes, string name, uint flags, uint access);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetWaitableTimer(
+        SafeWaitHandle timer, ref long due, int period, IntPtr callback, IntPtr argument, bool resume);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForSingleObject(SafeWaitHandle timer, uint timeout);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+
+    void Open() {
+        // High-resolution one-shot timer, with TIMER_MODIFY_STATE and SYNCHRONIZE.
+        timer = CreateWaitableTimerExW(IntPtr.Zero, null, 2, 0x00100002);
+        if (timer.IsInvalid) throw new Win32Exception();
+    }
+
+    public void Dispose() { timer.Dispose(); }
+
     public double[] WaitFor(uint color, long start) {
         var previous = SetThreadDpiAwarenessContext((IntPtr)(-4));
         IntPtr dc = GetDC(IntPtr.Zero);
@@ -102,5 +148,11 @@ public sealed class TerminalPixel : IDisposable {
             SetThreadDpiAwarenessContext(previous);
         }
     }
+#endif
 }
 '@
+if ($ProbePath) {
+    $library = (Resolve-Path -LiteralPath $ProbePath).ProviderPath
+    $source = "#define DESKTOP_FRAMES`n" + $source.Replace('__PROBE_PATH__', $library)
+}
+Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition $source
