@@ -1,5 +1,7 @@
 # ADR 0003 · 本机 Shell
 
+2026-12-14。SSH 主屏改列数时，若光标下方有空白尾行，复用本机的首行定位，先用空行容纳新增折行，放宽时维持同一屏头。滚动历史单独定位。SSH 只改高度、光标已在末行或底部有内容时沿用网格处理。ConPTY 仍按工作区坐标处理扩高，备用屏沿用应用的行列布局。
+
 2026-12-13。ConPTY 在窗口放大后仍相对原工作区定位光标，空行可以留在提示符下方。本机主屏重排时分别跟踪工作区首行与用户正在阅读的首行。用硬换行定位逻辑行，跨入历史的折行从末尾计格，避免依赖已被截断的行首。只用已有网格，保留 SSH 和备用屏的尺寸处理。[Windows Terminal 的重排处理](https://github.com/microsoft/terminal/blob/f88b209f1e57e1d8ca35977260c3cddacccaeb31/src/cascadia/TerminalCore/Terminal.cpp#L341-L473) · [Alacritty 的网格扩展](https://github.com/ayosec/alacritty/blob/2c42291c2bce249083cefe9270069121d4affe7c/alacritty_terminal/src/grid/resize.rs#L43-L69)
 
 2026-12-12。Ctrl+Shift+D 在来源标签右侧启动同类 Shell 的新进程，遵循普通启动的工作目录和初始化规则。两个终端独立运行。与 SSH 共用标签菜单、编号和关闭后返回来源的逻辑。[Windows Terminal 同类快捷键](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#duplicate-tab)

@@ -1,9 +1,9 @@
-mod conpty;
 pub mod palette;
 pub mod path;
 mod redraw;
 mod reflow;
 pub mod search;
+mod viewport;
 
 use std::{
     sync::{Arc, Mutex},
@@ -121,8 +121,7 @@ impl Screen {
         }
     }
 
-    /// Returns whether the text grid changed shape.
-    pub fn resize(&mut self, grid: GridSize) -> bool {
+    fn apply_size(&mut self, grid: GridSize) -> bool {
         let reflow = grid.cols != self.size.cols || grid.rows != self.size.rows;
         if reflow {
             // The Sixel decoder adopts cell metrics only when its grid reflows.

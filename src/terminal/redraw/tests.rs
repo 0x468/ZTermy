@@ -161,17 +161,16 @@ fn partial_erase_takes_effect_before_any_more_output() {
     screen.feed(b"\r", |_| {});
     assert_eq!(screen.term.grid().cursor.point.column.0, 0);
     screen.feed(b"\x1b[K", |_| {});
-    assert_eq!(screen.visible_text(), "abcdefghijkl");
+    assert_eq!(screen.visible_text(), "keep\nabcdefghijkl");
     screen.feed(b"\r", |_| {});
     screen.feed(b"done", |_| {});
-    assert_eq!(screen.visible_text(), "abcdefghijkl\ndone");
+    assert_eq!(screen.visible_text(), "keep\nabcdefghijkl\ndone");
 }
 
 #[test]
 fn ordinary_output_reflows_and_a_different_escape_sequence_still_runs() {
     let mut screen = editing(40, "12345678901234567890123 ls -la");
     screen.resize(GridSize::new(26, 10));
-    screen.term.scroll_display(Scroll::Top);
     assert_eq!(
         screen.visible_text().trim(),
         "keep\n12345678901234567890123 ls\n -la"

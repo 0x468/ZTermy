@@ -1,5 +1,4 @@
-//! ConPTY addresses rows relative to its active screen. Enlarging that screen
-//! leaves room below the text, even when the terminal has scrollback available.
+//! Keep live output and the reader's scroll position anchored across reflow.
 
 use super::{GridSize, Replies, Screen, Term, TermMode, reflow::wrap_width};
 use alacritty_terminal::{
@@ -74,12 +73,32 @@ impl RowAnchor {
 }
 
 impl Screen {
+    /// Returns whether the text grid changed shape.
+    pub fn resize(&mut self, size: GridSize) -> bool {
+        let grid = self.term.grid();
+        if self.size.cols != size.cols
+            && !self.term.mode().contains(TermMode::ALT_SCREEN)
+            && grid.cursor.point.line < grid.bottommost_line()
+            && grid[grid.bottommost_line()].is_clear()
+        {
+            // Short output should occupy unused rows before entering history.
+            return self.resize_anchored(size);
+        }
+        self.apply_size(size)
+    }
+
     pub fn resize_conpty(&mut self, size: GridSize) -> bool {
+        // ConPTY addresses rows relative to the active screen, including after
+        // height-only growth and when the last row is occupied.
         if self.term.mode().contains(TermMode::ALT_SCREEN)
             || self.size.cols == size.cols && self.size.rows >= size.rows
         {
-            return self.resize(size);
+            return self.apply_size(size);
         }
+        self.resize_anchored(size)
+    }
+
+    fn resize_anchored(&mut self, size: GridSize) -> bool {
         let grid = self.term.grid();
         let cursor = grid.cursor.point.line;
         let saved = grid.saved_cursor.point.line;
@@ -87,12 +106,12 @@ impl Screen {
         let rewrap = size.cols != self.size.cols;
         let top = rewrap.then(|| RowAnchor::capture(&self.term, Line(0)));
         let history = (rewrap && offset > 0).then(|| RowAnchor::capture(&self.term, Line(-offset)));
-        self.resize(size);
+        self.apply_size(size);
         let shift = match top {
             Some(top) => top.locate(&self.term).0,
             None => self.term.grid().cursor.point.line.0 - cursor.0,
         };
-        self.align_conpty(shift);
+        self.align_viewport(shift);
         self.term.grid_mut().saved_cursor.point.line = saved.min(self.term.bottommost_line());
         // The line the reader is looking at is independent of the live screen.
         if offset > 0 {
@@ -104,7 +123,7 @@ impl Screen {
         true
     }
 
-    fn align_conpty(&mut self, shift: i32) {
+    fn align_viewport(&mut self, shift: i32) {
         if shift > 0 {
             // Return rows which the grid pulled from history to fill the screen.
             self.term.scroll_up(shift as usize);
@@ -118,6 +137,50 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ssh_keeps_the_first_output_line_above_a_separate_prompt() {
+        for history in [false, true] {
+            let mut screen = Screen::new(GridSize::new(16, 6));
+            if history {
+                screen.feed(b"old\r\n".repeat(9).as_slice(), |_| {});
+                screen.feed(b"\x1b[2J\x1b[H", |_| {});
+            }
+            screen.feed("12345界abc\r\n$ ".as_bytes(), |_| {});
+            for _ in 0..3 {
+                screen.resize(GridSize::new(6, 6));
+                assert_eq!(screen.visible_text(), "12345\n界abc\n$");
+                screen.resize(GridSize::new(16, 6));
+                assert_eq!(screen.visible_text(), "12345界abc\n$");
+            }
+            screen.feed(b"echo", |_| {});
+            assert_eq!(screen.visible_text(), "12345界abc\n$ echo");
+        }
+    }
+
+    #[test]
+    fn ssh_keeps_scrolled_history_separate_from_the_wrapping_live_screen() {
+        let mut screen = Screen::new(GridSize::new(16, 5));
+        screen.feed(
+            b"0\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\x1b[2J\x1b[Habcdefghi\r\n$ ",
+            |_| {},
+        );
+        screen.term.scroll_display(Scroll::Delta(2));
+        assert_eq!(screen.visible_text(), "5\n6\nabcdefghi\n$");
+        screen.resize(GridSize::new(6, 5));
+        assert_eq!(screen.visible_text(), "5\n6\nabcdef\nghi\n$");
+        screen.term.scroll_display(Scroll::Bottom);
+        assert_eq!(screen.visible_text(), "abcdef\nghi\n$");
+    }
+
+    #[test]
+    fn a_status_line_below_the_prompt_is_not_spare_space() {
+        let mut screen = Screen::new(GridSize::new(16, 4));
+        screen.feed(b"abcdefghi\r\n$ \x1b[4;1HEND\x1b[2;3H", |_| {});
+        screen.resize(GridSize::new(6, 4));
+        screen.feed(b"X", |_| {});
+        assert_eq!(screen.visible_text(), "ghi\n$ X\n\nEND");
+    }
 
     fn prompt() -> Screen {
         let mut screen = Screen::new(GridSize::new(16, 6));

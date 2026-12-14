@@ -84,6 +84,9 @@ function Test-FilePanelResize($Wide, [string]$Selected, [SshTestLink]$Link) {
     $role = [System.Windows.Automation.ControlType]::Document
     $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
     $original = Read-RemoteColumns 'SPLIT-ORIGINAL'
+    $banner = 'GRID-' + ('0' * ($original - 10)) + '-END'
+    Send-Line ('printf "\033[2J\033[H%s\n" {0}' -f $banner)
+    $null = Wait-Text "\A$banner\r?\n"
     $bounds = (Find-Control '终端' $role).Current.BoundingRectangle
     $x = [int]($bounds.Left - 2 * $scale)
     $y = [int]($bounds.Top + $bounds.Height / 2)
@@ -102,6 +105,7 @@ function Test-FilePanelResize($Wide, [string]$Selected, [SshTestLink]$Link) {
         if ([Math]::Abs($bounds.Width - $rect.Width - 72 * $scale) -le 2) { $rect }
     } 'file panel follows the horizontal drag'
     $hint = Wait-For { Get-GridHints } 'grid dimensions after dragging the file panel' 2
+    $null = Wait-Text "\A$($banner.Substring(0, $hint.Columns))\r?\n$($banner.Substring($hint.Columns))\r?\n"
     $reduced = Read-RemoteColumns 'SPLIT-REDUCED' $hint
     if ($reduced -ge $original) { throw "Remote PTY did not shrink after dragging ($original to $reduced)" }
 
