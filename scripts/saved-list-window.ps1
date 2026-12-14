@@ -41,6 +41,27 @@ function Wait-Draft {
     } 'the original manual draft'
 }
 
+function Test-DraftSwitch([string]$Sftp, [string]$Ssh) {
+    Select-TabItem $Sftp
+    Wait-Tab 'SFTP 连接'
+    Wait-Draft
+    if (Find-Tab '新建连接') { throw 'Switching to SFTP opened a second workspace tab' }
+    if (Find-Button '终端选项') { throw 'SFTP still exposes terminal options' }
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-Focused $filter
+    Wait-EnterTarget 'SFTP' $first
+    if ((Read-Field $filter) -cne $query) { throw 'Switching to SFTP changed the host search' }
+
+    Select-TabItem $Ssh
+    Wait-Tab '新建连接'
+    Wait-Draft
+    if (Find-Tab 'SFTP 连接') { throw 'Switching back left a separate SFTP tab' }
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-Focused $filter
+    Wait-EnterTarget 'SSH' $first
+    Write-Output 'PASS in-place SSH and SFTP switch kept the draft and changed the filtered Enter target'
+}
+
 function Get-HostViewport {
     (Find-Control '主机列表' ([System.Windows.Automation.ControlType]::List)).Current.BoundingRectangle
 }
@@ -155,6 +176,7 @@ try {
     $null = Wait-For { (Find-Button $first) -and (Find-Button $last) -and
         !(Find-Button 'reader@node-01.example.invalid') } 'two filtered identities including non-default port'
     Wait-EnterTarget 'SSH' $first
+    Test-DraftSwitch 'SFTP 文件' 'SSH 终端'
 
     [TerminalWindowInput]::Chord($handle, @(18,13))
     Wait-Tab 'SFTP 连接'
@@ -235,8 +257,7 @@ try {
     Wait-Focused '主机'
     Wait-Draft
     if (Find-Control $filter $editRole) { throw 'The narrow form still contains the catalog' }
-    [TerminalWindowInput]::Chord($handle, [int[]](17,70))
-    Wait-Focused $filter
+    Test-DraftSwitch '新建 SFTP' '新建 SSH'
     if (Find-Control '主机' $editRole) { throw 'The narrow catalog still contains the manual form' }
     $searchTop = (Find-Control $filter $editRole).Current.BoundingRectangle.Top
     Set-Field $filter 'no-such-endpoint'
@@ -328,7 +349,10 @@ try {
         Click-VisibleButton '连接'
         $null = Wait-For { $listener.Pending() } 'manual login from the wide view'
         [TerminalWindowInput]::Resize($handle, 455, 420)
-        $null = Wait-For { Find-Tab '新建 SSH' } 'narrow view during handshake'
+        $null = Wait-For {
+            $switch = Find-Tab '新建 SFTP'
+            $switch -and !$switch.Current.IsEnabled -and (Find-Tab '新建 SSH') -and !(Find-Control $filter $editRole)
+        } 'disabled SFTP switch during a narrow SSH handshake'
         Click-VisibleButton '取消'
         Wait-Focused '主机'
         if ((Read-Field '主机') -ne '127.0.0.1') { throw 'Lost the host on cancel' }

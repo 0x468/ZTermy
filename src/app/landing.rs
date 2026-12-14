@@ -1,6 +1,6 @@
 use gpui_kit::{
     component::{
-        ActiveTheme, Sizable,
+        ActiveTheme, Icon, Sizable,
         button::Button,
         label::Label,
         tab::{Tab, TabBar},
@@ -10,7 +10,9 @@ use gpui_kit::{
 };
 
 use super::{
-    FilterConnections, NewCmd, NewPowerShell, Shell, pane::Pane, profile_menu::Profile,
+    FilterConnections, NewCmd, NewPowerShell, Shell,
+    pane::{Pane, Purpose, TabChanged},
+    profile_menu::Profile,
     saved::SavedView,
 };
 
@@ -125,30 +127,50 @@ impl Pane {
             .child(buttons)
     }
 
-    fn sections(&self, layout: LoginLayout, cx: &mut Context<Self>) -> TabBar {
+    fn sections(&self, layout: LoginLayout, with_list: bool, cx: &mut Context<Self>) -> TabBar {
         let busy = self.pending.is_some();
+        let offset = usize::from(with_list);
+        let selected = if with_list && self.landing_section == LandingSection::Saved {
+            0
+        } else {
+            offset + usize::from(self.purpose == Purpose::Sftp)
+        };
+        let choice = |purpose: Purpose, narrow: &'static str, wide: &'static str| {
+            let label = if with_list { narrow } else { wide };
+            Tab::new()
+                .aria_label(label)
+                .flex_1()
+                .when(!with_list, |tab| {
+                    tab.child(Icon::new(purpose.host_icon()).small().mr_1p5())
+                })
+                .child(label)
+                .disabled(busy || self.restoring.is_some() && purpose != self.purpose)
+        };
         TabBar::new("landing-sections")
-            .segmented()
+            .when_else(with_list, |tabs| tabs.segmented(), |tabs| tabs.underline())
             .when(layout == LoginLayout::Compact, |tabs| tabs.small())
-            .selected_index(usize::from(self.landing_section == LandingSection::Manual))
-            .child(Tab::new().label("已保存的连接").flex_1().disabled(busy))
-            .child(
-                Tab::new()
-                    .label(if self.purpose == crate::app::pane::Purpose::Sftp {
-                        "新建 SFTP"
-                    } else {
-                        "新建 SSH"
-                    })
-                    .flex_1()
-                    .disabled(busy),
-            )
-            .on_click(cx.listener(|pane, index: &usize, window, cx| {
-                let section = if *index == 0 {
-                    LandingSection::Saved
+            .selected_index(selected)
+            .when(with_list, |tabs| {
+                tabs.child(Tab::new().label("已保存的连接").flex_1().disabled(busy))
+            })
+            .child(choice(Purpose::Terminal, "新建 SSH", "SSH 终端"))
+            .child(choice(Purpose::Sftp, "新建 SFTP", "SFTP 文件"))
+            .on_click(cx.listener(move |pane, index: &usize, window, cx| {
+                if *index < offset {
+                    pane.show_section(LandingSection::Saved, window, cx);
+                    return;
+                }
+                let purpose = if *index == offset {
+                    Purpose::Terminal
                 } else {
-                    LandingSection::Manual
+                    Purpose::Sftp
                 };
-                pane.show_section(section, window, cx);
+                if purpose != pane.purpose {
+                    pane.purpose = purpose;
+                    pane.error = None;
+                    cx.emit(TabChanged);
+                }
+                pane.show_section(LandingSection::Manual, window, cx);
             }))
     }
 
@@ -160,10 +182,10 @@ impl Pane {
     ) -> Div {
         let mode = if self.editing_connection() || matches!(self.saved_view, SavedView::Edit(_)) {
             LandingMode::Edit
-        } else if self.sectioned_landing(window) {
-            LandingMode::Sections
-        } else if Self::narrow(window) {
+        } else if !self.saved_list.has_entries() {
             LandingMode::Manual
+        } else if Self::narrow(window) {
+            LandingMode::Sections
         } else {
             LandingMode::Sidebar
         };
@@ -182,7 +204,6 @@ impl Pane {
             .min_h_0()
             .when(
                 matches!(mode, LandingMode::Sidebar | LandingMode::Sections)
-                    && self.saved_list.has_entries()
                     && self.pending.is_none(),
                 |page| {
                     page.key_context("ConnectionLanding").on_action(cx.listener(
@@ -242,18 +263,29 @@ impl Pane {
             .flex()
             .flex_col()
             .when_else(compact, |page| page.gap_2(), |page| page.gap_4())
-            .when(
-                matches!(mode, LandingMode::Manual | LandingMode::Sections),
-                |page| page.child(Self::local_launchers(compact || sectioned, cx)),
-            )
-            .when(sectioned, |page| page.child(self.sections(layout, cx)));
+            .when(sectioned, |page| {
+                page.child(Self::local_launchers(true, cx))
+            })
+            .when(mode != LandingMode::Edit, |page| {
+                page.child(self.sections(layout, sectioned, cx))
+            });
         let content = if show_list {
             column
                 .flex_1()
                 .min_h_0()
                 .child(self.catalog(false, window, cx))
         } else {
-            column.child(self.form_fields(layout, !sectioned, window, cx))
+            column
+                .child(self.form_fields(layout, mode == LandingMode::Edit, window, cx))
+                .when(mode == LandingMode::Manual, |page| {
+                    page.child(
+                        div()
+                            .border_t_1()
+                            .border_color(cx.theme().border)
+                            .when_else(compact, |v| v.pt_2(), |v| v.pt_4())
+                            .child(Self::local_launchers(compact, cx)),
+                    )
+                })
         };
         let main = div()
             .when_else(show_list, |page| page.h_full(), |page| page.min_h_full())
@@ -263,10 +295,7 @@ impl Pane {
             .items_center()
             .px_6()
             .when_else(compact, |page| page.py_3(), |page| page.py_5())
-            .when(
-                matches!(mode, LandingMode::Edit | LandingMode::Sidebar),
-                |page| page.justify_center(),
-            )
+            .when(!sectioned, |page| page.justify_center())
             .child(content);
         div()
             .id("connect-scroll")

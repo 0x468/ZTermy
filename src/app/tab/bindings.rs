@@ -1,11 +1,7 @@
 use gpui_kit::*;
 
 use super::{Opener, SessionTab, TabContent, TabIdentity, Workspace};
-use crate::app::{
-    files::OpenSftp,
-    pane::{Purpose, TabChanged},
-    saved::OpenHost,
-};
+use crate::app::{files::OpenSftp, pane::TabChanged, saved::OpenHost};
 
 impl TabContent {
     // Dropping these subscriptions severs the old workspace's event routes.
@@ -51,16 +47,15 @@ impl TabContent {
                         cx.notify();
                     },
                 ));
-                if pane.read(cx).purpose == Purpose::Terminal {
-                    bindings.push(cx.subscribe_in(pane, window, Workspace::shell_ended));
-                    bindings.push(cx.subscribe_in(
-                        pane,
-                        window,
-                        |this, source, path: &OpenSftp, window, cx| {
-                            this.open_sftp(source, path.0.clone(), window, cx);
-                        },
-                    ));
-                }
+                // A new SFTP form can start a terminal without replacing its pane.
+                bindings.push(cx.subscribe_in(pane, window, Workspace::shell_ended));
+                bindings.push(cx.subscribe_in(
+                    pane,
+                    window,
+                    |this, source, path: &OpenSftp, window, cx| {
+                        this.open_sftp(source, path.0.clone(), window, cx);
+                    },
+                ));
                 pane.entity_id()
             }
         };

@@ -170,7 +170,7 @@ fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContex
         assert!(window.try_find(("profile-choice", 0usize)).is_none());
         assert!(original.is_focused(window));
     });
-    for (key, next) in [("tab", "start-powershell"), ("shift-tab", "new-tab")] {
+    for key in ["tab", "shift-tab"] {
         ui.update(|window, cx| window.press("ctrl-shift-space", cx));
         ui.update(|window, cx| {
             window.render_frame(cx);
@@ -183,7 +183,12 @@ fn dismissing_the_profile_menu_restores_the_current_input(cx: &mut TestAppContex
         ui.update(|window, cx| {
             window.render_frame(cx);
             assert!(window.try_find(("profile-choice", 0usize)).is_none());
-            assert_eq!(window.find(next).focused(), Some(true));
+            let focused = if key == "tab" {
+                window.within("landing-sections").find(0usize).focused()
+            } else {
+                window.find("new-tab").focused()
+            };
+            assert_eq!(focused, Some(true));
         });
     }
 }

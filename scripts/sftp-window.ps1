@@ -202,14 +202,15 @@ function Test-SftpWorkspace {
     . (Join-Path $PSScriptRoot 'sftp-export.ps1')
     $keyTitle = "$($fixture.key_user)@127.0.0.1:$port"
     $passwordTitle = "$($fixture.password_user)@127.0.0.1:$port"
-    [TerminalWindowInput]::Chord($handle, @(17,16,83))
-    Wait-Tab 'SFTP 连接'
+    Invoke-Button '新建标签页'
     Set-Field '主机' '127.0.0.1'
     Set-Field '端口' ([string]$port)
     Set-Field '用户名' $fixture.password_user
-    if (Find-Button '终端选项') { throw 'SFTP login offered shell-specific options' }
     $credential = Import-Clixml -LiteralPath (Join-Path $Lab 'password.clixml')
     Enter-Secret ($credential.GetNetworkCredential().Password)
+    Select-TabItem 'SFTP 文件'
+    Wait-Tab 'SFTP 连接'
+    if (Find-Button '终端选项') { throw 'SFTP login offered shell-specific options' }
     [TerminalWindowInput]::Enter($handle)
     $direct = Accept-TestLink
     try {
@@ -220,12 +221,15 @@ function Test-SftpWorkspace {
         Wait-Tab $keyTitle
     } finally { $direct.Dispose() }
 
-    Invoke-Button '新建标签页'
+    [TerminalWindowInput]::Chord($handle, @(17,16,83))
+    Wait-Tab 'SFTP 连接'
     Set-Field '主机' '127.0.0.1'
     Set-Field '端口' ([string]$port)
     Set-Field '用户名' $fixture.key_user
     Select-TabItem '私钥登录'
     Set-Field '私钥文件' $fixture.private_key
+    Select-TabItem 'SSH 终端'
+    Wait-Tab '新建连接'
     Invoke-Button '连接'
     $origin = Accept-TestLink
     $remote = "$directory/standalone"

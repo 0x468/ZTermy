@@ -1,6 +1,6 @@
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Sizable, WindowExt,
+        ActiveTheme, Disableable, IconName, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         label::Label,
     },
@@ -73,19 +73,6 @@ impl Pane {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        if !self.saved_list.has_entries() {
-            return div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(self.purpose.host_icon()).large())
-                .child("暂无已保存的主机");
-        }
         self.sidebar(
             if wide {
                 Placement::Home
