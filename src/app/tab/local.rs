@@ -35,10 +35,10 @@ impl LocalTab {
     }
 
     fn reopen(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let font_size = self.terminal.read(cx).font_size;
+        let font_size = self.terminal.read(cx).font_size_override;
         *self = Self::new(self.shell, self.runtime.clone(), window, cx);
         self.terminal
-            .update(cx, |term, _| term.font_size = font_size);
+            .update(cx, |term, _| term.font_size_override = font_size);
         window.focus(&self.focus_handle(cx), cx);
         cx.notify();
     }

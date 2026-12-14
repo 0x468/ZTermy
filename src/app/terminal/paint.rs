@@ -39,7 +39,7 @@ impl Default for Geometry {
             area: Bounds::default(),
             width: px(9.),
             height: px(21.),
-            font_size: px(super::DEFAULT_FONT_SIZE as f32),
+            font_size: px(super::FontSize::DEFAULT.value() as f32),
         }
     }
 }
@@ -158,7 +158,7 @@ impl Terminal {
         let font_size = if self.ime.active() {
             self.geometry.font_size
         } else {
-            window.rem_size() * (self.font_size as f32 / 16.)
+            window.rem_size() * (self.font_size(cx).value() as f32 / 16.)
         };
         let cell_height = (font_size * 1.45).round();
         let sample = text_run(&cx.theme().mono_font_family, 1, white(), Flags::empty());

@@ -1,3 +1,4 @@
+mod font;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,7 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 use super::{OpenSettings, SavedConnections, Workspace, preferences as storage, theme};
+pub(super) use font::FontSize;
 
 const FILE: &str = "settings.json";
 
@@ -50,6 +52,7 @@ pub(super) struct Preferences {
     pub(super) appearance: Appearance,
     pub(super) startup: Startup,
     pub(super) follow_theme: bool,
+    pub(super) font_size: FontSize,
     pub(super) close_on_exit: bool,
     pub(super) keep_output: bool,
     pub(super) single_click: bool,
@@ -61,6 +64,7 @@ impl Default for Preferences {
             appearance: Appearance::System,
             startup: Startup::Off,
             follow_theme: true,
+            font_size: FontSize::DEFAULT,
             close_on_exit: false,
             keep_output: true,
             single_click: false,
@@ -170,9 +174,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let saved = self.shared.saved.clone();
+        let font = font::Control::new(&saved, window, cx);
         self.workspace_dialog(window, cx, move |dialog, window, cx| {
             let prefs = preferences(cx);
-            let gap = if window.viewport_size().height < px(460.) {
+            let gap = if window.viewport_size().height < px(490.) {
                 px(4.)
             } else {
                 px(8.)
@@ -224,6 +229,7 @@ impl Workspace {
                 .child(
                     group("终端", gpui_kit::assets::IconName::SquareTerminal)
                         .mt_3()
+                        .child(row("默认字号", font.view(&saved, prefs.font_size)))
                         .child(row(
                             "终端配色",
                             choices(

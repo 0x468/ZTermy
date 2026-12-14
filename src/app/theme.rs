@@ -68,6 +68,7 @@ pub(super) fn init(cx: &mut App) {
     // Kit checks its default mono font against a nonexistent family. On Windows
     // each missing candidate can force DirectWrite to refresh the collection.
     cx.default_global::<Theme>().mono_font_family = ".SystemUIFont".into();
+    gpui_kit::component::set_locale("zh-CN");
     gpui_kit::init(cx);
     // Keep menus and their pointer targets inside the owning workspace.
     gpui_kit::base::set_popups_beyond_window(false, cx);

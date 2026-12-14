@@ -28,7 +28,7 @@ pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
 pub(super) use local::Shell;
 use transport::{Command, Output};
 
-const DEFAULT_FONT_SIZE: i32 = 15;
+use super::settings::{FontSize, preferences};
 
 struct Remote {
     prompt: prompt::Prompt,
@@ -44,7 +44,7 @@ pub(super) struct Terminal {
     input: mpsc::UnboundedSender<Command>,
     focus: FocusHandle,
     echo_window: Option<winsafe::HWND>,
-    pub(super) font_size: i32,
+    pub(super) font_size_override: Option<FontSize>,
     geometry: paint::Geometry,
     size_hint: Option<super::grip::Hint>,
     history_trim: resize::HistoryTrim,
@@ -137,7 +137,7 @@ impl Terminal {
             input,
             focus,
             echo_window: None,
-            font_size: DEFAULT_FONT_SIZE,
+            font_size_override: None,
             geometry: paint::Geometry::default(),
             size_hint: None,
             history_trim: Default::default(),
@@ -239,13 +239,24 @@ impl Terminal {
         }
     }
 
-    fn set_font_size(&mut self, size: i32, cx: &mut Context<Self>) {
-        let size = size.clamp(8, 48);
-        if self.font_size != size {
-            self.font_size = size;
-            if !self.ime.active() {
-                cx.notify();
+    fn font_size(&self, cx: &App) -> FontSize {
+        self.font_size_override
+            .unwrap_or_else(|| preferences(cx).font_size)
+    }
+
+    fn zoom(&mut self, step: i32, cx: &mut Context<Self>) {
+        if step == 0 {
+            self.font_size_override = None;
+        } else {
+            let current = self.font_size(cx);
+            let next = FontSize::from(current.value() + step);
+            if next == current {
+                return;
             }
+            self.font_size_override = Some(next);
+        }
+        if !self.ime.active() {
+            cx.notify();
         }
     }
 

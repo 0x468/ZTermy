@@ -180,9 +180,9 @@ impl Terminal {
             }
             // Inserting from a file row moves focus here before Enter is released.
             "enter" if control && ev.is_held && self.remote.is_some() => {}
-            "=" | "+" if control => self.set_font_size(self.font_size + 1, cx),
-            "-" if control => self.set_font_size(self.font_size - 1, cx),
-            "0" if control => self.set_font_size(super::DEFAULT_FONT_SIZE, cx),
+            "=" | "+" if control => self.zoom(1, cx),
+            "-" if control => self.zoom(-1, cx),
+            "0" if control => self.zoom(0, cx),
             "f" | "f3" if control_shift => self.open_find(window, cx),
             "c" if control_shift => self.copy_selection(cx),
             "v" if key.modifiers == Modifiers::alt()

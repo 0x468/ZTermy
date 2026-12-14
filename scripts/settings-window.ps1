@@ -7,6 +7,19 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 
+function Read-ShellGrid([string]$Label) {
+    [TerminalWindowInput]::TypeAndConfirm($handle, "'$Label-{0}x{1}' -f [Console]::WindowWidth,[Console]::WindowHeight")
+    $size = Wait-Text "(?m)^$Label-(\d+)x(\d+)\s*$"
+    [System.Management.Automation.Host.Size]::new($size.Groups[1].Value, $size.Groups[2].Value)
+}
+
+function Close-SettingsWindow {
+    $process.Refresh()
+    if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
+        throw 'Settings test window did not close normally'
+    }
+}
+
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
@@ -24,6 +37,45 @@ try {
     Invoke-Button '关闭标签页'
     Wait-Tab 'PowerShell'
     Focus-Terminal
+    $initial = Read-ShellGrid 'BASE'
+    Click-VisibleButton '设置'
+    Click-VisibleButton '增加'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    $larger = Read-ShellGrid 'LARGER'
+    if ($larger.Width -ge $initial.Width -or $larger.Height -ge $initial.Height) {
+        throw "The current PowerShell grid did not follow the larger default ($initial -> $larger)"
+    }
+    [TerminalWindowInput]::Chord($handle, @(17,187))
+    $zoomed = Read-ShellGrid 'ZOOM'
+    if ($zoomed.Width -ge $larger.Width -or $zoomed.Height -ge $larger.Height) {
+        throw "Ctrl+= did not enlarge the text from the configured default ($larger -> $zoomed)"
+    }
+    Click-VisibleButton '设置'
+    # The second out-of-range edit clamps to the value already saved. The spinner must repaint too.
+    $spinner = [System.Windows.Automation.ControlType]::Spinner
+    $value = [System.Windows.Automation.RangeValuePattern]::ValueProperty
+    foreach ($size in '49', '50') {
+        Click-VisibleControl (Wait-For { Find-Control '默认字号' $spinner } 'default font spinner')
+        [TerminalWindowInput]::Chord($handle, @(17,65))
+        [TerminalWindowInput]::PressKeys($handle, [int[]]$size.ToCharArray())
+        $null = Wait-For { (Find-Control '默认字号' $spinner).GetCurrentPropertyValue($value) -eq [double]$size } 'editable font size'
+        [TerminalWindowInput]::PressKeys($handle, 9)
+        $null = Wait-For {
+            (Find-Control '默认字号' $spinner).GetCurrentPropertyValue($value) -eq 48 -and !(Find-Button '增加').Current.IsEnabled
+        } 'upper limit reflected in both the displayed size and the increment button'
+    }
+    Click-VisibleButton '恢复默认字号'
+    Click-VisibleButton '减少'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    if ((Read-ShellGrid 'PINNED') -ne $zoomed) { throw 'A settings change replaced the manual zoom' }
+    [TerminalWindowInput]::Chord($handle, @(17,48))
+    $configured = Read-ShellGrid 'FOLLOW'
+    if ($configured.Width -le $initial.Width -or $configured.Height -le $initial.Height) {
+        throw "Ctrl+0 did not pick up the smaller default ($configured vs $initial)"
+    }
+
     Send-Line '"ORIGINAL-$PID"'
     $original = (Wait-Text '(?m)^ORIGINAL-(\d+)\s*$').Groups[1].Value
     [TerminalWindowInput]::Text($handle, '"SURVIVED-')
@@ -74,11 +126,19 @@ try {
     Send-Line 'echo REOPENED-%PROCESSOR_ARCHITECTURE%'
     $null = Wait-Text '(?m)^REOPENED-AMD64\s*$'
     if ((Read-Terminal) -match 'REMOVE-AMD64') { throw 'Reopening restored discarded text' }
-    $process.Refresh()
-    if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
-        throw 'Settings test window did not close normally'
-    }
+    Close-SettingsWindow
     'PASS title bar settings kept a cleared CMD pane and reopened an interactive shell'
+
+    $process.Dispose()
+    $process = [Diagnostics.Process]::Start($start)
+    $window = Wait-ForSshWindow
+    $handle = [IntPtr]$window.Current.NativeWindowHandle
+    Select-Shell 'PowerShell'
+    $null = Wait-Text '>\s*$'
+    Focus-Terminal
+    if ((Read-ShellGrid 'RESTART') -ne $configured) { throw 'A new PowerShell lost the configured grid after restart' }
+    Close-SettingsWindow
+    "PASS ConPTY grid $initial -> $larger, manual zoom $zoomed, Ctrl+0 and restart both restored $configured"
 } finally {
     if ($process) {
         if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }

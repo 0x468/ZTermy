@@ -1,10 +1,39 @@
 use std::time::Duration;
 
 use alacritty_terminal::{grid::Scroll, index::Line};
-use gpui_kit::{TestAppContext, VisualTestContext};
+use gpui_kit::{TestAppContext, VisualTestContext, test::TestWindowExt};
 use tokio::sync::mpsc;
 
 use super::{Output, Terminal, resize, terminal_window};
+use crate::app::settings::Preferences;
+
+#[gpui_kit::test]
+fn reset_rejoins_the_default_even_when_the_current_sizes_match(cx: &mut TestAppContext) {
+    let (input, _commands) = mpsc::unbounded_channel();
+    let (_output, packets) = mpsc::channel(1);
+    let (terminal, ui) = terminal_window(cx, input, packets);
+    resize(ui, 720.);
+    super::focus_terminal(&terminal, ui);
+    let set_default = |ui: &mut VisualTestContext, size: i32| {
+        ui.update(|window, cx| {
+            cx.global_mut::<Preferences>().font_size = size.into();
+            cx.refresh_windows();
+            window.render_frame(cx);
+            terminal.read(cx).screen.size()
+        })
+    };
+    let original = set_default(ui, 15);
+    ui.simulate_keystrokes("ctrl-=");
+    let enlarged = set_default(ui, 16);
+    assert!(enlarged.cols < original.cols);
+    assert_eq!(set_default(ui, 24), enlarged);
+    set_default(ui, 16);
+    ui.simulate_keystrokes("ctrl-0");
+    let maximum = set_default(ui, 48);
+    assert!(maximum.cols < enlarged.cols);
+    ui.simulate_keystrokes("ctrl-=");
+    assert_eq!(set_default(ui, 15), original);
+}
 
 fn advance(ui: &mut VisualTestContext, millis: u64) {
     ui.background_executor

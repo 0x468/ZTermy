@@ -321,7 +321,7 @@ impl Terminal {
         let bytes = match target {
             WheelTarget::Zoom => {
                 // Windows can send several scroll lines per wheel notch.
-                self.set_font_size(self.font_size + lines.signum(), cx);
+                self.zoom(lines.signum(), cx);
                 return;
             }
             WheelTarget::History => {
