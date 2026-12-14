@@ -13,6 +13,11 @@ const MAX_URI: usize = 3 * 4096 + 512;
 #[derive(Default, PartialEq)]
 pub(in crate::app) struct ShellDirectory(pub Option<SftpString>);
 
+pub(super) struct Change {
+    pub end: usize,
+    pub path: Option<SftpString>,
+}
+
 #[derive(Default)]
 pub(super) struct Reports {
     matched: usize,
@@ -21,17 +26,17 @@ pub(super) struct Reports {
 }
 
 impl Reports {
-    // None means no report. An invalid report clears the previous destination.
-    pub fn read(&mut self, host: &str, packet: &[u8]) -> Option<ShellDirectory> {
+    // Record where each report ends, even when multiple commands share an SSH packet.
+    pub fn read(&mut self, host: &str, packet: &[u8]) -> Vec<Change> {
+        let mut changes = Vec::new();
         // Skip ordinary output, including SGR-only color sequences. Keep the
         // possible introducer if ESC and ']' straddle an SSH packet boundary.
         static OSC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\]").unwrap());
         if self.matched == 0 && (!packet.contains(&b']') || !OSC.is_match(packet)) {
             self.matched = usize::from(packet.last() == Some(&0x1b));
-            return None;
+            return changes;
         }
-        let mut last = None;
-        for &byte in packet {
+        for (offset, &byte) in packet.iter().enumerate() {
             if self.matched < PREFIX.len() {
                 self.matched = if byte == PREFIX[self.matched] {
                     self.matched + 1
@@ -43,7 +48,10 @@ impl Reports {
             if self.awaiting_st {
                 self.awaiting_st = false;
                 if byte != b'\\' {
-                    last = Some(ShellDirectory(None));
+                    changes.push(Change {
+                        end: offset + 1,
+                        path: None,
+                    });
                     self.matched = match byte {
                         b']' => 2,
                         0x1b => 1,
@@ -66,11 +74,14 @@ impl Reports {
                     _ => self.uri.clear(),
                 }
             }
-            last = Some(ShellDirectory(directory(host, &self.uri)));
+            changes.push(Change {
+                end: offset + 1,
+                path: directory(host, &self.uri),
+            });
             self.uri.clear();
             self.matched = 0;
         }
-        last
+        changes
     }
 }
 
@@ -121,12 +132,16 @@ mod tests {
             let mut reports = Reports::default();
             let first = reports.read("host", &packet[..split]);
             let second = reports.read("host", &packet[split..]);
-            let path = second.or(first).unwrap().0.unwrap();
+            let mut changes = first.into_iter().chain(second);
+            let path = changes.next().unwrap().path.unwrap();
+            assert!(changes.next().is_none());
             assert_eq!(path.as_bytes(), b"/logs/\xe6\x96\x87 a;b#\xff");
         }
         let mut reports = Reports::default();
         let latest = reports.read("::1", b"\x1b]7;file:///tmp\x07\x1b]7;file://[::1]/\x07");
-        assert_eq!(latest.unwrap().0.unwrap().as_bytes(), b"/");
+        assert_eq!(latest.len(), 2);
+        assert_eq!(latest[0].end, b"\x1b]7;file:///tmp\x07".len());
+        assert_eq!(latest[1].path.as_ref().unwrap().as_bytes(), b"/");
     }
 
     #[test]
@@ -147,7 +162,12 @@ mod tests {
             let mut reports = Reports::default();
             let packet = format!("\x1b]7;file:///good\x07\x1b]7;{uri}\x07");
             assert!(
-                reports.read("host", packet.as_bytes()).unwrap().0.is_none(),
+                reports
+                    .read("host", packet.as_bytes())
+                    .last()
+                    .unwrap()
+                    .path
+                    .is_none(),
                 "{uri}"
             );
         }
@@ -157,19 +177,25 @@ mod tests {
     fn interrupted_reports_resume_at_the_next_introducer() {
         let mut reports = Reports::default();
         for byte in b"\x1b]7;file:///unfinished\x1b" {
-            assert!(reports.read("a", &[*byte]).is_none());
+            assert!(reports.read("a", &[*byte]).is_empty());
         }
         let packet = b"]7;file:///ok\x07";
         assert_eq!(
-            reports.read("a", packet).unwrap().0.unwrap().as_bytes(),
+            reports
+                .read("a", packet)
+                .pop()
+                .unwrap()
+                .path
+                .unwrap()
+                .as_bytes(),
             b"/ok"
         );
         for cancel in [0x18, 0x1a] {
-            assert!(reports.read("a", b"\x1b]7;file:///cancel").is_none());
-            assert!(reports.read("a", &[cancel, 7]).unwrap().0.is_none());
+            assert!(reports.read("a", b"\x1b]7;file:///cancel").is_empty());
+            assert!(reports.read("a", &[cancel, 7])[0].path.is_none());
         }
         let oversized = format!("\x1b]7;file:///{}\x07", "x".repeat(MAX_URI));
-        assert!(reports.read("a", oversized.as_bytes()).unwrap().0.is_none());
-        assert!(reports.read("a", b"\x1b[32m]7;file:///fake\x07").is_none());
+        assert!(reports.read("a", oversized.as_bytes())[0].path.is_none());
+        assert!(reports.read("a", b"\x1b[32m]7;file:///fake\x07").is_empty());
     }
 }

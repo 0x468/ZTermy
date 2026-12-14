@@ -2,7 +2,7 @@ mod diagnostic;
 
 use alacritty_terminal::{
     grid::{BidirectionalIterator, Dimensions, Grid},
-    index::{Boundary, Column, Point},
+    index::{Boundary, Column, Line, Point},
     selection::SelectionRange,
     term::cell::{Cell, Flags},
 };
@@ -123,7 +123,7 @@ impl Screen {
         self.path_in(range, None)
     }
 
-    pub fn path_at(&self, point: Point, cwd: Option<&str>) -> Option<PathHit> {
+    pub fn path_at(&self, point: Point) -> Option<PathHit> {
         let term = &self.term;
         let grid = term.grid();
         if let Some(range) = term.selection.as_ref().and_then(|s| s.to_range(term))
@@ -135,11 +135,11 @@ impl Screen {
         }
 
         let anchor = diagnostic::anchor(grid, point);
-        let has_cwd = cwd.is_some();
+        let has_cwd = grid[point.line].directory().is_some();
         let range =
             quoted_range(grid, anchor, has_cwd).or_else(|| self.bare_range(anchor, has_cwd))?;
-        let suffix = diagnostic::suffix(grid, range.end);
-        let mut hit = self.path_in(range, cwd.zip(suffix.as_ref()))?;
+        let suffix = diagnostic::suffix(grid, &range);
+        let mut hit = self.path_in(range, suffix.as_ref())?;
         if hit.path.starts_with("//") {
             return None;
         }
@@ -206,7 +206,7 @@ impl Screen {
     fn path_in(
         &self,
         range: SelectionRange,
-        relative: Option<(&str, &diagnostic::Suffix)>,
+        relative: Option<&diagnostic::Suffix>,
     ) -> Option<PathHit> {
         let grid = self.term.grid();
         let first = grid[range.start].character();
@@ -222,8 +222,14 @@ impl Screen {
             }
         }
         if !path.starts_with('/') && !path.starts_with("~/") && path != "~" {
-            let (base, suffix) = relative?;
-            if !diagnostic::is_relative(&path, suffix.has_column) {
+            let suffix = relative?;
+            let base = grid[range.start.line].directory()?;
+            let lines = range.start.line.0 + 1..=suffix.end.line.0;
+            if !diagnostic::is_relative(&path, suffix.allow_bare_name)
+                || lines
+                    .into_iter()
+                    .any(|i| grid[Line(i)].directory() != Some(base))
+            {
                 return None;
             }
             path = format!("{}/{}", base.trim_end_matches('/'), path);
@@ -256,13 +262,13 @@ mod tests {
             "ok /var/界e\u{301}.log:17\r\nhttps://x/file".as_bytes(),
             |_| {},
         );
-        let hit = screen.path_at(at(0, 9), None).unwrap();
+        let hit = screen.path_at(at(0, 9)).unwrap();
         assert_eq!(hit.path, "/var/界e\u{301}.log");
         assert_eq!((hit.range.start, hit.range.end), (at(0, 3), at(1, 7)));
         let location = hit.location.unwrap();
         assert_eq!((location.line, location.column), (17, 1));
-        assert!(screen.path_at(at(0, 2), None).is_none());
-        assert!(screen.path_at(at(2, 9), None).is_none());
+        assert!(screen.path_at(at(0, 2)).is_none());
+        assert!(screen.path_at(at(2, 9)).is_none());
     }
 
     #[test]
@@ -273,16 +279,13 @@ mod tests {
             |_| {},
         );
         for point in [at(0, 5), at(1, 1), at(1, 4), at(1, 9), at(2, 2)] {
-            let hit = screen.path_at(point, None).unwrap();
+            let hit = screen.path_at(point).unwrap();
             assert_eq!(hit.path, "/tmp/记录 1.log");
             assert_eq!((hit.range.start, hit.range.end), (at(0, 4), at(2, 3)));
             assert_eq!(hit.location.unwrap().line, 17);
         }
-        assert!(screen.path_at(at(2, 4), None).is_none());
-        assert_eq!(
-            screen.path_at(at(4, 2), None).unwrap().path,
-            "~/build outputs"
-        );
+        assert!(screen.path_at(at(2, 4)).is_none());
+        assert_eq!(screen.path_at(at(4, 2)).unwrap().path, "~/build outputs");
     }
 
     #[test]
@@ -291,9 +294,9 @@ mod tests {
         let argument = r"'/build'\''s/$logs/报告 $(date).txt'";
         let path = "/build's/$logs/报告 $(date).txt";
         screen.feed(argument.as_bytes(), |_| {});
-        let hit = screen.path_at(at(0, 24), None).unwrap();
+        let hit = screen.path_at(at(0, 24)).unwrap();
         assert_eq!(hit.path, path);
-        assert_eq!(screen.path_at(at(0, 3), None).unwrap().path, path);
+        assert_eq!(screen.path_at(at(0, 3)).unwrap().path, path);
         let mut selection = Selection::new(SelectionType::Simple, hit.range.start, Side::Left);
         selection.update(hit.range.end, Side::Right);
         screen.term.selection = Some(selection);
@@ -307,11 +310,8 @@ mod tests {
             b"'/first log' \"/second file\"\r\n'/tmp/missing\r\npart'\r\n\"/tmp/a \x1b[8msecret\x1b[0m b\"\r\n'https://x/file'\r\n'//server/share'",
             |_| {},
         );
-        assert_eq!(screen.path_at(at(0, 8), None).unwrap().path, "/first log");
-        assert_eq!(
-            screen.path_at(at(0, 22), None).unwrap().path,
-            "/second file"
-        );
+        assert_eq!(screen.path_at(at(0, 8)).unwrap().path, "/first log");
+        assert_eq!(screen.path_at(at(0, 22)).unwrap().path, "/second file");
         for point in [
             at(0, 12),
             at(1, 3),
@@ -321,7 +321,7 @@ mod tests {
             at(4, 11),
             at(5, 4),
         ] {
-            assert!(screen.path_at(point, None).is_none(), "{point:?}");
+            assert!(screen.path_at(point).is_none(), "{point:?}");
         }
     }
 
@@ -332,12 +332,8 @@ mod tests {
         screen.feed(format!("'{path}'").as_bytes(), |_| {});
         let grid = screen.term.grid();
         let end = grid.cursor.point.sub(grid, Boundary::Grid, 1);
-        assert!(screen.path_at(at(0, 3), None).is_none());
-        assert!(
-            screen
-                .path_at(end.sub(grid, Boundary::Grid, 1), None)
-                .is_none()
-        );
+        assert!(screen.path_at(at(0, 3)).is_none());
+        assert!(screen.path_at(end.sub(grid, Boundary::Grid, 1)).is_none());
         let mut selection = Selection::new(SelectionType::Simple, at(0, 0), Side::Left);
         selection.update(end, Side::Right);
         screen.term.selection = Some(selection);
@@ -352,10 +348,7 @@ mod tests {
         selection.update(at(1, 6), Side::Right);
         screen.term.selection = Some(selection);
         assert_eq!(screen.selected_path().unwrap().path, "~/build logs/汇总");
-        assert_eq!(
-            screen.path_at(at(0, 7), None).unwrap().path,
-            "~/build logs/汇总"
-        );
+        assert_eq!(screen.path_at(at(0, 7)).unwrap().path, "~/build logs/汇总");
         screen
             .term
             .selection

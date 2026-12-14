@@ -2,6 +2,7 @@
 
 use std::cmp::{max, min};
 use std::ops::{Bound, Deref, Index, IndexMut, Range, RangeBounds};
+use std::sync::Arc;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -434,9 +435,14 @@ impl<T> Grid<T> {
     }
 
     #[inline]
-    pub fn cursor_cell_and_template(&mut self) -> (&mut T, &T) {
+    pub fn cursor_cell_and_template(&mut self, directory: &Option<Arc<str>>) -> (&mut T, &T)
+    where
+        T: GridCell,
+    {
         let point = self.cursor.point;
-        (&mut self.raw[point.line][point.column], &self.cursor.template)
+        let row = &mut self.raw[point.line];
+        row.record_directory(point.column, directory);
+        (&mut row[point.column], &self.cursor.template)
     }
 
     #[inline]

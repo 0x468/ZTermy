@@ -3,7 +3,7 @@ use russh::{Channel, ChannelMsg, client};
 use tokio::{runtime::Handle, sync::mpsc};
 use ztermy::terminal::GridSize;
 
-use super::directory::{Reports, ShellDirectory};
+use super::directory::{Change, Reports, ShellDirectory};
 
 pub(super) enum Command {
     Input(Vec<u8>),
@@ -12,6 +12,7 @@ pub(super) enum Command {
 pub(super) enum Output {
     Opened,
     Data(Bytes),
+    Reported(Bytes, Vec<Change>),
     Directory(ShellDirectory),
     Closed(String),
 }
@@ -51,13 +52,13 @@ pub(super) fn start(
             while let Some(packet) = read.wait().await {
                 match packet {
                     ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                        let directory = reports.read(&host, &data);
-                        if output.send(Output::Data(data)).await.is_err() {
-                            break;
-                        }
-                        if let Some(directory) = directory
-                            && output.send(Output::Directory(directory)).await.is_err()
-                        {
+                        let changes = reports.read(&host, &data);
+                        let packet = if changes.is_empty() {
+                            Output::Data(data)
+                        } else {
+                            Output::Reported(data, changes)
+                        };
+                        if output.send(packet).await.is_err() {
                             break;
                         }
                     }

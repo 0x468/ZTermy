@@ -14,6 +14,15 @@ function Edit-RemoteAddress {
     $null = Wait-RemoteAddress
 }
 
+function Wait-AddressSelection([string]$Expected) {
+    $field = Wait-RemoteAddress
+    $pattern = $field.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern)
+    $null = Wait-For {
+        $selection = $pattern.GetSelection()
+        $selection.Length -eq 1 -and $selection[0].GetText(-1) -ceq $Expected
+    } 'selected text in the remote address'
+}
+
 function Submit-RemoteAddress([string]$Path) {
     Set-Field '远端路径' $Path
     [TerminalWindowInput]::PressKeys($handle, 13)
@@ -417,11 +426,13 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         $null = Wait-For { (Read-Field '远端路径') -ceq $draft } 'draft before opening a new tab'
         [TerminalWindowInput]::PressKeys($handle, 35)
         [TerminalWindowInput]::Chord($handle, @(16,37))
+        # UIA Invoke can overtake the injected Shift+Left. Observe the selection first.
+        Wait-AddressSelection '-'
         Invoke-Button '新建标签页'
         Wait-Tab '新建连接'
         $null = Wait-For { Find-Button '连接' } 'SSH form on the new tab'
         Invoke-Button '关闭标签页'
-        $null = Wait-RemoteAddress
+        Wait-AddressSelection '-'
         [TerminalWindowInput]::PressKeys($handle, 46)
         $null = Wait-For { (Read-Field '远端路径') -ceq "nightly/$report" } 'Delete removed only the selected suffix after switching tabs'
         [TerminalWindowInput]::Enter($handle)

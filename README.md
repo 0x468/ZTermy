@@ -38,7 +38,7 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./target/x86_64-pc-windows-msvc/release/ztermy.exe -Count 30000 -Rounds 50
 ```
 
-配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返、中断传输和三种端口转发。追加 `-Native` 验证桌面上的重连、文件选择器和原生拖放。测试接收窗口会核对文件名、内容、取消和中途断线。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
+配置了专用测试主机的开发机可运行 `scripts/ssh-lab.ps1` 验证两种认证、文件往返、中断传输和三种端口转发。追加 `-Native` 验证桌面上的重连、文件选择器和原生拖放。回溯定位用例在测试机上调用 `python3`。测试接收窗口会核对文件名、内容、取消和中途断线。`-Vim` 在安装了 Vim（`vi`）与 less 的远端验证鼠标定位、拖选和滚动。`-SilentLink` 另测空闲会话和网络持续丢包，需要数分钟。
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
@@ -61,6 +61,8 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 `scripts/local-window.ps1 -Executable <发行版路径> -MeasureTabs Paced` 打开 12 个 PowerShell。11 个后台每写 64 行等待 15 ms，改用 `-MeasureTabs Saturated` 可连续写入。脚本记录前台字符、命令和 Ctrl+Tab 切换延迟，核对每路进度、末行与进程退出。字符和命令的 P95 预算均为 50 ms。
 
 `cargo bench --locked --bench history_find --target x86_64-pc-windows-msvc` 单独测量一百万字符软折行记录的建索引、定位及可见匹配计算，并对照连续补入四个字符时重读和复用历史文本的总耗时。
+
+`cargo bench --locked --bench terminal_paths --target x86_64-pc-windows-msvc` 测量 SSH 路径与诊断定位，并对照带目录与无目录时的网格写入。
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
 
@@ -134,6 +136,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 用本机编辑器 | 在“设置 → 文件”可将记事本或 VS Code 设为 F4 默认编辑器。右击文件可临时改用其他可用编辑器。保存本机副本后，在 ztermy 核对预览并点“上传”。关闭前先在外部编辑器保存并关闭文件。超限或无法读取时可选“保留并关闭”，在资源管理器中取回副本。 |
 | 拖到资源管理器 | 从 SSH 文件栏拖出文件或文件夹，独立 SFTP 支持混选。松手后读取目录，保留空目录，跳过链接和特殊文件。按 Esc 或右键取消拖动，同名由资源管理器询问。 |
 | 从 SSH 输出定位文件 | 按住 Ctrl，单击带下划线的绝对路径或 `~/` 路径。单引号或双引号内的路径可以含空格。无引号且含空格时，选中完整路径按 Ctrl+Shift+E。目录直接打开，文件定位到所在行，再按 Enter 选择下载位置。 |
+| 从报错打开源码 | Ctrl+单击 `src/main.rs:42:5` 或 Python 回溯中的 `File "app.py", line 42`，在内置编辑器打开对应行。相对路径使用输出时 Shell 经 OSC 7 上报的目录。 |
 | 文件栏转到 Shell 目录 | 远端 Shell 报告目录后，点击“定位终端目录”，或在附属文件栏按 Ctrl+Shift+L。Alt+← 返回原位置。 |
 | 文件栏跟随 Shell | 点“定位终端目录”旁的箭头，选择“跟随终端目录”。只对当前窗格生效。手动浏览后，下次 Shell 换目录时再跟随。重连后需重新开启。 |
 | Shell 转到文件栏目录 | 在附属文件栏点“终端进入此目录”，直接切换当前 Bash 或 Zsh 的目录。输入未提交、程序占用终端或提示符未识别时不发送。浏览目录不会执行命令。 |

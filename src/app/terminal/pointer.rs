@@ -7,7 +7,7 @@ use alacritty_terminal::{
     term::TermMode,
 };
 use gpui_kit::*;
-use ztermy::terminal::path::{PathHit, SourceLocation};
+use ztermy::terminal::path::SourceLocation;
 
 use super::{Command, OpenFiles, Terminal, input::cursor_key};
 
@@ -145,19 +145,6 @@ impl Pointer {
 }
 
 impl Terminal {
-    pub(super) fn path_hit(&self, cell: CellPoint, cx: &App) -> Option<PathHit> {
-        let cwd = self
-            .remote
-            .as_ref()?
-            .directory
-            .read(cx)
-            .0
-            .as_ref()
-            .and_then(|dir| dir.to_str().ok());
-        // Resolve on both press and release. A new OSC 7 report can change the target.
-        self.screen.path_at(cell, cwd)
-    }
-
     pub(super) fn path_cell(&self, position: Point<Pixels>) -> Option<CellPoint> {
         let grid = self.screen.term.grid();
         let cells = size(
@@ -207,7 +194,7 @@ impl Terminal {
             && self.has_remote_files()
             && let Some(hit) = self
                 .path_cell(ev.position)
-                .and_then(|p| self.path_hit(p, cx))
+                .and_then(|p| self.screen.path_at(p))
         {
             self.pointer.buttons[button as usize] = PressOwner::Path(hit.path, hit.location);
             return;
@@ -265,7 +252,7 @@ impl Terminal {
             PressOwner::Path(path, location) => {
                 if let Some(hit) = self
                     .path_cell(ev.position)
-                    .and_then(|p| self.path_hit(p, cx))
+                    .and_then(|p| self.screen.path_at(p))
                     && hit.path == path
                     && hit.location == location
                 {

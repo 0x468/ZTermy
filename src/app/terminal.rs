@@ -315,7 +315,7 @@ impl Render for Terminal {
             None
         };
         let link = hover_cell
-            .and_then(|p| self.path_hit(p, cx))
+            .and_then(|p| self.screen.path_at(p))
             .map(|hit| hit.range);
         let surface = div()
             .id("terminal")

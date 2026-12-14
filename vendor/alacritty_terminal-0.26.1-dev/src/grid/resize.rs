@@ -162,6 +162,9 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             };
 
             // Add removed cells to previous row and reflow content.
+            if last_row.directory != row.directory {
+                last_row.directory = None;
+            }
             last_row.append(&mut cells);
 
             let cursor_buffer_line = self.lines - self.cursor.point.line.0 as usize - 1;
@@ -252,12 +255,15 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         }
 
         let mut new_raw = Vec::with_capacity(self.raw.len());
-        let mut buffered: Option<Vec<T>> = None;
+        let mut buffered: Option<(Vec<T>, _)> = None;
 
         let mut rows = self.raw.take_all();
         for (i, mut row) in rows.drain(..).enumerate().rev() {
             // Append lines left over from the previous row.
-            if let Some(buffered) = buffered.take() {
+            if let Some((buffered, directory)) = buffered.take() {
+                if row.directory != directory {
+                    row.directory = None;
+                }
                 // Add a column for every cell added before the cursor, if it goes beyond the new
                 // width it is then later reflown.
                 let cursor_buffer_line = self.lines - self.cursor.point.line.0 as usize - 1;
@@ -311,6 +317,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
                     }
                 }
 
+                let directory = row.directory.clone();
                 new_raw.push(row);
 
                 // Set line as wrapped if cells got removed.
@@ -330,7 +337,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
                     }
 
                     // Add removed cells to start of next row.
-                    buffered = Some(wrapped);
+                    buffered = Some((wrapped, directory));
                     break;
                 } else {
                     // Reflow cursor if a line below it is deleted.
@@ -354,6 +361,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
                         wrapped.resize_with(columns, T::default);
                     }
                     row = Row::from_vec(wrapped, occ);
+                    row.directory = directory;
 
                     if i < self.display_offset {
                         // Since we added a new line, rotate up the viewport.

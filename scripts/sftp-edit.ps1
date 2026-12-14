@@ -128,9 +128,44 @@ function Test-DiagnosticEditor([string]$Logs, [string]$Report, [SshTestLink]$Lin
     Wait-FileRow 'part-00.log'
     [TerminalWindowInput]::Chord($handle, @(18,37))
     Wait-FileRow 'nightly'
+    Test-PythonTraceback $Logs
     [TerminalWindowInput]::Resize($handle, [int]$narrow.Width, [int]$narrow.Height)
     $null = Wait-For { !(Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)) } 'narrow file page after Back'
     Write-Output 'PASS SSH diagnostic cancellation, wrapped path, exact UTF-8 edit, background OSC 7 lookup, cached entry, clamping and Back'
+}
+
+function Test-PythonTraceback([string]$Logs) {
+    $file = 'trace case.py'
+    $source = '# original\n\nraise RuntimeError\n'
+    Invoke-FixtureCommand "cd '$Logs' && printf '$source' > '$file' && cp '$file' '../$file'"
+    try {
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Focus-Terminal
+        # compile() preserves the relative filename on Python versions that absolutize script names.
+        $run = 'python3 -IS -c ''import sys; p = sys.argv[1]; exec(compile(open(p).read(), p, "exec"))'' "{0}" 2>&1 | grep -F ''File "{0}"''' -f $file
+        $report = 'printf "\033]7;file://%s\007" "${PWD// /%20}"'
+        Send-Line ('(cd -- "$HOME/{0}" && {1} && printf "\033[2J\033[H" && {2} && cd .. && {1} && echo MOVED)' -f $Logs,$report,$run)
+        $null = Wait-Text '\A  File "trace case\.py", line 3, in <module>\r?\nMOVED'
+        $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
+        $pad = 10 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+        [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + 12 * $pad), [int]($bounds.Top + $pad + 4))
+        Invoke-EditorWindow {
+            Wait-EditorPosition '行 3，列 1'
+            [TerminalWindowInput]::Text($handle, '#')
+            Wait-EditorPosition '行 3，列 2'
+            [TerminalWindowInput]::Chord($handle, @(17,83))
+            $null = Wait-For { $window.Current.Name -ceq "$file — ztermy" -and !(Find-Button '保存').Current.IsEnabled } 'traceback edit saved'
+            [TerminalWindowInput]::Chord($handle, @(17,87))
+        }
+        Wait-FileRow $file
+        Invoke-FixtureCommand "cd '$Logs' && printf '# original\n\n#raise RuntimeError\n' | cmp - '$file' && printf '$source' | cmp - '../$file'"
+        # Only the diagnostic should use the old directory. The live jump must use the new one.
+        Invoke-Button '定位终端目录'
+        Wait-FileRow 'nightly'
+        Write-Output 'PASS Python traceback used the original OSC 7 directory and line after cd, leaving the namesake untouched'
+    } finally {
+        Invoke-FixtureCommand "cd '$Logs' && rm -f -- '$file' '../$file'"
+    }
 }
 
 function Test-EditorShortcut([switch]$Sidebar) {

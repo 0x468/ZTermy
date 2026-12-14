@@ -2,6 +2,7 @@
 
 use std::cmp::{max, min};
 use std::ops::{Index, IndexMut, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive};
+use std::sync::Arc;
 use std::{iter, slice};
 
 #[cfg(feature = "serde")]
@@ -22,6 +23,11 @@ pub struct Row<T> {
     /// This is the upper bound on the number of elements in the row, which have been modified
     /// since the last reset. All cells after this point are guaranteed to be equal.
     pub(crate) occ: usize,
+
+    /// Shared by rows of one shell command. Rows containing output from
+    /// different directories cannot reliably resolve relative file names.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub(crate) directory: Option<Arc<str>>,
 }
 
 impl<T: PartialEq> PartialEq for Row<T> {
@@ -34,7 +40,7 @@ impl<T: Default> Row<T> {
     /// Create a new terminal row.
     pub fn new(columns: usize) -> Row<T> {
         let inner = iter::repeat_with(T::default).take(columns).collect();
-        Row { inner, occ: 0 }
+        Row { inner, occ: 0, directory: None }
     }
 
     /// Increase the number of columns in the row.
@@ -93,6 +99,7 @@ impl<T: Default> Row<T> {
         }
 
         self.occ = 0;
+        self.directory = None;
     }
 }
 
@@ -100,7 +107,28 @@ impl<T: Default> Row<T> {
 impl<T> Row<T> {
     #[inline]
     pub fn from_vec(vec: Vec<T>, occ: usize) -> Row<T> {
-        Row { inner: vec, occ }
+        Row { inner: vec, occ, directory: None }
+    }
+
+    pub fn directory(&self) -> Option<&str> {
+        self.directory.as_deref()
+    }
+
+    #[inline]
+    pub(crate) fn record_directory(&mut self, column: Column, directory: &Option<Arc<str>>)
+    where
+        T: GridCell,
+    {
+        // The cursor usually continues in the same directory. Avoid atomic
+        // reference counts and string comparisons on individual characters.
+        if self.directory.as_deref().map(str::as_ptr) == directory.as_deref().map(str::as_ptr) {
+            return;
+        }
+        if self.occ == 0 || (column.0 == 0 && self.is_clear()) {
+            self.directory = directory.clone();
+        } else {
+            self.directory = None;
+        }
     }
 
     #[inline]

@@ -1,3 +1,5 @@
+mod python;
+
 use std::iter::Peekable;
 
 use super::*;
@@ -28,6 +30,9 @@ pub(super) fn anchor(grid: &Grid<Cell>, point: Point) -> Point {
     for _ in 0..2 * (DIGITS + 1) {
         let ch = grid[current].character();
         if ch != ':' && !ch.is_ascii_digit() {
+            if anchor == point && python::MARKER.contains(ch) {
+                return python::anchor(grid, current).unwrap_or(point);
+            }
             break;
         }
         let Some(prev) = previous(grid, current) else {
@@ -57,26 +62,30 @@ fn number(cells: &mut Peekable<impl Iterator<Item = (Point, char)>>) -> Option<(
 pub(super) struct Suffix {
     pub location: SourceLocation,
     pub end: Point,
-    pub has_column: bool,
+    pub allow_bare_name: bool,
 }
 
-pub(super) fn suffix(grid: &Grid<Cell>, path_end: Point) -> Option<Suffix> {
-    let mut cells = following(grid, path_end)
-        .map(|(point, cell)| {
-            let ch = if cell.flags().contains(Flags::HIDDEN) || cell.zerowidth().is_some() {
-                '\0'
-            } else {
-                cell.character()
-            };
-            (point, ch)
-        })
+fn literal(cell: &Cell) -> char {
+    if cell.flags().contains(Flags::HIDDEN) || cell.zerowidth().is_some() {
+        '\0'
+    } else {
+        cell.character()
+    }
+}
+
+pub(super) fn suffix(grid: &Grid<Cell>, range: &SelectionRange) -> Option<Suffix> {
+    let mut cells = following(grid, range.end)
+        .map(|(point, cell)| (point, literal(cell)))
         .peekable();
+    if cells.peek().is_some_and(|(_, ch)| *ch == ',') {
+        return python::suffix(grid, range, cells);
+    }
     cells.next_if(|(_, ch)| *ch == ':')?;
     let (line, end) = number(&mut cells)?;
     let mut suffix = Suffix {
         location: SourceLocation { line, column: 1 },
         end,
-        has_column: false,
+        allow_bare_name: false,
     };
     let boundary = |next: Option<&(Point, char)>| {
         next.is_none_or(|(_, ch)| matches!(ch, ' ' | '\t' | ':' | ',' | ')' | ']' | '}'))
@@ -92,13 +101,13 @@ pub(super) fn suffix(grid: &Grid<Cell>, path_end: Point) -> Option<Suffix> {
         if boundary(cells.peek()) {
             suffix.location.column = column;
             suffix.end = end;
-            suffix.has_column = true;
+            suffix.allow_bare_name = true;
         }
     }
     Some(suffix)
 }
 
-pub(super) fn is_relative(path: &str, has_column: bool) -> bool {
+pub(super) fn is_relative(path: &str, allow_bare_name: bool) -> bool {
     if path.starts_with('~') || path.contains(['\\', ':']) {
         return false;
     }
@@ -115,7 +124,7 @@ pub(super) fn is_relative(path: &str, has_column: bool) -> bool {
         "zig", "kt", "md", "vue", "css", "html",
     ];
     // Bare names such as Makefile must not match timestamps like 2026-12-14T12:34:56.
-    (has_column && path.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+    (allow_bare_name && path.starts_with(|c: char| c.is_alphabetic() || c == '_'))
         || path
             .rsplit_once('.')
             .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
@@ -143,11 +152,11 @@ mod tests {
             ("'build dir/a b.c'", "build dir/a b.c"),
         ] {
             let mut screen = Screen::new(GridSize::new(40, 3));
+            screen.term.output_directory = Some("/work/".into());
             let target = format!("{text}:12:3");
             screen.feed(format!("{target}: error").as_bytes(), |_| {});
             for col in 0..target.len() {
-                assert!(screen.path_at(at(col), None).is_none());
-                let hit = screen.path_at(at(col), Some("/work/")).unwrap();
+                let hit = screen.path_at(at(col)).unwrap();
                 assert_eq!(hit.path, format!("/work/{path}"));
                 assert_eq!(
                     hit.location,
@@ -158,7 +167,7 @@ mod tests {
                 );
                 assert_eq!(hit.range.end, at(target.len() - 1));
             }
-            assert!(screen.path_at(at(target.len()), Some("/work/")).is_none());
+            assert!(screen.path_at(at(target.len())).is_none());
         }
     }
 
@@ -166,8 +175,9 @@ mod tests {
     fn grep_text_is_not_part_of_the_link_or_a_column() {
         for content in ["fn main() {}", "2026-12-14T12:34:56 INFO", "123abc"] {
             let mut screen = Screen::new(GridSize::new(50, 2));
+            screen.term.output_directory = Some("/".into());
             screen.feed(format!("main.rs:42:{content}").as_bytes(), |_| {});
-            let hit = screen.path_at(at(9), Some("/")).unwrap();
+            let hit = screen.path_at(at(9)).unwrap();
             assert_eq!(hit.path, "/main.rs");
             assert_eq!(
                 hit.location,
@@ -177,17 +187,18 @@ mod tests {
                 })
             );
             assert_eq!(hit.range.end, at(9));
-            assert!(screen.path_at(at(11), Some("/")).is_none());
+            assert!(screen.path_at(at(11)).is_none());
         }
     }
 
     #[test]
     fn a_prompt_keeps_its_path_while_a_relative_position_can_wrap_after_the_colon() {
         let mut screen = Screen::new(GridSize::new(12, 6));
+        screen.term.output_directory = Some("/work/".into());
         screen.feed(b"test@host:/x\r\nsrc/main.rs:123:4: error", |_| {});
-        assert_eq!(screen.path_at(at(11), None).unwrap().path, "/x");
+        assert_eq!(screen.path_at(at(11)).unwrap().path, "/x");
         let target = Point::new(Line(2), Column(4));
-        let hit = screen.path_at(target, Some("/work/")).unwrap();
+        let hit = screen.path_at(target).unwrap();
         assert_eq!(hit.path, "/work/src/main.rs");
         assert_eq!(hit.range.end, target);
         let location = hit.location.unwrap();
@@ -215,12 +226,10 @@ mod tests {
             "src/main.rs:\r\n17:3",
         ] {
             let mut screen = Screen::new(GridSize::new(60, 3));
+            screen.term.output_directory = Some("/work/".into());
             screen.feed(text.as_bytes(), |_| {});
             for col in 0..text.len() {
-                assert!(
-                    screen.path_at(at(col), Some("/work/")).is_none(),
-                    "{text} at {col}"
-                );
+                assert!(screen.path_at(at(col)).is_none(), "{text} at {col}");
             }
         }
     }
@@ -229,12 +238,12 @@ mod tests {
     fn explicit_selection_and_quoted_numbers_are_literal_file_names() {
         let mut screen = Screen::new(GridSize::new(40, 3));
         screen.feed(b"/tmp/a:23 '/tmp/a:23'", |_| {});
-        assert_eq!(screen.path_at(at(3), None).unwrap().path, "/tmp/a");
+        assert_eq!(screen.path_at(at(3)).unwrap().path, "/tmp/a");
         let mut selection = Selection::new(SelectionType::Simple, at(0), Side::Left);
         selection.update(at(8), Side::Right);
         screen.term.selection = Some(selection);
         for point in [at(3), at(8), at(19)] {
-            let hit = screen.path_at(point, None).unwrap();
+            let hit = screen.path_at(point).unwrap();
             assert_eq!(hit.path, "/tmp/a:23");
             assert_eq!(hit.location, None);
         }

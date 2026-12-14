@@ -274,6 +274,9 @@ impl TermDamageState {
 }
 
 pub struct Term<T> {
+    /// Base directory for text written after the latest shell report.
+    pub output_directory: Option<Arc<str>>,
+
     /// Terminal focus controlling the cursor shape.
     pub is_focused: bool,
 
@@ -473,6 +476,7 @@ impl<T> Term<T> {
             colors: color::Colors::default(),
             title_stack: Default::default(),
             is_focused: Default::default(),
+            output_directory: None,
             selection: Default::default(),
             title: Default::default(),
             mode: Default::default(),
@@ -1048,7 +1052,7 @@ impl<T> Term<T> {
     #[inline(always)]
     fn write_at_cursor(&mut self, c: char) {
         let c = self.grid.cursor.charsets[self.active_charset].map(c);
-        let (mut cursor_cell, mut template) = self.grid.cursor_cell_and_template();
+        let (mut cursor_cell, mut template) = self.grid.cursor_cell_and_template(&self.output_directory);
 
         // Clear all related cells when overwriting a fullwidth cell.
         if cursor_cell.flags().intersects(Flags::WIDE_CHAR | Flags::WIDE_CHAR_SPACER) {
@@ -1067,7 +1071,7 @@ impl<T> Term<T> {
                 self.grid[point.line - 1i32][column].flags_mut().remove(Flags::LEADING_WIDE_CHAR_SPACER);
             }
 
-            (cursor_cell, template) = self.grid.cursor_cell_and_template();
+            (cursor_cell, template) = self.grid.cursor_cell_and_template(&self.output_directory);
         }
 
         cursor_cell.write(template, c);
