@@ -15,6 +15,7 @@ struct Desktop {
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<ID3D11Texture2D> pixel;
     RECT bounds;
+    bool acquired = false;
 
     HRESULT initialize(HMONITOR monitor) {
         ComPtr<ID3D11Device> device;
@@ -53,23 +54,23 @@ extern "C" __declspec(dllexport) HRESULT OpenDesktopProbe(HWND window, Desktop**
 }
 
 extern "C" __declspec(dllexport) void CloseDesktopProbe(Desktop* desktop) {
+    if (desktop && desktop->acquired) desktop->output->ReleaseFrame();
     delete desktop;
 }
 
-extern "C" __declspec(dllexport) HRESULT ReadDesktopPixel(
-    Desktop* desktop, POINT center, COLORREF* color, LONGLONG* timestamp
+extern "C" __declspec(dllexport) HRESULT ReadDesktopFrame(
+    Desktop* desktop, POINT center, COLORREF* color, LONGLONG* timestamp, UINT* updates
 ) {
     if (!PtInRect(&desktop->bounds, center)) return E_INVALIDARG;
     DXGI_OUTDUPL_FRAME_INFO info;
     ComPtr<IDXGIResource> resource;
     *timestamp = 0;
+    // Let DXGI track dirty regions instead of copying updates while the reader waits.
+    if (std::exchange(desktop->acquired, false)) CHECK(desktop->output->ReleaseFrame());
     const auto status = desktop->output->AcquireNextFrame(100, &info, &resource);
     if (status == DXGI_ERROR_WAIT_TIMEOUT) return S_FALSE;
     CHECK(status);
-    struct Frame {
-        IDXGIOutputDuplication* output;
-        ~Frame() { output->ReleaseFrame(); }
-    } frame{desktop->output.Get()};
+    desktop->acquired = true;
 
     // Cursor-only notifications carry no desktop image timestamp.
     if (!info.LastPresentTime.QuadPart) return S_FALSE;
@@ -87,5 +88,6 @@ extern "C" __declspec(dllexport) HRESULT ReadDesktopPixel(
     *color = RGB(p[2], p[1], p[0]);
     context->Unmap(staging, 0);
     *timestamp = info.LastPresentTime.QuadPart;
+    *updates = info.AccumulatedFrames;
     return S_OK;
 }

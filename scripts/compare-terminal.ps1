@@ -9,6 +9,7 @@ param(
     [switch]$BeforeIdle,
     [switch]$Ansi,
     [ValidateRange(1, 1000)][int]$EchoSamples = 40,
+    [ValidateRange(10, 1000)][int]$CadenceMs,
     [switch]$Paced,
     [switch]$Stream,
     [ValidateRange(1, 200)][int]$StreamSamples = 12
@@ -45,10 +46,19 @@ function Wait-NamedWindow([string]$Tag) {
     throw 'The dedicated Windows Terminal window did not appear.'
 }
 
-function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated, [int]$Warmup = 10, [int]$Count = 40, [int]$PauseMs = 0) {
+function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated,
+    [int]$Warmup = 10, [int]$Count = 40, [int]$PauseMs = 0, [int]$IntervalMs = 0) {
     $samples = [Collections.Generic.List[double]]::new()
     $lower = [Collections.Generic.List[double]]::new()
-    if ($DesktopProbe) { $readback = [Collections.Generic.List[double]]::new() }
+    if ($DesktopProbe) {
+        $readback = [Collections.Generic.List[double]]::new()
+        $updates = [Collections.Generic.List[int]]::new()
+    }
+    if ($IntervalMs) {
+        $slip = [Collections.Generic.List[double]]::new()
+        $hz = [Diagnostics.Stopwatch]::Frequency
+        $origin = [Diagnostics.Stopwatch]::GetTimestamp()
+    }
     $colors = @(0xC99326, 0x246FD1) # COLORREF for the two workload frames
     # Every group starts on blue. An odd sample count needs the opposite warmup parity.
     $Warmup += ($Warmup + $Count) % 2
@@ -60,13 +70,27 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
             if ($Dedicated) { $process.Refresh(); $cpu = $process.TotalProcessorTime }
         }
         if ($PauseMs) { Start-Sleep -Milliseconds $PauseMs }
+        if ($IntervalMs) {
+            # Anchor to one clock. Waiting from the previous readback changes the typing rhythm.
+            $target = $origin + [long]($i * $IntervalMs * $hz / 1000)
+            $pixel.WaitUntil($target)
+        }
         $startTime = [Diagnostics.Stopwatch]::GetTimestamp()
         [TerminalWindowInput]::PressKeys($handle, $Key)
         $bounds = $pixel.WaitFor($colors[$i % 2], $startTime)
+        if ($i -eq 1) { $first = [math]::Round($bounds[1], 2) }
+        if ($IntervalMs) {
+            $late = ($startTime - $target) * 1000 / $hz
+            if ($late -ge $IntervalMs) { throw "$Name missed a full $IntervalMs ms interval at key $i." }
+            if ($i -gt $Warmup) { $slip.Add([math]::Round($late, 3)) }
+        }
         if ($i -gt $Warmup) {
             $lower.Add([math]::Round($bounds[0], 2))
             $samples.Add([math]::Round($bounds[1], 2))
-            if ($DesktopProbe) { $readback.Add([math]::Round($bounds[2], 2)) }
+            if ($DesktopProbe) {
+                $readback.Add([math]::Round($bounds[2], 2))
+                $updates.Add($bounds[3])
+            }
         }
     }
     $result = Get-SampleStats $Name $Action $samples.ToArray()
@@ -74,7 +98,15 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
     $result | Add-Member -NotePropertyName lower_ms -NotePropertyValue $bounds.samples_ms
     $result | Add-Member -NotePropertyName p50_lower_ms -NotePropertyValue $bounds.p50_ms
     $result | Add-Member -NotePropertyName p95_lower_ms -NotePropertyValue $bounds.p95_ms
-    if ($DesktopProbe) { $result | Add-Member -NotePropertyName readback_ms -NotePropertyValue $readback.ToArray() }
+    $result | Add-Member -NotePropertyName first_ms -NotePropertyValue $first
+    if ($DesktopProbe) {
+        $result | Add-Member -NotePropertyName readback_ms -NotePropertyValue $readback.ToArray()
+        $result | Add-Member -NotePropertyName desktop_updates -NotePropertyValue $updates.ToArray()
+    }
+    if ($IntervalMs) {
+        $result | Add-Member -NotePropertyName interval_ms -NotePropertyValue $IntervalMs
+        $result | Add-Member -NotePropertyName dispatch_lag_ms -NotePropertyValue $slip.ToArray()
+    }
     $consoleProcess.Refresh()
     $result | Add-Member -NotePropertyName console_cpu_ms -NotePropertyValue ([math]::Round(($consoleProcess.TotalProcessorTime - $consoleCpu).TotalMilliseconds, 2))
     if ($Dedicated) {
@@ -178,6 +210,9 @@ function Compare-Window([string]$Name) {
             idle = $idle; console_host = $console; echo = $echo; burst = $burst
         }
         if ($BeforeIdle) { $result.before_idle = $early }
+        if ($CadenceMs) {
+            $result.cadence = Measure-Frames $Name 'key_to_tile_fixed_rate' 0x76 $dedicated -IntervalMs $CadenceMs -Count $EchoSamples
+        }
         if ($Paced) {
             $result.paced = Measure-Frames $Name 'key_to_tile_after_90ms' 0x76 $dedicated -PauseMs 90
         }

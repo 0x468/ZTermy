@@ -1,4 +1,6 @@
 mod colors;
+#[cfg(test)]
+mod tests;
 
 use alacritty_terminal::{
     selection::SelectionRange,
@@ -98,6 +100,23 @@ struct Span {
 }
 
 impl Span {
+    fn push(&mut self, ch: char, cells: usize, combining: Option<&[char]>) {
+        // The background spans all cells. Plain spaces need glyphs only
+        // when more text follows. Only single-byte ASCII runs can grow.
+        let decorations = Flags::ALL_UNDERLINES | Flags::STRIKEOUT;
+        if ch != ' ' || !self.ascii || self.style.flags.intersects(decorations) {
+            if self.cells > self.text.len() {
+                self.text
+                    .extend(std::iter::repeat_n(' ', self.cells - self.text.len()));
+            }
+            self.text.push(ch);
+            if let Some(marks) = combining {
+                self.text.extend(marks);
+            }
+        }
+        self.cells += cells;
+    }
+
     fn paint(
         self,
         geometry: Geometry,
@@ -114,21 +133,12 @@ impl Span {
                 self.style.bg,
             ));
         }
-        let text = if self
-            .style
-            .flags
-            .intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT)
-        {
-            self.text.as_str()
-        } else {
-            self.text.trim_end_matches(' ')
-        };
-        if text.is_empty() {
+        if self.text.is_empty() {
             return;
         }
-        let run = text_run(family, text.len(), self.style.fg, self.style.flags);
+        let run = text_run(family, self.text.len(), self.style.fg, self.style.flags);
         let line = window.text_system().shape_line(
-            text.to_owned().into(),
+            self.text.into(),
             geometry.font_size,
             &[run],
             self.ascii.then_some(geometry.width),
@@ -293,32 +303,24 @@ impl Terminal {
                 .zerowidth()
                 .filter(|_| !item.flags.contains(Flags::HIDDEN));
             let ascii = ch.is_ascii() && combining.is_none() && cells == 1;
-            if ascii
-                && let Some(last) = &mut span
-                && last.ascii
-                && last.style == style
-                && last.row == row
-                && last.column + last.cells == point.column.0
-            {
-                last.text.push(ch);
-                last.cells += 1;
-                continue;
-            }
-            if let Some(last) = span.take() {
+            if let Some(last) = span.take_if(|last| {
+                !ascii
+                    || !last.ascii
+                    || last.style != style
+                    || last.row != row
+                    || last.column + last.cells != point.column.0
+            }) {
                 last.paint(self.geometry, &family, background, window, cx);
             }
-            let mut text = String::from(ch);
-            if let Some(marks) = combining {
-                text.extend(marks);
-            }
-            span = Some(Span {
+            let current = span.get_or_insert_with(|| Span {
                 style,
-                text,
+                text: String::new(),
                 row,
                 column: point.column.0,
-                cells,
+                cells: 0,
                 ascii,
             });
+            current.push(ch, cells, combining);
         }
         if let Some(last) = span {
             last.paint(self.geometry, &family, background, window, cx);

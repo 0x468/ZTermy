@@ -64,7 +64,9 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 
 在装有 Windows Terminal 的桌面运行 `scripts/compare-terminal.ps1 -Executable <发行版路径>` 可复测同机性能。传入 `-BaselineExecutable <另一份 ztermy 路径>` 可直接比较两个构建。用 Windows PowerShell 5.1 的 `-MTA` 启动脚本，测量期间让测试窗口保持前台。结果含原始延迟上下界、P50、P95，并分别记录终端和本次会话的控制台宿主资源。
 
-`-BeforeIdle` 在静置前增测一轮连续输入。默认测到桌面取色返回。另可用 `-DesktopProbe` 测到目标颜色所在的桌面帧更新，需单独编译[测试探针](docs/PROGRESS.md#2026-12-14--m4-按键回显的提交和显示时机)。
+`-BeforeIdle` 在静置前增测一轮连续输入。静置后首键单独记在 `echo.first_ms`，连续输入统计从预热结束后开始。`-CadenceMs 89` 按固定周期另测一组，`-EchoSamples` 指定样本数，`cadence.dispatch_lag_ms` 记录每次发键偏离计划的毫秒数。
+
+默认测到桌面取色返回。`-DesktopProbe` 改测目标颜色所在的桌面帧更新时间，需单独编译[测试探针](docs/PROGRESS.md#2026-12-14--m4-按键回显的提交和显示时机)。`desktop_updates` 大于 1 表示该次取色合并了多次桌面更新。
 
 用 `-MottyExecutable <motty.exe 路径>` 对照 Motty 0.4.77。此模式另需 Python 3（含 sqlite3），脚本在独立临时目录生成空白配置，退出后移除。桌面需容纳 1520 × 825 像素客户区。两端行列数不同会停止采样。[本机参数和结果](docs/PROGRESS.md#2026-12-14--m4-同机终端交互对照)。
 
