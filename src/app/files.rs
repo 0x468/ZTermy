@@ -34,6 +34,7 @@ use ztermy::ssh::{Connection, transfer};
 
 pub(super) use center::TransferCenter;
 use directory::{Entry, Resolved, Target, split_parent};
+pub(super) use editor::{Program, available_editors};
 use follow::Follow;
 pub(super) use insert::{DraggedPath, GoToTerminal};
 use name::NameEdit;

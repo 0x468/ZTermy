@@ -8,18 +8,20 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, ensure};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use ztermy::ssh::edit::LIMIT;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Program {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(in crate::app) enum Program {
     Notepad,
     Code,
 }
 
 impl Program {
-    pub(super) fn label(self) -> &'static str {
+    pub(in crate::app) fn label(self) -> &'static str {
         match self {
             Self::Notepad => "记事本",
             Self::Code => "VS Code",

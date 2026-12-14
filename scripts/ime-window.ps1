@@ -207,6 +207,23 @@ try {
     Focus-Terminal
     Write-Output 'PASS Escape dismisses Pinyin before search and restores the terminal after commit'
 
+    [TerminalWindowInput]::Chord($handle, @(17,188))
+    $settings = Wait-For {
+        $inputField = Find-Control '搜索设置' ([System.Windows.Automation.ControlType]::Edit)
+        if ($inputField -and $inputField.Current.HasKeyboardFocus) { $inputField }
+    } 'settings search focus'
+    $null = Start-Pinyin
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { !(Get-CandidatePanel) -and $settings.Current.HasKeyboardFocus } 'cancelled settings composition'
+    $value = $settings.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    $candidate = Select-Candidate (Start-Pinyin)
+    $null = Wait-For { $value.Current.Value -ceq $candidate } 'settings query committed'
+    [TerminalWindowInput]::PressKeys($handle,27)
+    $null = Wait-For { !$value.Current.Value -and $settings.Current.HasKeyboardFocus } 'Escape cleared the settings query'
+    [TerminalWindowInput]::PressKeys($handle,27)
+    Focus-Terminal
+    Write-Output 'PASS Escape cancels Pinyin, clears the committed settings query and restores the terminal in order'
+
     [TerminalWindowInput]::Chord($handle, @(17,16,80))
     $switcher = (Wait-TabSwitcher).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     $null = Start-Pinyin

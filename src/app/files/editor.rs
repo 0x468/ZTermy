@@ -30,7 +30,8 @@ use ztermy::ssh::{
 use ztermy::terminal::path::SourceLocation;
 
 use super::{FileWindow, Files, directory::display_path, job::windows_file_name};
-use external::{CopyFile, Program};
+use external::CopyFile;
+pub(in crate::app) use external::Program;
 use local::Local;
 pub(super) use open::menu;
 use text::Format;
@@ -39,6 +40,10 @@ actions!(remote_editor, [SaveRemote, CloseRemote, GoToLine]);
 
 struct Programs(Vec<Program>);
 impl Global for Programs {}
+
+pub(in crate::app) fn available_editors(cx: &App) -> &[Program] {
+    cx.try_global::<Programs>().map_or(&[], |list| &list.0)
+}
 
 pub(super) fn init(cx: &mut App) {
     cx.bind_keys([
@@ -56,7 +61,10 @@ pub(super) fn init(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         let programs = available.await;
-        cx.update(|cx| cx.set_global(programs));
+        cx.update(|cx| {
+            cx.set_global(programs);
+            cx.refresh_windows();
+        });
     })
     .detach();
 }

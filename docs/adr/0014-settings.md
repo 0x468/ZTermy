@@ -2,11 +2,17 @@
 
 2026-12-14。偏好按常规、终端和文件分组，放进同一张 Kit 对话框。标题栏齿轮和 Ctrl+, 打开，Esc 回到原工作区。外观快捷菜单保留。选项立即生效，无需提交表单。
 
-参考 [Arke 分组](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/registry.rs#L29)、[Netcatty 终端跟随](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/tabs/SettingsTerminalTab.tsx#L423)和 [Motty 退出条件](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/close_on_end.go#L8)。选项在最小窗口中一屏可见，暂不增加导航和搜索。
+参考 [Arke 分组](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/registry.rs#L29)、[Netcatty 终端跟随](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/tabs/SettingsTerminalTab.tsx#L423)和 [Motty 退出条件](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/close_on_end.go#L8)。默认显示全部选项，最小窗口收起重复的组标题，保留分类按钮和分隔线。
+
+## 查找和重置
+
+查找与分类直接筛选原控件。搜索范围限于当前分类，按空白分词，同时匹配分类名、设置名和中英文别名。Ctrl+F 聚焦并选中搜索词，Enter 把焦点移到第一个匹配控件，无结果时保留输入。Esc 先交给输入法，再清空查询，最后关闭。参考 [Arke 的分词](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/search.rs#L283-L331)、[Motty 的空结果](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/settings_search.go#L587-L643)和 [Netcatty 的输入法处理](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/SettingsSearchControl.tsx#L90-L125)。
+
+「已修改」按当前值与默认值的差异筛选。每行的恢复按钮只重置该项，复用与单独修改相同的保存及副作用。选项消失后焦点回到搜索框。查询命中被禁用的「保留终端内容」时同时展示「会话结束后」，允许直接改回保留窗格。筛选条件只在本次设置窗口有效。
 
 ## 数据归属
 
-同一进程的窗口共用一份设置。数据目录的 `settings.json` 包含程序外观、工作区恢复方式、默认终端字号、终端跟随开关、选中即复制、结束时是否关闭窗格、保留内容开关和文件单击打开开关。替代 [ADR 0011](0011-window-frame.md) 中的单项外观存储。沿用后台读取、顺序写入、原子替换和退出等待。读失败提示并使用默认值，写失败保留当前选择并允许重试。默认布局由用户主动保存。
+同一进程的窗口共用一份设置。数据目录的 `settings.json` 包含程序外观、工作区恢复方式、默认终端字号、终端跟随开关、选中即复制、结束时是否关闭窗格、保留内容开关、文件单击打开开关和[远端文件 F4 编辑器](0017-remote-editing.md)。`editor` 取 `null`（内置）、`notepad` 或 `code`，启动时在后台检测可用程序。替代 [ADR 0011](0011-window-frame.md) 中的单项外观存储。沿用后台读取、顺序写入、原子替换和退出等待。读失败提示并使用默认值，写失败保留当前选择并允许重试。默认布局由用户主动保存。
 
 ## 行为
 

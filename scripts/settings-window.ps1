@@ -50,7 +50,25 @@ try {
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
     Click-VisibleButton '设置'
+    $search = Wait-For {
+        $field = Find-Control '搜索设置' ([System.Windows.Automation.ControlType]::Edit)
+        if ($field -and $field.Current.HasKeyboardFocus) { $field }
+    } 'focused settings search'
+    [TerminalWindowInput]::Text($handle, 'SFTP F4')
+    $null = Wait-For { (Find-Button '内置') -and !(Find-Button '双击') } 'filtered editor preference'
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-For { (Find-Button '内置').Current.HasKeyboardFocus } 'Enter moved focus without launching an editor'
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    $null = Wait-For { $search.Current.HasKeyboardFocus } 'Ctrl+F returned to settings search'
+    [TerminalWindowInput]::Text($handle, '终端 COPY')
     Click-VisibleButton '选中即复制'
+    Click-VisibleButton '已修改'
+    Click-VisibleButton '重置选中即复制'
+    $null = Wait-For { $search.Current.HasKeyboardFocus -and !(Find-Button '选中即复制') } 'search regained focus after resetting the last matching row'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Click-VisibleButton '全部'
+    Click-VisibleButton '选中即复制'
+    'PASS bilingual settings search, Enter, Ctrl+F, modified-only reset and focus recovery'
     Click-VisibleButton '增加'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal

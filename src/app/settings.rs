@@ -1,19 +1,18 @@
+mod controls;
 mod font;
+mod panel;
 #[cfg(test)]
 mod tests;
 
 use std::path::Path;
 
 use gpui_kit::{
-    App, Context, Div, Entity, Global, IntoElement, ParentElement, Styled, Task, Window,
+    App, AppContext, Context, Entity, Global, ParentElement, Task, Window,
     component::{
-        ActiveTheme, Disableable, Icon, Selectable, Sizable,
-        button::{Button, ButtonGroup},
         dialog::DialogEntrance,
         menu::{PopupMenu, PopupMenuItem},
-        switch::Switch,
     },
-    div, px,
+    px,
 };
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +45,7 @@ pub(super) enum Startup {
     Restore,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Preferences {
     pub(super) appearance: Appearance,
@@ -57,6 +56,7 @@ pub(super) struct Preferences {
     pub(super) close_on_exit: bool,
     pub(super) keep_output: bool,
     pub(super) single_click: bool,
+    pub(super) editor: Option<super::files::Program>,
 }
 
 impl Default for Preferences {
@@ -70,6 +70,7 @@ impl Default for Preferences {
             close_on_exit: false,
             keep_output: true,
             single_click: false,
+            editor: None,
         }
     }
 }
@@ -176,169 +177,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let saved = self.shared.saved.clone();
-        let font = font::Control::new(&saved, window, cx);
-        self.workspace_dialog(window, cx, move |dialog, window, cx| {
-            let prefs = preferences(cx);
-            let gap = if window.viewport_size().height < px(490.) {
-                px(4.)
-            } else {
-                px(8.)
-            };
-            let group = |title, icon| section(title, icon, cx).gap(gap);
-            let toggle = |id: &'static str,
-                          label: &'static str,
-                          checked,
-                          set: fn(&mut Preferences, bool)| {
-                let saved = saved.clone();
-                Switch::new(id)
-                    .small()
-                    .accessibility_label(label)
-                    .checked(checked)
-                    .on_change(move |checked, window, cx| {
-                        change(&saved, window, cx, |prefs| set(prefs, *checked));
-                    })
-            };
-            let keep_output = toggle(
-                "keep-output",
-                "保留终端内容",
-                !prefs.close_on_exit && prefs.keep_output,
-                |prefs, value| prefs.keep_output = value,
-            )
-            .disabled(prefs.close_on_exit);
+        let panel = cx.new(|cx| panel::Panel::new(saved, window, cx));
+        self.workspace_dialog(window, cx, move |dialog, window, _| {
+            let height = panel::height(window);
             dialog
                 .title("设置")
-                .centered()
+                .margin_top((window.viewport_size().height - height) / 2.)
                 .entrance(DialogEntrance::FadeSlide)
-                .w(px(478.))
-                .child(
-                    group("常规", gpui_kit::assets::IconName::Settings)
-                        .child(row(
-                            "程序主题",
-                            choices(
-                                "appearance",
-                                &saved,
-                                APPEARANCES,
-                                prefs.appearance,
-                                |prefs, value| prefs.appearance = value,
-                            ),
-                        ))
-                        .child(row(
-                            "恢复工作区",
-                            choices(
-                                "startup",
-                                &saved,
-                                [
-                                    ("不恢复", Startup::Off),
-                                    ("询问", Startup::Ask),
-                                    ("自动恢复", Startup::Restore),
-                                ],
-                                prefs.startup,
-                                |prefs, value| prefs.startup = value,
-                            ),
-                        )),
-                )
-                .child(
-                    group("终端", gpui_kit::assets::IconName::SquareTerminal)
-                        .mt(gap * 1.5)
-                        .child(row("默认字号", font.view(&saved, prefs.font_size)))
-                        .child(row(
-                            "终端配色",
-                            choices(
-                                "terminal-theme",
-                                &saved,
-                                [("跟随程序", true), ("始终深色", false)],
-                                prefs.follow_theme,
-                                |prefs, value| prefs.follow_theme = value,
-                            ),
-                        ))
-                        .child(row(
-                            "选中即复制",
-                            toggle(
-                                "copy-on-select",
-                                "选中即复制",
-                                prefs.copy_on_select,
-                                |prefs, value| prefs.copy_on_select = value,
-                            ),
-                        ))
-                        .child(row(
-                            "会话结束后",
-                            choices(
-                                "session-exit",
-                                &saved,
-                                [("保留窗格", false), ("关闭窗格", true)],
-                                prefs.close_on_exit,
-                                |prefs, value| prefs.close_on_exit = value,
-                            ),
-                        ))
-                        .child(row("保留终端内容", keep_output).text_color(
-                            if prefs.close_on_exit {
-                                cx.theme().muted_foreground
-                            } else {
-                                cx.theme().foreground
-                            },
-                        )),
-                )
-                .child(
-                    group("文件", gpui_kit::assets::IconName::Folder)
-                        .mt(gap * 1.5)
-                        .child(row(
-                            "打开方式",
-                            choices(
-                                "file-open",
-                                &saved,
-                                [("双击", false), ("单击", true)],
-                                prefs.single_click,
-                                |prefs, value| prefs.single_click = value,
-                            ),
-                        )),
-                )
+                .w(px(550.))
+                .child(panel.clone())
         });
     }
-}
-
-fn choices<T: Copy + PartialEq + 'static, const N: usize>(
-    id: &'static str,
-    saved: &Entity<SavedConnections>,
-    choices: [(&'static str, T); N],
-    selected: T,
-    set: fn(&mut Preferences, T),
-) -> ButtonGroup {
-    ButtonGroup::new(id)
-        .small()
-        .w(px(196.))
-        .children(choices.into_iter().map(|(label, value)| {
-            let saved = saved.clone();
-            Button::new(label)
-                .flex_grow(1.)
-                .label(label)
-                .selected(value == selected)
-                .on_click(move |_, window, cx| {
-                    change(&saved, window, cx, |prefs| set(prefs, value));
-                })
-        }))
-}
-
-fn section(title: &'static str, icon: gpui_kit::assets::IconName, cx: &App) -> Div {
-    div().flex().flex_col().child(
-        div()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .child(Icon::new(icon).small())
-            .child(title)
-            .child(div().flex_1().h_px().bg(cx.theme().border)),
-    )
-}
-
-fn row(title: &'static str, control: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .h_7()
-        .text_sm()
-        .child(title)
-        .child(control)
 }

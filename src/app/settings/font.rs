@@ -1,15 +1,13 @@
 use gpui_kit::{
-    AppContext, Context, Div, Entity, ParentElement, Styled, Subscription, Window,
+    AppContext, Context, Entity, Subscription, Window,
     component::{
-        Disableable, Sizable,
-        button::Button,
+        Sizable,
         input::{InputEvent, InputState, NumberInput},
     },
-    div, px,
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Preferences, SavedConnections, Workspace, change, preferences};
+use super::{Preferences, SavedConnections, change, panel::Panel, preferences};
 
 const MIN: i32 = 8;
 const MAX: i32 = 48;
@@ -41,7 +39,7 @@ impl Control {
     pub(super) fn new(
         saved: &Entity<SavedConnections>,
         window: &mut Window,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<Panel>,
     ) -> Self {
         let mut current = preferences(cx).font_size;
         let field = cx.new(|cx| {
@@ -96,31 +94,9 @@ impl Control {
         }
     }
 
-    pub(super) fn view(&self, saved: &Entity<SavedConnections>, size: FontSize) -> Div {
-        let saved = saved.clone();
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .w(px(196.))
-            .child(
-                div().flex_1().min_w_0().child(
-                    NumberInput::new(&self.field)
-                        .small()
-                        .accessibility_label("默认字号"),
-                ),
-            )
-            .child(
-                Button::new("reset-font-size")
-                    .small()
-                    .label("重置")
-                    .accessibility_label("恢复默认字号")
-                    .disabled(size == FontSize::DEFAULT)
-                    .on_click(move |_, window, cx| {
-                        change(&saved, window, cx, |prefs| {
-                            prefs.font_size = FontSize::DEFAULT
-                        });
-                    }),
-            )
+    pub(super) fn view(&self) -> NumberInput {
+        NumberInput::new(&self.field)
+            .small()
+            .accessibility_label("默认字号")
     }
 }

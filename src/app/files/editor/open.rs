@@ -5,7 +5,40 @@ use gpui_kit::component::{
 
 use super::super::Entry;
 use super::*;
-use crate::app::handoff::{prepare_window, window_options};
+use crate::app::{
+    handoff::{prepare_window, window_options},
+    settings::preferences,
+};
+
+struct Editors<'a> {
+    primary: Option<Program>,
+    available: &'a [Program],
+}
+
+impl<'a> Editors<'a> {
+    fn for_file(name: &SftpString, cx: &'a App) -> Self {
+        let available = if windows_file_name(name).is_some() {
+            available_editors(cx)
+        } else {
+            &[]
+        };
+        Self {
+            primary: preferences(cx).editor.filter(|p| available.contains(p)),
+            available,
+        }
+    }
+
+    fn alternatives(&self) -> Vec<Option<Program>> {
+        std::iter::once(None)
+            .chain(self.available.iter().copied().map(Some))
+            .filter(|&program| program != self.primary)
+            .collect()
+    }
+}
+
+fn editor_label(program: Option<Program>) -> &'static str {
+    program.map_or("内置编辑器", Program::label)
+}
 
 impl Files {
     fn editor_source(
@@ -30,15 +63,23 @@ impl Files {
         })
     }
 
+    fn edit_target(&self, cursor: usize) -> Option<usize> {
+        let mut selected = self.navigation.marks.selected(Some(cursor));
+        let index = selected.next()?;
+        selected.next().is_none().then_some(index)
+    }
+
     pub(in crate::app::files) fn edit_selection(
         &self,
         row: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut selected = self.navigation.marks.selected(Some(self.entry_index(row)));
-        if let (Some(index), None) = (selected.next(), selected.next()) {
-            self.edit_entry(index, None, window, cx);
+        if let Some(index) = self.edit_target(self.entry_index(row))
+            && let Some(source) = self.editor_source(cx.weak_entity(), &self.entries[index], None)
+        {
+            let editors = Editors::for_file(&self.entries[index].name, cx);
+            source.edit_with(editors.primary, window, cx);
         }
     }
 
@@ -84,32 +125,31 @@ pub(in crate::app::files) fn menu(
     let Some(source) = files.editor_source(view, entry, None) else {
         return menu;
     };
-    let local = windows_file_name(&entry.name).is_some();
-    let single = files.navigation.marks.len() <= 1;
-    let internal = source.clone();
+    let editors = Editors::for_file(&entry.name, cx);
+    let primary = editors.primary;
+    let label = editor_label(primary);
+    let single = files.edit_target(index) == Some(index);
+    let target = source.clone();
     let menu = menu.item(
         PopupMenuItem::element(move |_, _| {
             h_flex()
                 .flex_1()
                 .justify_between()
                 .gap_3()
-                .child("内置编辑器")
+                .child(label)
                 .children(single.then(|| Kbd::label("F4").p_0().bg(transparent_white())))
         })
-        .accessibility_label("内置编辑器")
-        .on_click(move |_, window, cx| internal.open(Open::BuiltIn, window, cx)),
+        .accessibility_label(label)
+        .on_click(move |_, window, cx| target.edit_with(primary, window, cx)),
     );
-    if local
-        && let Some(programs) = cx.try_global::<Programs>()
-        && !programs.0.is_empty()
-    {
-        let choices = programs.0.clone();
+    if !editors.available.is_empty() {
+        let choices = editors.alternatives();
         return menu.submenu("打开方式", window, cx, move |mut menu, _, _| {
             for &program in &choices {
                 let source = source.clone();
-                menu = menu.item(PopupMenuItem::new(program.label()).on_click(
+                menu = menu.item(PopupMenuItem::new(editor_label(program)).on_click(
                     move |_, window, cx| {
-                        source.open(Open::External(program), window, cx);
+                        source.edit_with(program, window, cx);
                     },
                 ));
             }
@@ -120,6 +160,10 @@ pub(in crate::app::files) fn menu(
 }
 
 impl Source {
+    fn edit_with(&self, program: Option<Program>, window: &mut Window, cx: &mut App) {
+        self.open(program.map_or(Open::BuiltIn, Open::External), window, cx);
+    }
+
     fn open(&self, open: Open, window: &mut Window, cx: &mut App) {
         let source = self.clone();
         let options = window_options(WindowBounds::centered(None, size(px(860.), px(610.)), cx));
@@ -136,5 +180,37 @@ impl Source {
                 }
             })
             .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Editors, Program, Programs, TestAppContext};
+    use crate::app::settings::Preferences;
+
+    #[gpui_kit::test]
+    fn f4_and_open_with_follow_the_installed_editors_and_the_remote_name(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let name = "远端.log".into();
+            cx.set_global(Preferences {
+                editor: Some(Program::Code),
+                ..Preferences::default()
+            });
+            cx.set_global(Programs(vec![Program::Notepad]));
+            let editors = Editors::for_file(&name, cx);
+            assert_eq!(editors.primary, None);
+            assert_eq!(editors.alternatives(), [Some(Program::Notepad)]);
+
+            cx.set_global(Programs(vec![Program::Notepad, Program::Code]));
+            let editors = Editors::for_file(&name, cx);
+            assert_eq!(editors.primary, Some(Program::Code));
+            assert_eq!(editors.alternatives(), [None, Some(Program::Notepad)]);
+
+            for name in ["NUL.txt".into(), b"x\xff".as_slice().into()] {
+                let editors = Editors::for_file(&name, cx);
+                assert_eq!(editors.primary, None);
+                assert!(editors.alternatives().is_empty());
+            }
+        });
     }
 }

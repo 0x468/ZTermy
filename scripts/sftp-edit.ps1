@@ -194,6 +194,16 @@ function Set-RemoteDraft([string]$Line) {
     $null = Wait-For { (Find-Button '保存').Current.IsEnabled } 'unsaved remote draft'
 }
 
+function Set-EditorPreference([string]$Choice) {
+    [TerminalWindowInput]::Chord($handle, @(17,188))
+    $dialog = Wait-For { Find-Control '设置' ([System.Windows.Automation.ControlType]::Window) } 'settings dialog'
+    Click-VisibleControl (Wait-For { $dialog.FindFirst($tree::Descendants, (Button-Condition '文件')) } 'file settings')
+    $null = Wait-For { (Find-Button '内置') -and !(Find-Button '选中即复制') } 'file settings after category switch'
+    Click-VisibleButton $Choice
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-FileRow $doc
+}
+
 function Test-EditorSave {
     Invoke-InRemoteEditor $doc {
         Set-RemoteDraft '第一行'
@@ -207,7 +217,18 @@ function Test-EditorSave {
     $check = "cd '$folder' && printf '\357\273\277第一行\r\nsecond\r\n' | cmp - '$doc' && stat -c %a '$doc' | grep -qx 750"
     Invoke-FixtureCommand $check
 
-    Invoke-InRemoteEditor $doc {
+    Click-VisibleButton $doc
+    Wait-FileRow $doc
+    Set-EditorPreference 'VS Code'
+    Invoke-InRemoteEditor $doc -Keys @(115) {
+        $null = Wait-For {
+            $window.Current.Name -ceq "● $doc — ztermy" -and (Find-Button '上传').Current.IsEnabled
+        } 'F4 launched the configured VS Code fixture'
+        [TerminalWindowInput]::Chord($handle, @(17,87))
+        Invoke-Button '删除副本'
+    }
+    Set-EditorPreference '恢复默认编辑器'
+    Invoke-InRemoteEditor $doc -Keys @(115) {
         Set-RemoteDraft 'discard me'
         [TerminalWindowInput]::Chord($handle, @(18,115))
         $null = Wait-For { Find-Button '放弃更改' } 'Alt+F4 protects the unsaved draft'
@@ -217,7 +238,7 @@ function Test-EditorSave {
         Invoke-Button '放弃更改'
     }
     Invoke-FixtureCommand $check
-    Write-Output 'PASS SSH editor, Ctrl+S, UTF-8 BOM, CRLF, file mode, cancel close and discard without a second write'
+    Write-Output 'PASS SSH editor, Ctrl+S, UTF-8 BOM, CRLF, file mode, F4 switched to VS Code and back, both drafts discarded without upload'
     Test-ExternalEditor $check
 }
 
