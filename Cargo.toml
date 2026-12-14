@@ -58,3 +58,7 @@ gpui-fast-windows = { path = "vendor/gpui-fast-windows-0.1.22" }
 virtual-file-transfer = { path = "vendor/virtual-file-transfer-0.1.0" }
 # Keep directory handles cancellable and pipeline large listings on one channel.
 russh-sftp = { path = "vendor/russh-sftp-4.0.0" }
+
+# Release overwritten Sixel frames while parsing synchronized output (ADR 0007).
+[patch."https://github.com/ayosec/alacritty.git"]
+alacritty_terminal = { path = "vendor/alacritty_terminal-0.26.1-dev" }

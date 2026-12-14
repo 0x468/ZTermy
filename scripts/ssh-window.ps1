@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Lab,
     [switch]$NavigationOnly,
     [switch]$DirectoryLoad,
+    [ValidateRange(2, 1024)][int]$SixelFrames,
     [switch]$SilentLink,
     [switch]$Vim
 )
@@ -54,7 +55,8 @@ try {
     $start.WorkingDirectory = $stage
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
     $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
-    if (!$NavigationOnly -and !$DirectoryLoad) { New-EditorFixture $start $stage }
+    $focusedRun = $NavigationOnly -or $DirectoryLoad -or $SixelFrames
+    if (!$focusedRun) { New-EditorFixture $start $stage }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-ForSshWindow
@@ -73,15 +75,19 @@ try {
         if (-not $verified) { throw 'Host fingerprint mismatch' }
         Invoke-Button '信任并连接'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
-        if ($DirectoryLoad) {
+        . (Join-Path $PSScriptRoot 'ssh-graphics.ps1')
+        if ($SixelFrames) {
+            Focus-Terminal
+            Test-SixelWindow -Frames $SixelFrames
+        } elseif ($DirectoryLoad) {
             . (Join-Path $PSScriptRoot 'ssh-directory-load.ps1')
             Test-DirectoryLoad $directory $link
         } else {
             Test-FileNavigation $keyHome $directory $stage $link
         }
-        if ($NavigationOnly -or $DirectoryLoad) {
+        if ($focusedRun) {
             if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
-                throw 'The file navigation window did not exit cleanly'
+                throw 'The SSH test window did not exit cleanly'
             }
             return
         }
@@ -100,7 +106,6 @@ try {
         Send-Line "printf 'FIND-%s\n' RETURNED"
         $null = Wait-Text '(?m)^FIND-RETURNED\s*$'
         Write-Output 'PASS search in SSH scrollback and interactive shell after Escape'
-        . (Join-Path $PSScriptRoot 'ssh-graphics.ps1')
         Test-SixelWindow
         . (Join-Path $PSScriptRoot 'sftp-window.ps1')
         Test-SftpWorkspace

@@ -1,16 +1,11 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use alacritty_terminal::{
-    graphics::{GraphicData, GraphicId},
-    grid::Dimensions,
-};
+use alacritty_terminal::graphics::{GraphicData, GraphicId};
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
 use ztermy::terminal::Screen;
 
 use super::paint::Geometry;
-
-const PIXEL_BUDGET: usize = 64 * 1024 * 1024;
 
 struct Raster {
     image: Arc<RenderImage>,
@@ -38,55 +33,28 @@ impl Raster {
             cell_height,
         }
     }
-
-    fn bytes(&self) -> usize {
-        self.width as usize * self.height as usize * 4
-    }
 }
 
 #[derive(Default)]
 pub(super) struct Graphics {
     frames: BTreeMap<GraphicId, Raster>,
-    bytes: usize,
 }
 
 impl Graphics {
     pub fn update(&mut self, screen: &mut Screen, cx: &mut App) {
-        let mut changes = screen.term.graphics_take_queues();
-        if self.frames.is_empty() && changes.is_none() {
+        let Some(changes) = screen.term.graphics_take_queues() else {
             return;
+        };
+        for id in changes.remove_queue {
+            let raster = self
+                .frames
+                .remove(&id)
+                .expect("previously presented texture");
+            cx.drop_image(raster.image, None);
         }
-        if screen.term.grid().history_size() == 0 {
-            // Spare scrollback rows can retain an erased picture after ED 3.
-            screen.term.grid_mut().truncate();
-            if let Some(expired) = screen.term.graphics_take_queues() {
-                changes
-                    .get_or_insert_with(Default::default)
-                    .remove_queue
-                    .extend(expired.remove_queue);
-            }
-        }
-        let Some(mut changes) = changes else { return };
-        changes.remove_queue.sort_unstable();
-        for id in &changes.remove_queue {
-            if let Some(raster) = self.frames.remove(id) {
-                self.bytes -= raster.bytes();
-                cx.drop_image(raster.image, None);
-            }
-        }
-        for data in changes.pending {
-            let id = data.id;
-            if changes.remove_queue.binary_search(&id).is_ok() {
-                continue;
-            }
+        for (id, data) in changes.pending {
             let raster = Raster::from_graphic(data, screen.graphic_cell_pixels());
-            self.bytes += raster.bytes();
             self.frames.insert(id, raster);
-            while self.bytes > PIXEL_BUDGET {
-                let (_, oldest) = self.frames.pop_first().expect("resident raster");
-                self.bytes -= oldest.bytes();
-                cx.drop_image(oldest.image, None);
-            }
         }
     }
 
@@ -183,6 +151,62 @@ mod tests {
     use gpui_kit::TestAppContext;
     use ztermy::terminal::GridSize;
 
+    const FRAME: &[u8] = b"\x1bP9;0q\"1;1;12;6#1;2;100;40;0!12~\x1b\\";
+
+    #[test]
+    fn clearing_history_releases_pictures_even_if_more_rows_scroll_in_the_same_batch() {
+        let mut screen = Screen::new(GridSize::new(10, 5).with_cell_pixels(4, 6));
+        screen.feed(FRAME, |_| {});
+        screen.feed(b"\x1b[S\x1b[3J\x1b[S", |_| {});
+        assert!(screen.term.graphics_take_queues().is_none());
+    }
+
+    #[test]
+    fn resize_releases_a_picture_in_discarded_bottom_rows() {
+        let mut screen = Screen::new(GridSize::new(10, 5).with_cell_pixels(4, 6));
+        screen.feed(b"\x1b[4;1H", |_| {});
+        screen.feed(FRAME, |_| {});
+        screen.feed(b"\x1b[H", |_| {});
+        screen.resize(GridSize::new(10, 2).with_cell_pixels(4, 6));
+        assert!(screen.term.graphics_take_queues().is_none());
+    }
+
+    #[test]
+    fn synchronized_animation_only_hands_the_renderer_the_surviving_frame() {
+        let mut screen = Screen::new(GridSize::new(10, 5).with_cell_pixels(4, 6));
+        let frame = b"\x1b[H\x1bP9;0q\"1;1;12;12#1;2;0;0;100!12~-!12~\x1b\\";
+        screen.feed(b"\x1b[?2026h", |_| {});
+        for part in frame.repeat(32).chunks(7) {
+            screen.feed(part, |_| {});
+        }
+        assert!(screen.term.graphics_take_queues().is_none());
+        screen.finish_sync(|_| {});
+        let updates = screen.term.graphics_take_queues().unwrap();
+        assert_eq!(updates.pending.len(), 1);
+        assert!(updates.remove_queue.is_empty());
+        let cell = &screen.term.grid()[Line(0)][Column(0)];
+        assert!(
+            updates
+                .pending
+                .contains_key(&cell.graphics().unwrap()[0].graphic_id())
+        );
+    }
+
+    #[test]
+    fn transparent_overlay_keeps_the_underlying_frame_until_the_last_cell_is_erased() {
+        let mut screen = Screen::new(GridSize::new(10, 5).with_cell_pixels(4, 6));
+        screen.feed(FRAME, |_| {});
+        screen.feed(b"\x1b[H\x1bP9;1q\"1;1;12;6#2;2;0;0;100!12@\x1b\\", |_| {});
+        let layers = screen.term.graphics_take_queues().unwrap().pending;
+        assert_eq!(layers.len(), 2);
+        screen.feed(b"\x1b[H\x1b[2X", |_| {});
+        assert!(screen.term.graphics_take_queues().is_none());
+        screen.feed(b"\x1b[1;3H\x1b[X", |_| {});
+        let removed = screen.term.graphics_take_queues().unwrap().remove_queue;
+        assert_eq!(removed.len(), 2);
+        assert!(layers.keys().all(|id| removed.contains(id)));
+    }
+
     #[gpui_kit::test]
     fn sixel_survives_fragmented_output_and_releases_pixels_when_history_is_cleared(
         cx: &mut TestAppContext,
@@ -209,13 +233,17 @@ mod tests {
             assert_eq!((raster.cell_width, raster.cell_height), (4, 6));
             assert_eq!(&raster.image.as_bytes(0).unwrap()[..4], &[0, 102, 255, 255]);
             screen.feed(b"\x1b[?1049h\x1b[2J", |_| {});
-            graphics.update(&mut screen, cx);
             assert!(screen.term.grid()[Line(1)][Column(1)].graphics().is_none());
-            assert_eq!(graphics.bytes, 12 * 12 * 4);
-            screen.feed(b"\x1b[?1049l\x1b[2J\x1b[3J", |_| {});
+            screen.feed(FRAME, |_| {});
+            graphics.update(&mut screen, cx);
+            assert_eq!(graphics.frames.len(), 2);
+            screen.feed(b"\x1b[?1049l", |_| {});
+            graphics.update(&mut screen, cx);
+            assert_eq!(graphics.frames.len(), 1);
+            assert!(graphics.frames.contains_key(&id));
+            screen.feed(b"\x1b[2J\x1b[3J", |_| {});
             graphics.update(&mut screen, cx);
             assert!(graphics.frames.is_empty());
-            assert_eq!(graphics.bytes, 0);
         });
     }
 }

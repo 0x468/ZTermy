@@ -180,6 +180,7 @@ impl Terminal {
                 self.screen.resize_conpty(grid)
             };
             if reflow {
+                self.graphics.update(&mut self.screen, cx);
                 self.find_grid_changed(cx);
             }
             if previous.cols != grid.cols {
