@@ -1,4 +1,4 @@
-use std::ffi::OsString;
+use std::{ffi::OsString, path::Path};
 
 use gpui_kit::*;
 
@@ -11,6 +11,36 @@ impl Entry {
 }
 
 impl LocalFiles {
+    pub(super) fn restore_row(&mut self, path: &Path, entries: &[Entry]) -> Option<usize> {
+        let old = self.path.as_deref()?;
+        if path == old {
+            let name = &self.entries[self.selected?].name;
+            return entries.iter().position(|entry| &entry.name == name);
+        }
+
+        // Only keep offsets along the current descent. A path jump breaks that chain.
+        let child = old
+            .strip_prefix(path)
+            .ok()
+            .and_then(|tail| tail.iter().next());
+        let row = child.and_then(|name| entries.iter().position(|entry| entry.name == name));
+        if old.parent() == Some(path) {
+            if let (Some(index), Some(top)) = (row, self.parent_tops.pop()) {
+                self.list.restore_row_top(index, top);
+                return row;
+            }
+        } else if path.parent() == Some(old)
+            && let Some(index) = self.selected
+            && path.file_name() == Some(&self.entries[index].name)
+        {
+            self.parent_tops.push(self.list.row_top(index));
+        } else {
+            self.parent_tops.clear();
+        }
+        self.list.reset();
+        row
+    }
+
     pub(super) fn marked_names(&self) -> Option<SavedMarks<bool>> {
         self.marks.save(|i| self.entries[i].selection_key())
     }

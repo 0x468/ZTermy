@@ -73,6 +73,18 @@ function Set-SftpLocalDirectory([string]$Path) {
     $null = Wait-For { Find-Button "本机目录 · $Path" } 'selected local directory'
 }
 
+function Test-LocalParentPosition {
+    $root = [IO.Directory]::CreateDirectory((Join-Path $stage 'local-rows'))
+    try {
+        foreach ($i in 0..59) { $null = $root.CreateSubdirectory(('row-{0:D2}' -f $i)) }
+        [IO.File]::WriteAllText((Join-Path $root.FullName 'row-54/inside.log'), 'test')
+        Set-SftpLocalDirectory $root.FullName
+        Test-ParentPosition '本机上级目录'
+    } finally {
+        if ($root.Parent.FullName -eq $stage -and $root.Name -eq 'local-rows') { $root.Delete($true) }
+    }
+}
+
 function Wait-SftpConflict([string]$Side) {
     $text = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
     $null = Wait-For {
@@ -203,6 +215,7 @@ function Test-SftpWorkspace {
     try {
         Wait-SftpWorkspace $passwordTitle
         Test-SftpLayout
+        Test-LocalParentPosition
         Invoke-Button '关闭标签页'
         Wait-Tab $keyTitle
     } finally { $direct.Dispose() }

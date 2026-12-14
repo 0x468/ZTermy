@@ -6,11 +6,26 @@ function Test-DirectoryLoad([string]$Directory, [SshTestLink]$Link) {
     Invoke-FixtureCommand "mkdir -- '$data'"
     try {
         Invoke-FixtureCommand "cd '$data' && seq -w 1 3000 | sed 's/.*/entry-&.log/' | xargs touch --"
-        Invoke-Button '远端文件'
-        Invoke-Button '编辑远端路径'
-        $null = Wait-RemoteAddress
-        Submit-RemoteAddress "~/$Directory"
+        Focus-Terminal
+        $Link.HoldReplies()
+        try {
+            [TerminalWindowInput]::Chord($handle, @(17,16,69))
+            $null = Wait-For { $Link.HoldingReply -and $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'initial SFTP read'
+            Edit-RemoteAddress
+            [TerminalWindowInput]::PressKeys($handle, 27)
+            $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'Escape resumed the initial read'
+            Invoke-Button '编辑远端路径'
+            $null = Wait-RemoteAddress
+            Set-Field '远端路径' "~/$Directory"
+            [TerminalWindowInput]::Chord($handle, @(17,16,69))
+            Focus-Terminal
+            [TerminalWindowInput]::Chord($handle, @(17,16,69))
+            $null = Wait-RemoteAddress
+            if ((Read-Field '远端路径') -cne "~/$Directory") { throw 'Lost the address draft during initial load' }
+            [TerminalWindowInput]::Enter($handle)
+        } finally { $Link.ResumeReplies() }
         Wait-FileRow 'data'
+        Write-Output 'PASS edited a pending SFTP address, cancelled, switched to the terminal and opened the draft path'
 
         # Measure from Enter to a usable row. The relay delays each TCP read.
         foreach ($ms in @(0,12)) {

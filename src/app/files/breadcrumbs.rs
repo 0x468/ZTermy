@@ -195,7 +195,7 @@ impl Files {
                 .min_w(current_width)
                 .track_focus(&self.navigation.location)
                 .accessibility_label("编辑远端路径")
-                .disabled(self.busy())
+                .disabled(!self.can_edit_address())
                 .child(
                     path_label(
                         current,

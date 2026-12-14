@@ -26,6 +26,24 @@ function Wait-FileRow([string]$Name) {
     } "focused and visible file row '$Name'"
 }
 
+function Test-ParentPosition([string]$ParentButton) {
+    [TerminalWindowInput]::PressKeys($handle, 35)
+    Wait-FileRow 'row-59'
+    [TerminalWindowInput]::PressKeys($handle, @(38,38,38,38,38))
+    Wait-FileRow 'row-54'
+    $top = (Find-Button 'row-54').Current.BoundingRectangle.Top
+    foreach ($keyboard in $true,$false) {
+        [TerminalWindowInput]::Enter($handle)
+        $null = Wait-For { Find-Button 'inside.log' } 'inside the short child listing'
+        if ($keyboard) { [TerminalWindowInput]::Chord($handle, @(18,38)) }
+        else { Invoke-ButtonDoubleClick $ParentButton }
+        Wait-FileRow 'row-54'
+        $returned = (Find-Button 'row-54').Current.BoundingRectangle.Top
+        if ($returned -ne $top) { throw "$ParentButton moved row-54 from $top to $returned" }
+    }
+    Write-Output "PASS $ParentButton kept row-54 at $top after Alt+Up and double-click"
+}
+
 function Test-FileHistoryPosition {
     [TerminalWindowInput]::PressKeys($handle, @(38,38,38,38,38))
     $name = 'part-31.log'

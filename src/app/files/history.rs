@@ -35,6 +35,13 @@ impl History {
         entry.map(|entry| &entry.path)
     }
 
+    // Going up is a new visit. Borrow only the offset from the last visit to this parent.
+    pub(super) fn parent_row_top(&self, parent: &SftpString, child: &SftpString) -> Option<Pixels> {
+        let visit = self.back.iter().rev().find(|visit| &visit.path == parent)?;
+        let row = visit.selected.as_ref()?;
+        (&row.name == child).then_some(row.top)
+    }
+
     pub(super) fn renamed(
         &mut self,
         parent: &SftpString,

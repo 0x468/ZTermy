@@ -68,6 +68,7 @@ pub(super) struct LocalFiles {
     entries: Vec<Entry>,
     columns: Columns,
     selected: Option<usize>,
+    parent_tops: Vec<Pixels>,
     marks: Marks,
     clicks: super::entry::Clicks<PathBuf>,
     pub(super) list: RowList,
@@ -114,6 +115,7 @@ impl LocalFiles {
             entries: Vec::new(),
             columns: Columns::default(),
             selected: None,
+            parent_tops: Vec::new(),
             marks: Marks::default(),
             clicks: Default::default(),
             list: RowList::new(px(34.), window, cx),
@@ -186,17 +188,7 @@ impl LocalFiles {
                     Ok((path, entries)) => {
                         let same = files.path.as_ref() == Some(&path);
                         let marks = if same { files.marked_names() } else { None };
-                        let wanted = if same {
-                            files.selected.map(|i| files.entries[i].name.as_os_str())
-                        } else {
-                            files.list.reset();
-                            files
-                                .path
-                                .as_ref()
-                                .and_then(|old| old.strip_prefix(&path).ok()?.iter().next())
-                        };
-                        files.selected =
-                            wanted.and_then(|name| entries.iter().position(|e| e.name == name));
+                        files.selected = files.restore_row(&path, &entries);
                         files.path = Some(path);
                         files.entries = entries;
                         files.restore_marks(marks);

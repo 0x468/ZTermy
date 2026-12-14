@@ -9,6 +9,16 @@
         Edit-RemoteAddress
         Submit-RemoteAddress "~/$root"
         Wait-FileRow 'stable'
+        Invoke-FixtureCommand ('cd {0}/stable && mkdir $(seq -f row-%02g 0 59) && touch row-54/inside.log' -f $root)
+        [TerminalWindowInput]::Enter($handle)
+        Wait-FileRow 'row-00'
+        Test-ParentPosition '远端上级目录'
+        [TerminalWindowInput]::Chord($handle, @(18,37))
+        Wait-FileRow 'inside.log'
+        [TerminalWindowInput]::Chord($handle, @(18,39))
+        Wait-FileRow 'row-54'
+        [TerminalWindowInput]::Chord($handle, @(18,38))
+        Wait-FileRow 'stable'
 
         [TerminalWindowInput]::Chord($handle, @(17,70))
         Wait-FileFilter
@@ -28,8 +38,14 @@
                 $field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -ceq 'discard' -and
                 (Find-Button '创建并打开').Current.IsEnabled
         } 'rejected path remains editable before Escape'
+        $wide = $window.Current.BoundingRectangle
+        [TerminalWindowInput]::Resize($handle, 540, 510)
+        $null = Wait-For { Find-Tab '终端面板' } 'compact file panel'
+        Test-NameDraft '文件夹名称'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Wait-FileFilter
+        [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
+        $null = Wait-For { Find-Control '终端' ([System.Windows.Automation.ControlType]::Document) } 'wide SSH layout'
         if (Find-Button 'other.log') { throw 'Cancelling folder creation cleared the filter' }
 
         # Create a conflict after listing so a cached name check cannot resolve it.
@@ -64,6 +80,7 @@
         Wait-FileRow $folder
         [TerminalWindowInput]::PressKeys($handle, 113)
         Set-Field '新名称' 'discard'
+        Test-NameDraft '新名称'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Wait-FileRow $folder
         Open-FileMenu $folder
@@ -87,4 +104,14 @@
     } finally {
         Invoke-FixtureCommand "find '$root' -depth -delete"
     }
+}
+
+function Test-NameDraft([string]$Field) {
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    $null = Wait-For {
+        $inputField = Find-Control $Field ([System.Windows.Automation.ControlType]::Edit)
+        $inputField -and $inputField.Current.HasKeyboardFocus -and (Read-Field $Field) -ceq 'discard'
+    } "return to the unsent $Field draft"
 }

@@ -218,10 +218,6 @@ function Test-FrameSwitcher {
     if ($switcher.Width -lt (Find-Button '标签页菜单').Current.BoundingRectangle.Width -or $switcher.Right -gt $layout.Left) {
         throw "Narrow switcher lost title space or overlapped layout controls ($switcher, $layout)"
     }
-    Click-VisibleButton '切换标签页'
-    $null = Wait-TabSwitcher
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    Focus-Terminal
 }
 
 function Test-FrameMenu {

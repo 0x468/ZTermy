@@ -165,7 +165,7 @@ impl Files {
     }
 
     pub fn reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sftp.is_none() && self.listing.is_none() && !self.connection.is_closed() {
+        if self.sftp.is_none() && !self.navigation.editing && !self.busy() {
             self.open_target(Target::Directory(self.path.clone()), window, cx);
         }
     }
@@ -180,10 +180,11 @@ impl Files {
     }
 
     fn busy(&self) -> bool {
-        self.listing.is_some()
-            || self.name_edit.is_some()
-            || self.transfer.is_some()
-            || self.connection.is_closed()
+        self.listing.is_some() || !self.can_edit_address()
+    }
+
+    fn can_edit_address(&self) -> bool {
+        self.name_edit.is_none() && !self.transferring() && !self.connection.is_closed()
     }
 
     fn can_write(&self) -> bool {

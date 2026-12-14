@@ -217,10 +217,12 @@ impl Workspace {
             .label(label)
             .accessibility_label(format!("{label}菜单"))
             .selected(menu.is_some())
+            // A dialog fading out still covers the title bar and takes focus
+            // on bubble. Keep the actual caller for the menu to return to.
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
-                    window.prevent_default();
                     cx.stop_propagation();
                     this.toggle_menu(section, window, cx);
                 }),
@@ -245,12 +247,15 @@ impl Workspace {
                 }
             }))
             .when_some(menu, |el, menu| {
-                el.child(deferred(
-                    anchored()
-                        .anchor(Anchor::TopLeft)
-                        .snap_to_window_with_margin(px(6.))
-                        .child(div().occlude().top_1().child(menu.popup.clone())),
-                ))
+                el.child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::TopLeft)
+                            .snap_to_window_with_margin(px(6.))
+                            .child(div().occlude().top_1().child(menu.popup.clone())),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                )
             })
     }
 

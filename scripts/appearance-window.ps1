@@ -27,6 +27,12 @@ function Test-FrameAppearance {
     $output = @{ x = [int]($area.Left + $area.Width * 0.6); y = [int]($area.Top + $area.Height * 0.75) }
     $modes = if ($light) { '浅色', '深色' } else { '深色', '浅色' }
     $values = @{ '浅色' = 'light'; '深色' = 'dark'; '跟随系统' = 'system' }
+    # Click the menu while the switcher is still fading out. The shell
+    # must keep its draft and regain input after the menu closes.
+    Click-VisibleButton '切换标签页'
+    $null = Wait-TabSwitcher
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
     foreach ($mode in ($modes + '跟随系统')) {
         Click-VisibleButton '外观菜单'
         Click-FrameMenuItem $mode

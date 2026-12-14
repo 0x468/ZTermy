@@ -114,6 +114,8 @@ impl Files {
         nav.filter = None;
         nav.field.update(cx, |field, cx| {
             if !nav.editing {
+                // An interrupted initial load or refresh must resume on Escape.
+                nav.refresh_after_edit |= self.listing.take().is_some();
                 // A relative edit also works when the path cannot fit in one text field.
                 let path = self
                     .path
@@ -224,8 +226,17 @@ impl Files {
                     .position(|e| e.name.as_bytes() == name && e.can_open())
             })
         });
-        if let (Some(index), Some(previous)) = (matched, selection) {
-            nav.list.restore_row_top(index, previous.top);
+        if let Some(index) = matched
+            && dir.file.is_none()
+            && self.path != dir.path
+        {
+            let top = selection.map(|row| row.top).or_else(|| {
+                nav.history
+                    .parent_row_top(&dir.path, &dir.entries[index].name)
+            });
+            if let Some(top) = top {
+                nav.list.restore_row_top(index, top);
+            }
         }
         nav.selected = matched;
         if self.path != dir.path || dir.file.is_some() {
@@ -259,23 +270,12 @@ impl Files {
             return;
         }
         let key = &event.keystroke;
-        if let Some(edit) = &self.name_edit {
-            if key.key == "escape"
-                && key.modifiers == Modifiers::default()
-                && !edit.field.read(cx).is_composing()
-            {
-                if !edit.pending() {
-                    self.cancel_name(window, cx);
-                } else if self.workspace.is_none() {
-                    cx.emit(DismissFiles);
-                }
-                window.prevent_default();
-                cx.stop_propagation();
-            }
-            return;
-        }
         let filter = self.navigation.filter.as_ref().map(|filter| &filter.field);
-        if self.navigation.editing && self.navigation.field.read(cx).is_composing()
+        if self
+            .name_edit
+            .as_ref()
+            .is_some_and(|edit| edit.field.read(cx).is_composing())
+            || self.navigation.editing && self.navigation.field.read(cx).is_composing()
             || filter.is_some_and(|field| field.read(cx).is_composing())
         {
             return;
@@ -286,6 +286,17 @@ impl Files {
                     self.return_to_terminal(None, window, cx);
                 }
             }
+            ("escape", m)
+                if m == Modifiers::default()
+                    && let Some(edit) = &self.name_edit =>
+            {
+                if !edit.pending() {
+                    self.cancel_name(window, cx);
+                } else if self.workspace.is_none() {
+                    cx.emit(DismissFiles);
+                }
+            }
+            _ if self.name_edit.is_some() => return,
             ("n", m) if m == Modifiers::control_shift() && self.can_write() => {
                 self.begin_folder(window, cx)
             }
@@ -318,7 +329,7 @@ impl Files {
                     self.focus_row(row, window, cx);
                 }
             }
-            ("l", m) if m == Modifiers::control() && (self.navigation.editing || !self.busy()) => {
+            ("l", m) if m == Modifiers::control() && self.can_edit_address() => {
                 self.edit_address(window, cx)
             }
             ("l", m)
