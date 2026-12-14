@@ -10,8 +10,8 @@ use russh_sftp::protocol::SftpString;
 use super::{
     Files, Listing, Read,
     directory::{Target, display_path},
-    menu::dismiss_on_resize,
 };
+use crate::app::dialog::dismiss_on_resize;
 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = ztermy, no_json)]

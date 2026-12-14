@@ -268,6 +268,7 @@ fn bind_keys(cx: &mut App) {
     Workspace::bind_pane_keys(cx);
     ProfileMenu::bind_keys(cx);
     files::Files::bind_keys(cx);
+    terminal::Terminal::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-alt-shift-n", DetachTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-m", OpenMenu, Some("Workspace")),

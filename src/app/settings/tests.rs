@@ -17,6 +17,7 @@ fn recovery_choices_and_last_file_row_fit_after_resizing_open_settings(cx: &mut 
                 "不恢复",
                 "reset-font-size",
                 "跟随程序",
+                "copy-on-select",
                 "保留窗格",
                 "keep-output",
                 "双击",

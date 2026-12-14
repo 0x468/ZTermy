@@ -1,5 +1,11 @@
 # ADR 0006 · SSH 终端与 Windows 剪贴板
 
+2026-12-14。本机和 SSH 终端共用选区、剪贴板与右键菜单。保留右击复制。无选区时右击打开菜单，Shift+F10 始终打开菜单，该组合键由客户端处理。全选涵盖当前缓冲区含历史，Ctrl+A 仍交给前台程序。菜单与快捷键共用同一组操作，执行粘贴时才读取剪贴板。
+
+用户可开启「选中即复制」。仅终端接管的鼠标选择在有焦点时松开才复制，包含按词、按行和矩形选区。空点击、失焦取消、搜索、全选、重排和程序接管的拖动均不写入。保留已退出会话的内容时仍可复制。
+
+[终端网格补丁](../../vendor/alacritty_terminal-0.26.1-dev/src/term/mod.rs)将选区中的 SGR 8 隐藏文字按单元宽度换为空格，省略附标。换行前的宽字占位取下一行首字。提示符识别仍用原始网格文本。更新网格库时复核这两种读取路径。
+
 2026-12-12。SSH 终端收到 Alt+V 时，Windows 剪贴板有图片就复用下方上传流程。其他情况沿用原按键，保留编辑器的 Meta+V。Ctrl+Shift+V 仍优先粘贴文字。
 
 终端选区通过右键或 Ctrl+Shift+C 复制。程序接管鼠标后自行处理选择和右键，Shift 可以临时切回终端选区。前台程序可以用 OSC 52 的系统剪贴板目标写入 UTF-8 文本。复用终端解析器的 `OnlyCopy` 模式，忽略读取请求、后台会话写入及独立的主选区。每批终端输出只把最后一次写入交给 Windows。[Codex 远端复制](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/clipboard_copy.rs#L264) · [Alacritty 解析器](https://github.com/ayosec/alacritty/blob/2c42291c2bce249083cefe9270069121d4affe7c/alacritty_terminal/src/term/mod.rs#L1731)

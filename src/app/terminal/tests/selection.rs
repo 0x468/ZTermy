@@ -1,10 +1,11 @@
 use gpui_kit::{
-    Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, test::TestWindowExt,
+    ClipboardItem, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point,
+    test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 
-use super::{Terminal, terminal_window};
-use crate::app::terminal::paint::Geometry;
+use super::{Terminal, focus_terminal, terminal_window};
+use crate::app::{settings::Preferences, terminal::paint::Geometry};
 
 fn selection_window(
     cx: &mut TestAppContext,
@@ -26,7 +27,61 @@ fn selection_window(
 
 fn copy(ui: &mut VisualTestContext) -> String {
     ui.simulate_keystrokes("ctrl-shift-c");
+    clipboard(ui)
+}
+
+fn clipboard(ui: &mut VisualTestContext) -> String {
     ui.read_from_clipboard().unwrap().text().unwrap()
+}
+
+#[gpui_kit::test]
+fn copy_on_select_only_copies_completed_drags_on_release(cx: &mut TestAppContext) {
+    let (view, ui, geometry, _) = selection_window(cx, |_| "a界bc".into());
+    let focus = focus_terminal(&view, ui);
+    let at = |x| geometry.area.origin + point(geometry.width * x, geometry.height * 0.5);
+    let plain = Modifiers::default();
+    let left = MouseButton::Left;
+    ui.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("keep".into())));
+    ui.simulate_mouse_down(at(0.1), left, plain);
+    ui.simulate_mouse_up(at(2.9), left, plain);
+    assert_eq!(clipboard(ui), "keep");
+
+    ui.update(|_, cx| cx.global_mut::<Preferences>().copy_on_select = true);
+    ui.simulate_mouse_down(at(0.1), left, plain);
+    ui.simulate_mouse_move(at(2.9), left, plain);
+    assert_eq!(clipboard(ui), "keep");
+    ui.simulate_mouse_up(at(3.9), left, plain);
+    assert_eq!(clipboard(ui), "a界b");
+
+    ui.simulate_click(at(4.1), plain);
+    assert_eq!(clipboard(ui), "a界b");
+    ui.simulate_mouse_down(at(3.1), left, plain);
+    ui.simulate_mouse_move(at(4.9), left, plain);
+    ui.update(|window, cx| {
+        window.blur(cx);
+        window.render_frame(cx);
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+    });
+    ui.simulate_mouse_up(at(4.9), left, plain);
+    assert_eq!(clipboard(ui), "a界b");
+}
+
+#[gpui_kit::test]
+fn copy_on_select_respects_mouse_reporting_unless_shift_was_held_at_press(cx: &mut TestAppContext) {
+    let (view, ui, geometry, _) = selection_window(cx, |_| "abc\x1b[?1003h\x1b[?1006h".into());
+    focus_terminal(&view, ui);
+    ui.update(|_, cx| cx.global_mut::<Preferences>().copy_on_select = true);
+    let at = |x| geometry.area.origin + point(geometry.width * x, geometry.height * 0.5);
+    let plain = Modifiers::default();
+    let left = MouseButton::Left;
+    ui.simulate_mouse_down(at(0.1), left, Modifiers::shift());
+    ui.simulate_mouse_up(at(1.9), left, plain);
+    assert_eq!(clipboard(ui), "ab");
+    ui.simulate_mouse_down(at(1.1), left, plain);
+    ui.simulate_mouse_move(at(2.9), left, Modifiers::shift());
+    ui.simulate_mouse_up(at(2.9), left, Modifiers::shift());
+    assert_eq!(clipboard(ui), "ab");
 }
 
 #[gpui_kit::test]

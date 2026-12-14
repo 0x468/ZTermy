@@ -1,6 +1,7 @@
 mod colors;
 mod exit;
 mod find;
+mod menu;
 mod resize;
 mod selection;
 
@@ -24,6 +25,7 @@ fn terminal_window(
     packets: mpsc::Receiver<Output>,
 ) -> (Entity<Terminal>, &mut VisualTestContext) {
     cx.update(theme::init);
+    cx.update(Terminal::bind_keys);
     cx.add_window_view(|window, cx| {
         Terminal::new(input, packets, GridSize::new(80, 24), window, cx)
     })

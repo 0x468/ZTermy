@@ -6,6 +6,7 @@ mod image_paste;
 mod ime;
 mod input;
 mod local;
+mod menu;
 mod output;
 mod paint;
 mod pointer;
@@ -218,6 +219,7 @@ impl Terminal {
         self.screen.term.is_focused = focused;
         if !focused {
             self.echo_window = None;
+            self.pointer.cancel_selection_drag();
         }
         if self.input_mode().contains(TermMode::FOCUS_IN_OUT) {
             let report = if focused { b"\x1b[I" } else { b"\x1b[O" };
@@ -394,7 +396,7 @@ impl Render for Terminal {
         div()
             .relative()
             .size_full()
-            .child(surface)
+            .child(self.with_menu(surface, cx))
             .child(self.history_bar())
             .children(self.grid_label(window, cx))
     }

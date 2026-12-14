@@ -228,9 +228,67 @@ impl Screen {
 mod tests {
     use super::*;
     use alacritty_terminal::{
-        index::{Column, Line, Point},
+        index::{Column, Line, Point, Side},
+        selection::{Selection, SelectionType},
         term::cell::{Cell, Flags},
     };
+
+    fn copy_to(screen: &mut Screen, ty: SelectionType, end: Point) -> String {
+        let mut selection = Selection::new(ty, Point::default(), Side::Left);
+        selection.update(end, Side::Right);
+        screen.term.selection = Some(selection);
+        screen.term.selection_to_string().unwrap()
+    }
+
+    #[test]
+    fn selection_masks_concealed_columns_without_changing_raw_bounds() {
+        let mut screen = Screen::new(GridSize::new(8, 3));
+        screen.feed(
+            "A\x1b[8mx\u{301}界\u{308}\x1b[28mB\u{301}\r\nC\x1b[8m123\x1b[0mD".as_bytes(),
+            |_| {},
+        );
+        let end = Point::new(Line(1), Column(4));
+        for ty in [SelectionType::Simple, SelectionType::Block] {
+            assert_eq!(copy_to(&mut screen, ty, end), "A   B\u{301}\nC   D");
+        }
+        assert_eq!(
+            copy_to(&mut screen, SelectionType::Lines, end),
+            "A   B\u{301}\nC   D\n"
+        );
+        assert_eq!(
+            screen.term.bounds_to_string(Point::default(), end),
+            "Ax\u{301}界\u{308}B\u{301}\nC123D"
+        );
+    }
+
+    #[test]
+    fn selection_keeps_tab_spacing_when_a_concealed_cell_is_overwritten() {
+        let mut screen = Screen::new(GridSize::new(12, 3));
+        screen.feed(b"\x1b[8m \r\t\x1b[28mA\r\n\tB", |_| {});
+        let end = Point::new(Line(1), Column(8));
+        assert_eq!(
+            copy_to(&mut screen, SelectionType::Simple, end),
+            "        A\n\tB"
+        );
+    }
+
+    #[test]
+    fn selection_resolves_a_wrapped_wide_glyph_once_even_at_the_first_row() {
+        for (style, expected) in [("\x1b[8m", "  "), ("\x1b[28m", "界\u{301}")] {
+            let mut screen = Screen::new(GridSize::new(4, 2));
+            screen.feed(format!("abc{style}界\u{301}\x1b[0m!").as_bytes(), |_| {});
+            let spacer = Point::new(Line(0), Column(3));
+            let end = Point::new(Line(1), Column(2));
+            assert_eq!(
+                copy_to(&mut screen, SelectionType::Simple, spacer),
+                format!("abc{expected}")
+            );
+            assert_eq!(
+                copy_to(&mut screen, SelectionType::Simple, end),
+                format!("abc{expected}!")
+            );
+        }
+    }
 
     #[test]
     fn linked_text_shares_attributes_across_widths_and_keeps_marks_local() {

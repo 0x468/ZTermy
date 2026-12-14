@@ -53,6 +53,7 @@ pub(super) struct Preferences {
     pub(super) startup: Startup,
     pub(super) follow_theme: bool,
     pub(super) font_size: FontSize,
+    pub(super) copy_on_select: bool,
     pub(super) close_on_exit: bool,
     pub(super) keep_output: bool,
     pub(super) single_click: bool,
@@ -65,6 +66,7 @@ impl Default for Preferences {
             startup: Startup::Off,
             follow_theme: true,
             font_size: FontSize::DEFAULT,
+            copy_on_select: false,
             close_on_exit: false,
             keep_output: true,
             single_click: false,
@@ -183,17 +185,26 @@ impl Workspace {
                 px(8.)
             };
             let group = |title, icon| section(title, icon, cx).gap(gap);
-            let keep_output = Switch::new("keep-output")
-                .small()
-                .accessibility_label("保留终端内容")
-                .checked(!prefs.close_on_exit && prefs.keep_output)
-                .disabled(prefs.close_on_exit)
-                .on_change({
-                    let saved = saved.clone();
-                    move |checked, window, cx| {
-                        change(&saved, window, cx, |prefs| prefs.keep_output = *checked);
-                    }
-                });
+            let toggle = |id: &'static str,
+                          label: &'static str,
+                          checked,
+                          set: fn(&mut Preferences, bool)| {
+                let saved = saved.clone();
+                Switch::new(id)
+                    .small()
+                    .accessibility_label(label)
+                    .checked(checked)
+                    .on_change(move |checked, window, cx| {
+                        change(&saved, window, cx, |prefs| set(prefs, *checked));
+                    })
+            };
+            let keep_output = toggle(
+                "keep-output",
+                "保留终端内容",
+                !prefs.close_on_exit && prefs.keep_output,
+                |prefs, value| prefs.keep_output = value,
+            )
+            .disabled(prefs.close_on_exit);
             dialog
                 .title("设置")
                 .centered()
@@ -228,7 +239,7 @@ impl Workspace {
                 )
                 .child(
                     group("终端", gpui_kit::assets::IconName::SquareTerminal)
-                        .mt_3()
+                        .mt(gap * 1.5)
                         .child(row("默认字号", font.view(&saved, prefs.font_size)))
                         .child(row(
                             "终端配色",
@@ -238,6 +249,15 @@ impl Workspace {
                                 [("跟随程序", true), ("始终深色", false)],
                                 prefs.follow_theme,
                                 |prefs, value| prefs.follow_theme = value,
+                            ),
+                        ))
+                        .child(row(
+                            "选中即复制",
+                            toggle(
+                                "copy-on-select",
+                                "选中即复制",
+                                prefs.copy_on_select,
+                                |prefs, value| prefs.copy_on_select = value,
                             ),
                         ))
                         .child(row(
@@ -260,7 +280,7 @@ impl Workspace {
                 )
                 .child(
                     group("文件", gpui_kit::assets::IconName::Folder)
-                        .mt_3()
+                        .mt(gap * 1.5)
                         .child(row(
                             "打开方式",
                             choices(

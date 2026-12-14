@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][string]$Executable)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'terminal-find.ps1')
 . (Join-Path $PSScriptRoot 'split-input.ps1')
 
 function Read-ShellGrid([string]$Label) {
@@ -38,7 +39,18 @@ try {
     Wait-Tab 'PowerShell'
     Focus-Terminal
     $initial = Read-ShellGrid 'BASE'
+    $menuItem = [System.Windows.Automation.ControlType]::MenuItem
+    Invoke-ControlRightClick (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document))
+    Click-VisibleControl (Wait-For { Find-Control '查找' $menuItem } 'terminal context menu')
+    $null = Wait-FindField
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    [TerminalWindowInput]::Chord($handle, @(16,121))
+    $null = Wait-For { Find-Control '全选' $menuItem } 'terminal keyboard menu'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
     Click-VisibleButton '设置'
+    Click-VisibleButton '选中即复制'
     Click-VisibleButton '增加'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
@@ -137,6 +149,14 @@ try {
     $null = Wait-Text '>\s*$'
     Focus-Terminal
     if ((Read-ShellGrid 'RESTART') -ne $configured) { throw 'A new PowerShell lost the configured grid after restart' }
+    Click-VisibleButton '设置'
+    $copy = Wait-For { Find-Button '选中即复制' } 'copy on select switch'
+    if ($copy.GetCurrentPropertyValue([System.Windows.Automation.TogglePattern]::ToggleStateProperty) -ne [System.Windows.Automation.ToggleState]::On) {
+        throw 'Copy on select was lost after restart'
+    }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    'PASS terminal context menu, Shift+F10, find focus and copy on select setting after restart'
     Close-SettingsWindow
     "PASS ConPTY grid $initial -> $larger, manual zoom $zoomed, Ctrl+0 and restart both restored $configured"
 } finally {

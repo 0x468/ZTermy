@@ -1,11 +1,8 @@
-use gpui_kit::{
-    component::menu::{ContextMenuExt, PopupMenu},
-    prelude::FluentBuilder,
-    *,
-};
+use gpui_kit::{component::menu::ContextMenuExt, prelude::FluentBuilder, *};
 use russh_sftp::protocol::SftpString;
 
 use super::Files;
+use crate::app::dialog::dismiss_on_resize;
 
 const ROW: &str = "RemoteFileRow";
 
@@ -24,21 +21,6 @@ struct RenameFile;
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = ztermy, no_json)]
 struct InsertPath;
-
-// Resizing can unmount a row or a collapsed path before Kit can restore focus.
-pub(super) fn dismiss_on_resize(
-    focus: FocusHandle,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) {
-    let resize = cx.observe_window_bounds(window, move |menu, window, cx| {
-        if menu.focus_handle(cx).is_focused(window) {
-            cx.emit(DismissEvent);
-            window.focus(&focus, cx);
-        }
-    });
-    cx.on_release(move |_, _| drop(resize)).detach();
-}
 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = ztermy, no_json)]

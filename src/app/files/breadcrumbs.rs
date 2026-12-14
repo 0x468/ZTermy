@@ -16,9 +16,8 @@ use russh_sftp::protocol::SftpString;
 use super::{
     Files,
     directory::{Target, display_bytes, display_path},
-    menu::dismiss_on_resize,
 };
-use crate::app::theme::text_tooltip;
+use crate::app::{dialog::dismiss_on_resize, theme::text_tooltip};
 
 // Each destination is a prefix of the server's canonical path. Display text may be lossy.
 fn ancestors(path: &[u8]) -> impl Iterator<Item = &[u8]> {

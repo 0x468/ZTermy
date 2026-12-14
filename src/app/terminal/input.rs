@@ -138,7 +138,7 @@ impl Terminal {
         true
     }
 
-    pub(super) fn copy_selection(&self, cx: &mut App) {
+    pub(super) fn copy_selection(&self, cx: &mut App) -> bool {
         if let Some(text) = self
             .screen
             .term
@@ -146,7 +146,9 @@ impl Terminal {
             .filter(|s| !s.is_empty())
         {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
+            return true;
         }
+        false
     }
 
     pub(super) fn key_down(
@@ -183,18 +185,12 @@ impl Terminal {
             "=" | "+" if control => self.zoom(1, cx),
             "-" if control => self.zoom(-1, cx),
             "0" if control => self.zoom(0, cx),
-            "f" | "f3" if control_shift => self.open_find(window, cx),
-            "c" if control_shift => self.copy_selection(cx),
+            "f3" if control_shift => self.open_find(window, cx),
             "v" if key.modifiers == Modifiers::alt()
                 && self.has_remote_files()
                 && let Some(image) = cx.read_from_clipboard().and_then(clipboard_image) =>
             {
                 self.paste_image(image, cx);
-            }
-            "v" if control_shift => {
-                if let Some(item) = cx.read_from_clipboard() {
-                    self.paste_clipboard(item, cx);
-                }
             }
             _ => {
                 let Some(bytes) =

@@ -6,7 +6,7 @@
 
 ## 数据归属
 
-同一进程的窗口共用一份设置。数据目录的 `settings.json` 包含程序外观、工作区恢复方式、默认终端字号、终端跟随开关、结束时是否关闭窗格、保留内容开关和文件单击打开开关。替代 [ADR 0011](0011-window-frame.md) 中的单项外观存储。沿用后台读取、顺序写入、原子替换和退出等待。读失败提示并使用默认值，写失败保留当前选择并允许重试。默认布局由用户主动保存。
+同一进程的窗口共用一份设置。数据目录的 `settings.json` 包含程序外观、工作区恢复方式、默认终端字号、终端跟随开关、选中即复制、结束时是否关闭窗格、保留内容开关和文件单击打开开关。替代 [ADR 0011](0011-window-frame.md) 中的单项外观存储。沿用后台读取、顺序写入、原子替换和退出等待。读失败提示并使用默认值，写失败保留当前选择并允许重试。默认布局由用户主动保存。
 
 ## 行为
 
@@ -17,6 +17,10 @@
 设置中的 `font_size` 是按系统比例绘制的整数字号。范围 8 至 48，初始值 15。沿用 [Motty 的加减与复位](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/settings_paint.go#L557-L560)和 [Netcatty 的边界禁用](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/tabs/SettingsTerminalTab.tsx#L587-L611)。数字框支持键盘直输，允许输入时暂时留空或越界。完成编辑时空值回到最近的有效字号，越界值取最近的边界。
 
 新建、分屏和离线恢复的会话采用当前默认值。单独缩放只保存在会话内，重开、重连和移动窗口时一同保留。即使手动值恰好等于默认值，也由 Ctrl+0 显式解除单独缩放。控件的「重置」只改全局默认值。终端在布局时读取有效字号，沿用现有网格重排和输入法组词处理。
+
+## 选中即复制
+
+`copy_on_select` 默认关闭，避免拖选用于查找或定位时覆盖剪贴板。开启时，本机与 SSH 终端共用[选区规则](0006-ssh-clipboard-images.md)。[Netcatty 默认值](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/domain/models/terminal.ts#L575-L579)
 
 ## 会话结束
 

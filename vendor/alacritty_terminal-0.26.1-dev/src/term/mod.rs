@@ -395,6 +395,29 @@ pub enum Osc52 {
     CopyPaste,
 }
 
+#[derive(Clone, Copy)]
+enum TextMode {
+    Raw,
+    Selection,
+}
+
+impl TextMode {
+    fn hides(self, cell: &Cell) -> bool {
+        matches!(self, Self::Selection) && cell.flags().contains(Flags::HIDDEN)
+    }
+
+    fn push_cell(self, text: &mut String, cell: &Cell) {
+        if self.hides(cell) {
+            text.push_str(if cell.flags().contains(Flags::WIDE_CHAR) { "  " } else { " " });
+        } else {
+            text.push(cell.character());
+            if let Some(marks) = cell.zerowidth() {
+                text.extend(marks);
+            }
+        }
+    }
+}
+
 impl<T> Term<T> {
     #[inline]
     pub fn scroll_display(&mut self, scroll: Scroll)
@@ -546,6 +569,7 @@ impl<T> Term<T> {
     pub fn selection_to_string(&self) -> Option<String> {
         let selection_range = self.selection.as_ref().and_then(|s| s.to_range(self))?;
         let SelectionRange { start, end, .. } = selection_range;
+        let mode = TextMode::Selection;
 
         let mut res = String::new();
 
@@ -553,18 +577,20 @@ impl<T> Term<T> {
             Some(Selection { ty: SelectionType::Block, .. }) => {
                 for line in (start.line.0..end.line.0).map(Line::from) {
                     res += self
-                        .line_to_string(line, start.column..end.column, start.column.0 != 0)
+                        .line_to_string(line, start.column..end.column, start.column.0 != 0, mode)
                         .trim_end();
                     res += "\n";
                 }
 
-                res += self.line_to_string(end.line, start.column..end.column, true).trim_end();
+                res += self
+                    .line_to_string(end.line, start.column..end.column, true, mode)
+                    .trim_end();
             },
             Some(Selection { ty: SelectionType::Lines, .. }) => {
-                res = self.bounds_to_string(start, end) + "\n";
+                res = self.text_in_bounds(start, end, mode) + "\n";
             },
             _ => {
-                res = self.bounds_to_string(start, end);
+                res = self.text_in_bounds(start, end, mode);
             },
         }
 
@@ -573,13 +599,17 @@ impl<T> Term<T> {
 
     /// Convert range between two points to a String.
     pub fn bounds_to_string(&self, start: Point, end: Point) -> String {
+        self.text_in_bounds(start, end, TextMode::Raw)
+    }
+
+    fn text_in_bounds(&self, start: Point, end: Point, mode: TextMode) -> String {
         let mut res = String::new();
 
         for line in (start.line.0..=end.line.0).map(Line::from) {
             let start_col = if line == start.line { start.column } else { Column(0) };
             let end_col = if line == end.line { end.column } else { self.last_column() };
 
-            res += &self.line_to_string(line, start_col..end_col, line == end.line);
+            res += &self.line_to_string(line, start_col..end_col, line == end.line, mode);
         }
 
         res.strip_suffix('\n').map(str::to_owned).unwrap_or(res)
@@ -591,6 +621,7 @@ impl<T> Term<T> {
         line: Line,
         mut cols: Range<Column>,
         include_wrapped_wide: bool,
+        mode: TextMode,
     ) -> String {
         let mut text = String::new();
 
@@ -615,18 +646,12 @@ impl<T> Term<T> {
                 }
             }
 
-            if cell.character() == '\t' {
+            if cell.character() == '\t' && !mode.hides(cell) {
                 tab_mode = true;
             }
 
             if !cell.flags().intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                // Push cells primary character.
-                text.push(cell.character());
-
-                // Push zero-width characters.
-                for c in cell.zerowidth().into_iter().flatten() {
-                    text.push(*c);
-                }
+                mode.push_cell(&mut text, cell);
             }
         }
 
@@ -642,8 +667,9 @@ impl<T> Term<T> {
             && line_length.0 >= 2
             && grid_line[line_length - 1].flags().contains(Flags::LEADING_WIDE_CHAR_SPACER)
             && include_wrapped_wide
+            && line < self.bottommost_line()
         {
-            text.push(self.grid[line - 1i32][Column(0)].character());
+            mode.push_cell(&mut text, &self.grid[line + 1i32][Column(0)]);
         }
 
         text

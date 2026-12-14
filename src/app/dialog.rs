@@ -1,9 +1,24 @@
 use gpui_kit::{
-    component::{WindowExt, dialog::Dialog},
+    component::{WindowExt, dialog::Dialog, menu::PopupMenu},
     *,
 };
 
 use super::Workspace;
+
+// Resizing can unmount a menu trigger before Kit can restore focus.
+pub(super) fn dismiss_on_resize(
+    focus: FocusHandle,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) {
+    let resize = cx.observe_window_bounds(window, move |menu, window, cx| {
+        if menu.focus_handle(cx).is_focused(window) {
+            cx.emit(DismissEvent);
+            window.focus(&focus, cx);
+        }
+    });
+    cx.on_release(move |_, _| drop(resize)).detach();
+}
 
 impl Workspace {
     pub(super) fn workspace_dialog(

@@ -121,6 +121,14 @@ enum PressOwner {
 }
 
 impl Pointer {
+    pub(super) fn cancel_selection_drag(&mut self) {
+        let left = &mut self.buttons[Button::Left as usize];
+        if *left == PressOwner::Selection {
+            *left = PressOwner::None;
+            self.edge_scroll = None;
+        }
+    }
+
     pub(super) fn reset_scroll(&mut self) {
         self.wheel_remainder = 0.;
     }
@@ -206,6 +214,9 @@ impl Terminal {
         }
         self.pointer.buttons[button as usize] =
             if cell.line.0 >= 0 && !ev.modifiers.shift && tracking {
+                if matches!(button, Button::Right) {
+                    cx.stop_propagation();
+                }
                 if self.screen.term.selection.take().is_some() {
                     cx.notify();
                 }
@@ -233,15 +244,20 @@ impl Terminal {
                 }
                 cx.notify();
                 PressOwner::Selection
-            } else if matches!(button, Button::Right) {
-                self.copy_selection(cx);
-                PressOwner::None
             } else {
+                if matches!(button, Button::Right) && self.copy_selection(cx) {
+                    cx.stop_propagation();
+                }
                 PressOwner::None
             };
     }
 
-    pub(super) fn mouse_up(&mut self, ev: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn mouse_up(
+        &mut self,
+        ev: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(button) = Button::from_mouse(ev.button) else {
             return;
         };
@@ -259,6 +275,9 @@ impl Terminal {
             PressOwner::Selection => {
                 self.pointer.edge_scroll = None;
                 self.extend_selection(ev.position, cx);
+                if super::preferences(cx).copy_on_select && self.has_input_focus(window) {
+                    self.copy_selection(cx);
+                }
             }
             PressOwner::Application if self.input_mode().intersects(TermMode::MOUSE_MODE) => {
                 let mut cell = self.cell_at(ev.position);

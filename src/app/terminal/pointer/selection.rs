@@ -27,8 +27,7 @@ impl Terminal {
                     terminal.extend_selection(event.position, cx);
                     terminal.track_selection_edge(event.position, window, cx);
                 } else {
-                    terminal.pointer.buttons[Button::Left as usize] = PressOwner::None;
-                    terminal.pointer.edge_scroll = None;
+                    terminal.pointer.cancel_selection_drag();
                 }
             });
         });
