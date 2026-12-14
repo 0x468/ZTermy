@@ -1,4 +1,5 @@
 use gpui_kit::{
+    assets::IconName,
     component::{
         ActiveTheme, Disableable, Sizable, TitleBar,
         button::{Button, ButtonVariants},
@@ -37,38 +38,15 @@ pub(super) fn new_input(
     input
 }
 
-pub(super) struct Position(Entity<EditorState>);
-
-impl Position {
-    pub(super) fn track(input: &Entity<EditorState>, cx: &mut App) -> Entity<Self> {
-        cx.new(|cx| {
-            let mut previous = input.read(cx).cursor();
-            cx.observe(input, move |_, state, cx| {
-                let offset = state.read(cx).cursor();
-                if offset != previous {
-                    previous = offset;
-                    cx.notify();
-                }
-            })
-            .detach();
-            Self(input.clone())
+impl RemoteEditor {
+    fn visible_draft(&self) -> Option<&Draft> {
+        self.draft.as_ref().filter(|_| {
+            self.local
+                .as_ref()
+                .is_none_or(|local| local.issue.is_none())
         })
     }
-}
 
-impl Render for Position {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pos = self.0.read(cx).cursor_position();
-        let text: SharedString = format!("行 {}，列 {}", pos.line + 1, pos.character + 1).into();
-        div()
-            .id("cursor-position")
-            .role(Role::Label)
-            .aria_value(text.clone())
-            .child(text)
-    }
-}
-
-impl RemoteEditor {
     fn caption(&self, cx: &App) -> impl IntoElement {
         let source = &self.source;
         let caption = div()
@@ -146,8 +124,20 @@ impl RemoteEditor {
                         .on_click(move |_, _, cx| cx.reveal_path(&path)),
                 )
             })
-            .when(self.draft.is_some() && unavailable.is_none(), |row| {
+            .when_some(self.visible_draft(), |row, draft| {
+                let input = draft.input.clone();
                 row.child(
+                    Button::new("find")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Search)
+                        .accessibility_label("查找")
+                        .tooltip("查找 · Ctrl+F")
+                        .on_click(move |_, _, cx| {
+                            input.update(cx, |state, cx| state.open_search(false, cx));
+                        }),
+                )
+                .child(
                     Button::new("export")
                         .ghost()
                         .small()
@@ -201,25 +191,17 @@ impl RemoteEditor {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .child(div().flex_1().child(status))
-            .when_some(
-                self.draft.as_ref().filter(|_| {
-                    self.local
-                        .as_ref()
-                        .is_none_or(|local| local.issue.is_none())
-                }),
-                |row, draft| {
-                    row.child(draft.position.clone())
-                        .child(draft.format.encoding())
-                        .child(draft.format.ending())
-                },
-            )
+            .when_some(self.visible_draft(), |row, draft| {
+                row.child(draft.position.clone())
+                    .child(draft.format.encoding())
+                    .child(draft.format.ending())
+            })
     }
 }
 
 impl Render for RemoteEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let unreadable = self.local.as_ref().and_then(|local| local.issue.clone());
-        let show_preview = unreadable.is_none();
         let issue = unreadable.or_else(|| self.error.clone());
         div()
             .size_full()
@@ -228,6 +210,11 @@ impl Render for RemoteEditor {
             .bg(cx.theme().background)
             .key_context("RemoteEditor")
             .track_focus(&self.focus)
+            .on_action(cx.listener(|editor, _: &GoToLine, window, cx| {
+                if let Some(draft) = editor.visible_draft() {
+                    navigation::open(&draft.input, window, cx);
+                }
+            }))
             .on_action(cx.listener(|editor, _: &SaveRemote, window, cx| {
                 if editor.program.is_none() {
                     editor.save(false, window, cx)
@@ -302,7 +289,7 @@ impl Render for RemoteEditor {
                 )
             })
             .child(div().flex_1().min_h_0().overflow_hidden().when_some(
-                self.draft.as_ref().filter(|_| show_preview),
+                self.visible_draft(),
                 |body, draft| {
                     body.child(
                         Editor::new(&draft.input)

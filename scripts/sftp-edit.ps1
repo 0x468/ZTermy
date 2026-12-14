@@ -32,6 +32,35 @@ function Invoke-EditorWindow([scriptblock]$Exercise) {
     } 'editor closed and focus back in the originating workspace'
 }
 
+function Wait-EditorPosition([string]$Name) {
+    $null = Wait-For {
+        (Find-Button $Name) -and $window.FindFirst($tree::Descendants, (Named '远端文本')).Current.HasKeyboardFocus
+    } "editor focused at $Name"
+}
+
+function Test-DraftNavigation {
+    [TerminalWindowInput]::Chord($handle, @(17,71))
+    $null = Wait-For { (Read-Field '转到行') -ceq '80:4' } 'jump from the unsaved insertion'
+    [TerminalWindowInput]::TypeAndConfirm($handle, '1')
+    Wait-EditorPosition '行 1，列 1'
+
+    Click-VisibleControl (Find-Button '查找')
+    $null = Wait-For {
+        $focused = $element::FocusedElement.Current
+        $focused.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $focused.Name -ne '远端文本'
+    } 'search field focused'
+    [TerminalWindowInput]::Text($handle, '中文!')
+    $null = Wait-For { Find-Button '行 80，列 4' } 'offscreen match in the unsaved draft'
+    [TerminalWindowInput]::Chord($handle, @(17,71))
+    $null = Wait-For { (Read-Field '转到行') -ceq '80:4' } 'jump from the match'
+    [TerminalWindowInput]::TypeAndConfirm($handle, '999')
+    Wait-EditorNotice '行号范围'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-EditorPosition '行 80，列 4'
+    [TerminalWindowInput]::Text($handle, '替换')
+    Wait-EditorPosition '行 80，列 3'
+}
+
 function Test-DiagnosticEditor([string]$Logs, [string]$Report, [SshTestLink]$Link, $Wide) {
     Invoke-FixtureCommand "cd '$Logs' && (seq 79; printf '中文abc\n'; seq 81 160) > '$Report' && printf 'one\n终点' > part-00.log"
     [TerminalWindowInput]::PressKeys($handle, 27)
@@ -60,12 +89,13 @@ function Test-DiagnosticEditor([string]$Logs, [string]$Report, [SshTestLink]$Lin
         } 'editor focused past two Chinese characters on an offscreen line'
         [TerminalWindowInput]::Text($handle, '!')
         $null = Wait-For { (Find-Button '保存').Current.IsEnabled } 'insertion at the diagnostic column'
+        Test-DraftNavigation
         [TerminalWindowInput]::Chord($handle, @(17,83))
         $null = Wait-For { $window.Current.Name -ceq "$Report — ztermy" -and !(Find-Button '保存').Current.IsEnabled } 'diagnostic edit saved'
         [TerminalWindowInput]::Chord($handle, @(17,87))
     }
     Wait-FileRow $Report
-    Invoke-FixtureCommand "(seq 79; printf '中文!abc\n'; seq 81 160) | cmp - '$Logs/$Report'"
+    Invoke-FixtureCommand "(seq 79; printf '替换abc\n'; seq 81 160) | cmp - '$Logs/$Report'"
     [TerminalWindowInput]::Chord($handle, @(18,37))
     Wait-FileRow 'nightly'
 
@@ -188,7 +218,7 @@ function Test-ExternalEditor([string]$Before) {
                 $copy = [IO.File]::ReadAllText((Join-Path $root 'opened.txt'))
                 [IO.File]::WriteAllBytes($copy, [byte[]]@(0,1))
                 Wait-EditorNotice '二进制'
-                if ((Find-Button '另存到本机…') -or (Find-Button '上传').Current.IsEnabled) {
+                if ((Find-Button '查找') -or (Find-Button '另存到本机…') -or (Find-Button '上传').Current.IsEnabled) {
                     throw 'Unreadable copy could export an obsolete preview'
                 }
                 [IO.File]::WriteAllText($copy, 'in-place')
@@ -204,6 +234,14 @@ function Test-ExternalEditor([string]$Before) {
                 $upload = Find-Button '上传'
                 $upload -and !$upload.Current.IsEnabled -and $window.Current.Name -ceq "$doc — ztermy"
             } 'external edit acknowledged'
+            if ($expected -eq 'in-place') {
+                Invoke-Button '行 1，列 1'
+                Set-Field '转到行' '1:4'
+                Invoke-Button '跳转'
+                Wait-EditorPosition '行 1，列 4'
+                [TerminalWindowInput]::Text($handle, 'x')
+                Wait-EditorPosition '行 1，列 4'
+            }
             $Before = "cd '$folder' && printf '$expected' | cmp - '$doc' && stat -c %a '$doc' | grep -qx 750"
         }
         Invoke-FixtureCommand $Before

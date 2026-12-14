@@ -1,6 +1,8 @@
 mod close;
 mod external;
 mod local;
+mod location;
+mod navigation;
 mod save;
 #[cfg(test)]
 mod tests;
@@ -38,13 +40,14 @@ use external::{CopyFile, Program};
 use local::Local;
 use text::Format;
 
-actions!(remote_editor, [SaveRemote, CloseRemote]);
+actions!(remote_editor, [SaveRemote, CloseRemote, GoToLine]);
 
 struct Programs(Vec<Program>);
 impl Global for Programs {}
 
 pub(super) fn init(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("ctrl-g", GoToLine, Some("RemoteEditor")),
         KeyBinding::new("ctrl-s", SaveRemote, Some("RemoteEditor")),
         KeyBinding::new("ctrl-w", CloseRemote, Some("RemoteEditor")),
     ]);
@@ -195,7 +198,7 @@ struct Draft {
     base: Arc<Snapshot>,
     input: Entity<EditorState>,
     clean: Rope,
-    position: Entity<view::Position>,
+    position: Entity<navigation::Position>,
     format: Format,
     dirty: bool,
 }
@@ -306,7 +309,7 @@ impl RemoteEditor {
                             )
                             .detach();
                         }
-                        let position = view::Position::track(&input, cx);
+                        let position = navigation::Position::track(&input, window, cx);
                         let clean = input.read(cx).text().clone();
                         editor.draft = Some(Draft {
                             base: base.clone(),
