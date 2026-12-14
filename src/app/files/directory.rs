@@ -24,6 +24,18 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    pub fn new(name: SftpString, kind: FileType, size: Option<u64>, mtime: Option<u32>) -> Self {
+        // SFTP v3 Unix seconds to the same 100 ns FILETIME ticks as local entries.
+        const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
+        let modified = mtime.map(|t| UNIX_EPOCH + u64::from(t) * 10_000_000);
+        Self {
+            name,
+            kind,
+            size,
+            modified,
+        }
+    }
+
     pub fn key(&self) -> Key<'_> {
         Key {
             name: self.name.as_bytes(),
@@ -173,19 +185,12 @@ impl Target {
 
 impl Directory {
     pub async fn read(sftp: &SftpSession, path: SftpString, order: Order) -> Result<Self> {
-        // Convert SFTP v3 Unix seconds to the same 100 ns FILETIME ticks as local entries.
-        const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
         let mut entries: Vec<_> = sftp
             .read_dir(&path)
             .await?
             .map(|e| {
                 let meta = e.metadata();
-                Entry {
-                    name: e.file_name(),
-                    kind: meta.file_type(),
-                    size: meta.size,
-                    modified: meta.mtime.map(|t| UNIX_EPOCH + u64::from(t) * 10_000_000),
-                }
+                Entry::new(e.file_name(), meta.file_type(), meta.size, meta.mtime)
             })
             .collect();
         order.apply(&mut entries, Entry::key);

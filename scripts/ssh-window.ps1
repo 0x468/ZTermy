@@ -193,6 +193,7 @@ try {
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'SFTP after reconnect'
         $null = Wait-For { Find-Button '定位终端目录' } 'directory reported before opening the panel'
+        Test-FileIcons
         Switch-DirectoryFollow
         $null = Wait-For { !(Find-Button '上一级').Current.IsEnabled -and (Find-Button '上传').Current.IsEnabled } 'followed the shell to root'
         Invoke-Button '后退'

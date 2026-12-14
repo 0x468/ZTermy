@@ -163,10 +163,25 @@ function Test-EditorShortcut([switch]$Sidebar) {
         } 'F4 opened the selected text file'
         [TerminalWindowInput]::Chord($handle, @(17,87))
     }
-    if (!$Sidebar) { [TerminalWindowInput]::PressKeys($handle, 27) }
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-For { Find-Button 'one-line.json' } 'unfiltered editor directory'
     Write-Output 'PASS F4 opened only the selected remote file in the filtered list'
+}
+
+function Test-NewRemoteEditor([switch]$Sidebar) {
+    if ($Sidebar) { Click-VisibleControl (Find-Button '新建文件') } else { [TerminalWindowInput]::Chord($handle, @(17,78)) }
+    Set-Field '文件名称' $created
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    Invoke-EditorWindow {
+        Set-RemoteDraft '中文=ok'
+        [TerminalWindowInput]::Chord($handle, @(17,83))
+        $null = Wait-For { $window.Current.Name -ceq "$created — ztermy" -and !(Find-Button '保存').Current.IsEnabled } 'new file saved'
+        [TerminalWindowInput]::Chord($handle, @(17,87))
+    }
+    $null = Wait-For { (Find-Button '刷新').Current.IsEnabled } 'listing refreshed after first save'
+    Wait-FileRow $created
+    $filter = Find-Control '筛选文件名' ([System.Windows.Automation.ControlType]::Edit)
+    if ([bool]$filter -ne $Sidebar.IsPresent) { throw 'Only a filter hiding the created file should close' }
+    Invoke-FixtureCommand "cd '$folder' && printf '中文=ok\n' | cmp - '$created' && stat -c %a '$created' | grep -qx 600"
+    Write-Output 'PASS created and saved a UTF-8 file and returned to its row'
 }
 
 function Set-RemoteDraft([string]$Line) {
@@ -288,6 +303,7 @@ function Wait-EditorNotice([string]$Message) {
 
 function Test-RemoteEditor([string]$RemoteDir, [switch]$Sidebar) {
     $doc = '远端 配置.txt'
+    $created = if ($Sidebar) { '新建 配置.txt' } else { '新建 配置.ini' }
     $folder = "$RemoteDir/editor"
     Invoke-FixtureCommand "mkdir '$folder' && cd '$folder' && printf '\357\273\277old\r\n' > '$doc' && chmod 750 '$doc' && printf 'first\000second' > binary.txt && yes | head -c 1048577 > oversize.log && yes a | tr -d '\n' | head -c 1048576 > one-line.json"
     try {
@@ -296,11 +312,12 @@ function Test-RemoteEditor([string]$RemoteDir, [switch]$Sidebar) {
         Submit-RemoteAddress "~/$folder"
         $null = Wait-For { Find-Button $doc } 'remote editor fixture directory'
         Test-EditorShortcut -Sidebar:$Sidebar
+        Test-NewRemoteEditor -Sidebar:$Sidebar
         if ($Sidebar) { Test-EditorSave } else { Test-EditorConflict }
         Invoke-Button '上一级'
         Wait-FileRow 'editor'
     } finally {
-        Invoke-FixtureCommand "cd '$folder' && rm -f -- '$doc' stamp binary.txt oversize.log one-line.json && cd .. && rmdir editor"
+        Invoke-FixtureCommand "cd '$folder' && rm -f -- '$doc' '$created' stamp binary.txt oversize.log one-line.json && cd .. && rmdir editor"
     }
     Invoke-Button '刷新'
     $null = Wait-For { !(Find-Button 'editor') -and (Find-Button '刷新').Current.IsEnabled } 'editor fixture removed from the current listing'

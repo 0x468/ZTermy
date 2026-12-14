@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use russh_sftp::{
     client::{SftpSession, error::Error as SftpError, fs::File},
-    protocol::{FileAttributes, SftpString, StatusCode},
+    protocol::{FileAttributes, OpenFlags, SftpString, StatusCode},
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
@@ -21,6 +21,48 @@ const PRESERVE: &str = "无法保留原文件的权限和归属";
 pub struct Snapshot {
     pub bytes: Vec<u8>,
     access: Access,
+}
+
+pub struct Created {
+    pub size: Option<u64>,
+    pub modified: Option<u32>,
+    pub snapshot: Option<Snapshot>,
+}
+
+fn empty_snapshot(attrs: &FileAttributes) -> Option<Snapshot> {
+    let access = Access::from_file(attrs).ok()?;
+    // First save needs the original UID/GID to preserve ownership.
+    (attrs.size == Some(0) && access.owner.is_some()).then_some(Snapshot {
+        bytes: Vec::new(),
+        access,
+    })
+}
+
+fn private_file() -> FileAttributes {
+    FileAttributes {
+        permissions: Some(0o600),
+        ..FileAttributes::empty()
+    }
+}
+
+pub async fn create(sftp: &SftpSession, path: &SftpString) -> Result<Created, SftpError> {
+    let file = sftp
+        .open_with_flags_and_attributes(
+            path,
+            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+            private_file(),
+        )
+        .await?;
+    // A server can allow creation but omit handle metadata. Confirm the
+    // close regardless, then fall back to the normal editor read if needed.
+    let attrs = file.metadata().await.ok();
+    file.close().await?;
+    let snapshot = attrs.as_ref().and_then(empty_snapshot);
+    Ok(Created {
+        size: attrs.as_ref().and_then(|a| a.size),
+        modified: attrs.and_then(|a| a.mtime),
+        snapshot,
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -172,11 +214,7 @@ pub async fn save(
     ensure!(base.access.mode & 0o7000 == 0, "无法替换带特殊权限的文件");
     let writer = Writer::for_file(connection.peer, path).await;
     let _write = writer.lock.lock().await;
-    let attrs = FileAttributes {
-        permissions: Some(0o600),
-        ..FileAttributes::empty()
-    };
-    let (stage, file) = transfer::stage(sftp, path, attrs).await?;
+    let (stage, file) = transfer::stage(sftp, path, private_file()).await?;
     let result = async {
         prepare(sftp, path, base, &bytes, file).await?;
         match sftp.posix_rename(&stage, path).await {
@@ -198,7 +236,21 @@ pub async fn save(
 
 #[cfg(test)]
 mod tests {
-    use super::{Access, CHANGED, FileAttributes, LIMIT, TOO_LARGE, bounded};
+    use super::{Access, CHANGED, FileAttributes, LIMIT, TOO_LARGE, bounded, empty_snapshot};
+
+    #[test]
+    fn new_file_needs_a_read_if_ownership_is_missing_or_content_already_arrived() {
+        let mut attrs = FileAttributes::empty();
+        attrs.set_regular(true);
+        attrs.size = Some(0);
+        assert!(empty_snapshot(&attrs).is_none());
+        attrs.uid = Some(1000);
+        attrs.gid = Some(1001);
+        let base = empty_snapshot(&attrs).unwrap();
+        assert_eq!(base.access.owner, Some((1000, 1001)));
+        attrs.size = Some(1);
+        assert!(empty_snapshot(&attrs).is_none());
+    }
 
     #[test]
     fn a_symlink_cannot_stand_in_for_the_file_being_edited() {

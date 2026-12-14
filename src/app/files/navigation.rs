@@ -265,7 +265,8 @@ impl Files {
         self.restore_marks(names);
         self.refilter(cx);
         self.reveal_selection();
-        if restore_focus {
+        // A save refreshes the listing. Keep keyboard actions on the surviving row.
+        if restore_focus && (matched.is_none() || !self.navigation.row.is_focused(window)) {
             self.focus_content(window, cx);
         }
     }
@@ -308,6 +309,9 @@ impl Files {
                 }
             }
             _ if self.name_edit.is_some() => return,
+            ("n", m) if m == Modifiers::control() && self.can_write() => {
+                self.begin_file(window, cx)
+            }
             ("n", m) if m == Modifiers::control_shift() && self.can_write() => {
                 self.begin_folder(window, cx)
             }

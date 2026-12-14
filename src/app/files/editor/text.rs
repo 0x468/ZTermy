@@ -17,7 +17,7 @@ pub(super) fn check_layout(value: &str) -> Result<()> {
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Format {
     bom: bool,
     crlf: bool,

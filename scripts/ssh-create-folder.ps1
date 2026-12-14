@@ -44,24 +44,19 @@
         Test-NameDraft '文件夹名称'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Wait-FileFilter
+        Invoke-Button '新建文件'
+        Set-Field '文件名称' 'discard.conf'
+        Invoke-Button '取消新建文件'
+        Wait-FileFilter
         [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
         $null = Wait-For { Find-Control '终端' ([System.Windows.Automation.ControlType]::Document) } 'wide SSH layout'
-        if (Find-Button 'other.log') { throw 'Cancelling folder creation cleared the filter' }
+        if (Find-Button 'other.log') { throw 'Cancelling creation cleared the filter' }
 
         # Create a conflict after listing so a cached name check cannot resolve it.
         Invoke-FixtureCommand "printf kept > '$root/$name'"
         [TerminalWindowInput]::Chord($handle, @(17,16,78))
-        foreach ($duplicate in 'stable',$name) {
-            Set-Field '文件夹名称' $duplicate
-            $null = Wait-For { !$window.FindFirst($tree::Descendants, (Named '名称已存在')) } 'cleared conflict'
-            [TerminalWindowInput]::PressKeys($handle, 13)
-            $null = Wait-For {
-                $field = Find-Control '文件夹名称' ([System.Windows.Automation.ControlType]::Edit)
-                $field -and $field.Current.HasKeyboardFocus -and
-                    $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $duplicate -and
-                    $window.FindFirst($tree::Descendants, (Named '名称已存在'))
-            } "editable name after collision with '$duplicate'"
-        }
+        Assert-NameTaken '文件夹名称' 'stable'
+        Assert-NameTaken '文件夹名称' $name
         Set-Field '文件夹名称' $folder
         $Link.HoldReplies()
         try {
@@ -95,6 +90,7 @@
         [TerminalWindowInput]::Chord($handle, @(18,39))
         Wait-FileRow '发布 目录'
         Write-Output 'PASS cancelled F2, renamed a directory from its menu and revisited its file through Back and Forward'
+        Test-BackgroundFile $root $Link
         Edit-RemoteAddress
         Submit-RemoteAddress '~'
         $null = Wait-For { Find-Button $Directory } 'account home before removing the new folder'
@@ -104,6 +100,68 @@
     } finally {
         Invoke-FixtureCommand "find '$root' -depth -delete"
     }
+}
+
+function Test-FileIcons {
+    # UI Automation exposes the button even if its SVG is missing from the executable.
+    Add-Type -AssemblyName System.Drawing
+    foreach ($name in '新建文件', '新建文件夹', '上传文件夹', '上传', '定位终端目录') {
+        $bounds = (Find-Button $name).Current.BoundingRectangle
+        $side = [int]($bounds.Height * 0.6)
+        $left = [int]($bounds.Left + ($bounds.Width - $side) / 2)
+        $top = [int]($bounds.Top + ($bounds.Height - $side) / 2)
+        $bitmap = [Drawing.Bitmap]::new($side, $side)
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $null = Wait-For {
+                $graphics.CopyFromScreen($left, $top, 0, 0, $bitmap.Size)
+                $background = $bitmap.GetPixel(0, 0).GetBrightness()
+                for ($y = 0; $y -lt $side; $y++) {
+                    for ($x = 0; $x -lt $side; $x++) {
+                        if ([Math]::Abs($bitmap.GetPixel($x, $y).GetBrightness() - $background) -gt 0.2) { return $true }
+                    }
+                }
+            } "visible icon inside $name"
+        } finally {
+            $graphics.Dispose()
+            $bitmap.Dispose()
+        }
+    }
+    Write-Output 'PASS file actions and shell location rendered visible icons'
+}
+
+function Assert-NameTaken([string]$Field, [string]$Duplicate) {
+    Set-Field $Field $Duplicate
+    $null = Wait-For { !$window.FindFirst($tree::Descendants, (Named '名称已存在')) } 'cleared conflict'
+    [TerminalWindowInput]::PressKeys($handle, 13)
+    $null = Wait-For {
+        $inputField = Find-Control $Field ([System.Windows.Automation.ControlType]::Edit)
+        $inputField -and $inputField.Current.HasKeyboardFocus -and
+            (Read-Field $Field) -ceq $Duplicate -and
+            $window.FindFirst($tree::Descendants, (Named '名称已存在'))
+    } "editable name after collision with '$Duplicate'"
+}
+
+function Test-BackgroundFile([string]$Directory, [SshTestLink]$Link) {
+    # Simulate concurrent creation after the directory has loaded.
+    Invoke-FixtureCommand "cd '$Directory' && printf kept > present.conf && ln -s missing-target dangling"
+    [TerminalWindowInput]::Chord($handle, @(17,78))
+    Assert-NameTaken '文件名称' 'present.conf'
+    Assert-NameTaken '文件名称' 'dangling'
+    Set-Field '文件名称' 'later.conf'
+    $Link.HoldReplies()
+    try {
+        Invoke-Button '创建并编辑'
+        $null = Wait-For { $Link.HoldingReply } 'file creation awaiting confirmation'
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Focus-Terminal
+    } finally { $Link.ResumeReplies() }
+    $null = Wait-For { Find-Button 'later.conf' } 'file listed without opening a background editor'
+    Focus-Terminal
+    Invoke-FixtureCommand "cd '$Directory' && test ! -e discard.conf && printf kept | cmp - present.conf && test -L dangling && test ! -e missing-target && test -f later.conf && test ! -s later.conf && stat -c %a later.conf | grep -qx 600"
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Wait-FileRow 'later.conf'
+    Write-Output 'PASS cancelled file creation, preserved existing file and dangling link, delayed creation left the terminal focused'
 }
 
 function Test-NameDraft([string]$Field) {

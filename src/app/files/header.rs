@@ -44,7 +44,7 @@ impl Files {
             .aria_label("远端文件")
             .flex()
             .items_center()
-            .gap_1()
+            .gap(px(2.))
             .when(self.workspace.is_some(), |toolbar| {
                 toolbar.child(super::view::side_label(
                     "远端",
@@ -94,6 +94,16 @@ impl Files {
                         files.navigation.editing = false;
                         files.open_target(Target::Directory(files.path.clone()), window, cx);
                     })),
+            )
+            .child(
+                Button::new("new-file")
+                    .small()
+                    .ghost()
+                    .icon(gpui_kit::assets::IconName::FilePlus)
+                    .accessibility_label("新建文件")
+                    .tooltip("新建文件 · Ctrl+N")
+                    .disabled(!self.can_write())
+                    .on_click(cx.listener(|files, _, window, cx| files.begin_file(window, cx))),
             )
             .child(
                 Button::new("new-folder")

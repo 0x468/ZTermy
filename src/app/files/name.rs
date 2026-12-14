@@ -1,3 +1,5 @@
+mod submit;
+
 use gpui_kit::{
     component::{
         Disableable, IconName, Sizable,
@@ -6,73 +8,17 @@ use gpui_kit::{
     },
     *,
 };
-use russh_sftp::{
-    client::{SftpSession, error::Error},
-    protocol::{SftpString, StatusCode},
-};
+use russh_sftp::protocol::{FileType, SftpString};
 
-use ztermy::ssh::{Connection, edit};
-
-use super::{
-    Files, TransferNotice,
-    directory::{Directory, display_path},
-    sort::Order,
-};
+use super::{Entry, Files, TransferNotice, directory::display_path};
+use submit::{Operation, Outcome};
 
 // While this editor owns the row, navigation, sorting and refresh are suspended.
 pub(super) struct NameEdit {
     pub field: Entity<InputState>,
-    rename: Option<usize>,
+    operation: Operation,
     _events: Subscription,
     pending: Option<Task<()>>,
-}
-
-enum Outcome {
-    Opened(Directory),
-    Renamed(usize),
-    Rejected(String),
-    Unreadable,
-    Unconfirmed,
-}
-
-async fn change_name(
-    connection: &Connection,
-    sftp: &SftpSession,
-    source: Option<(usize, SftpString)>,
-    path: SftpString,
-    order: Order,
-) -> Outcome {
-    let result = match &source {
-        Some((_, before)) => edit::rename(connection, sftp, before, &path).await,
-        None => sftp.create_dir(&path).await,
-    };
-    let verb = if source.is_some() {
-        "重命名"
-    } else {
-        "创建文件夹"
-    };
-    match result {
-        Ok(()) => match source {
-            Some((index, _)) => Outcome::Renamed(index),
-            None => match Directory::read(sftp, path, order).await {
-                Ok(dir) => Outcome::Opened(dir),
-                Err(_) => Outcome::Unreadable,
-            },
-        },
-        Err(Error::Status(status)) => match status.status_code {
-            StatusCode::PermissionDenied => Outcome::Rejected(format!("没有权限{verb}")),
-            StatusCode::NoSuchFile if source.is_some() => {
-                Outcome::Rejected("原名称不存在，请刷新".into())
-            }
-            StatusCode::NoSuchFile => Outcome::Rejected("上级目录不存在".into()),
-            // OpenSSH uses the generic v3 failure for EEXIST. Only probe on failure.
-            StatusCode::Failure if sftp.symlink_metadata(&path).await.is_ok() => {
-                Outcome::Rejected("名称已存在".into())
-            }
-            _ => Outcome::Rejected(format!("无法{verb} · {}", status.error_message)),
-        },
-        Err(_) => Outcome::Unconfirmed,
-    }
 }
 
 fn selected_len(name: &str, file: bool) -> usize {
@@ -111,10 +57,10 @@ impl NameEdit {
 
     pub fn editor(&self, connected: bool, cx: &Context<Files>) -> Div {
         let pending = self.pending();
-        let (label, action, cancel) = if self.rename.is_some() {
-            ("新名称", "重命名", "取消重命名")
-        } else {
-            ("文件夹名称", "创建并打开", "取消新建文件夹")
+        let (label, action, cancel) = match self.operation {
+            Operation::Rename(..) => ("新名称", "重命名", "取消重命名"),
+            Operation::File => ("文件名称", "创建并编辑", "取消新建文件"),
+            Operation::Folder => ("文件夹名称", "创建并打开", "取消新建文件夹"),
         };
         div()
             .flex()
@@ -164,19 +110,25 @@ impl Files {
         let name = display_path(&entry.name).into_owned();
         let len = selected_len(&name, entry.kind.is_file());
         let field = cx.new(|cx| InputState::new(window, cx).default_value(name));
-        self.edit_name(field.clone(), Some(index), window, cx);
+        let operation = Operation::Rename(index, self.path.join(&entry.name));
+        self.edit_name(field.clone(), operation, window, cx);
         field.update(cx, |input, cx| input.set_selected_range(0..len, cx));
+    }
+
+    pub(super) fn begin_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder("文件名称"));
+        self.edit_name(field, Operation::File, window, cx);
     }
 
     pub(super) fn begin_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| InputState::new(window, cx).placeholder("文件夹名称"));
-        self.edit_name(field, None, window, cx);
+        self.edit_name(field, Operation::Folder, window, cx);
     }
 
     fn edit_name(
         &mut self,
         field: Entity<InputState>,
-        rename: Option<usize>,
+        operation: Operation,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -197,7 +149,7 @@ impl Files {
         );
         self.listing_error = None;
         self.name_edit = Some(NameEdit {
-            rename,
+            operation,
             field,
             _events: events,
             pending: None,
@@ -209,7 +161,7 @@ impl Files {
     pub(super) fn cancel_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = self.name_edit.take().unwrap();
         self.listing_error = None;
-        if draft.rename.is_some() {
+        if matches!(draft.operation, Operation::Rename(..)) {
             window.focus(&self.navigation.row, cx);
         } else {
             self.focus_content(window, cx);
@@ -224,15 +176,12 @@ impl Files {
         let Some(name) = draft.submission(!self.connection.is_closed(), cx) else {
             return;
         };
-        let source = if let Some(index) = draft.rename {
-            let original = &self.entries[index].name;
-            if name.as_str() == display_path(original) {
-                return self.cancel_name(window, cx);
-            }
-            Some((index, self.path.join(original)))
-        } else {
-            None
-        };
+        if let Operation::Rename(index, _) = draft.operation
+            && name.as_str() == display_path(&self.entries[index].name)
+        {
+            return self.cancel_name(window, cx);
+        }
+        let operation = draft.operation.clone();
         let path = self.path.join(name.as_bytes());
         self.listing_error = None;
         window.focus(&self.navigation.panel, cx);
@@ -240,7 +189,7 @@ impl Files {
         let connection = self.connection.clone();
         let job = self
             .runtime
-            .spawn(async move { change_name(&connection, &sftp, source, path, order).await });
+            .spawn(async move { operation.submit(&connection, &sftp, path, order).await });
         // Hiding the panel cancels directory reads, never a submitted write.
         let owner = self.owner.clone();
         draft.pending = Some(cx.spawn_in(window, async move |view, cx| {
@@ -255,6 +204,19 @@ impl Files {
                         files.show_directory(dir, selection, window, cx);
                         return;
                     }
+                    Outcome::Created(file) => {
+                        let entry = Entry::new(
+                            name.as_bytes().into(),
+                            FileType::File,
+                            file.size,
+                            file.modified,
+                        );
+                        let index = files.insert_entry(entry, window, cx);
+                        if files.navigation.row.is_focused(window) && window.is_window_active() {
+                            files.edit_created(index, file.snapshot, window, cx);
+                        }
+                        return;
+                    }
                     Outcome::Renamed(index) => {
                         files.renamed(index, name.as_bytes().into(), window, cx);
                         return;
@@ -266,7 +228,7 @@ impl Files {
                     }
                     Outcome::Unreadable => format!("{name} · 已创建，无法打开"),
                     Outcome::Unconfirmed => {
-                        let verb = if draft.rename.is_some() {
+                        let verb = if matches!(draft.operation, Operation::Rename(..)) {
                             "重命名"
                         } else {
                             "创建"
@@ -294,9 +256,13 @@ impl Files {
         self.navigation
             .history
             .renamed(&self.path, &entry.name, &name, entry.kind.is_dir());
-        // A listed destination may have disappeared on the server since the last refresh.
-        self.entries.retain(|other| other.name != name);
         entry.name = name;
+        self.insert_entry(entry, window, cx);
+    }
+
+    fn insert_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) -> usize {
+        // A listed destination may have disappeared on the server since the last refresh.
+        self.entries.retain(|other| other.name != entry.name);
         let index = self
             .entries
             .partition_point(|other| self.columns.order.compare(other.key(), entry.key()).is_lt());
@@ -319,5 +285,6 @@ impl Files {
         if self.navigation.panel.is_focused(window) {
             window.focus(&self.navigation.row, cx);
         }
+        index
     }
 }
