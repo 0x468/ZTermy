@@ -1,16 +1,20 @@
 ﻿#Requires -Version 5.1
 
-function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [switch]$External) {
+function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [switch]$External, [int[]]$Keys) {
     $owner = $handle
     $null = Wait-For { (Find-Button $Name).Current.IsEnabled } "editable row $Name"
-    Open-FileMenu $Name
-    $item = [System.Windows.Automation.ControlType]::MenuItem
-    if ($External) {
-        $rect = (Find-Control '打开方式' $item).Current.BoundingRectangle
-        [TerminalWindowInput]::MovePointer($handle, ($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2))
-        Click-VisibleControl (Wait-For { Find-Control 'VS Code' $item } 'VS Code submenu item')
+    if ($Keys) {
+        [TerminalWindowInput]::Chord($handle, $Keys)
     } else {
-        Click-VisibleControl (Find-Control '内置编辑器' $item)
+        Open-FileMenu $Name
+        $item = [System.Windows.Automation.ControlType]::MenuItem
+        if ($External) {
+            $rect = (Find-Control '打开方式' $item).Current.BoundingRectangle
+            [TerminalWindowInput]::MovePointer($handle, ($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2))
+            Click-VisibleControl (Wait-For { Find-Control 'VS Code' $item } 'VS Code submenu item')
+        } else {
+            Click-VisibleControl (Find-Control '内置编辑器' $item)
+        }
     }
     # Scope the UI helpers to the editor without switching the SSH test's workspace.
     $handle = Wait-For {
@@ -22,6 +26,42 @@ function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [switch]$E
     $null = Wait-For {
         ![WorkspaceWindows]::Owned($handle, $process.Id) -and [TerminalWindowInput]::GetForegroundWindow() -eq $owner
     } 'editor closed and focus back in the originating workspace'
+}
+
+function Test-EditorShortcut([switch]$Sidebar) {
+    Wait-FileRow 'binary.txt'
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    Wait-FileFilter
+    [TerminalWindowInput]::Text($handle, '.txt')
+    $null = Wait-For { !(Find-Button 'one-line.json') -and (Find-Button $doc) } 'two filtered text files'
+    [TerminalWindowInput]::PressKeys($handle, 40)
+    Wait-FileRow 'binary.txt'
+    if ($Sidebar) {
+        # Two F4 keydowns before keyup must open one editor, even before the cursor is repainted.
+        $keys = @(40,115,115)
+    } else {
+        [TerminalWindowInput]::Chord($handle, @(17,65))
+        $null = Wait-For { Find-Button '下载 (2)' } 'both filtered files selected'
+        [TerminalWindowInput]::PressKeys($handle, 115)
+        # Only the second file remains marked, while the cursor stays on the first.
+        $row = (Find-Button 'binary.txt').Current.BoundingRectangle
+        [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        $null = Wait-For {
+            (Find-Button '下载') -and $element::FocusedElement.Current.Name -ceq 'binary.txt'
+        } 'F4 ignored the batch and Ctrl+click left one file selected'
+        $keys = @(115)
+    }
+    Invoke-InRemoteEditor $doc -Keys $keys {
+        $null = Wait-For {
+            $window.Current.Name -ceq "$doc — ztermy" -and
+                $window.FindFirst($tree::Descendants, (Named '远端文本')).Current.HasKeyboardFocus
+        } 'F4 opened the selected text file'
+        [TerminalWindowInput]::Chord($handle, @(17,87))
+    }
+    if (!$Sidebar) { [TerminalWindowInput]::PressKeys($handle, 27) }
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { Find-Button 'one-line.json' } 'unfiltered editor directory'
+    Write-Output 'PASS F4 opened only the selected remote file in the filtered list'
 }
 
 function Set-RemoteDraft([string]$Line) {
@@ -142,6 +182,7 @@ function Test-RemoteEditor([string]$RemoteDir, [switch]$Sidebar) {
         $null = Wait-RemoteAddress
         Submit-RemoteAddress "~/$folder"
         $null = Wait-For { Find-Button $doc } 'remote editor fixture directory'
+        Test-EditorShortcut -Sidebar:$Sidebar
         if ($Sidebar) { Test-EditorSave } else { Test-EditorConflict }
         Invoke-Button '上一级'
         Wait-FileRow 'editor'

@@ -93,8 +93,7 @@ impl Files {
     pub(super) fn row_menu(&self, line: Div, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.navigation.row.clone();
         let can_save_as = self.workspace.is_some() && self.entries[index].kind.is_file();
-        let editor =
-            (self.entries[index].kind.is_file() && self.can_write()).then(|| cx.weak_entity());
+        let files = cx.weak_entity();
         let attached = self.terminal.is_some();
         let can_download_folder = attached && self.entries[index].kind.is_dir() && self.can_write();
         let marks = &self.navigation.marks;
@@ -154,10 +153,8 @@ impl Files {
             }))
             .context_menu(move |menu, window, cx| {
                 dismiss_on_resize(focus.clone(), window, cx);
-                menu.action_context(focus.clone())
-                    .when_some(editor.clone(), |menu, files| {
-                        super::editor::menu(menu, files, index, window, cx)
-                    })
+                let menu = menu.action_context(focus.clone());
+                super::editor::menu(menu, files.clone(), index, window, cx)
                     .when(can_save_as, |menu| {
                         menu.menu("另存为…", Box::new(SaveAs)).separator()
                     })

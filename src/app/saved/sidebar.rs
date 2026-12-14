@@ -231,6 +231,18 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
     fn sidebar(&self, placement: Placement, window: &Window, cx: &mut Context<Self>) -> Div {
         let list = self.list();
         let count = list.catalog.rows.len();
+        let field = list.field.read(cx);
+        let value = field.value();
+        let query = value.trim();
+        let preview = if !query.is_empty()
+            && list.filter_focused(window, cx)
+            && !field.is_composing()
+            && !self.disabled(cx)
+        {
+            list.first()
+        } else {
+            None
+        };
         let owner = cx.entity();
         let mut body = div()
             .track_focus(&list.panel)
@@ -239,10 +251,10 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
             .flex_1()
             .min_h_0()
             .gap_1()
-            .child(toolbar(self, placement, window, cx));
+            .child(toolbar(self, placement, query, preview, window, cx));
         if count == 0 {
             let message = match list.scope {
-                _ if !list.field.read(cx).value().trim().is_empty() => "没有匹配的连接",
+                _ if !query.is_empty() => "没有匹配的连接",
                 Scope::Pinned => "暂无置顶主机",
                 Scope::Recent => "暂无最近使用的主机",
                 Scope::All => "没有匹配的连接",
@@ -255,13 +267,16 @@ pub(in crate::app) trait HostSidebar: Sized + 'static {
                     .text_color(cx.theme().muted_foreground),
             );
         } else {
+            let preview = preview.is_some();
             body = body.child(
                 list.rows
                     .view(
                         uniform_list(
                             "host-directory",
                             count,
-                            cx.processor(|owner, range, _, cx| directory_rows(owner, range, cx)),
+                            cx.processor(move |owner, range, _, cx| {
+                                directory_rows(owner, range, preview, cx)
+                            }),
                         ),
                         &list.focus,
                         move |cx| owner.read(cx).list().selected,

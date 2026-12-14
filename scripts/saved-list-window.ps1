@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$Executable, [switch]$Clipboard)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'host-access.ps1')
 
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $stageName = 'ztermy-list-' + [guid]::NewGuid().ToString('N')
@@ -153,6 +154,7 @@ try {
     [TerminalWindowInput]::Text($handle, $query)
     $null = Wait-For { (Find-Button $first) -and (Find-Button $last) -and
         !(Find-Button 'reader@node-01.example.invalid') } 'two filtered identities including non-default port'
+    Wait-EnterTarget 'SSH' $first
 
     [TerminalWindowInput]::Chord($handle, @(18,13))
     Wait-Tab 'SFTP 连接'
@@ -162,6 +164,7 @@ try {
     Wait-Focused $filter
     Set-Field $filter 'OPS 48'
     $null = Wait-For { (Find-Button $last) -and !(Find-Button $first) } 'independent SFTP search'
+    Wait-EnterTarget 'SFTP' $last
     [TerminalWindowInput]::Chord($handle, @(18,13))
     Wait-Tab '新建连接 · 2'
     Wait-SavedPrompt $last
@@ -177,6 +180,9 @@ try {
     Wait-Focused $first
     [TerminalWindowInput]::Key($handle,40,1)
     Wait-Focused $last
+    if ($window.FindFirst($tree::Descendants, (Named "Enter · SSH · $first"))) {
+        throw 'Moving to another row kept the Enter hint for the first match'
+    }
     $rowTop = (Find-Button $last).Current.BoundingRectangle.Top
     [TerminalWindowInput]::Enter($handle)
     Wait-SavedPrompt $last
@@ -245,6 +251,7 @@ try {
     $null = Wait-For { (Read-Field $filter) -eq '' -and (Find-Button 'reader@node-01.example.invalid') } 'Escape clearing the filter'
     if (Find-Tab 'SFTP 连接') { throw 'Alt+Enter opened SFTP with no matching account' }
     Set-Field $filter 'OPS 48'
+    Wait-EnterTarget 'SSH' $last
     [TerminalWindowInput]::Enter($handle)
     Wait-Focused '密码'
     if (!$window.FindFirst($tree::Descendants, (Named $last))) { throw 'Filtered Enter opened another host' }

@@ -17,10 +17,13 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
+use ztermy::ssh::profiles::Login;
 
 pub(super) fn toolbar<V: HostSidebar>(
     owner: &V,
     placement: Placement,
+    query: &str,
+    preview: Option<&Login>,
     window: &Window,
     cx: &mut Context<V>,
 ) -> Div {
@@ -28,8 +31,7 @@ pub(super) fn toolbar<V: HostSidebar>(
     let muted = cx.theme().muted_foreground;
     let wide = placement == Placement::Home;
     let disabled = owner.disabled(cx);
-    let query = list.field.read(cx).value();
-    let filtered = !query.trim().is_empty();
+    let filtered = !query.is_empty();
     let total = list.catalog.total;
     let title = match list.scope {
         Scope::All => "主机",
@@ -79,15 +81,26 @@ pub(super) fn toolbar<V: HostSidebar>(
         );
     }
     if !list.entries.tags().is_empty() {
-        tools = tools.child(tag_filter(list, disabled, &query));
+        tools = tools.child(tag_filter(list, disabled, query));
     }
     tools = tools.child(scope_filter(list, disabled, cx));
-    let shortcut = if wide && !filtered {
+    let shortcut = if let Some(login) = preview {
+        let protocol = owner.purpose().protocol();
+        Some(
+            div()
+                .id("enter-host")
+                .role(Role::Label)
+                .aria_value(format!("Enter · {protocol} · {}", login.display_title()))
+                .child(Kbd::label(format!("{protocol} ↵")).outline())
+                .into_any_element(),
+        )
+    } else if wide && !filtered {
         Kbd::binding_for_action(
             &crate::app::FilterConnections,
             Some("ConnectionLanding"),
             window,
         )
+        .map(|key| key.outline().into_any_element())
     } else {
         None
     };
@@ -106,7 +119,7 @@ pub(super) fn toolbar<V: HostSidebar>(
                 })
                 .prefix(Icon::new(IconName::Search).small())
                 .when(V::DOCK, |input| input.small())
-                .when_some(shortcut, |input, key| input.suffix(key.outline()))
+                .when_some(shortcut, |input, key| input.suffix(key))
                 .cleanable(true)
                 .disabled(disabled),
         );

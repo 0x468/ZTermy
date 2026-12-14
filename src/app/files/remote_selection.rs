@@ -146,11 +146,13 @@ impl Files {
                     self.select_remote(row, m, window, cx);
                 }
             }
-            ("enter", m)
+            ("enter" | "f4", m)
                 if m == Modifiers::default() && !self.navigation.list.focus.is_focused(window) =>
             {
                 if !event.is_held {
-                    if self.navigation.marks.active() {
+                    if key.key == "f4" {
+                        self.edit_selection(row, window, cx);
+                    } else if self.navigation.marks.active() {
                         self.activate_selection(window, cx);
                     } else {
                         self.open(self.entry_index(row), window, cx);

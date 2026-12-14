@@ -240,7 +240,7 @@ function Test-SftpWorkspace {
         Wait-FileRow 'sidebar'
         [TerminalWindowInput]::PressKeys($handle, 9)
         Wait-FileRow 'targets'
-        [TerminalWindowInput]::PressKeys($handle, 13)
+        [TerminalWindowInput]::PressKeys($handle, @(115,13))
         $null = Wait-For { Find-Button "子目录 · $keyHome/$remote/targets" } 'Enter opens the focused folder after Tab'
         Click-VisibleButton '远端上级目录'
         Wait-FileRow '远端上级目录'

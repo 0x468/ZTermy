@@ -10,8 +10,9 @@ use std::sync::Arc;
 use anyhow::Result;
 use gpui_kit::{
     component::{
-        WindowExt,
+        WindowExt, h_flex,
         input::{EditorState, InputEvent, Rope},
+        kbd::Kbd,
         menu::{PopupMenu, PopupMenuItem},
     },
     *,
@@ -24,7 +25,11 @@ use ztermy::ssh::{
     transfer::UnconfirmedUpload,
 };
 
-use super::{FileWindow, Files, directory::display_path, job::windows_file_name};
+use super::{
+    FileWindow, Files,
+    directory::{Entry, display_path},
+    job::windows_file_name,
+};
 use crate::app::handoff::{prepare_window, window_options};
 use external::{CopyFile, Program};
 use local::Local;
@@ -67,6 +72,33 @@ struct Source {
     path: SftpString,
 }
 
+impl Files {
+    fn editor_source(&self, view: WeakEntity<Self>, entry: &Entry) -> Option<Source> {
+        if !entry.kind.is_file() || !self.can_write() {
+            return None;
+        }
+        Some(Source {
+            view,
+            owner: self.owner.clone(),
+            connection: self.connection.clone(),
+            sftp: self.sftp.clone()?,
+            runtime: self.runtime.clone(),
+            host: self.host.clone(),
+            name: display_path(&entry.name).into_owned().into(),
+            path: self.path.join(&entry.name),
+        })
+    }
+
+    pub(super) fn edit_selection(&self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let mut selected = self.navigation.marks.selected(Some(self.entry_index(row)));
+        if let (Some(index), None) = (selected.next(), selected.next())
+            && let Some(source) = self.editor_source(cx.weak_entity(), &self.entries[index])
+        {
+            source.open(None, window, cx);
+        }
+    }
+}
+
 pub(super) fn menu(
     menu: PopupMenu,
     view: WeakEntity<Files>,
@@ -78,25 +110,26 @@ pub(super) fn menu(
         return menu;
     };
     let files = files.read(cx);
-    let (Some(sftp), Some(entry)) = (&files.sftp, files.entries.get(index)) else {
+    let Some(entry) = files.entries.get(index) else {
+        return menu;
+    };
+    let Some(source) = files.editor_source(view, entry) else {
         return menu;
     };
     let local = windows_file_name(&entry.name).is_some();
-    let source = Source {
-        view,
-        owner: files.owner.clone(),
-        connection: files.connection.clone(),
-        sftp: sftp.clone(),
-        runtime: files.runtime.clone(),
-        host: files.host.clone(),
-        name: display_path(&entry.name).into_owned().into(),
-        path: files.path.join(&entry.name),
-    };
+    let single = files.navigation.marks.len() <= 1;
     let internal = source.clone();
     let menu = menu.item(
-        PopupMenuItem::new("内置编辑器").on_click(move |_, window, cx| {
-            internal.open(None, window, cx);
-        }),
+        PopupMenuItem::element(move |_, _| {
+            h_flex()
+                .flex_1()
+                .justify_between()
+                .gap_3()
+                .child("内置编辑器")
+                .children(single.then(|| Kbd::label("F4").p_0().bg(transparent_white())))
+        })
+        .accessibility_label("内置编辑器")
+        .on_click(move |_, window, cx| internal.open(None, window, cx)),
     );
     if local
         && let Some(programs) = cx.try_global::<Programs>()

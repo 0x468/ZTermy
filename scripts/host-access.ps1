@@ -1,4 +1,9 @@
 ﻿#Requires -Version 5.1
+function Wait-EnterTarget([string]$Protocol, [string]$Account) {
+    $target = "Enter · $Protocol · $Account"
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named $target)) } $target
+}
+
 function Open-HostMenu([string]$Title, [string]$Choice) {
     $target = Wait-For { Find-Button $Title } "context target $Title"
     Invoke-ControlRightClick $target
@@ -59,11 +64,13 @@ function Test-RejectedHost {
 
 function Test-FilteredHostEditor {
     $query = "stage $passwordAccount 华东 #nightly #灰度"
+    $edit = [System.Windows.Automation.ControlType]::Edit
+    (Find-Control '筛选主机' $edit).SetFocus()
     Set-Field '筛选主机' $query
     $null = Wait-For { (Find-Button $passwordTitle) -and !(Find-Button $keyTitle) } 'host dock filtered by name, account, group and tags'
+    Wait-EnterTarget 'SSH' $passwordTitle
     Open-HostMenu $passwordTitle '编辑连接'
     Wait-Tab '新建连接'
-    $edit = [System.Windows.Automation.ControlType]::Edit
     $value = [System.Windows.Automation.ValuePattern]::ValueProperty
     $null = Wait-For {
         $user = Find-Control '用户名' $edit

@@ -16,11 +16,44 @@ use super::{HostAction, catalog::Row, drag, menu, sidebar::HostSidebar};
 
 pub(super) const ROW_HEIGHT: Pixels = px(42.);
 
+fn compact(text: String) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_ellipsis_middle()
+        .child(text)
+}
+
+fn address(entry: &Login) -> Div {
+    let host = entry.host_label();
+    let prefix = if entry.name.is_empty() {
+        String::new()
+    } else {
+        format!("{}@", entry.endpoint.user)
+    };
+    // Keep the machine number in web-01.example.org visible even on a narrow dock.
+    if let Some((node, domain)) = host.split_once('.')
+        && entry.endpoint.host.parse::<std::net::IpAddr>().is_err()
+    {
+        div()
+            .min_w_0()
+            .flex()
+            .child(compact(prefix + node).flex_shrink_0().max_w(relative(0.8)))
+            .child(div().min_w_0().truncate().child(format!(".{domain}")))
+    } else {
+        compact(if prefix.is_empty() {
+            host
+        } else {
+            prefix + &host
+        })
+    }
+}
+
 fn login_button(
     index: usize,
     entry: &Login,
     title: String,
-    open_login: bool,
+    highlighted: bool,
     pinned: bool,
     cx: &App,
 ) -> Button {
@@ -32,12 +65,9 @@ fn login_button(
         (false, false) => (IconName::LockKeyhole, "连接时输入密码"),
     };
     let (primary, secondary) = if entry.name.is_empty() {
-        (entry.host_label(), entry.endpoint.user.clone())
+        (address(entry), compact(entry.endpoint.user.clone()))
     } else {
-        (
-            entry.name.clone(),
-            format!("{}@{}", entry.endpoint.user, entry.host_label()),
-        )
+        (compact(entry.name.clone()), address(entry))
     };
     let mut hint = format!("{title} · {method}");
     if !entry.group.is_empty() {
@@ -58,14 +88,7 @@ fn login_button(
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_ellipsis_middle()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(primary),
-                )
+                .child(primary.font_weight(FontWeight::SEMIBOLD))
                 .when(pinned, |line| {
                     line.child(
                         Icon::new(IconName::Pin)
@@ -97,13 +120,7 @@ fn login_button(
                 .when(entry.name.is_empty(), |line| line.gap_1())
                 .text_xs()
                 .text_color(muted)
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_ellipsis_middle()
-                        .child(secondary),
-                )
+                .child(secondary)
                 .when(entry.endpoint.port != 22, |line| {
                     line.child(
                         div()
@@ -116,8 +133,8 @@ fn login_button(
         .ghost()
         .w_full()
         .h(ROW_HEIGHT - px(2.))
-        .when(open_login, |button| button.bg(cx.theme().list_active))
-        .icon(Icon::new(icon).text_color(if open_login { cx.theme().ring } else { muted }))
+        .when(highlighted, |button| button.bg(cx.theme().list_active))
+        .icon(Icon::new(icon).text_color(if highlighted { cx.theme().ring } else { muted }))
         .tooltip(hint)
         .accessibility_label(title)
         .child(identity)
@@ -138,6 +155,7 @@ fn login_row() -> Div {
 pub(super) fn directory_rows<V: HostSidebar>(
     owner: &V,
     range: Range<usize>,
+    preview: bool,
     cx: &mut Context<V>,
 ) -> Vec<AnyElement> {
     let list = owner.list();
@@ -214,9 +232,14 @@ pub(super) fn directory_rows<V: HostSidebar>(
                 Row::Host(i) => {
                     let i = *i;
                     let entry = &list.entries[i];
-                    let active = owner
-                        .active_login()
-                        .is_some_and(|login| login.same_account(entry));
+                    // A text filter always flattens groups. Enter uses its first match.
+                    let active = if preview {
+                        index == 0
+                    } else {
+                        owner
+                            .active_login()
+                            .is_some_and(|login| login.same_account(entry))
+                    };
                     let title = entry.display_title();
                     let purpose = owner.purpose();
                     let alternate = purpose.alternate();

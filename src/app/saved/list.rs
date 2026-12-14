@@ -52,7 +52,11 @@ impl SavedList {
             cx.notify();
         });
         cx.subscribe_in(&field, window, |owner, _, event, window, cx| match event {
-            InputEvent::Focus => owner.directory_active(),
+            InputEvent::Focus => {
+                owner.directory_active();
+                cx.notify();
+            }
+            InputEvent::Blur => cx.notify(),
             InputEvent::Change => {
                 owner.browse(window, cx);
                 owner.list_mut().refilter(cx);
