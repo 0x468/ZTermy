@@ -13,6 +13,11 @@ actions!(terminal, [CopySelection, Paste, SelectAll, Find]);
 impl Terminal {
     pub(in crate::app) fn bind_keys(cx: &mut App) {
         cx.bind_keys([
+            // Kit's root dispatches actions before raw key events. Let the
+            // focused terminal encode these keys, including repeated presses.
+            KeyBinding::new("tab", NoAction, Some("Terminal")),
+            KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
+            KeyBinding::new("ctrl-c", NoAction, Some("Terminal")),
             KeyBinding::new("ctrl-shift-c", CopySelection, Some("Terminal")),
             KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")),
             KeyBinding::new("ctrl-shift-f", Find, Some("Terminal")),

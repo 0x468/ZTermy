@@ -80,8 +80,12 @@ fn sequence(key: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
         "space" if m.control => b"\0",
         s if m.control && s.len() == 1 => {
             let c = s.as_bytes()[0].to_ascii_uppercase();
-            return (b'@'..=b'_').contains(&c).then(|| vec![c & 0x1f]);
+            if !(b'@'..=b'_').contains(&c) {
+                return None;
+            }
+            &[c & 0x1f]
         }
+        s if m.alt && m.shift && s.len() == 1 => &[s.as_bytes()[0].to_ascii_uppercase()],
         s if m.alt && s.len() == 1 => s.as_bytes(),
         _ => return None,
     };
@@ -215,6 +219,8 @@ mod tests {
     fn shell_and_application_cursor_keys_use_their_negotiated_protocol() {
         for (key, app, bytes) in [
             ("ctrl-c", false, &b"\x03"[..]),
+            ("ctrl-alt-b", false, b"\x1b\x02"),
+            ("alt-shift-b", false, b"\x1bB"),
             ("alt-v", false, b"\x1bv"),
             ("up", false, b"\x1b[A"),
             ("up", true, b"\x1bOA"),
@@ -229,5 +235,8 @@ mod tests {
             );
         }
         assert_eq!(sequence(&Keystroke::parse("alt-f4").unwrap(), false), None);
+        let mut alt_gr = Keystroke::parse("ctrl-alt-q").unwrap();
+        alt_gr.key_char = Some("@".into());
+        assert_eq!(sequence(&alt_gr, false), None);
     }
 }

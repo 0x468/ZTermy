@@ -54,14 +54,32 @@ function Test-SshGlyphSelection {
     'PASS wide character boundaries in both SSH drag directions'
 }
 
+function Test-SshTabCompletion {
+    Focus-Terminal
+    [TerminalWindowInput]::Text($handle, "printf 'COMPLETED<%s>\n' /dev/nul")
+    $null = Wait-Text '/dev/nul\s*$'
+    [TerminalWindowInput]::PressKeys($handle, 9)
+    $null = Wait-For {
+        if (!(Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.HasKeyboardFocus) {
+            throw 'Tab moved focus out of the SSH terminal'
+        }
+        (Read-Terminal) -match '/dev/null\s*$'
+    } 'remote shell completed the file name'
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-Text '(?m)^COMPLETED</dev/null>\s*$'
+    Write-Output 'PASS SSH Tab completed the file name and kept terminal focus'
+}
+
 function Test-SshHistoryKeys {
     Send-Line 'saved=$(stty -g); stty -echo; printf "\033[?1049h\033[H%s" KEYS-READY; IFS= read -r keys; stty "$saved"; printf "\033[?1049l\nKEYS<"; printf %s "$keys" | od -An -tx1 | tr -d " \n"; printf ">\n"'
     $null = Wait-Text '\AKEYS-READY\s*$'
     if (Find-Control '终端历史位置' ([System.Windows.Automation.ControlType]::Slider)) { throw 'Shell history was exposed over the alternate screen' }
+    [TerminalWindowInput]::PressKeys($handle, 9)
+    [TerminalWindowInput]::Chord($handle, @(16,9))
     foreach ($key in @(36,35,33,34)) { [TerminalWindowInput]::Chord($handle, @(17,16,$key)) }
     [TerminalWindowInput]::Chord($handle, @(17,18,39))
     [TerminalWindowInput]::PressKeys($handle, @(115,13))
     $packet = (Wait-Text '(?m)^KEYS<([0-9a-f\s]*)>').Groups[1].Value -replace '\s'
-    if ($packet -ne '1b5b313b36481b5b313b36461b5b353b367e1b5b363b367e1b5b313b37431b4f53') { throw "SSH key bytes: $packet" }
-    Write-Output 'PASS single SSH pane received modified Home, End, Page Up, Page Down, Ctrl+Alt+Right and F4'
+    if ($packet -ne '091b5b5a1b5b313b36481b5b313b36461b5b353b367e1b5b363b367e1b5b313b37431b4f53') { throw "SSH key bytes: $packet" }
+    Write-Output 'PASS SSH received Tab, Shift+Tab, modified Home, End, Page Up, Page Down, Ctrl+Alt+Right and F4'
 }

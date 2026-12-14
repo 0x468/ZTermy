@@ -106,6 +106,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 端口转发 | 从 SSH 底栏或“会话”菜单打开。选本地、远程或动态（SOCKS5），监听端口留空可自动分配。启动后可复制监听地址。关闭弹窗会继续转发，退出所属终端或断线后停止。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
+| Shell 补全 | 终端内按 Tab 或 Shift+Tab，由当前程序处理。Ctrl+Tab、Ctrl+Shift+Tab 切换工作区标签。 |
 | 复制、粘贴 | 有选区时右击或按 Ctrl+Shift+C 复制。可在设置中开启“选中即复制”。Ctrl+Shift+V 粘贴，Ctrl+C 交给前台程序。 |
 | 终端菜单 | 空选区右击或按 Shift+F10，可复制、粘贴、全选或查找。全选包含当前缓冲区的历史。程序接管鼠标时按住 Shift 使用本地选择和右击。 |
 | 复制远端程序的文字 | 支持 OSC 52 的程序可以把文字复制到 Windows。若程序接管鼠标，可按住 Shift 拖选，再按 Ctrl+Shift+C。 |

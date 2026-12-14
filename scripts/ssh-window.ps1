@@ -75,6 +75,8 @@ try {
         if (-not $verified) { throw 'Host fingerprint mismatch' }
         Invoke-Button '信任并连接'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '终端')) } 'terminal surface'
+        . (Join-Path $PSScriptRoot 'ssh-selection.ps1')
+        if (!$focusedRun) { Test-SshTabCompletion }
         . (Join-Path $PSScriptRoot 'ssh-graphics.ps1')
         if ($SixelFrames) {
             Focus-Terminal
@@ -95,7 +97,6 @@ try {
         Test-CreateFolder $directory $payload $link
         Test-TransferProgress $directory $stage $payload $download $link
         Focus-Terminal
-        . (Join-Path $PSScriptRoot 'ssh-selection.ps1')
         Test-SshSelectionScroll
         Test-SshHistoryKeys
         . (Join-Path $PSScriptRoot 'terminal-find.ps1')

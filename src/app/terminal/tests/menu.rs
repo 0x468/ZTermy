@@ -6,6 +6,21 @@ use gpui_kit::{
 use tokio::sync::mpsc;
 
 #[gpui_kit::test]
+fn focused_terminal_receives_keys_before_kit_navigation(cx: &mut TestAppContext) {
+    let (input, mut commands) = mpsc::unbounded_channel();
+    let (output, packets) = mpsc::channel(1);
+    let (terminal, ui) = terminal_window(cx, input, packets);
+    ui.update(|window, cx| {
+        window.replace_root(cx, |window, cx| Root::new(terminal.clone(), window, cx));
+    });
+    output.try_send(Output::Opened).unwrap();
+    let focus = focus_terminal(&terminal, ui);
+    ui.simulate_keystrokes("tab shift-tab tab ctrl-c f10");
+    assert_eq!(input_bytes(&mut commands), b"\t\x1b[Z\t\x03\x1b[21~");
+    ui.update(|window, _| assert!(focus.is_focused(window)));
+}
+
+#[gpui_kit::test]
 fn terminal_menu_pastes_to_the_owner_and_returns_its_focus(cx: &mut TestAppContext) {
     let (input, mut commands) = mpsc::unbounded_channel();
     let (output, packets) = mpsc::channel(2);
