@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="3.5 3.5 13 13">
+  <title>ztermy</title>
+  <defs>
+    <linearGradient id="ribbon" x1="4" y1="4" x2="15" y2="15" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7DE7FF"/>
+      <stop offset="1" stop-color="#3C89FF"/>
+    </linearGradient>
+  </defs>
+  <path id="mark" d="M5.55 4.85H15.85L14.45 6.75H9.75L6.75 13.25H15.55L14.15 15.15H4.15L7.15 8.65H11.55L12.95 6.75H4.75Z" fill="url(#ribbon)"/>
+  <path id="prompt" d="M9.2 9.85 10.5 11 9.2 12.15M11.2 12.15H13.2" fill="none" stroke="#3384DE" stroke-linecap="round" stroke-linejoin="round" stroke-width=".64"/>
+</svg>

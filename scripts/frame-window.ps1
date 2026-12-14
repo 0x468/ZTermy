@@ -39,8 +39,14 @@ public static class FrameProbe {
         IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetClassLongPtrW(IntPtr hwnd, int index);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
     [DllImport("user32.dll", SetLastError=true)] static extern bool PostMessageW(IntPtr hwnd, uint msg, int key, int data);
+
+    public static bool HasApplicationIcon(IntPtr hwnd) {
+        const int GCLP_HICON = -14;
+        return GetClassLongPtrW(hwnd, GCLP_HICON) != IntPtr.Zero;
+    }
 
     public static void OpenSystemMenu(IntPtr hwnd) {
         // Send Alt+Space to the test HWND only. A global launcher can otherwise take the chord.
@@ -132,8 +138,16 @@ function Click-FrameArea([int]$FromRight, [int]$Expected, [string]$Name, [int]$C
     }
 }
 
+function Wait-MaximizedFrame([int]$RestoredWidth, [string]$Action) {
+    # IsZoomed can change before the caption buttons move to the new right edge.
+    $null = Wait-For {
+        [FrameProbe]::IsZoomed($handle) -and [FrameProbe]::ClientWidth($handle) -gt $RestoredWidth
+    } $Action
+}
+
 function Test-FrameMovement {
     $before = $window.Current.BoundingRectangle
+    $restoredWidth = [FrameProbe]::ClientWidth($handle)
     $point = Move-ToFrameArea 0 2 'HTCAPTION'
     Move-SplitItem $point.x $point.y ($point.x + 55) ($point.y + 24)
     $moved = Wait-For {
@@ -143,18 +157,18 @@ function Test-FrameMovement {
     } 'native caption drag without resizing'
 
     Click-FrameArea 0 2 'HTCAPTION' 2
-    $null = Wait-For { [FrameProbe]::IsZoomed($handle) } 'double-click maximized'
+    Wait-MaximizedFrame $restoredWidth 'double-click maximized'
     Click-FrameArea 0 2 'maximized HTCAPTION' 2
     $null = Wait-For { ![FrameProbe]::IsZoomed($handle) -and $window.Current.BoundingRectangle -eq $moved } 'double-click restored placement'
     Click-FrameArea 51 9 'HTMAXBUTTON'
-    $null = Wait-For { [FrameProbe]::IsZoomed($handle) } 'maximize button'
+    Wait-MaximizedFrame $restoredWidth 'maximize button'
     Click-FrameArea 51 9 'restore HTMAXBUTTON'
     $null = Wait-For { ![FrameProbe]::IsZoomed($handle) -and $window.Current.BoundingRectangle -eq $moved } 'restore button'
 
     $null = Move-ToFrameArea 0 2 'HTCAPTION'
     [TerminalWindowInput]::RightClick()
     Click-FrameMenuItem '最大化'
-    $null = Wait-For { [FrameProbe]::IsZoomed($handle) } 'maximize from the caption context menu'
+    Wait-MaximizedFrame $restoredWidth 'maximize from the caption context menu'
     $null = Move-ToFrameArea 0 2 'maximized HTCAPTION'
     [TerminalWindowInput]::RightClick()
     Click-FrameMenuItem '还原'
@@ -275,6 +289,7 @@ try {
     $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
+    if (![FrameProbe]::HasApplicationIcon($handle)) { throw 'Window class is missing the application icon' }
     Test-SystemMenu
     Test-FrameMovement
     Test-FrameMenu

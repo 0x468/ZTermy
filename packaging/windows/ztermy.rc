@@ -1,5 +1,6 @@
 #include <winres.h>
 
+1 ICON "resources/branding/ztermy.ico"
 1 RT_MANIFEST "packaging/windows/ztermy.manifest"
 
 1 VERSIONINFO

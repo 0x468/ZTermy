@@ -1,7 +1,9 @@
+use std::sync::{Arc, LazyLock};
+
 use gpui_kit::{
     base::actions::{SelectLeft, SelectRight},
     component::{
-        ActiveTheme, Icon, IconName, Selectable, Sizable, TitleBar, WindowExt,
+        ActiveTheme, Selectable, Sizable, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
         kbd::Kbd,
         menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
@@ -15,6 +17,11 @@ use super::{
     OpenForwards, OpenMenu, OpenSettings, PreviousTab, RenameTab, SeparatePane, SwitchTab,
     Workspace,
 };
+
+static APP_MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let png = include_bytes!("../../resources/branding/mark.png");
+    Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
+});
 
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
@@ -117,7 +124,7 @@ impl Workspace {
                     .items_center()
                     .pl_2()
                     .gap_1p5()
-                    .child(Icon::new(IconName::SquareTerminal).text_color(cx.theme().primary))
+                    .child(img(Arc::clone(&APP_MARK)).size(px(18.)).flex_none())
                     .child(menus)
                     .child(Self::caption_area(cx))
                     .child(

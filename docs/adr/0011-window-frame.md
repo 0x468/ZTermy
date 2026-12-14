@@ -16,6 +16,19 @@
 
 外观现与其他偏好一同写入 [工作区设置](0014-settings.md)。切换外观不会保存当前面板布局。
 
+## 应用图标
+
+[矢量源](../../resources/branding/ztermy.svg)沿用本仓库 Qt 分支 `5310f8f` 中 `resources/branding/ztermy-app-icon.svg` 和 `ztermy-app-icon-small.svg` 的图形。保留渐变与路径，去掉底板，将视框从 20 缩到 13，主体宽度占比由 58.5% 提到 90%。提示符改为蓝色以适应浅色背景。标题栏和小于 32 像素的资源只画 Z。
+
+沿用 [GPUI 的加载方式](../../vendor/gpui-fast-windows-0.1.22/src/platform.rs#L1777)，在可执行文件中将 [ICON 资源](https://learn.microsoft.com/en-us/windows/win32/menurc/icon-resource)编号设为 1。所有窗口共享图标。ICO 覆盖 [Windows 的常用尺寸](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-construction#icon-scaling)。标题栏使用单独导出的透明 PNG，让 Kit 保留渐变。
+
+仅改图时用 PowerShell 7.3 以上和锁文件同版的 resvg 更新两份资源。日常构建直接嵌入产物。
+
+```powershell
+cargo install resvg --version "=0.49.0" --locked --root .local/icon-tools --target x86_64-pc-windows-msvc
+./scripts/update-icon.ps1 -Renderer ./.local/icon-tools/bin/resvg.exe
+```
+
 ## Windows 边界
 
 Windows 的 [WM_NCHITTEST](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nchittest) 会在鼠标移动消息前到达，也可以查询指针以外的位置。按消息的有符号屏幕坐标转换到客户区，再用当前窗口比例换算为逻辑坐标。上沿缩放优先。标题按钮和拖动区以外的点直接返回，区内按上一帧的裁剪和遮挡判断，保留菜单、切换器与布局按钮的点击区域。查询不改变悬停状态。
