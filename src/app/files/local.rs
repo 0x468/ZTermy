@@ -112,6 +112,7 @@ impl LocalFiles {
             }
         })
         .detach();
+        let panel = cx.focus_handle();
         Self {
             owner,
             path: None,
@@ -120,9 +121,9 @@ impl LocalFiles {
             selected: None,
             parent_tops: Vec::new(),
             marks: Marks::default(),
-            clicks: Default::default(),
+            clicks: super::entry::Clicks::new(&panel, window, cx),
             list: RowList::new(px(34.), window, cx),
-            panel: cx.focus_handle(),
+            panel,
             up: cx.focus_handle(),
             row: cx.focus_handle(),
             field,
@@ -136,6 +137,7 @@ impl LocalFiles {
     }
 
     pub(super) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clicks = super::entry::Clicks::new(&self.panel, window, cx);
         self.list.move_to_window(window, cx);
         rebind_input(&self.field, window, cx);
         if let Some(filter) = &mut self.filter {

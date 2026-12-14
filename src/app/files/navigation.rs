@@ -54,8 +54,10 @@ impl Navigation {
             }
         })
         .detach();
+        let panel = cx.focus_handle();
         Self {
-            panel: cx.focus_handle(),
+            clicks: super::entry::Clicks::new(&panel, window, cx),
+            panel,
             location: cx.focus_handle(),
             parent: cx.focus_handle(),
             address_width: px(0.),
@@ -68,7 +70,6 @@ impl Navigation {
             filter: None,
             selected: None,
             marks: Marks::default(),
-            clicks: Default::default(),
         }
     }
 }

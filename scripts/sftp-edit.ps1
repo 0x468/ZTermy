@@ -54,6 +54,8 @@ function Test-IndependentEditors([string]$Title) {
     Wait-FileRow 'anchor.txt'
     Invoke-InRemoteEditor 'anchor.txt' -Keys @(115) {
         Set-RemoteDraft 'sidebar only'
+        # Save enables on the first character. Wait for the final Enter before changing windows.
+        Wait-EditorPosition '行 2，列 1'
         Return-ToEditor {
             Select-TabItem "SFTP · $Title"
             Wait-SftpWorkspace $Title

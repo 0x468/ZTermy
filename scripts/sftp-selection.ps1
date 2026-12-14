@@ -48,6 +48,14 @@ function Test-SftpDoubleClick([string]$Folder) {
         $null = Wait-For { Find-Button "本机目录 · $child" } 'single click opened the local directory'
         Click-VisibleButton '本机上级目录'
         $null = Wait-For { Find-Button "本机目录 · $Folder" } 'single click on parent'
+        Wait-FileRow 'saved'
+        [TerminalWindowInput]::PressKeys($handle, 35)
+        $null = Wait-For { !(Find-Button 'saved').Current.HasKeyboardFocus } 'moved to the last file'
+        $row = (Find-Button 'saved').Current.BoundingRectangle
+        [TerminalWindowInput]::ReleaseControlBeforeMouseUp($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        $null = Wait-For {
+            (Find-Button "本机目录 · $Folder") -and (Find-Button '上传 (2)').Current.IsEnabled
+        } 'releasing Ctrl before mouse up selected the folder without opening it in single-click mode'
         Click-VisibleButton '设置'
         Click-VisibleButton '双击'
         [TerminalWindowInput]::PressKeys($handle, 27)
@@ -96,8 +104,12 @@ function Test-SftpSelection {
         Set-SftpLocalDirectory $send
         Click-VisibleButton $a
         Wait-FileRow $a
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        Wait-FileRow $b
+        Click-VisibleButton $a
+        Wait-FileRow $a
         $row = (Find-Button $c).Current.BoundingRectangle
-        [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        [TerminalWindowInput]::ReleaseControlBeforeMouseUp($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
         $null = Wait-For { Find-Button '上传 (2)' } 'Ctrl+click adds a nonadjacent local file'
         [TerminalWindowInput]::Chord($handle, @(17,70))
         $null = Wait-For {
@@ -226,7 +238,7 @@ function Test-SftpSelection {
         }
 
         $row = (Find-Button $invalid).Current.BoundingRectangle
-        [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
+        [TerminalWindowInput]::ReleaseControlBeforeMouseUp($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
         $null = Wait-For { Find-Button '下载 (3)' } 'excluded the incompatible file'
         $row = (Find-Button 'folder.log').Current.BoundingRectangle
         [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))

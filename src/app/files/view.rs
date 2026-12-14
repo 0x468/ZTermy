@@ -137,7 +137,7 @@ impl Files {
                             files.navigation.marks.clear();
                             files.open(index, window, cx);
                         } else if files.workspace.is_some() {
-                            files.select_remote(row, event.modifiers(), window, cx);
+                            files.select_remote(row, entry::modifiers(event), window, cx);
                         } else {
                             files.focus_row(row, window, cx);
                         }
@@ -193,7 +193,10 @@ impl Files {
 impl Render for Files {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_when_visible(window, cx);
-        let mut panel = div()
+        let mut panel = self
+            .navigation
+            .clicks
+            .panel()
             .size_full()
             .flex()
             .flex_col()

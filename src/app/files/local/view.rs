@@ -203,7 +203,7 @@ impl LocalFiles {
                             files.selected = Some(index);
                             files.activate(window, cx);
                         } else {
-                            files.select_row(row, event.modifiers(), window, cx);
+                            files.select_row(row, entry::modifiers(event), window, cx);
                         }
                     }),
                 );
@@ -239,7 +239,8 @@ impl Render for LocalFiles {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.selected_row();
         let count = self.visible_rows().len();
-        div()
+        self.clicks
+            .panel()
             .size_full()
             .flex()
             .flex_col()

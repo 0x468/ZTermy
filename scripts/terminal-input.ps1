@@ -153,6 +153,10 @@ public static class TerminalWindowInput {
     public static void ControlClick(IntPtr hwnd, int x, int y) {
         ControlMouse(hwnd, x, y, new MouseData { flags = 2 }, new MouseData { flags = 4 });
     }
+    public static void ReleaseControlBeforeMouseUp(IntPtr hwnd, int x, int y) {
+        ControlMouse(hwnd, x, y, new MouseData { flags = 2 });
+        LeftButton(false);
+    }
     static void ControlMouse(IntPtr hwnd, int x, int y, params MouseData[] events) {
         MovePointer(hwnd, x, y);
         var inputs = new Input[events.Length + 2];

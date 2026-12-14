@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
     component::{
@@ -29,6 +29,11 @@ pub(super) fn bind(
     if !enabled {
         return button.disabled(true);
     }
+    let click = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+        if event.standard_click() {
+            click(event, window, cx);
+        }
+    };
     if !window.is_a11y_active() {
         return button.on_click(click);
     }
@@ -41,18 +46,54 @@ pub(super) fn bind(
         .0
 }
 
-// Windows counts clicks at the same position across modifiers and directory
-// changes. Pair only two plain clicks on the same path, consuming each pair.
-#[derive(Default)]
-pub(super) struct Clicks<T>(Option<(usize, T)>);
+// GPUI reports modifiers at release. A user can already have released Ctrl or Shift.
+pub(super) fn modifiers(event: &ClickEvent) -> Modifiers {
+    match event {
+        ClickEvent::Mouse(click) => click.down.modifiers | click.up.modifiers,
+        _ => Modifiers::default(),
+    }
+}
 
-impl<T: Eq> Clicks<T> {
-    pub(super) fn activates(&mut self, event: &ClickEvent, target: T, cx: &App) -> bool {
-        let previous = self.0.take();
+pub(super) struct Clicks<T> {
+    last: Rc<Cell<Option<(usize, T)>>>,
+    _blur: Subscription,
+}
+
+impl<T: Eq + 'static> Clicks<T> {
+    pub(super) fn new(panel: &FocusHandle, window: &mut Window, cx: &mut App) -> Self {
+        let last = Rc::new(Cell::new(None));
+        let blur = last.clone();
+        let subscription = window.on_focus_out(panel, cx, move |_, _, _| {
+            blur.take();
+        });
+        Self {
+            last,
+            _blur: subscription,
+        }
+    }
+
+    // Windows counts presses at the same position even when a key, another
+    // window or a cancelled drag separates them. Only pair uninterrupted clicks.
+    pub(super) fn panel(&self) -> Div {
+        let keys = self.last.clone();
+        let mouse = self.last.clone();
+        div()
+            .capture_key_down(move |_, _, _| {
+                keys.take();
+            })
+            .capture_any_mouse_down(move |event, _, _| {
+                if event.click_count == 1 || event.button != MouseButton::Left {
+                    mouse.take();
+                }
+            })
+    }
+
+    pub(super) fn activates(&self, event: &ClickEvent, target: T, cx: &App) -> bool {
+        let previous = self.last.take();
         if event.is_keyboard() {
             return true;
         }
-        if event.modifiers() != Modifiers::default() {
+        if modifiers(event) != Modifiers::default() {
             return false;
         }
         let count = event.click_count();
@@ -62,7 +103,7 @@ impl<T: Eq> Clicks<T> {
         if previous.is_some_and(|(last, path)| last + 1 == count && path == target) {
             return true;
         }
-        self.0 = Some((count, target));
+        self.last.set(Some((count, target)));
         false
     }
 }

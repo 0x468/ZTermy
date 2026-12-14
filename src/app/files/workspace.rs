@@ -46,6 +46,7 @@ impl FileWorkspace {
 impl Files {
     pub(in crate::app) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.owner.0.set(window.window_handle());
+        self.navigation.clicks = super::entry::Clicks::new(&self.navigation.panel, window, cx);
         self.navigation.list.move_to_window(window, cx);
         rebind_input(&self.navigation.field, window, cx);
         if let Some(filter) = &mut self.navigation.filter {
