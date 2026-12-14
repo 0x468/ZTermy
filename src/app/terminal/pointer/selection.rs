@@ -42,7 +42,7 @@ impl Terminal {
     ) -> (CellPoint, Side) {
         // Each cell of a double-width glyph is already one half of the glyph.
         let term = &self.screen.term;
-        let flags = term.grid()[cell].flags;
+        let flags = term.grid()[cell].flags();
         if flags.contains(Flags::WIDE_CHAR) && kind == SelectionType::Simple {
             // A glyph wrapped at the margin can start with padding on the prior row.
             return (term.expand_wide(cell, Side::Left), Side::Left);

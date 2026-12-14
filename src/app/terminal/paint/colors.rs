@@ -42,7 +42,7 @@ impl<'a> CellColors<'a> {
     }
 
     fn text(&self, cell: &Cell) -> Hsla {
-        let dim = cell.flags.contains(Flags::DIM);
+        let dim = cell.flags().contains(Flags::DIM);
         if cell.fg == Color::Named(NamedColor::Foreground) && !dim {
             return self.foreground;
         }
@@ -79,7 +79,7 @@ impl<'a> CellColors<'a> {
         } else {
             ink(self.palette.resolve(cell.bg, self.overrides))
         };
-        if cell.flags.contains(Flags::INVERSE) {
+        if cell.flags().contains(Flags::INVERSE) {
             (bg, fg)
         } else {
             (fg, bg)

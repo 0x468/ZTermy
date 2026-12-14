@@ -16,10 +16,10 @@ pub struct PathHit {
 }
 
 fn first_quote(grid: &Grid<Cell>, point: Point) -> Option<Point> {
-    let is_quote = |cell: &Cell| matches!(cell.c, '\'' | '"');
+    let is_quote = |cell: &Cell| matches!(cell.character(), '\'' | '"');
     let row = &grid[point.line];
     // No closing quote on the final row: skip the entire wrapped prefix.
-    if !row[grid.last_column()].flags.contains(Flags::WRAPLINE)
+    if !row[grid.last_column()].flags().contains(Flags::WRAPLINE)
         && !row[point.column..].iter().take(HOVER_CELLS).any(is_quote)
     {
         return None;
@@ -42,7 +42,7 @@ fn first_quote(grid: &Grid<Cell>, point: Point) -> Option<Point> {
             break;
         }
         end = Point::new(end.line - 1, grid.last_column());
-        if !grid[end].flags.contains(Flags::WRAPLINE) {
+        if !grid[end].flags().contains(Flags::WRAPLINE) {
             break;
         }
     }
@@ -55,7 +55,7 @@ fn quoted_range(grid: &Grid<Cell>, point: Point) -> Option<SelectionRange> {
     let rest = grid.iter_from(first).take_while(|cell| {
         cell.point.column.0 != 0
             || grid[cell.point.line - 1i32][grid.last_column()]
-                .flags
+                .flags()
                 .contains(Flags::WRAPLINE)
     });
     let mut cells = std::iter::once((first, &grid[first]))
@@ -65,8 +65,8 @@ fn quoted_range(grid: &Grid<Cell>, point: Point) -> Option<SelectionRange> {
         if start > point {
             break;
         }
-        let quote = cell.c;
-        if !matches!(quote, '\'' | '"') || !matches!(cells.peek()?.1.c, '/' | '~') {
+        let quote = cell.character();
+        if !matches!(quote, '\'' | '"') || !matches!(cells.peek()?.1.character(), '/' | '~') {
             continue;
         }
         let last = start.add(grid, Boundary::Grid, HOVER_CELLS - 1);
@@ -74,13 +74,17 @@ fn quoted_range(grid: &Grid<Cell>, point: Point) -> Option<SelectionRange> {
             if end > last {
                 return None;
             }
-            if cell.c != quote {
+            if cell.character() != quote {
                 continue;
             }
             // The file panel encodes a literal apostrophe as the POSIX sequence '\''.
             if quote == '\''
-                && cells.peek().is_some_and(|(_, c)| c.c == '\\')
-                && grid.iter_from(end).take(3).map(|c| c.c).eq(r"\''".chars())
+                && cells.peek().is_some_and(|(_, c)| c.character() == '\\')
+                && grid
+                    .iter_from(end)
+                    .take(3)
+                    .map(|c| c.character())
+                    .eq(r"\''".chars())
             {
                 cells.nth(2);
                 continue;
@@ -121,9 +125,9 @@ impl Screen {
         let grid = term.grid();
         let separator = |cell: &Cell| {
             !cell
-                .flags
+                .flags()
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-                && term.semantic_escape_chars().contains(cell.c)
+                && term.semantic_escape_chars().contains(cell.character())
         };
         if separator(&grid[point]) {
             return None;
@@ -132,10 +136,10 @@ impl Screen {
         let mut start = point;
         let mut cells = 1;
         while let Some(prev) = left.prev() {
-            if prev.point.line != start.line && !prev.flags.contains(Flags::WRAPLINE) {
+            if prev.point.line != start.line && !prev.flags().contains(Flags::WRAPLINE) {
                 break;
             }
-            if matches!(prev.c, '\'' | '"') {
+            if matches!(prev.character(), '\'' | '"') {
                 return None;
             }
             if separator(prev.cell) {
@@ -147,12 +151,12 @@ impl Screen {
             start = prev.point;
             cells += 1;
         }
-        if !matches!(grid[start].c, '/' | '~') {
+        if !matches!(grid[start].character(), '/' | '~') {
             return None;
         }
         let mut end = point;
         for next in grid.iter_from(point) {
-            if (next.point.line != end.line && !grid[end].flags.contains(Flags::WRAPLINE))
+            if (next.point.line != end.line && !grid[end].flags().contains(Flags::WRAPLINE))
                 || separator(next.cell)
             {
                 break;
@@ -168,7 +172,7 @@ impl Screen {
 
     fn path_in(&self, range: SelectionRange) -> Option<PathHit> {
         let grid = self.term.grid();
-        let first = grid[range.start].c;
+        let first = grid[range.start].character();
         if !matches!(first, '/' | '~' | '\'' | '"') {
             return None;
         }

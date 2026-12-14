@@ -27,7 +27,7 @@ impl Screen {
 }
 
 pub(super) fn wrap_width(term: &Term<Replies>, row: Line) -> Option<usize> {
-    let flags = term.grid()[row][term.last_column()].flags;
+    let flags = term.grid()[row][term.last_column()].flags();
     flags
         .contains(Flags::WRAPLINE)
         .then(|| term.columns() - usize::from(flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)))

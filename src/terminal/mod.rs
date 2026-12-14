@@ -203,19 +203,19 @@ impl Screen {
                 text.push('\n');
             }
             if cell
-                .flags
+                .flags()
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
             {
                 continue;
             }
-            if cell.flags.contains(Flags::HIDDEN) {
+            if cell.flags().contains(Flags::HIDDEN) {
                 text.push(' ');
             } else {
-                text.push(cell.c);
+                text.push(cell.character());
                 if let Some(marks) = cell.zerowidth() {
                     text.extend(marks);
                 }
-                if cell.c != ' ' {
+                if cell.character() != ' ' {
                     end_of_text = text.len();
                 }
             }
@@ -230,8 +230,37 @@ mod tests {
     use super::*;
     use alacritty_terminal::{
         index::{Column, Line, Point},
-        term::cell::Flags,
+        term::cell::{Cell, Flags},
     };
+
+    #[test]
+    fn linked_text_shares_attributes_across_widths_and_keeps_marks_local() {
+        let mut screen = Screen::new(GridSize::new(80, 24));
+        screen.feed(
+            "\x1b]8;;https://example.org/\x1b\\a中e\u{301}z\x1b]8;;\x1b\\!".as_bytes(),
+            |_| {},
+        );
+        let row = &screen.term.grid()[Line(0)];
+        assert!(size_of::<Cell>() <= 16);
+        let Cell::Extended(_, _, link) = &row[Column(0)] else {
+            panic!("missing OSC 8 attributes");
+        };
+        for col in [1, 2, 4] {
+            assert!(
+                matches!(&row[Column(col)], Cell::Extended(_, _, data) if Arc::ptr_eq(link, data))
+            );
+        }
+        assert!(row[Column(1)].flags().contains(Flags::WIDE_CHAR));
+        assert!(row[Column(2)].flags().contains(Flags::WIDE_CHAR_SPACER));
+        assert!(row[Column(0)].zerowidth().is_none());
+        assert_eq!(row[Column(3)].zerowidth(), Some(&['\u{301}'][..]));
+        assert_eq!(row[Column(3)].hyperlink(), row[Column(0)].hyperlink());
+        assert!(row[Column(5)].hyperlink().is_none());
+        assert_eq!(screen.visible_text(), "a中e\u{301}z!");
+
+        screen.feed(b"\x1b[3Gx", |_| {});
+        assert_eq!(screen.visible_text(), "a xe\u{301}z!");
+    }
 
     #[test]
     fn split_utf8_and_terminal_queries_survive_an_alternate_screen_round_trip() {
@@ -241,8 +270,8 @@ mod tests {
             screen.feed(&[byte], |s| reply.push_str(&s));
         }
         let row = &screen.term.grid()[Line(0)];
-        assert_eq!(row[Column(0)].c, '中');
-        assert!(row[Column(1)].flags.contains(Flags::WIDE_CHAR_SPACER));
+        assert_eq!(row[Column(0)].character(), '中');
+        assert!(row[Column(1)].flags().contains(Flags::WIDE_CHAR_SPACER));
         assert_eq!(row[Column(2)].zerowidth(), Some(&['\u{301}'][..]));
         assert_eq!(
             screen.term.grid().cursor.point,

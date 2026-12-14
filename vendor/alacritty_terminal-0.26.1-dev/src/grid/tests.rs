@@ -379,12 +379,12 @@ fn size_hint_matches_count<T>(iter: impl Iterator<Item = T>) {
 #[allow(clippy::all)]
 fn cell(c: char) -> Cell {
     let mut cell = Cell::default();
-    cell.c = c;
+    cell.set_character(c);
     cell
 }
 
 fn wrap_cell(c: char) -> Cell {
     let mut cell = cell(c);
-    cell.flags.insert(Flags::WRAPLINE);
+    cell.flags_mut().insert(Flags::WRAPLINE);
     cell
 }

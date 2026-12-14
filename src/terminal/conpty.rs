@@ -21,7 +21,7 @@ fn end_width(term: &Term<Replies>, row: Line) -> usize {
     } else {
         let cells = &term.grid()[row];
         let len = cells.line_length();
-        len.0 + usize::from(len.0 > 0 && cells[len - 1].flags.contains(Flags::WIDE_CHAR))
+        len.0 + usize::from(len.0 > 0 && cells[len - 1].flags().contains(Flags::WIDE_CHAR))
     }
 }
 

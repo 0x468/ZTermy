@@ -249,14 +249,14 @@ impl Terminal {
         let mut caret = None;
         for item in content.display_iter {
             if item
-                .flags
+                .flags()
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
             {
                 continue;
             }
             let point = item.point;
             let row = point.line.0 + content.display_offset as i32;
-            let cells = if item.flags.contains(Flags::WIDE_CHAR) {
+            let cells = if item.flags().contains(Flags::WIDE_CHAR) {
                 2
             } else {
                 1
@@ -289,19 +289,19 @@ impl Terminal {
                 }
             }
             let mut flags =
-                item.flags & (Flags::BOLD_ITALIC | Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
+                item.flags() & (Flags::BOLD_ITALIC | Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
             if link.is_some_and(|range| range.contains(point)) {
                 flags.insert(Flags::UNDERLINE);
             }
             let style = Style { fg, bg, flags };
-            let ch = if item.flags.contains(Flags::HIDDEN) {
+            let ch = if item.flags().contains(Flags::HIDDEN) {
                 ' '
             } else {
-                item.c
+                item.character()
             };
             let combining = item
                 .zerowidth()
-                .filter(|_| !item.flags.contains(Flags::HIDDEN));
+                .filter(|_| !item.flags().contains(Flags::HIDDEN));
             let ascii = ch.is_ascii() && combining.is_none() && cells == 1;
             if let Some(last) = span.take_if(|last| {
                 !ascii

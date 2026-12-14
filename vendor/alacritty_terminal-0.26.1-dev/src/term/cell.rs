@@ -140,133 +140,196 @@ pub struct CellExtra {
     graphics: Option<GraphicsCell>,
 }
 
-/// Content and attributes of a single cell in the terminal grid.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// Colors are shared by a run of linked or decorated characters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct Cell {
-    pub c: char,
+pub struct CellColors {
     pub fg: Color,
     pub bg: Color,
-    pub flags: Flags,
-    pub extra: Option<Arc<CellExtra>>,
+}
+
+/// Keep the character inline in both variants. Writing the next character
+/// from the cursor template must not copy its hyperlink or underline data.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[repr(u16)]
+pub enum Cell {
+    Plain(Flags, char, CellColors),
+    Extended(Flags, char, Arc<(CellColors, CellExtra)>),
+}
+
+impl std::ops::Deref for Cell {
+    type Target = CellColors;
+
+    #[inline]
+    fn deref(&self) -> &CellColors {
+        match self {
+            Cell::Plain(_, _, attributes) => attributes,
+            Cell::Extended(_, _, data) => &data.0,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Cell {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut CellColors {
+        match self {
+            Cell::Plain(_, _, attributes) => attributes,
+            Cell::Extended(_, _, data) => &mut Arc::make_mut(data).0,
+        }
+    }
 }
 
 impl Default for Cell {
     #[inline]
     fn default() -> Cell {
-        Cell {
-            c: ' ',
-            bg: Color::Named(NamedColor::Background),
-            fg: Color::Named(NamedColor::Foreground),
-            flags: Flags::empty(),
-            extra: None,
-        }
+        Cell::from(Color::Named(NamedColor::Background))
     }
 }
 
 impl Cell {
+    /// Write plain text in place and share extended attributes with the cursor.
+    #[inline]
+    pub(super) fn write(&mut self, template: &Self, c: char) {
+        match (self, template) {
+            (Cell::Plain(flags, glyph, colors), Cell::Plain(new_flags, _, new_colors)) => {
+                *flags = *new_flags;
+                *glyph = c;
+                *colors = *new_colors;
+            },
+            (cell, Cell::Plain(flags, _, colors)) => *cell = Cell::Plain(*flags, c, *colors),
+            (cell, Cell::Extended(flags, _, data)) => {
+                *cell = Cell::Extended(*flags, c, data.clone());
+            },
+        }
+    }
+
+    #[inline]
+    pub fn character(&self) -> char {
+        match self {
+            Self::Plain(_, c, _) | Self::Extended(_, c, _) => *c,
+        }
+    }
+
+    #[inline]
+    pub fn set_character(&mut self, character: char) {
+        match self {
+            Self::Plain(_, c, _) | Self::Extended(_, c, _) => *c = character,
+        }
+    }
+
+    #[inline]
+    pub fn flags(&self) -> Flags {
+        *GridCell::flags(self)
+    }
+
+    #[inline]
+    pub fn flags_mut(&mut self) -> &mut Flags {
+        GridCell::flags_mut(self)
+    }
+
+    #[inline]
+    fn extra(&self) -> Option<&CellExtra> {
+        match self {
+            Cell::Plain(..) => None,
+            Cell::Extended(_, _, data) => Some(&data.1),
+        }
+    }
+
+    #[inline]
+    fn update_extra(&mut self, update: impl FnOnce(&mut CellExtra)) {
+        match self {
+            Cell::Plain(flags, c, attributes) => {
+                let mut extra = CellExtra::default();
+                update(&mut extra);
+                *self = Cell::Extended(*flags, *c, Arc::new((*attributes, extra)));
+            },
+            Cell::Extended(_, _, data) => update(&mut Arc::make_mut(data).1),
+        }
+    }
+
     /// Zerowidth characters stored in this cell.
     #[inline]
     pub fn zerowidth(&self) -> Option<&[char]> {
-        self.extra.as_ref().map(|extra| extra.zerowidth.as_slice())
+        let marks = &self.extra()?.zerowidth;
+        (!marks.is_empty()).then_some(marks.as_slice())
     }
 
-    /// Write a new zerowidth character to this cell.
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
-        let extra = self.extra.get_or_insert(Default::default());
-        let _ = Arc::make_mut(extra).zerowidth.try_push(character);
+        self.update_extra(|extra| {
+            let _ = extra.zerowidth.try_push(character);
+        });
     }
 
-    /// Graphic present in the cell.
     #[inline]
     pub fn graphics(&self) -> Option<&GraphicsCell> {
-        self.extra.as_deref().and_then(|extra| extra.graphics.as_ref())
+        self.extra()?.graphics.as_ref()
     }
 
-    /// Extract the graphics value from the cell.
     #[inline]
     pub fn take_graphics(&mut self) -> Option<GraphicsCell> {
-        if let Some(extra) = &mut self.extra {
-            if extra.graphics.is_some() {
-                return Arc::make_mut(extra).graphics.take();
-            }
+        match self {
+            Cell::Extended(_, _, data) if data.1.graphics.is_some() => {
+                Arc::make_mut(data).1.graphics.take()
+            },
+            _ => None,
         }
-
-        None
     }
 
-    /// Write the graphic data in the cell.
     #[inline]
     pub fn set_graphics(&mut self, graphics_cell: GraphicsCell) {
-        let extra = self.extra.get_or_insert_with(Default::default);
-        Arc::make_mut(extra).graphics = Some(graphics_cell);
-
+        self.update_extra(|extra| extra.graphics = Some(graphics_cell));
         self.flags_mut().insert(Flags::GRAPHICS);
     }
 
-    /// Remove all wide char data from a cell.
     #[inline(never)]
     pub fn clear_wide(&mut self) {
-        self.flags.remove(Flags::WIDE_CHAR);
-        if let Some(extra) = self.extra.as_mut() {
-            Arc::make_mut(extra).zerowidth = ArrayVec::new();
+        self.flags_mut().remove(Flags::WIDE_CHAR);
+        if self.zerowidth().is_some() {
+            self.update_extra(|extra| extra.zerowidth.clear());
         }
-        self.c = ' ';
+        self.set_character(' ');
     }
 
-    /// Set underline color on the cell.
     pub fn set_underline_color(&mut self, color: Option<Color>) {
-        // If we reset color and we don't have zerowidth we should drop extra storage.
-        if color.is_none()
-            && self
-                .extra
-                .as_ref()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.hyperlink.is_none())
-        {
-            self.extra = None;
+        if color.is_none() && self.extra().is_none_or(|extra| {
+            extra.zerowidth.is_empty() && extra.hyperlink.is_none() && extra.graphics.is_none()
+        }) {
+            *self = Cell::Plain(self.flags(), self.character(), **self);
         } else {
-            let extra = self.extra.get_or_insert(Default::default());
-            Arc::make_mut(extra).underline_color = color;
+            self.update_extra(|extra| extra.underline_color = color);
         }
     }
 
-    /// Underline color stored in this cell.
     #[inline]
     pub fn underline_color(&self) -> Option<Color> {
-        self.extra.as_ref()?.underline_color
+        self.extra()?.underline_color
     }
 
-    /// Set hyperlink.
     pub fn set_hyperlink(&mut self, hyperlink: Option<Hyperlink>) {
-        let should_drop = hyperlink.is_none()
-            && self
-                .extra
-                .as_ref()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.underline_color.is_none());
-
-        if should_drop {
-            self.extra = None;
+        if hyperlink.is_none() && self.extra().is_none_or(|extra| {
+            extra.zerowidth.is_empty() && extra.underline_color.is_none() && extra.graphics.is_none()
+        }) {
+            *self = Cell::Plain(self.flags(), self.character(), **self);
         } else {
-            let extra = self.extra.get_or_insert(Default::default());
-            Arc::make_mut(extra).hyperlink = hyperlink;
+            self.update_extra(|extra| extra.hyperlink = hyperlink);
         }
     }
 
-    /// Hyperlink stored in this cell.
     #[inline]
     pub fn hyperlink(&self) -> Option<Hyperlink> {
-        self.extra.as_ref()?.hyperlink.clone()
+        self.extra()?.hyperlink.clone()
     }
 }
 
 impl GridCell for Cell {
     #[inline]
     fn is_empty(&self) -> bool {
-        (self.c == ' ' || self.c == '\t')
+        (self.character() == ' ' || self.character() == '\t')
             && self.bg == Color::Named(NamedColor::Background)
             && self.fg == Color::Named(NamedColor::Foreground)
-            && !self.flags.intersects(
+            && !self.flags().intersects(
                 Flags::INVERSE
                     | Flags::ALL_UNDERLINES
                     | Flags::STRIKEOUT
@@ -275,29 +338,36 @@ impl GridCell for Cell {
                     | Flags::LEADING_WIDE_CHAR_SPACER
                     | Flags::GRAPHICS,
             )
-            && self.extra.as_ref().map(|extra| extra.zerowidth.is_empty()) != Some(false)
+            && self.zerowidth().is_none()
     }
 
     #[inline]
     fn flags(&self) -> &Flags {
-        &self.flags
+        match self {
+            Cell::Plain(flags, ..) | Cell::Extended(flags, ..) => flags,
+        }
     }
 
     #[inline]
     fn flags_mut(&mut self) -> &mut Flags {
-        &mut self.flags
+        match self {
+            Cell::Plain(flags, ..) | Cell::Extended(flags, ..) => flags,
+        }
     }
 
     #[inline]
     fn reset(&mut self, template: &Self) {
-        *self = Cell { bg: template.bg, ..Cell::default() };
+        *self = Cell::from(template.bg);
     }
 }
 
 impl From<Color> for Cell {
     #[inline]
     fn from(color: Color) -> Self {
-        Self { bg: color, ..Cell::default() }
+        Self::Plain(Flags::empty(), ' ', CellColors {
+            fg: Color::Named(NamedColor::Foreground),
+            bg: color,
+        })
     }
 }
 
@@ -311,14 +381,12 @@ impl LineLength for grid::Row<Cell> {
     fn line_length(&self) -> Column {
         let mut length = Column(0);
 
-        if self[Column(self.len() - 1)].flags.contains(Flags::WRAPLINE) {
+        if self[Column(self.len() - 1)].flags().contains(Flags::WRAPLINE) {
             return Column(self.len());
         }
 
         for (index, cell) in self[..].iter().rev().enumerate() {
-            if cell.c != ' '
-                || cell.extra.as_ref().map(|extra| extra.zerowidth.is_empty()) == Some(false)
-            {
+            if cell.character() != ' ' || cell.zerowidth().is_some() {
                 length = Column(self.len() - index);
                 break;
             }
@@ -340,7 +408,7 @@ mod tests {
     #[test]
     fn cell_size_is_below_cap() {
         // Expected cell size on 64-bit architectures.
-        const EXPECTED_CELL_SIZE: usize = 24;
+        const EXPECTED_CELL_SIZE: usize = 16;
 
         // Ensure that cell size isn't growing by accident.
         assert!(mem::size_of::<Cell>() <= EXPECTED_CELL_SIZE);
@@ -349,7 +417,7 @@ mod tests {
     #[test]
     fn line_length_works() {
         let mut row = Row::<Cell>::new(10);
-        row[Column(5)].c = 'a';
+        row[Column(5)].set_character('a');
 
         assert_eq!(row.line_length(), Column(6));
     }
@@ -357,7 +425,7 @@ mod tests {
     #[test]
     fn line_length_works_with_wrapline() {
         let mut row = Row::<Cell>::new(10);
-        row[Column(9)].flags.insert(super::Flags::WRAPLINE);
+        row[Column(9)].flags_mut().insert(super::Flags::WRAPLINE);
 
         assert_eq!(row.line_length(), Column(10));
     }

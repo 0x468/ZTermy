@@ -209,7 +209,7 @@ impl Screen {
         if first < cursor.line
             && redraw.erase == ERASE_ROW
             && next.is_ascii_graphic()
-            && self.term.grid()[first][Column(0)].c != char::from(next)
+            && self.term.grid()[first][Column(0)].character() != char::from(next)
         {
             return;
         }

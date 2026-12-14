@@ -9,7 +9,7 @@ use std::cmp::min;
 use std::mem;
 use std::ops::{Bound, Range, RangeBounds};
 
-use crate::grid::{Dimensions, GridCell, Indexed};
+use crate::grid::{Dimensions, Indexed};
 use crate::index::{Boundary, Column, Line, Point, Side};
 use crate::term::Term;
 use crate::term::cell::{Cell, Flags};

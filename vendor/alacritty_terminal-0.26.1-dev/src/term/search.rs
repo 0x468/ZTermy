@@ -298,8 +298,8 @@ impl<T> Term<T> {
 
         let mut cell = iter.cell();
         self.skip_fullwidth(&mut iter, &mut cell, regex.direction);
-        let mut c = cell.c;
-        let mut last_wrapped = iter.cell().flags.contains(Flags::WRAPLINE);
+        let mut c = cell.character();
+        let mut last_wrapped = iter.cell().flags().contains(Flags::WRAPLINE);
 
         let mut point = iter.point();
         let mut last_point = point;
@@ -401,8 +401,8 @@ impl<T> Term<T> {
 
             self.skip_fullwidth(&mut iter, &mut cell, regex.direction);
 
-            c = cell.c;
-            let wrapped = iter.cell().flags.contains(Flags::WRAPLINE);
+            c = cell.character();
+            let wrapped = iter.cell().flags().contains(Flags::WRAPLINE);
 
             last_point = mem::replace(&mut point, iter.point());
 
@@ -443,24 +443,24 @@ impl<T> Term<T> {
             // In the alternate screen buffer there might not be a wide char spacer after a wide
             // char, so we only advance the iterator when the wide char is not in the last column.
             Direction::Right
-                if cell.flags.contains(Flags::WIDE_CHAR)
+                if cell.flags().contains(Flags::WIDE_CHAR)
                     && iter.point().column < self.last_column() =>
             {
                 iter.next();
             },
-            Direction::Right if cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) => {
+            Direction::Right if cell.flags().contains(Flags::LEADING_WIDE_CHAR_SPACER) => {
                 if let Some(Indexed { cell: new_cell, .. }) = iter.next() {
                     *cell = new_cell;
                 }
                 iter.next();
             },
-            Direction::Left if cell.flags.contains(Flags::WIDE_CHAR_SPACER) => {
+            Direction::Left if cell.flags().contains(Flags::WIDE_CHAR_SPACER) => {
                 if let Some(Indexed { cell: new_cell, .. }) = iter.prev() {
                     *cell = new_cell;
                 }
 
                 let prev = iter.point().sub(self, Boundary::Grid, 1);
-                if self.grid[prev].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
+                if self.grid[prev].flags().contains(Flags::LEADING_WIDE_CHAR_SPACER) {
                     iter.prev();
                 }
             },
@@ -470,7 +470,7 @@ impl<T> Term<T> {
 
     /// Find next matching bracket.
     pub fn bracket_search(&self, point: Point) -> Option<Point> {
-        let start_char = self.grid[point].c;
+        let start_char = self.grid[point].character();
 
         // Find the matching bracket we're looking for
         let (forward, end_char) = BRACKET_PAIRS.iter().find_map(|(open, close)| {
@@ -500,11 +500,11 @@ impl<T> Term<T> {
             };
 
             // Check if the bracket matches
-            if cell.c == end_char && skip_pairs == 0 {
+            if cell.character() == end_char && skip_pairs == 0 {
                 return Some(cell.point);
-            } else if cell.c == start_char {
+            } else if cell.character() == start_char {
                 skip_pairs += 1;
-            } else if cell.c == end_char {
+            } else if cell.character() == end_char {
                 skip_pairs -= 1;
             }
         }
@@ -521,7 +521,7 @@ impl<T> Term<T> {
                 let wide_spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
                 self.grid
                     .iter_from(point)
-                    .find(|cell| !cell.flags.intersects(wide_spacer))
+                    .find(|cell| !cell.flags().intersects(wide_spacer))
                     .map_or(point, |cell| cell.point)
             },
             Err(point) => point,
@@ -547,13 +547,13 @@ impl<T> Term<T> {
 
         let wide_spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
         while let Some(cell) = iter.prev() {
-            if cell.point.column == last_column && !cell.flags.contains(Flags::WRAPLINE) {
+            if cell.point.column == last_column && !cell.flags().contains(Flags::WRAPLINE) {
                 break;
             }
 
             point = cell.point;
 
-            if !cell.flags.intersects(wide_spacer) && needles.contains(cell.c) {
+            if !cell.flags().intersects(wide_spacer) && needles.contains(cell.character()) {
                 return Ok(point);
             }
         }
@@ -570,18 +570,18 @@ impl<T> Term<T> {
         let last_column = self.columns() - 1;
 
         // Immediately stop if start point in on line break.
-        if point.column == last_column && !self.grid[point].flags.contains(Flags::WRAPLINE) {
+        if point.column == last_column && !self.grid[point].flags().contains(Flags::WRAPLINE) {
             return Err(point);
         }
 
         for cell in self.grid.iter_from(point) {
             point = cell.point;
 
-            if !cell.flags.intersects(wide_spacer) && needles.contains(cell.c) {
+            if !cell.flags().intersects(wide_spacer) && needles.contains(cell.character()) {
                 return Ok(point);
             }
 
-            if point.column == last_column && !cell.flags.contains(Flags::WRAPLINE) {
+            if point.column == last_column && !cell.flags().contains(Flags::WRAPLINE) {
                 break;
             }
         }
@@ -592,7 +592,7 @@ impl<T> Term<T> {
     /// Find the beginning of the current line across linewraps.
     pub fn line_search_left(&self, mut point: Point) -> Point {
         while point.line > self.topmost_line()
-            && self.grid[point.line - 1i32][self.last_column()].flags.contains(Flags::WRAPLINE)
+            && self.grid[point.line - 1i32][self.last_column()].flags().contains(Flags::WRAPLINE)
         {
             point.line -= 1;
         }
@@ -605,7 +605,7 @@ impl<T> Term<T> {
     /// Find the end of the current line across linewraps.
     pub fn line_search_right(&self, mut point: Point) -> Point {
         while point.line + 1 < self.screen_lines()
-            && self.grid[point.line][self.last_column()].flags.contains(Flags::WRAPLINE)
+            && self.grid[point.line][self.last_column()].flags().contains(Flags::WRAPLINE)
         {
             point.line += 1;
         }
@@ -1030,7 +1030,7 @@ mod tests {
             xxx \n\
             🦇xx\
         ");
-        term.grid[Line(0)][Column(3)].flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
+        term.grid[Line(0)][Column(3)].flags_mut().insert(Flags::LEADING_WIDE_CHAR_SPACER);
 
         let mut regex = RegexSearch::new("🦇x").unwrap();
         let start = Point::new(Line(0), Column(0));
@@ -1065,9 +1065,9 @@ mod tests {
     fn wide_without_spacer() {
         let size = TermSize::new(2, 2);
         let mut term = Term::new(Config::default(), &size, ());
-        term.grid[Line(0)][Column(0)].c = 'x';
-        term.grid[Line(0)][Column(1)].c = '字';
-        term.grid[Line(0)][Column(1)].flags = Flags::WIDE_CHAR;
+        term.grid[Line(0)][Column(0)].set_character('x');
+        term.grid[Line(0)][Column(1)].set_character('字');
+        *term.grid[Line(0)][Column(1)].flags_mut() = Flags::WIDE_CHAR;
 
         let mut regex = RegexSearch::new("test").unwrap();
 
@@ -1232,7 +1232,7 @@ mod tests {
     #[test]
     fn no_spacer_fullwidth_linewrap() {
         let mut term = mock_term("abY\nxab");
-        term.grid_mut()[Line(0)][Column(2)].c = '🦇';
+        term.grid_mut()[Line(0)][Column(2)].set_character('🦇');
 
         let mut regex = RegexSearch::new("🦇x").unwrap();
         let start = Point::new(Line(0), Column(0));

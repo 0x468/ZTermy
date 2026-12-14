@@ -33,16 +33,16 @@ fn glyphs(grid: &Grid<Cell>, line: Line) -> impl Iterator<Item = (usize, char, &
         .enumerate()
         .filter_map(|(col, cell)| {
             if cell
-                .flags
+                .flags()
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
             {
                 return None;
             }
-            let (ch, marks) = if cell.flags.contains(Flags::HIDDEN) {
+            let (ch, marks) = if cell.flags().contains(Flags::HIDDEN) {
                 // A match spanning concealed cells would copy their underlying characters.
                 ('\n', &[][..])
             } else {
-                (cell.c, cell.zerowidth().unwrap_or_default())
+                (cell.character(), cell.zerowidth().unwrap_or_default())
             };
             Some((col, ch, marks))
         })
@@ -57,7 +57,7 @@ pub fn selected_query(grid: &Grid<Cell>, range: SelectionRange) -> Option<String
         && (range.is_block
             || (range.start.line.0..range.end.line.0).any(|line| {
                 !grid[Line(line)][grid.last_column()]
-                    .flags
+                    .flags()
                     .contains(Flags::WRAPLINE)
             }))
     {
@@ -131,7 +131,7 @@ impl Search {
                 byte_columns,
             });
             if !grid[line][grid.last_column()]
-                .flags
+                .flags()
                 .contains(Flags::WRAPLINE)
             {
                 self.text.push('\n');

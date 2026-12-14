@@ -434,6 +434,12 @@ impl<T> Grid<T> {
     }
 
     #[inline]
+    pub fn cursor_cell_and_template(&mut self) -> (&mut T, &T) {
+        let point = self.cursor.point;
+        (&mut self.raw[point.line][point.column], &self.cursor.template)
+    }
+
+    #[inline]
     pub fn cursor_cell(&mut self) -> &mut T {
         let point = self.cursor.point;
         &mut self[point.line][point.column]
