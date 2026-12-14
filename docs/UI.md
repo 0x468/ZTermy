@@ -66,7 +66,8 @@
 - 键盘可以通过 Tab 导航并激活主要动作。Escape 关闭最上层模态框，焦点返回触发控件。点击、键盘和辅助技术触发同一应用操作。
 - Kit 输入框聚焦、编辑或移动插入点后按默认节奏闪烁，静置 5 秒后插入点保持可见。终端网格的光标由会话单独绘制。
 - 程序开启终端焦点报告后，键盘移出或返回终端时各通知一次。切换标签、进入查找框和切换 Windows 窗口遵循同一规则。终端失焦时，可见的光标显示为空心。焦点通知本身保留滚动位置和选区。[xterm 焦点协议](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-FocusIn_FocusOut) · [Vim 焦点事件](https://vimhelp.org/term.txt.html#xterm-focus-event)
-- 终端有选区时右击复制，空选区右击或 Shift+F10 打开 Kit 菜单。复制和粘贴显示现有快捷键，无选区时禁用复制，已退出时禁用粘贴。Esc 和窗口缩放都关闭菜单并把焦点还给原窗格。
+- 终端右键默认有选区时复制，否则打开 Kit 菜单。可改为始终菜单或无选区时粘贴。手动复制后默认清除选区，自动复制保留高亮。Shift+F10 可随时打开菜单，无选区时禁用复制，已退出时禁用粘贴。Esc 和窗口缩放都关闭菜单并把焦点还给原窗格。
+- 终端字体使用 Kit 可搜索选择器。新字体立即作用于所有终端、网格测量与输入法预编辑。设置列表随高度滚动，搜索和分类留在原位。
 - 「选中即复制」默认关闭。开启后只在本地鼠标选择结束时写入一次，失焦中断拖动。程序接管鼠标时，按下鼠标的一刻按住 Shift 可本地选择或右击。拖动中切换 Shift 不转交手势。[Motty 鼠标分派](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/terminal_selection.go#L514-L551)
 - 终端类型菜单打开时聚焦第一项。上下键循环移动，Home、End 到达首末项，各项均可由读屏器单独激活。Escape 恢复打开前的焦点，Tab 和 Shift+Tab 关闭菜单并从菜单按钮继续前后导航。
 - 右击标签后按 Escape 关闭菜单，焦点回到原控件。“再开一个终端”以被点击的标签为来源，快捷键以当前标签为来源。新标签在来源右侧打开并获得焦点。编号和结束图标保留完整。关闭新标签优先回到仍在的来源标签。[Arke 的标签插入位置](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/tabs.rs#L455) · [Motty 的同主机入口](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/tab_double_click.go#L43)

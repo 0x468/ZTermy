@@ -4,7 +4,7 @@ use alacritty_terminal::{
     term::cell::Flags,
     vte::ansi::{Color, NamedColor},
 };
-use gpui_kit::{component::ActiveTheme, *};
+use gpui_kit::*;
 
 use super::{Terminal, paint};
 
@@ -70,7 +70,7 @@ impl Terminal {
             text.clone(),
             self.geometry.font_size,
             &[paint::text_run(
-                &cx.theme().mono_font_family,
+                crate::app::theme::terminal_font(cx),
                 text.len(),
                 foreground,
                 Flags::UNDERLINE,

@@ -18,13 +18,19 @@
 
 默认跟随系统，终端默认跟随程序，允许固定深色。切换配色无需重启进程或重建终端。终端程序自行指定的颜色继续由程序控制。
 
-## 默认终端字号
+## 终端字体与字号
+
+`font_family` 存储本机等宽字体族名，默认留空并沿用 [ADR 0001](0001-native-rust.md) 的字体选择。启动只核对保存的字体，已卸载时退回默认字体。打开设置后在后台用 DirectWrite 枚举常规字重标记为等宽的字体族，进程内复用结果。复用锁文件中的 [dwrote 0.11.5](https://docs.rs/dwrote/0.11.5/dwrote/struct.Font.html#method.is_monospace)（MPL-2.0，关闭默认特性），避免在 GPUI 缓存中加载所有字体。终端网格、绘制和预编辑共享所选字体，其他控件和 SSH 指纹沿用原字体。
 
 设置中的 `font_size` 是按系统比例绘制的整数字号。范围 8 至 48，初始值 15。沿用 [Motty 的加减与复位](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/settings_paint.go#L557-L560)和 [Netcatty 的边界禁用](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/tabs/SettingsTerminalTab.tsx#L587-L611)。数字框支持键盘直输，允许输入时暂时留空或越界。完成编辑时空值回到最近的有效字号，越界值取最近的边界。
 
 新建、分屏和离线恢复的会话采用当前默认值。单独缩放只保存在会话内，重开、重连和移动窗口时一同保留。即使手动值恰好等于默认值，也由 Ctrl+0 显式解除单独缩放。控件的「重置」只改全局默认值。终端在布局时读取有效字号，沿用现有网格重排和输入法组词处理。
 
-## 选中即复制
+## 右键与复制
+
+`right_click` 默认 `copy_or_menu`，有选区时复制，无选区时打开菜单。`menu` 始终打开菜单。`copy_or_paste` 只在没有选区且会话仍在运行时粘贴，已退出时打开菜单。远端程序接管鼠标和 Shift 临时本地操作的规则不变。
+
+`clear_after_copy` 默认开启。右键、菜单或 Ctrl+Shift+C 复制非空文本后清除选区。自动复制、查找匹配与远端剪贴板写入均不改变选择。
 
 `copy_on_select` 默认关闭，避免拖选用于查找或定位时覆盖剪贴板。开启时，本机与 SSH 终端共用[选区规则](0006-ssh-clipboard-images.md)。[Netcatty 默认值](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/domain/models/terminal.ts#L575-L579)
 

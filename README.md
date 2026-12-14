@@ -32,6 +32,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 单独运行 `scripts/saved-list-window.ps1 -Executable <exe> -Clipboard` 可验证粘贴 SSH 地址和焦点去向。此开关会将测试地址写入系统剪贴板。
 
+终端字体的桌面用例使用 Windows 的 Consolas 和 Courier New。额外运行 `powershell.exe -NoProfile -STA -File ./scripts/settings-window.ps1 -Executable <exe> -Clipboard` 可检查右键复制、清除选区和始终菜单。该项使用空白或纯文本剪贴板，完成后还原。
+
 大目录性能复测在 Windows 桌面运行。脚本使用独立的合成主机目录，测量搜索、新建与切换标签、保存改名和进程私有内存。输出 JSON，包含每次搜索与切回的原始样本。
 
 ```powershell
@@ -107,13 +109,13 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
 | Shell 补全 | 终端内按 Tab 或 Shift+Tab，由当前程序处理。Ctrl+Tab、Ctrl+Shift+Tab 切换工作区标签。 |
-| 复制、粘贴 | 有选区时右击或按 Ctrl+Shift+C 复制。可在设置中开启“选中即复制”。Ctrl+Shift+V 粘贴，Ctrl+C 交给前台程序。 |
-| 终端菜单 | 空选区右击或按 Shift+F10，可复制、粘贴、全选或查找。全选包含当前缓冲区的历史。程序接管鼠标时按住 Shift 使用本地选择和右击。 |
+| 复制、粘贴 | 默认右击复制选区，无选区时打开菜单。Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴，Ctrl+C 交给前台程序。“设置 → 终端”可改为始终菜单或无选区时粘贴，也可开启选中即复制、关闭手动复制后清除选区。 |
+| 终端菜单 | 按 Shift+F10 可复制、粘贴、全选或查找。全选包含当前缓冲区的历史。程序接管鼠标时按住 Shift 使用本地选择和右击。 |
 | 复制远端程序的文字 | 支持 OSC 52 的程序可以把文字复制到 Windows。若程序接管鼠标，可按住 Shift 拖选，再按 Ctrl+Shift+C。 |
 | 粘贴截图到远端 | 在 SSH 标签按 Ctrl+Shift+V 或 Alt+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。剪贴板里没有图片时，Alt+V 交给前台程序。 |
 | 查找终端内容 | Ctrl+Shift+F、Ctrl+Shift+F3 或点击放大镜。可区分大小写、匹配全字。Enter 或 F3 下一项，加 Shift 上一项。Ctrl+Shift+C 复制匹配原文。点击终端继续输入，查找栏保留。拖动手柄调整位置，更多菜单可开启闲置淡化。查找框内按 Esc 关闭。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
-| 调整当前终端字号 | Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 重新跟随“设置 → 终端 → 默认字号”（8 至 48，初始为 15）。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
+| 字体与字号 | 在“设置 → 终端”中搜索本机等宽字体，调整默认字号（8 至 48，初始为 15）。Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 重新跟随默认字号。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
 | SSH 断线后继续 | 点击“重新连接”。已保存且未变更的凭据可直接使用。密码或私钥口令未保存、已移除或被替换时，按提示重新填写。取消或失败后仍可查看断线前的输出。 |
 | 输入 SSH 地址 | 在主机框输入 `user@host:2222`、`host:2222` 或 `ssh://user@[2001:db8::1]:2222` 后按 Enter。整栏粘贴时直接回填。核对账号和端口后连接。 |
 | 保存 SSH 或 SFTP 连接 | 填好资料点“保存连接”，也可以登录后点底部星标。可选的连接名称会用作默认标签名。保存密码或导入私钥及口令后可直接登录。只想保存地址和账号时，选择密码登录并留空密码。 |

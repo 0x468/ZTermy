@@ -1,28 +1,31 @@
-use gpui_kit::{TestAppContext, component::WindowExt, px, size, test::TestWindowExt};
+use gpui_kit::{
+    ScrollDelta, ScrollEvent, TestAppContext, component::WindowExt, point, px, size,
+    test::TestWindowExt,
+};
 
 use super::{Preferences, controls::Item, preferences};
 use crate::app::tests::workspace;
 
 #[gpui_kit::test]
-fn recovery_choices_and_last_file_row_fit_after_resizing_open_settings(cx: &mut TestAppContext) {
+fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut TestAppContext) {
     let (_runtime, ui) = workspace(cx);
     ui.simulate_keystrokes("ctrl-,");
     for (width, height) in [(940., 640.), (455., 420.), (940., 640.)] {
         ui.simulate_resize(size(px(width), px(height)));
-        ui.update(|window, cx| {
+        let center = ui.update(|window, cx| {
             window.render_frame(cx);
             let surface = window.within("dialog").find("surface").bounds();
             let mut bottom = surface.top();
             for control in [
                 "跟随系统",
                 "不恢复",
+                "font-family",
                 "font-size",
                 "跟随程序",
+                "始终菜单",
                 "copy-on-select",
+                "clear-after-copy",
                 "保留窗格",
-                "keep-output",
-                "双击",
-                "内置",
             ] {
                 let item = window.find(control);
                 let bounds = item.bounds();
@@ -32,21 +35,39 @@ fn recovery_choices_and_last_file_row_fit_after_resizing_open_settings(cx: &mut 
                 );
                 bottom = bounds.bottom();
             }
-            assert!(bottom < surface.bottom(), "file row clipped by {surface:?}");
-            let mut edge = surface.left();
-            for name in ["不恢复", "询问", "自动恢复"] {
-                let item = window.find(name);
-                let bounds = item.bounds();
-                assert!(
-                    item.visible() && bounds.left() >= edge,
-                    "{name} at {bounds:?}"
-                );
-                edge = bounds.right();
+            for group in [
+                ["不恢复", "询问", "自动恢复"],
+                ["复制或菜单", "始终菜单", "复制或粘贴"],
+            ] {
+                let mut edge = surface.left();
+                for name in group {
+                    let item = window.find(name);
+                    let bounds = item.bounds();
+                    assert!(
+                        item.visible() && bounds.left() >= edge && bounds.right() < surface.right(),
+                        "{name} at {bounds:?}"
+                    );
+                    edge = bounds.right();
+                }
             }
-            assert!(
-                edge < surface.right(),
-                "startup group clipped by {surface:?}"
-            );
+            surface.center()
+        });
+        ui.simulate_event(ScrollEvent {
+            position: center,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-500.))),
+            ..Default::default()
+        });
+        ui.update(|window, cx| {
+            window.render_frame(cx);
+            let surface = window.within("dialog").find("surface").bounds();
+            assert!(window.find("全部").visible());
+            let mut bottom = window.find("全部").bounds().bottom();
+            for name in ["keep-output", "双击", "内置"] {
+                let item = window.find(name);
+                assert!(item.visible() && item.bounds().top() >= bottom, "{name}");
+                bottom = item.bounds().bottom();
+            }
+            assert!(bottom < surface.bottom(), "file row clipped by {surface:?}");
         });
     }
 }

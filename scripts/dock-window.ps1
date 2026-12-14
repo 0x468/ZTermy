@@ -5,6 +5,17 @@ function Get-DockRange([string]$Name) {
     if ($grip) { $grip.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern) }
 }
 
+function Wait-PanelButton([string]$Name, [switch]$Focused) {
+    $null = Wait-For {
+        $item = Find-Button $Name
+        # UIA exposes the full row even while it is clipped outside the client.
+        if ($item -and !$item.Current.IsOffscreen -and (!$Focused -or $item.Current.HasKeyboardFocus)) {
+            $r = $item.Current.BoundingRectangle
+            [TerminalWindowInput]::Contains($handle, $r.X, $r.Y, $r.Width, $r.Height)
+        }
+    } "$Name visible in the panel (require focus: $Focused)"
+}
+
 function Confirm-DockGeometry {
     $null = Wait-For {
         $left = (Find-Tab '远端文件面板').Current.BoundingRectangle
@@ -21,6 +32,7 @@ function Test-HostDock([string]$Title) {
     Invoke-Button '保存连接'
     $null = Wait-For { Find-Button '取消保存连接' } 'saved private-key connection'
     Invoke-LayoutItem '主机目录'
+    Wait-PanelButton $Title
     Click-VisibleButton $Title
     Wait-Tab "$Title · 2"
     Wait-SessionStatus $Title
@@ -240,12 +252,15 @@ function Test-DockGrouping([string]$Title, [double]$Scale) {
         $a -and $b -and $a.Top -eq $b.Top -and !(Find-Button $Title) -and !(Get-DockRange '文件传输面板高度')
     }
     $null = Wait-For $transferActive 'transfer tool active in the host group'
+    $slot = (Find-Tab '主机目录面板').Current.BoundingRectangle
     Invoke-Button '切换右侧栏'
     $null = Wait-For {
         !(Find-Tab '主机目录面板') -and !(Find-Tab '文件传输面板') -and (Find-Tab '远端文件面板')
     } 'right toggle hides the whole group and keeps the file panel on the left'
     Invoke-Button '切换右侧栏'
-    $null = Wait-For $transferActive 'right toggle restores both tools and the selected transfer tab'
+    $null = Wait-For {
+        (& $transferActive) -and (Find-Tab '主机目录面板').Current.BoundingRectangle -eq $slot
+    } 'right toggle restores both tools to their original drag targets'
 
     Test-DockTabOrder $Title $Scale
     Click-VisibleTab '主机目录面板'

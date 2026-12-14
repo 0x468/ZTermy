@@ -1,6 +1,7 @@
 mod arrangement;
 mod compact;
 mod drag;
+mod motion;
 mod resize;
 mod tabs;
 #[cfg(test)]

@@ -5,8 +5,8 @@ use alacritty_terminal::{
 };
 use gpui_kit::{component::menu::ContextMenuExt, *};
 
-use super::{State, Terminal};
-use crate::app::dialog::dismiss_on_resize;
+use super::{State, Terminal, preferences};
+use crate::app::{dialog::dismiss_on_resize, settings::RightClick};
 
 actions!(terminal, [CopySelection, Paste, SelectAll, Find]);
 
@@ -24,17 +24,53 @@ impl Terminal {
         ]);
     }
 
+    fn has_selection(&self) -> bool {
+        let term = &self.screen.term;
+        term.selection
+            .as_ref()
+            .and_then(|s| s.to_range(term))
+            .is_some()
+    }
+
+    fn copy_and_finish(&mut self, cx: &mut Context<Self>) {
+        if self.copy_selection(cx) && preferences(cx).clear_after_copy {
+            self.pointer.cancel_selection_drag();
+            self.screen.term.selection = None;
+            cx.notify();
+        }
+    }
+
+    fn paste_from_system(&mut self, cx: &mut Context<Self>) {
+        if let Some(item) = cx.read_from_clipboard() {
+            self.paste_clipboard(item, cx);
+        }
+    }
+
+    pub(super) fn right_click(&mut self, cx: &mut Context<Self>) {
+        let mode = preferences(cx).right_click;
+        if mode == RightClick::Menu {
+            return;
+        }
+        // Even a selection over blank cells must not paste the previous clipboard.
+        if self.has_selection() {
+            self.copy_and_finish(cx);
+        } else if mode == RightClick::CopyOrPaste && !matches!(self.state, State::Ended) {
+            self.paste_from_system(cx);
+        } else {
+            return;
+        }
+        cx.stop_propagation();
+    }
+
     pub(super) fn with_menu(&self, surface: Stateful<Div>, cx: &mut Context<Self>) -> AnyElement {
         let owner = cx.entity();
         let focus = self.focus.clone();
         surface
             .on_action(cx.listener(|view, _: &CopySelection, _, cx| {
-                view.copy_selection(cx);
+                view.copy_and_finish(cx);
             }))
             .on_action(cx.listener(|view, _: &Paste, _, cx| {
-                if let Some(item) = cx.read_from_clipboard() {
-                    view.paste_clipboard(item, cx);
-                }
+                view.paste_from_system(cx);
             }))
             .on_action(cx.listener(|view, _: &Find, window, cx| view.open_find(window, cx)))
             .on_action(cx.listener(|view, _: &SelectAll, _, cx| {
@@ -54,14 +90,8 @@ impl Terminal {
             .context_menu(move |menu, window, cx| {
                 dismiss_on_resize(focus.clone(), window, cx);
                 let view = owner.read(cx);
-                let term = &view.screen.term;
-                let selected = term
-                    .selection
-                    .as_ref()
-                    .and_then(|s| s.to_range(term))
-                    .is_some();
                 menu.action_context(focus.clone())
-                    .menu_with_enable("复制", Box::new(CopySelection), selected)
+                    .menu_with_enable("复制", Box::new(CopySelection), view.has_selection())
                     .menu_with_disabled("粘贴", Box::new(Paste), matches!(view.state, State::Ended))
                     .separator()
                     .menu("全选", Box::new(SelectAll))

@@ -232,8 +232,8 @@ impl Terminal {
                 cx.notify();
                 PressOwner::Selection
             } else {
-                if matches!(button, Button::Right) && self.copy_selection(cx) {
-                    cx.stop_propagation();
+                if matches!(button, Button::Right) {
+                    self.right_click(cx);
                 }
                 PressOwner::None
             };

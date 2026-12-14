@@ -7,7 +7,6 @@ use alacritty_terminal::{
     term::cell::Flags,
     vte::ansi::{CursorShape, Rgb},
 };
-use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 use ztermy::terminal::{GridSize, palette};
 
@@ -161,7 +160,7 @@ impl Terminal {
             window.rem_size() * (self.font_size(cx).value() as f32 / 16.)
         };
         let cell_height = (font_size * 1.45).round();
-        let sample = text_run(&cx.theme().mono_font_family, 1, white(), Flags::empty());
+        let sample = text_run(theme::terminal_font(cx), 1, white(), Flags::empty());
         let cell_width = window
             .text_system()
             .shape_line("M".into(), font_size, &[sample], None)
@@ -218,7 +217,7 @@ impl Terminal {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let family = cx.theme().mono_font_family.clone();
+        let family = theme::terminal_font(cx).clone();
         let inks = CellColors::new(&self.screen, cx);
         let background = inks.background;
         let cursor = inks.cursor;

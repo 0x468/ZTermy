@@ -52,6 +52,7 @@ fn copy_on_select_only_copies_completed_drags_on_release(cx: &mut TestAppContext
     assert_eq!(clipboard(ui), "keep");
     ui.simulate_mouse_up(at(3.9), left, plain);
     assert_eq!(clipboard(ui), "a界b");
+    assert!(view.read_with(ui, |view, _| view.screen.term.selection.is_some()));
 
     ui.simulate_click(at(4.1), plain);
     assert_eq!(clipboard(ui), "a界b");
@@ -130,6 +131,7 @@ fn reverse_column_drag_at_either_margin_preserves_the_anchor(cx: &mut TestAppCon
         let penultimate = cols - 1;
         format!("X1\x1b[1;{penultimate}H2A\r\nY3\x1b[2;{penultimate}H4B")
     });
+    ui.update(|_, cx| cx.global_mut::<Preferences>().clear_after_copy = false);
     let at = |x, y| geometry.area.origin + point(geometry.width * x, geometry.height * y);
     let right = at(columns - 0.1, 0.5);
     let left = at(columns - 0.9, 1.5);

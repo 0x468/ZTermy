@@ -5,11 +5,12 @@ use gpui_kit::{
         ActiveTheme, Icon, Selectable, Sizable,
         button::{Button, ButtonGroup},
         input::{Input, InputEvent, InputState},
+        scroll::ScrollableElement,
     },
     *,
 };
 
-use super::{Preferences, SavedConnections, controls::Item, font, preferences};
+use super::{Preferences, SavedConnections, controls::Item, family, font, preferences};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
@@ -50,7 +51,16 @@ const SECTIONS: [Section; 3] = [
         scope: Scope::Terminal,
         keywords: "终端 terminal shell ssh",
         icon: IconName::SquareTerminal,
-        items: &[Item::Font, Item::Theme, Item::Copy, Item::Exit, Item::Keep],
+        items: &[
+            Item::Family,
+            Item::Font,
+            Item::Theme,
+            Item::RightClick,
+            Item::Copy,
+            Item::Clear,
+            Item::Exit,
+            Item::Keep,
+        ],
     },
     Section {
         scope: Scope::Files,
@@ -61,17 +71,14 @@ const SECTIONS: [Section; 3] = [
 ];
 
 pub(super) fn height(window: &Window) -> Pixels {
-    if window.viewport_size().height < px(540.) {
-        px(386.)
-    } else {
-        px(508.)
-    }
+    (window.viewport_size().height - px(32.)).min(px(558.))
 }
 
 pub(super) struct Panel {
     saved: Entity<SavedConnections>,
     field: Entity<InputState>,
     scope: Scope,
+    family: family::Picker,
     font: font::Control,
     focus: FocusHandle,
     _events: [Subscription; 2],
@@ -96,6 +103,7 @@ impl Panel {
         });
         Self {
             scope: Scope::All,
+            family: family::Picker::new(&saved, window, cx),
             font: font::Control::new(&saved, window, cx),
             saved,
             field,
@@ -107,7 +115,7 @@ impl Panel {
     fn results(
         &self,
         query: &str,
-        prefs: Preferences,
+        prefs: &Preferences,
     ) -> impl Iterator<Item = (&'static Section, Item)> {
         SECTIONS
             .iter()
@@ -215,17 +223,21 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let prefs = preferences(cx);
         let compact = window.viewport_size().height < px(540.);
         let query = self.field.read(cx).value().to_lowercase();
-        let mut body = div()
+        let panel = div()
             .id("settings-panel")
             .track_focus(&self.focus)
             .flex()
             .flex_col()
             .capture_key_down(cx.listener(Self::search))
             .on_action(cx.listener(Self::clear_search))
-            .child(self.toolbar(cx));
+            .child(self.toolbar(cx).flex_none());
+        let prefs = preferences(cx);
+        let mut body = div()
+            .id("settings-results")
+            .h(height(window) - px(86.))
+            .pr_2();
         let mut previous = None;
         for (section, item) in self.results(&query, prefs) {
             if previous != Some(section.scope) {
@@ -245,11 +257,10 @@ impl Render for Panel {
                 );
                 previous = Some(section.scope);
             }
-            body = body.child(item.row(prefs, &self.font, &self.saved, cx).my(if compact {
-                px(0.)
-            } else {
-                px(4.)
-            }));
+            body = body.child(
+                item.row(prefs, &self.family, &self.font, &self.saved, cx)
+                    .my(if compact { px(0.) } else { px(2.) }),
+            );
         }
         if previous.is_none() {
             body = body.child(
@@ -269,6 +280,6 @@ impl Render for Panel {
                     ),
             );
         }
-        body
+        panel.child(body.overflow_y_scrollbar())
     }
 }

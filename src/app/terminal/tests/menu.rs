@@ -1,19 +1,32 @@
-use super::{Output, focus_terminal, input_bytes, terminal_window};
+use super::{Command, Output, Terminal, focus_terminal, input_bytes, terminal_window};
+use crate::app::settings::{Preferences, RightClick};
 use gpui_kit::{
-    ClipboardItem, Modifiers, MouseButton, TestAppContext, base::Root, point, px,
-    test::TestWindowExt,
+    ClipboardItem, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, base::Root,
+    point, px, test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 
-#[gpui_kit::test]
-fn focused_terminal_receives_keys_before_kit_navigation(cx: &mut TestAppContext) {
-    let (input, mut commands) = mpsc::unbounded_channel();
-    let (output, packets) = mpsc::channel(1);
+fn rooted_terminal(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Terminal>,
+    mpsc::UnboundedReceiver<Command>,
+    mpsc::Sender<Output>,
+    &mut VisualTestContext,
+) {
+    let (input, commands) = mpsc::unbounded_channel();
+    let (output, packets) = mpsc::channel(3);
     let (terminal, ui) = terminal_window(cx, input, packets);
     ui.update(|window, cx| {
         window.replace_root(cx, |window, cx| Root::new(terminal.clone(), window, cx));
     });
     output.try_send(Output::Opened).unwrap();
+    (terminal, commands, output, ui)
+}
+
+#[gpui_kit::test]
+fn focused_terminal_receives_keys_before_kit_navigation(cx: &mut TestAppContext) {
+    let (terminal, mut commands, _output, ui) = rooted_terminal(cx);
     let focus = focus_terminal(&terminal, ui);
     ui.simulate_keystrokes("tab shift-tab tab ctrl-c f10");
     assert_eq!(input_bytes(&mut commands), b"\t\x1b[Z\t\x03\x1b[21~");
@@ -22,14 +35,8 @@ fn focused_terminal_receives_keys_before_kit_navigation(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn terminal_menu_pastes_to_the_owner_and_returns_its_focus(cx: &mut TestAppContext) {
-    let (input, mut commands) = mpsc::unbounded_channel();
-    let (output, packets) = mpsc::channel(2);
-    let (terminal, ui) = terminal_window(cx, input, packets);
-    ui.update(|window, cx| {
-        window.replace_root(cx, |window, cx| Root::new(terminal.clone(), window, cx));
-        cx.write_to_clipboard(ClipboardItem::new_string("foo".into()));
-    });
-    output.try_send(Output::Opened).unwrap();
+    let (terminal, mut commands, output, ui) = rooted_terminal(cx);
+    ui.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("foo".into())));
     output.try_send(Output::Data("\x1b[?2004h".into())).unwrap();
     let focus = focus_terminal(&terminal, ui);
     let pos = point(px(35.), px(40.));
@@ -50,17 +57,60 @@ fn terminal_menu_pastes_to_the_owner_and_returns_its_focus(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn right_click_copies_once_then_pastes_only_when_enabled(cx: &mut TestAppContext) {
+    let (terminal, mut commands, output, ui) = rooted_terminal(cx);
+    output
+        .try_send(Output::Data("abc\x1b[?2004h".into()))
+        .unwrap();
+    let focus = focus_terminal(&terminal, ui);
+    let geometry = terminal.read_with(ui, |view, _| view.geometry);
+    let at = |x| geometry.area.origin + point(geometry.width * x, geometry.height * 0.5);
+    let plain = Modifiers::default();
+    let select = |ui: &mut VisualTestContext, x, y| {
+        ui.simulate_mouse_down(at(x), MouseButton::Left, plain);
+        ui.simulate_mouse_up(at(y), MouseButton::Left, plain);
+    };
+    let right_click = |ui: &mut VisualTestContext| {
+        ui.simulate_mouse_down(at(1.1), MouseButton::Right, plain);
+        ui.simulate_mouse_up(at(1.1), MouseButton::Right, plain);
+        ui.run_until_parked();
+    };
+
+    select(ui, 0.1, 2.9);
+    right_click(ui);
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "abc");
+    assert!(terminal.read_with(ui, |view, _| view.screen.term.selection.is_none()));
+    ui.update(|window, cx| {
+        assert!(focus.is_focused(window));
+        cx.global_mut::<Preferences>().right_click = RightClick::CopyOrPaste;
+    });
+    right_click(ui);
+    assert_eq!(input_bytes(&mut commands), b"\x1b[200~abc\x1b[201~");
+    select(ui, 5.1, 8.9);
+    right_click(ui);
+    assert!(input_bytes(&mut commands).is_empty());
+
+    ui.update(|_, cx| cx.global_mut::<Preferences>().right_click = RightClick::Menu);
+    select(ui, 1.1, 2.9);
+    right_click(ui);
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "abc");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("popup-menu").visible());
+    });
+    ui.simulate_keystrokes("down enter");
+    ui.run_until_parked();
+    assert_eq!(ui.read_from_clipboard().unwrap().text().unwrap(), "bc");
+    assert!(terminal.read_with(ui, |view, _| view.screen.term.selection.is_none()));
+    ui.update(|window, _| assert!(focus.is_focused(window)));
+}
+
+#[gpui_kit::test]
 fn menu_can_select_history_after_exit_without_pasting_into_the_closed_session(
     cx: &mut TestAppContext,
 ) {
-    let (input, mut commands) = mpsc::unbounded_channel();
-    let (output, packets) = mpsc::channel(3);
-    let (terminal, ui) = terminal_window(cx, input, packets);
-    ui.update(|window, cx| {
-        window.replace_root(cx, |window, cx| Root::new(terminal.clone(), window, cx));
-    });
+    let (terminal, mut commands, output, ui) = rooted_terminal(cx);
     let log = format!("first\r\n{}last", "line\r\n".repeat(100));
-    output.try_send(Output::Opened).unwrap();
     output.try_send(Output::Data(log.clone().into())).unwrap();
     output.try_send(Output::Closed("end".into())).unwrap();
     focus_terminal(&terminal, ui);

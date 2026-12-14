@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Executable)
+param([Parameter(Mandatory)][string]$Executable, [switch]$Clipboard)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
@@ -18,6 +18,51 @@ function Close-SettingsWindow {
     $process.Refresh()
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'Settings test window did not close normally'
+    }
+}
+
+function Test-RightClickCopy {
+    if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+        throw 'Use powershell.exe -STA for the clipboard test'
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    $data = [Windows.Forms.Clipboard]::GetDataObject()
+    if ($data -and ($data.GetFormats($false) | Where-Object { $_ -notin 'UnicodeText', 'Text', 'OEMText', 'Locale' })) {
+        throw 'Right-click test requires an empty or plain-text clipboard'
+    }
+    $original = [Windows.Forms.Clipboard]::GetText()
+    $grid = "(?m)^BASE-$($initial.Width)x$($initial.Height)\s*$"
+    try {
+        Click-VisibleControl (Wait-For { Find-Control '全选' $menuItem } 'keyboard menu selection')
+        Focus-Terminal
+        $terminal = Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)
+        Invoke-ControlRightClick $terminal
+        $null = Wait-For { [Windows.Forms.Clipboard]::GetText() -match $grid } 'selected shell output on clipboard'
+        Invoke-ControlRightClick $terminal
+        $null = Wait-For { Find-Control '查找' $menuItem } 'second right-click opened the menu after copying'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        Click-VisibleButton '设置'
+        Click-VisibleButton '始终菜单'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        [TerminalWindowInput]::Chord($handle, @(16,121))
+        Click-VisibleControl (Wait-For { Find-Control '全选' $menuItem } 'select all under menu preference')
+        Focus-Terminal
+        Invoke-ControlRightClick $terminal
+        $null = Wait-For { (Find-Control '复制' $menuItem).Current.IsEnabled } 'copy enabled in menu for selected text'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        Click-VisibleButton '设置'
+        Click-VisibleButton '重置右键行为'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+        'PASS right-click copied the selection, cleared it and honored the always-menu preference'
+    } finally {
+        if ([Windows.Forms.Clipboard]::GetText() -match $grid) {
+            if ($original) { [Windows.Forms.Clipboard]::SetText($original) }
+            else { [Windows.Forms.Clipboard]::Clear() }
+        }
     }
 }
 
@@ -46,9 +91,13 @@ try {
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
     [TerminalWindowInput]::Chord($handle, @(16,121))
-    $null = Wait-For { Find-Control '全选' $menuItem } 'terminal keyboard menu'
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    Focus-Terminal
+    if ($Clipboard) {
+        Test-RightClickCopy
+    } else {
+        $null = Wait-For { Find-Control '全选' $menuItem } 'terminal keyboard menu'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+    }
     Click-VisibleButton '设置'
     $search = Wait-For {
         $field = Find-Control '搜索设置' ([System.Windows.Automation.ControlType]::Edit)
@@ -156,6 +205,15 @@ try {
     Send-Line 'echo REOPENED-%PROCESSOR_ARCHITECTURE%'
     $null = Wait-Text '(?m)^REOPENED-AMD64\s*$'
     if ((Read-Terminal) -match 'REMOVE-AMD64') { throw 'Reopening restored discarded text' }
+    Click-VisibleButton '设置'
+    $family = Wait-For { Find-Control '终端字体' ([System.Windows.Automation.ControlType]::ComboBox) } 'font family picker'
+    Click-VisibleControl $family
+    $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'Courier New')) } 'Windows fixed-width family'
+    [TerminalWindowInput]::Text($handle, 'Courier')
+    [TerminalWindowInput]::Enter($handle)
+    $null = Wait-For { Find-Button '重置终端字体' } 'applied font selection'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
     Close-SettingsWindow
     'PASS title bar settings kept a cleared CMD pane and reopened an interactive shell'
 
@@ -166,17 +224,22 @@ try {
     Select-Shell 'PowerShell'
     $null = Wait-Text '>\s*$'
     Focus-Terminal
-    if ((Read-ShellGrid 'RESTART') -ne $configured) { throw 'A new PowerShell lost the configured grid after restart' }
+    $restart = Read-ShellGrid 'RESTART'
+    if ($restart.Width -eq $configured.Width -or $restart.Height -ne $configured.Height) {
+        throw "Font family was not restored independently of font size ($restart vs $configured)"
+    }
     Click-VisibleButton '设置'
+    Click-VisibleButton '重置终端字体'
     $copy = Wait-For { Find-Button '选中即复制' } 'copy on select switch'
     if ($copy.GetCurrentPropertyValue([System.Windows.Automation.TogglePattern]::ToggleStateProperty) -ne [System.Windows.Automation.ToggleState]::On) {
         throw 'Copy on select was lost after restart'
     }
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
+    if ((Read-ShellGrid 'RESET') -ne $configured) { throw 'Resetting the family did not restore the original grid' }
     'PASS terminal context menu, Shift+F10, find focus and copy on select setting after restart'
     Close-SettingsWindow
-    "PASS ConPTY grid $initial -> $larger, manual zoom $zoomed, Ctrl+0 and restart both restored $configured"
+    "PASS ConPTY grid $initial -> $larger, zoom $zoomed, Ctrl+0 $configured, Courier New $restart, family reset $configured"
 } finally {
     if ($process) {
         if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }

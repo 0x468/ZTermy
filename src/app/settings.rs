@@ -1,4 +1,5 @@
 mod controls;
+mod family;
 mod font;
 mod panel;
 #[cfg(test)]
@@ -7,7 +8,7 @@ mod tests;
 use std::path::Path;
 
 use gpui_kit::{
-    App, AppContext, Context, Entity, Global, ParentElement, Task, Window,
+    App, AppContext, Context, Entity, Global, ParentElement, SharedString, Task, Window,
     component::{
         dialog::DialogEntrance,
         menu::{PopupMenu, PopupMenuItem},
@@ -45,13 +46,25 @@ pub(super) enum Startup {
     Restore,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum RightClick {
+    #[default]
+    CopyOrMenu,
+    Menu,
+    CopyOrPaste,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Preferences {
     pub(super) appearance: Appearance,
     pub(super) startup: Startup,
     pub(super) follow_theme: bool,
+    pub(super) font_family: Option<SharedString>,
     pub(super) font_size: FontSize,
+    pub(super) right_click: RightClick,
+    pub(super) clear_after_copy: bool,
     pub(super) copy_on_select: bool,
     pub(super) close_on_exit: bool,
     pub(super) keep_output: bool,
@@ -65,7 +78,10 @@ impl Default for Preferences {
             appearance: Appearance::System,
             startup: Startup::Off,
             follow_theme: true,
+            font_family: None,
             font_size: FontSize::DEFAULT,
+            right_click: RightClick::default(),
+            clear_after_copy: true,
             copy_on_select: false,
             close_on_exit: false,
             keep_output: true,
@@ -95,13 +111,17 @@ pub(super) fn init(cx: &mut App) {
     .detach();
 }
 
-pub(super) fn preferences(cx: &App) -> Preferences {
-    *cx.global::<Preferences>()
+pub(super) fn preferences(cx: &App) -> &Preferences {
+    cx.global::<Preferences>()
 }
 
 pub(super) fn load(directory: Option<&Path>) -> anyhow::Result<Preferences> {
     match directory {
-        Some(directory) => storage::read(directory, FILE),
+        Some(directory) => {
+            let mut values: Preferences = storage::read(directory, FILE)?;
+            values.font_family = values.font_family.filter(|name| family::available(name));
+            Ok(values)
+        }
         None => Ok(Preferences::default()),
     }
 }
@@ -136,7 +156,7 @@ fn change(
 ) {
     let previous_mode = preferences(cx).startup;
     edit(cx.global_mut::<Preferences>());
-    let values = preferences(cx);
+    let values = preferences(cx).clone();
     if previous_mode != values.startup {
         if !cx.has_global::<super::history::Journal>() {
             cx.global_mut::<Preferences>().startup = previous_mode;

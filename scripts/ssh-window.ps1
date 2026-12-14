@@ -285,6 +285,7 @@ try {
         Send-Line 'exit 23'
         Wait-SessionStatus $keyTitle 'Shell 已退出 · 23'
         Invoke-Button '远端文件'
+        Wait-PanelButton '刷新'
         Invoke-Button '刷新'
         Invoke-Button $directory
         $null = Wait-For { !(Find-Button $directory) -and (Find-Button '上传').Current.IsEnabled } 'isolated upload directory'
@@ -329,6 +330,7 @@ try {
         Wait-Tab "$passwordTitle · Shell 已退出 · 23"
         Wait-SessionStatus $passwordTitle 'Shell 已退出 · 23'
         Invoke-Button '远端文件'
+        Wait-PanelButton '在独立 SFTP 中打开'
         Invoke-Button '在独立 SFTP 中打开'
         Wait-SftpWorkspace $passwordTitle
         Confirm-RemoteDirectory $accountHome

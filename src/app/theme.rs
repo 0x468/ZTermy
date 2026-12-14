@@ -101,6 +101,13 @@ fn config(mode: ThemeMode, cx: &App) -> Rc<ThemeConfig> {
     config
 }
 
+pub(super) fn terminal_font(cx: &App) -> &SharedString {
+    settings::preferences(cx)
+        .font_family
+        .as_ref()
+        .unwrap_or(&cx.theme().mono_font_family)
+}
+
 pub(super) fn terminal_is_dark(cx: &App) -> bool {
     cx.theme().is_dark() || !settings::preferences(cx).follow_theme
 }

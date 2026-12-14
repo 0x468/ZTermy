@@ -29,10 +29,7 @@ function Submit-RemoteAddress([string]$Path) {
 }
 
 function Wait-FileRow([string]$Name) {
-    $null = Wait-For {
-        $row = Find-Button $Name
-        $row -and !$row.Current.IsOffscreen -and $row.Current.HasKeyboardFocus
-    } "focused and visible file row '$Name'"
+    Wait-PanelButton $Name -Focused
 }
 
 function Test-ParentPosition([string]$ParentButton) {
@@ -185,6 +182,7 @@ function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sampl
 }
 
 function Confirm-RemoteDirectory([string]$Path) {
+    Wait-PanelButton '编辑远端路径'
     Invoke-Button '编辑远端路径'
     $address = Wait-RemoteAddress
     $value = $address.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
@@ -269,8 +267,17 @@ umask 077 && mkdir -p '{0}/release' && cd '{0}' && old=$(printf 'old-\377.log') 
     }
 }
 
+function Wait-ExposedTerminal {
+    # Keyboard focus returns before the outgoing file panel stops covering the terminal.
+    Wait-For {
+        $rect = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
+        $close = Find-Button '关闭远端文件面板'
+        if ($rect -and (!$close -or !$rect.IntersectsWith($close.Current.BoundingRectangle))) { $rect }
+    } 'terminal output clear of the file panel'
+}
+
 function Invoke-OutputPath {
-    $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
+    $bounds = Wait-ExposedTerminal
     $pad = 10 * [TerminalWindowInput]::GetDpiForWindow($handle) / 96
     [TerminalWindowInput]::ControlClick($handle, [int]($bounds.Left + 3 * $pad), [int]($bounds.Top + $pad + 4))
 }
@@ -339,7 +346,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Focus-Terminal
         Send-Line ('printf "\033[2J\033[H%s\n" "$HOME/{0}"/report*' -f $logs)
         $null = Wait-For { (Read-Terminal).Replace("`n", '').StartsWith("$RemoteHome/$logs/$report") } 'wrapped report path in the narrow SSH terminal'
-        $bounds = (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).Current.BoundingRectangle
+        $bounds = Wait-ExposedTerminal
         [TerminalWindowInput]::MovePointer($handle, [int]($bounds.Left + $pad + 2), [int]($bounds.Top + $pad + 4))
         foreach ($click in 1..3) {
             [TerminalWindowInput]::LeftButton($true)

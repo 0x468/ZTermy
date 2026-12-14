@@ -10704,6 +10704,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "conpty-oxide",
+ "dwrote",
  "embed-resource",
  "gpui-kit",
  "hex",
