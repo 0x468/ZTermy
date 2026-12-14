@@ -236,7 +236,11 @@ impl Files {
     ) -> Listing {
         let session = self.sftp.clone();
         let connection = self.connection.clone();
-        let opening_link = matches!(target, Target::OpenLink(_));
+        let (opening_link, location) = match &target {
+            Target::OpenLink(_) => (true, None),
+            Target::Address(_, location) => (false, *location),
+            Target::Directory(_) => (false, None),
+        };
         let order = self.columns.order;
         let job = self.runtime.spawn(async move {
             let sftp = match session {
@@ -268,8 +272,16 @@ impl Files {
                 match result {
                     Ok((sftp, Resolved::Directory(directory))) => {
                         let selection = files.leave_directory(&directory.path, step);
+                        let edit = directory.file.zip(location);
                         files.sftp = Some(sftp);
                         files.show_directory(directory, selection, window, cx);
+                        // A delayed lookup must not open a window over a different task.
+                        if let Some((index, location)) = edit
+                            && files.navigation.row.is_focused(window)
+                            && window.is_window_active()
+                        {
+                            files.edit_entry(index, Some(location), window, cx);
+                        }
                     }
                     Ok((_, Resolved::Download { path, name, size })) => {
                         if files.navigation.panel.contains_focused(window, cx) {

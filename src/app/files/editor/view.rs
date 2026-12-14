@@ -3,7 +3,7 @@ use gpui_kit::{
         ActiveTheme, Disableable, Sizable, TitleBar,
         button::{Button, ButtonVariants},
         clipboard::Clipboard,
-        input::Editor,
+        input::{Editor, Position as CursorPosition, RopeExt},
         label::Label,
     },
     prelude::FluentBuilder,
@@ -11,6 +11,31 @@ use gpui_kit::{
 
 use super::*;
 use crate::app::theme::text_tooltip;
+
+pub(super) fn new_input(
+    text: String,
+    location: Option<SourceLocation>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<EditorState> {
+    let input = cx.new(|cx| {
+        EditorState::new(window, cx)
+            .language("text")
+            .line_number(true)
+            .soft_wrap(false)
+            .default_value(text)
+    });
+    if let Some(location) = location {
+        input.update(cx, |state, cx| {
+            // The editor clamps its Unicode character column to the end of this line.
+            let row = (location.line - 1).min(state.text().lines_len() as u32 - 1);
+            state.set_cursor_position(CursorPosition::new(row, location.column - 1), window, cx);
+        });
+    } else {
+        input.focus_handle(cx).focus(window, cx);
+    }
+    input
+}
 
 pub(super) struct Position(Entity<EditorState>);
 
@@ -34,7 +59,12 @@ impl Position {
 impl Render for Position {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pos = self.0.read(cx).cursor_position();
-        div().child(format!("行 {}，列 {}", pos.line + 1, pos.character + 1))
+        let text: SharedString = format!("行 {}，列 {}", pos.line + 1, pos.character + 1).into();
+        div()
+            .id("cursor-position")
+            .role(Role::Label)
+            .aria_value(text.clone())
+            .child(text)
     }
 }
 

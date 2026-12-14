@@ -169,7 +169,7 @@ impl Terminal {
             }
             "e" if control_shift && self.has_remote_files() => {
                 if !ev.is_held {
-                    let path = self.screen.selected_path().map(|hit| hit.path);
+                    let path = self.screen.selected_path();
                     if path.is_some() {
                         // A later round trip should restore the filter, not locate this file again.
                         self.screen.term.selection = None;

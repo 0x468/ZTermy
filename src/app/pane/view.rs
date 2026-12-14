@@ -1,4 +1,5 @@
 use gpui_kit::{component::button::Button, prelude::FluentBuilder, *};
+use ztermy::terminal::path::PathHit;
 
 use super::{Content, Pane, Purpose, Session, SessionState, TabChanged};
 use crate::app::files::{DismissFiles, Files, OpenSftp};
@@ -45,7 +46,7 @@ impl Pane {
 
     pub(super) fn reveal_files(
         &mut self,
-        path: Option<&str>,
+        path: Option<&PathHit>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<&Entity<Files>> {
@@ -74,7 +75,7 @@ impl Pane {
         files.update(cx, |files, cx| {
             files.attach(terminal, cx);
             if let Some(path) = path {
-                files.locate_path(path, window, cx);
+                files.locate_path(&path.path, path.location, window, cx);
             } else {
                 files.reveal(window, cx);
             }
@@ -84,7 +85,7 @@ impl Pane {
 
     pub(super) fn open_files(
         &mut self,
-        path: Option<&str>,
+        path: Option<&PathHit>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

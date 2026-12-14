@@ -3,10 +3,16 @@ use ztermy::terminal::{GridSize, Screen};
 
 fn main() {
     println!("case,samples,median_ns,p95_ns");
-    for (case, suffix) in [
-        ("unbroken output", b"a".as_slice()),
-        ("nearby path", b" /tmp/report"),
-        ("quoted path", b" '/tmp/build outputs/report'"),
+    for (case, suffix, cwd) in [
+        ("unbroken output", b"a".as_slice(), None),
+        ("nearby path", b" /tmp/report", None),
+        ("quoted path", b" '/tmp/build outputs/report'", None),
+        (
+            "quoted diagnostic",
+            b" '/tmp/build outputs/report':80:3",
+            None,
+        ),
+        ("relative diagnostic", b" src/main.rs:123:45", Some("/work")),
     ] {
         let mut screen = Screen::new(GridSize::new(111, 26));
         screen.feed(&vec![b'a'; 1_000_000], |_| {});
@@ -16,7 +22,7 @@ fn main() {
         let mut samples = Vec::new();
         for _ in 0..30 {
             let started = Instant::now();
-            black_box(screen.path_at(black_box(point)));
+            black_box(screen.path_at(black_box(point), cwd));
             samples.push(started.elapsed().as_nanos());
         }
         samples.sort();

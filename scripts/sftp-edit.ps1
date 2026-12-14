@@ -1,7 +1,6 @@
 ﻿#Requires -Version 5.1
 
 function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [switch]$External, [int[]]$Keys) {
-    $owner = $handle
     $null = Wait-For { (Find-Button $Name).Current.IsEnabled } "editable row $Name"
     if ($Keys) {
         [TerminalWindowInput]::Chord($handle, $Keys)
@@ -16,7 +15,12 @@ function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [switch]$E
             Click-VisibleControl (Find-Control '内置编辑器' $item)
         }
     }
+    Invoke-EditorWindow $Exercise
+}
+
+function Invoke-EditorWindow([scriptblock]$Exercise) {
     # Scope the UI helpers to the editor without switching the SSH test's workspace.
+    $owner = $handle
     $handle = Wait-For {
         $candidate = [TerminalWindowInput]::GetForegroundWindow()
         if ($candidate -ne $owner -and [WorkspaceWindows]::Owned($candidate, $process.Id)) { $candidate }
@@ -26,6 +30,77 @@ function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [switch]$E
     $null = Wait-For {
         ![WorkspaceWindows]::Owned($handle, $process.Id) -and [TerminalWindowInput]::GetForegroundWindow() -eq $owner
     } 'editor closed and focus back in the originating workspace'
+}
+
+function Test-DiagnosticEditor([string]$Logs, [string]$Report, [SshTestLink]$Link, $Wide) {
+    Invoke-FixtureCommand "cd '$Logs' && (seq 79; printf '中文abc\n'; seq 81 160) > '$Report' && printf 'one\n终点' > part-00.log"
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
+    function Show-ReportDiagnostic([int]$Line) {
+        Send-Line ('printf "\033[2J\033[H''%s'':{1}:3: error\n" "$HOME/{0}"/report*' -f $Logs,$Line)
+        $null = Wait-For { (Read-Terminal).Replace("`n", '').Contains("$Report':${Line}:3: error") } 'wrapped diagnostic with a quoted path'
+    }
+    Show-ReportDiagnostic 40
+    $Link.HoldReplies()
+    try {
+        Invoke-OutputPath
+        $null = Wait-For { $Link.HoldingReply -and $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'diagnostic lookup waiting on SFTP'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Wait-FileRow 'nightly'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+    } finally { $Link.ResumeReplies() }
+    Show-ReportDiagnostic 80
+    Invoke-OutputPath
+    Invoke-EditorWindow {
+        $null = Wait-For {
+            $window.Current.Name -ceq "$Report — ztermy" -and
+                $window.FindFirst($tree::Descendants, (Named '行 80，列 3')) -and
+                $window.FindFirst($tree::Descendants, (Named '远端文本')).Current.HasKeyboardFocus
+        } 'editor focused past two Chinese characters on an offscreen line'
+        [TerminalWindowInput]::Text($handle, '!')
+        $null = Wait-For { (Find-Button '保存').Current.IsEnabled } 'insertion at the diagnostic column'
+        [TerminalWindowInput]::Chord($handle, @(17,83))
+        $null = Wait-For { $window.Current.Name -ceq "$Report — ztermy" -and !(Find-Button '保存').Current.IsEnabled } 'diagnostic edit saved'
+        [TerminalWindowInput]::Chord($handle, @(17,87))
+    }
+    Wait-FileRow $Report
+    Invoke-FixtureCommand "(seq 79; printf '中文!abc\n'; seq 81 160) | cmp - '$Logs/$Report'"
+    [TerminalWindowInput]::Chord($handle, @(18,37))
+    Wait-FileRow 'nightly'
+
+    # The file panel is in the parent. Only the Shell reports the folder containing part-00.log.
+    $narrow = $window.Current.BoundingRectangle
+    [TerminalWindowInput]::Resize($handle, [int]$Wide.Width, [int]$Wide.Height)
+    $null = Wait-For { Find-Control '终端' ([System.Windows.Automation.ControlType]::Document) } 'file panel next to the terminal'
+    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Focus-Terminal
+    Send-Line ('(cd -- "$HOME/{0}" && printf "\033]7;file://%s\007\033[2J\033[Hpart-00.log:900:999: error\n" "${{PWD// /%20}}")' -f $Logs)
+    $null = Wait-Text '\Apart-00\.log:900:999: error'
+    $Link.HoldReplies()
+    try {
+        Invoke-OutputPath
+        $null = Wait-For { $Link.HoldingReply -and (Find-Control '远端路径' ([System.Windows.Automation.ControlType]::Edit)) } 'relative lookup awaiting a reply'
+        [TerminalWindowInput]::Chord($handle, @(17,16,69))
+        Focus-Terminal
+    } finally { $Link.ResumeReplies() }
+    $null = Wait-For { Find-Button 'part-00.log' } 'resolved path without opening a background editor'
+    Focus-Terminal
+    # The second click can use the already loaded directory.
+    Invoke-OutputPath
+    Invoke-EditorWindow {
+        $null = Wait-For {
+            $window.Current.Name -ceq 'part-00.log — ztermy' -and
+                $window.FindFirst($tree::Descendants, (Named '行 2，列 3'))
+        } 'relative diagnostic clamped to the end of the last line'
+        [TerminalWindowInput]::Chord($handle, @(17,87))
+    }
+    Wait-FileRow 'part-00.log'
+    [TerminalWindowInput]::Chord($handle, @(18,37))
+    Wait-FileRow 'nightly'
+    [TerminalWindowInput]::Resize($handle, [int]$narrow.Width, [int]$narrow.Height)
+    $null = Wait-For { !(Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)) } 'narrow file page after Back'
+    Write-Output 'PASS SSH diagnostic cancellation, wrapped path, exact UTF-8 edit, background OSC 7 lookup, cached entry, clamping and Back'
 }
 
 function Test-EditorShortcut([switch]$Sidebar) {
@@ -168,7 +243,7 @@ function Wait-EditorNotice([string]$Message) {
     $text = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
     $null = Wait-For {
         foreach ($label in $window.FindAll($tree::Descendants, $text)) {
-            if ($label.Current.Name.Contains($Message)) { return $true }
+            if ($label.Current.Name -clike "*$Message*") { return $true }
         }
     } "editor notice $Message"
 }

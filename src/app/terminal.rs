@@ -21,7 +21,7 @@ use gpui_kit::*;
 use russh::{Channel, client};
 use std::{sync::Arc, time::Instant};
 use tokio::sync::mpsc;
-use ztermy::terminal::{GridSize, Screen};
+use ztermy::terminal::{GridSize, Screen, path::PathHit};
 
 pub(super) use directory::ShellDirectory;
 pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
@@ -79,7 +79,7 @@ impl EventEmitter<Exited> for Terminal {}
 pub(super) struct FindChanged;
 impl EventEmitter<FindChanged> for Terminal {}
 
-pub(super) struct OpenFiles(pub Option<String>);
+pub(super) struct OpenFiles(pub Option<PathHit>);
 impl EventEmitter<OpenFiles> for Terminal {}
 
 impl Terminal {
@@ -302,7 +302,7 @@ impl Render for Terminal {
             None
         };
         let link = hover_cell
-            .and_then(|p| self.screen.path_at(p))
+            .and_then(|p| self.path_hit(p, cx))
             .map(|hit| hit.range);
         let surface = div()
             .id("terminal")

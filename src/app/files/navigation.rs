@@ -11,6 +11,7 @@ use super::{
     selection::Marks,
 };
 use crate::app::row_list::RowList;
+use ztermy::terminal::path::SourceLocation;
 
 pub(super) struct Navigation {
     pub panel: FocusHandle,
@@ -41,7 +42,7 @@ impl Navigation {
                 InputEvent::PressEnter { .. } if !files.busy() => {
                     let value = field.read(cx).value();
                     if !value.is_empty() {
-                        files.submit_address(&value, window, cx);
+                        files.submit_address(&value, None, window, cx);
                     }
                 }
                 InputEvent::Change if files.listing.is_some() || files.listing_error.is_some() => {
@@ -131,7 +132,13 @@ impl Files {
         cx.notify();
     }
 
-    fn submit_address(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit_address(
+        &mut self,
+        value: &str,
+        location: Option<SourceLocation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.listing = None;
         let path = input_path(&self.path, value);
         if !self.navigation.refresh_after_edit
@@ -144,8 +151,11 @@ impl Files {
             self.navigation.marks.clear();
             self.keep_location();
             self.focus_row(index, window, cx);
+            if location.is_some() {
+                self.edit_entry(index, location, window, cx);
+            }
         } else {
-            self.open_target(Target::Address(path), window, cx);
+            self.open_target(Target::Address(path, location), window, cx);
         }
     }
 
@@ -161,6 +171,7 @@ impl Files {
     pub(in crate::app) fn locate_path(
         &mut self,
         value: &str,
+        location: Option<SourceLocation>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -173,7 +184,7 @@ impl Files {
         self.navigation.field.update(cx, |field, cx| {
             field.set_value(value.to_owned(), window, cx);
         });
-        self.submit_address(value, window, cx);
+        self.submit_address(value, location, window, cx);
     }
 
     pub(super) fn focus_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {

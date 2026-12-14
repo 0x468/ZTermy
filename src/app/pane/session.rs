@@ -90,7 +90,7 @@ impl Pane {
             &terminal,
             window,
             |pane, _, path: &OpenFiles, window, cx| {
-                pane.open_files(path.0.as_deref(), window, cx);
+                pane.open_files(path.0.as_ref(), window, cx);
             },
         )
         .detach();

@@ -2,6 +2,8 @@ mod close;
 mod external;
 mod local;
 mod save;
+#[cfg(test)]
+mod tests;
 mod text;
 mod view;
 
@@ -24,6 +26,7 @@ use ztermy::ssh::{
     edit::{self, Snapshot},
     transfer::UnconfirmedUpload,
 };
+use ztermy::terminal::path::SourceLocation;
 
 use super::{
     FileWindow, Files,
@@ -70,10 +73,16 @@ struct Source {
     host: SharedString,
     name: SharedString,
     path: SftpString,
+    location: Option<SourceLocation>,
 }
 
 impl Files {
-    fn editor_source(&self, view: WeakEntity<Self>, entry: &Entry) -> Option<Source> {
+    fn editor_source(
+        &self,
+        view: WeakEntity<Self>,
+        entry: &Entry,
+        location: Option<SourceLocation>,
+    ) -> Option<Source> {
         if !entry.kind.is_file() || !self.can_write() {
             return None;
         }
@@ -86,14 +95,25 @@ impl Files {
             host: self.host.clone(),
             name: display_path(&entry.name).into_owned().into(),
             path: self.path.join(&entry.name),
+            location,
         })
     }
 
     pub(super) fn edit_selection(&self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         let mut selected = self.navigation.marks.selected(Some(self.entry_index(row)));
-        if let (Some(index), None) = (selected.next(), selected.next())
-            && let Some(source) = self.editor_source(cx.weak_entity(), &self.entries[index])
-        {
+        if let (Some(index), None) = (selected.next(), selected.next()) {
+            self.edit_entry(index, None, window, cx);
+        }
+    }
+
+    pub(super) fn edit_entry(
+        &self,
+        index: usize,
+        location: Option<SourceLocation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(source) = self.editor_source(cx.weak_entity(), &self.entries[index], location) {
             source.open(None, window, cx);
         }
     }
@@ -113,7 +133,7 @@ pub(super) fn menu(
     let Some(entry) = files.entries.get(index) else {
         return menu;
     };
-    let Some(source) = files.editor_source(view, entry) else {
+    let Some(source) = files.editor_source(view, entry, None) else {
         return menu;
     };
     let local = windows_file_name(&entry.name).is_some();
@@ -271,13 +291,8 @@ impl RemoteEditor {
                 editor.busy = None;
                 match result {
                     Ok((base, format, text)) => {
-                        let input = cx.new(|cx| {
-                            EditorState::new(window, cx)
-                                .language("text")
-                                .line_number(true)
-                                .soft_wrap(false)
-                                .default_value(text)
-                        });
+                        let input =
+                            view::new_input(text, editor.source.location.take(), window, cx);
                         if editor.program.is_none() {
                             cx.subscribe_in(
                                 &input,
@@ -291,7 +306,6 @@ impl RemoteEditor {
                             )
                             .detach();
                         }
-                        input.focus_handle(cx).focus(window, cx);
                         let position = view::Position::track(&input, cx);
                         let clean = input.read(cx).text().clone();
                         editor.draft = Some(Draft {

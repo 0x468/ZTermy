@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use ztermy::terminal::path::SourceLocation;
 
 use super::sort::{Key, Order};
 
@@ -59,7 +60,7 @@ pub(super) fn display_bytes(bytes: &[u8]) -> Cow<'_, str> {
 
 pub(super) enum Target {
     Directory(SftpString),
-    Address(SftpString),
+    Address(SftpString, Option<SourceLocation>),
     OpenLink(SftpString),
 }
 
@@ -139,7 +140,7 @@ impl Target {
         let opening_link = matches!(self, Self::OpenLink(_));
         let (path, file) = match self {
             Self::Directory(path) => (sftp.canonicalize(path).await?, None),
-            Self::Address(requested) | Self::OpenLink(requested) => {
+            Self::Address(requested, _) | Self::OpenLink(requested) => {
                 let path = sftp.canonicalize(&requested).await?;
                 let metadata = sftp.metadata(&path).await?;
                 let kind = metadata.file_type();
