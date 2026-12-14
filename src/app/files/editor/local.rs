@@ -1,7 +1,8 @@
 use super::*;
-use anyhow::ensure;
+use tempfile::TempDir;
 
 pub(super) struct Local {
+    directory: TempDir,
     pub copy: Arc<CopyFile>,
     pub revision: u64,
     pub pending: Option<Arc<Vec<u8>>>,
@@ -25,7 +26,7 @@ impl RemoteEditor {
             let _ = view.update_in(cx, |editor, window, cx| {
                 editor.busy = None;
                 match result {
-                    Ok(copy) => editor.watch(copy, window, cx),
+                    Ok((directory, copy)) => editor.watch(directory, copy, window, cx),
                     Err(error) => editor.failure(error),
                 }
                 cx.notify();
@@ -34,7 +35,13 @@ impl RemoteEditor {
         .detach();
     }
 
-    fn watch(&mut self, copy: CopyFile, window: &mut Window, cx: &mut Context<Self>) {
+    fn watch(
+        &mut self,
+        directory: TempDir,
+        copy: CopyFile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut watcher = copy.watcher();
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         self.source.runtime.spawn(async move {
@@ -43,15 +50,25 @@ impl RemoteEditor {
                     _ = tx.closed() => break,
                     result = watcher.changed() => result,
                 };
-                if tx.send(result).await.is_err() {
+                // Decode outside the UI thread. Even unsupported text has exact bytes to verify.
+                let update = match result {
+                    Ok(bytes) => {
+                        let decoded = Format::decode(&bytes);
+                        (Some(Arc::new(bytes)), decoded)
+                    }
+                    Err(error) => (None, Err(error)),
+                };
+                if tx.send(update).await.is_err() {
                     break;
                 }
             }
         });
         let watch = cx.spawn_in(window, async move |view, cx| {
-            while let Some(result) = rx.recv().await {
+            while let Some((bytes, decoded)) = rx.recv().await {
                 if view
-                    .update_in(cx, |editor, window, cx| editor.preview(result, window, cx))
+                    .update_in(cx, |editor, window, cx| {
+                        editor.preview(bytes, decoded, window, cx)
+                    })
                     .is_err()
                 {
                     break;
@@ -59,6 +76,7 @@ impl RemoteEditor {
             }
         });
         self.local = Some(Local {
+            directory,
             copy: Arc::new(copy),
             revision: 0,
             pending: None,
@@ -67,23 +85,39 @@ impl RemoteEditor {
         });
     }
 
-    fn preview(&mut self, result: Result<Vec<u8>>, window: &mut Window, cx: &mut Context<Self>) {
+    fn preview(
+        &mut self,
+        bytes: Option<Arc<Vec<u8>>>,
+        decoded: Result<(Format, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let local = self.local.as_mut().unwrap();
         let draft = self.draft.as_mut().unwrap();
         local.revision += 1;
-        match result.and_then(|bytes| Ok((Format::decode(&bytes)?, bytes))) {
-            Ok(((format, text), bytes)) => {
+        draft.dirty = decoded.is_err() || bytes.as_deref() != Some(&draft.base.bytes);
+        local.pending = bytes;
+        match decoded {
+            Ok((format, text)) => {
+                if local.issue.is_some() {
+                    if self.staging.is_none() {
+                        self.error = None;
+                    }
+                    if self.focus.is_focused(window) {
+                        draft.input.focus_handle(cx).focus(window, cx);
+                    }
+                }
                 local.issue = None;
                 draft
                     .input
                     .update(cx, |input, cx| input.set_value(text, window, cx));
                 draft.format = format;
-                draft.dirty = draft.base.bytes != bytes;
-                local.pending = Some(Arc::new(bytes));
             }
             Err(error) => {
+                if draft.input.focus_handle(cx).contains_focused(window, cx) {
+                    self.focus.focus(window, cx);
+                }
                 local.issue = Some(error.to_string().into());
-                draft.dirty = true;
             }
         }
         self.title(window);
@@ -104,25 +138,34 @@ impl RemoteEditor {
         .detach();
     }
 
+    pub(super) fn keep_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let local = self.local.take().unwrap();
+        let directory = local.directory.keep();
+        window.remove_window();
+        cx.spawn(async move |_, cx| {
+            // A file removed in the external editor leaves only an empty directory.
+            if cx
+                .background_spawn(async move { std::fs::remove_dir(&directory) })
+                .await
+                .is_err()
+            {
+                cx.update(|cx| cx.reveal_path(local.copy.path()));
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn delete_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let local = self.local.as_ref().unwrap();
         let copy = local.copy.clone();
         let draft = self.draft.as_ref().unwrap();
         let base = draft.base.clone();
         let observed = local.pending.clone();
-        let invalid = local.issue.is_some();
         self.busy = Some(Operation::Cleanup);
         cx.notify();
         let delete = cx.background_spawn(async move {
             // A save in the other program can precede the watcher notification.
-            let current = copy.read();
-            let unchanged = if invalid {
-                current.and_then(|bytes| Format::decode(&bytes)).is_err()
-            } else {
-                &current? == observed.as_deref().unwrap_or(&base.bytes)
-            };
-            ensure!(unchanged, "本机副本已变化，请核对后再关闭");
-            copy.cleanup()
+            copy.cleanup(observed.as_deref().unwrap_or(&base.bytes))
         });
         cx.spawn_in(window, async move |view, cx| {
             let result = delete.await;

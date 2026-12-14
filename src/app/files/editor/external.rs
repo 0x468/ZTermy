@@ -4,6 +4,7 @@ use std::{
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
+    sync::Arc,
     time::Duration,
 };
 
@@ -11,6 +12,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+use tokio::sync::Notify;
 use ztermy::ssh::edit::LIMIT;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -68,7 +70,7 @@ impl Program {
 }
 
 pub(super) struct CopyFile {
-    _directory: TempDir,
+    recheck: Arc<Notify>,
     path: PathBuf,
     program: Program,
     executable: PathBuf,
@@ -76,16 +78,21 @@ pub(super) struct CopyFile {
 }
 
 impl CopyFile {
-    pub(super) fn open(program: Program, name: &str, bytes: &[u8]) -> Result<Self> {
+    pub(super) fn open(program: Program, name: &str, bytes: &[u8]) -> Result<(TempDir, Self)> {
         let executable = program
             .executable()
             .with_context(|| format!("找不到{}", program.label()))?;
-        let copy = Self::prepare(program, executable, name, bytes)?;
+        let (directory, copy) = Self::prepare(program, executable, name, bytes)?;
         copy.reopen()?;
-        Ok(copy)
+        Ok((directory, copy))
     }
 
-    fn prepare(program: Program, executable: PathBuf, name: &str, bytes: &[u8]) -> Result<Self> {
+    fn prepare(
+        program: Program,
+        executable: PathBuf,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(TempDir, Self)> {
         let directory = tempfile::Builder::new()
             .prefix("ztermy-")
             .tempdir()
@@ -96,13 +103,16 @@ impl CopyFile {
             path.as_mut_os_string().push(".txt");
         }
         fs::write(&path, bytes).context("无法创建本机副本")?;
-        Ok(Self {
-            _directory: directory,
-            path,
-            program,
-            executable,
-            original: Sha256::digest(bytes).into(),
-        })
+        Ok((
+            directory,
+            Self {
+                recheck: Arc::default(),
+                path,
+                program,
+                executable,
+                original: Sha256::digest(bytes).into(),
+            },
+        ))
     }
 
     pub(super) fn path(&self) -> &Path {
@@ -125,6 +135,7 @@ impl CopyFile {
 
     pub(super) fn watcher(&self) -> Watcher {
         Watcher {
+            recheck: self.recheck.clone(),
             path: self.path.clone(),
             digest: self.original,
             seen: None,
@@ -137,9 +148,20 @@ impl CopyFile {
         read_copy(&self.path, &meta)
     }
 
+    pub(super) fn verified(&self, expected: &[u8]) -> Result<Vec<u8>> {
+        // File locks and same-size saves need not change the modification time.
+        self.read()
+            .and_then(|bytes| {
+                ensure!(bytes == expected, "本机副本已变化，请重新核对");
+                Ok(bytes)
+            })
+            .inspect_err(|_| self.recheck.notify_one())
+    }
+
     // Check for file locks while the editor can still let the user retry.
     // TempDir removes the containing directory when the session is released.
-    pub(super) fn cleanup(&self) -> Result<()> {
+    pub(super) fn cleanup(&self, expected: &[u8]) -> Result<()> {
+        self.verified(expected)?;
         match fs::remove_file(&self.path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -177,6 +199,7 @@ impl From<&fs::Metadata> for Stamp {
 }
 
 pub(super) struct Watcher {
+    recheck: Arc<Notify>,
     path: PathBuf,
     digest: [u8; 32],
     seen: Option<Stamp>,
@@ -186,7 +209,10 @@ pub(super) struct Watcher {
 impl Watcher {
     pub(super) async fn changed(&mut self) -> Result<Vec<u8>> {
         loop {
-            tokio::time::sleep(Duration::from_millis(450)).await;
+            tokio::select! {
+                _ = self.recheck.notified() => self.seen = None,
+                _ = tokio::time::sleep(Duration::from_millis(450)) => {}
+            }
             // Observe the path, not an open file handle. Editors may replace the file on save.
             let meta = tokio::fs::symlink_metadata(&self.path).await;
             let stamp = meta.as_ref().ok().map(Stamp::from);
@@ -236,7 +262,7 @@ mod tests {
 
     #[tokio::test]
     async fn coalesces_saves_and_follows_replacement_even_after_an_oversized_edit() {
-        let copy = CopyFile::prepare(
+        let (_directory, copy) = CopyFile::prepare(
             Program::Code,
             PathBuf::new(),
             "远端.code-workspace",
@@ -275,17 +301,44 @@ mod tests {
 
     #[test]
     fn locked_copy_stays_available_until_cleanup_is_retried() {
-        let copy =
+        let (_directory, copy) =
             CopyFile::prepare(Program::Notepad, PathBuf::new(), "草稿.txt", b"base").unwrap();
         let locked = fs::OpenOptions::new()
             .read(true)
             .share_mode(0)
             .open(copy.path())
             .unwrap();
-        assert!(copy.cleanup().is_err());
+        assert!(copy.cleanup(b"base").is_err());
         drop(locked);
         assert_eq!(copy.read().unwrap(), b"base");
-        copy.cleanup().unwrap();
+        copy.cleanup(b"base").unwrap();
         assert!(!copy.path().exists());
+    }
+
+    #[tokio::test]
+    async fn rejected_discard_refreshes_a_save_with_unchanged_metadata() {
+        let (_directory, copy) =
+            CopyFile::prepare(Program::Notepad, PathBuf::new(), "a.txt", b"base").unwrap();
+        let mut watcher = copy.watcher();
+        fs::write(copy.path(), [0, 1]).unwrap();
+        let first = timeout(Duration::from_secs(4), watcher.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let stamp = fs::metadata(copy.path()).unwrap().modified().unwrap();
+        fs::write(copy.path(), [0, 2]).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(copy.path())
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        assert!(copy.cleanup(&first).is_err());
+        let next = timeout(Duration::from_secs(4), watcher.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(next, [0, 2]);
+        copy.cleanup(&next).unwrap();
     }
 }

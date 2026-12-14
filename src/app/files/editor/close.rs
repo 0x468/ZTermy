@@ -25,18 +25,14 @@ impl RemoteEditor {
     pub(super) fn confirm(&self, reload: bool, window: &mut Window, cx: &mut Context<Self>) {
         let revision = self.local.as_ref().map(|local| local.revision);
         let local = revision.is_some();
-        let unsupported = self
-            .local
-            .as_ref()
-            .is_some_and(|local| local.issue.is_some());
-        let title = if unsupported {
-            "删除无法预览的本机副本？"
-        } else if local {
-            "结束编辑并删除本机副本？"
-        } else if reload {
-            "放弃更改并重新载入？"
-        } else {
-            "保存对远端文件的更改？"
+        let (title, action, preserve) = match &self.local {
+            Some(copy) if copy.issue.is_some() && copy.pending.is_none() => {
+                ("无法核对本机副本，保留文件并关闭？", "保留并关闭", true)
+            }
+            Some(copy) if copy.issue.is_some() => ("删除无法预览的本机副本？", "删除副本", false),
+            Some(_) => ("结束编辑并删除本机副本？", "删除副本", false),
+            None if reload => ("放弃更改并重新载入？", "放弃更改", false),
+            None => ("保存对远端文件的更改？", "放弃更改", false),
         };
         let owner = cx.weak_entity();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -53,24 +49,18 @@ impl RemoteEditor {
                 )
                 .child(
                     Button::new("discard")
-                        .danger()
-                        .label(if local {
-                            "删除副本"
-                        } else {
-                            "放弃更改"
-                        })
+                        .when(!preserve, |button| button.danger())
+                        .label(action)
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
                             let _ = discard.update(cx, |editor, cx| {
-                                if local {
-                                    if revision == editor.local.as_ref().map(|local| local.revision)
-                                    {
-                                        editor.delete_copy(window, cx);
-                                    } else {
-                                        editor.error =
-                                            Some("本机副本已变化，请核对后再关闭".into());
-                                        cx.notify();
-                                    }
+                                if revision != editor.local.as_ref().map(|local| local.revision) {
+                                    editor.error = Some("本机副本已变化，请核对后再关闭".into());
+                                    cx.notify();
+                                } else if preserve {
+                                    editor.keep_copy(window, cx);
+                                } else if local {
+                                    editor.delete_copy(window, cx);
                                 } else if reload {
                                     editor.load(window, cx);
                                 } else {

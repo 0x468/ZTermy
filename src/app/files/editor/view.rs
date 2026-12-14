@@ -202,7 +202,7 @@ impl RemoteEditor {
 impl Render for RemoteEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let unreadable = self.local.as_ref().and_then(|local| local.issue.clone());
-        let issue = unreadable.or_else(|| self.error.clone());
+        let issue = self.error.clone().or(unreadable);
         div()
             .size_full()
             .flex()

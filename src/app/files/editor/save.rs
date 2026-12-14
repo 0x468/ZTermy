@@ -1,7 +1,7 @@
 use std::io::Write;
 
 use super::*;
-use anyhow::{Context as _, ensure};
+use anyhow::Context as _;
 
 impl RemoteEditor {
     pub(super) fn can_save(&self) -> bool {
@@ -39,9 +39,7 @@ impl RemoteEditor {
         cx.notify();
         let save = self.source.runtime.spawn(async move {
             let bytes = if let Some((copy, shown)) = local {
-                let current = tokio::task::spawn_blocking(move || copy.read()).await??;
-                ensure!(current == *shown, "本机副本已变化，请核对后再上传");
-                current
+                tokio::task::spawn_blocking(move || copy.verified(&shown)).await??
             } else {
                 format.encode(&text)?
             };

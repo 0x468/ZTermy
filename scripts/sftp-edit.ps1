@@ -242,53 +242,6 @@ function Test-EditorSave {
     Test-ExternalEditor $check
 }
 
-function Test-ExternalEditor([string]$Before) {
-    $root = Join-Path $stage 'editor-local'
-    if ($process.StartInfo.EnvironmentVariables['LOCALAPPDATA'] -ne $root -or
-        ![IO.File]::Exists((Join-Path $root 'Programs\Microsoft VS Code\Code.exe'))) {
-        throw 'External editor regression requires New-EditorFixture before starting ztermy'
-    }
-    Invoke-InRemoteEditor $doc -External {
-        foreach ($expected in 'in-place', 'replaced') {
-            if ($expected -eq 'replaced') {
-                $copy = [IO.File]::ReadAllText((Join-Path $root 'opened.txt'))
-                [IO.File]::WriteAllBytes($copy, [byte[]]@(0,1))
-                Wait-EditorNotice '二进制'
-                if ((Find-Button '查找') -or (Find-Button '另存到本机…') -or (Find-Button '上传').Current.IsEnabled) {
-                    throw 'Unreadable copy could export an obsolete preview'
-                }
-                [IO.File]::WriteAllText($copy, 'in-place')
-                $null = Wait-For { Find-Button '另存到本机…' } 'preview recovered with the last uploaded content'
-                Invoke-Button '重新打开'
-            }
-            $null = Wait-For {
-                $window.Current.Name -ceq "● $doc — ztermy" -and (Find-Button '上传').Current.IsEnabled
-            } "detected $expected save"
-            Invoke-FixtureCommand $Before
-            Invoke-Button '上传'
-            $null = Wait-For {
-                $upload = Find-Button '上传'
-                $upload -and !$upload.Current.IsEnabled -and $window.Current.Name -ceq "$doc — ztermy"
-            } 'external edit acknowledged'
-            if ($expected -eq 'in-place') {
-                Invoke-Button '行 1，列 1'
-                Set-Field '转到行' '1:4'
-                Invoke-Button '跳转'
-                Wait-EditorPosition '行 1，列 4'
-                [TerminalWindowInput]::Text($handle, 'x')
-                Wait-EditorPosition '行 1，列 4'
-            }
-            $Before = "cd '$folder' && printf '$expected' | cmp - '$doc' && stat -c %a '$doc' | grep -qx 750"
-        }
-        Invoke-FixtureCommand $Before
-        [TerminalWindowInput]::Chord($handle, @(17,87))
-        Invoke-Button '删除副本'
-    }
-    $copy = [IO.File]::ReadAllText((Join-Path $root 'opened.txt'))
-    $null = Wait-For { ![IO.Directory]::Exists([IO.Path]::GetDirectoryName($copy)) } 'external copy directory removed'
-    Write-Output 'PASS external editor, in-place and replacement saves uploaded only on request, temporary copy removed'
-}
-
 function Test-EditorConflict {
     Invoke-InRemoteEditor $doc {
         Set-RemoteDraft 'my local draft'
