@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-param([Parameter(Mandatory)][string]$ReadyFile, [switch]$Ansi)
+param([Parameter(Mandatory)][string]$ReadyFile, [switch]$Ansi, [ConsoleKey]$EchoKey = 'F7')
 
 $ErrorActionPreference = 'Stop'
 $esc = [char]27
@@ -36,7 +36,7 @@ try {
             [Console]::Write($burst)
         } elseif ($key -eq [ConsoleKey]::F9) {
             for ($i = 0; $i -lt $streamBursts; $i++) { [Console]::Write($burst) }
-        } elseif ($key -ne [ConsoleKey]::F7) {
+        } elseif ($key -ne $EchoKey) {
             continue
         }
         $frame = 1 - $frame

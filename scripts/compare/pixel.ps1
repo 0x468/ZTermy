@@ -101,6 +101,7 @@ public sealed class TerminalPixel : IDisposable {
 #if DESKTOP_FRAMES
     const string Probe = @"__PROBE_PATH__";
     IntPtr desktop;
+    public long LastHit { get; private set; }
     [DllImport(Probe)] static extern int OpenDesktopProbe(IntPtr window, out IntPtr desktop);
     [DllImport(Probe)] static extern void CloseDesktopProbe(IntPtr desktop);
     [DllImport(Probe)] static extern int SampleDesktopFrame(
@@ -125,6 +126,7 @@ public sealed class TerminalPixel : IDisposable {
                     continue;
                 }
                 if (actual == color) {
+                    LastHit = stamp;
                     double ms = 1000.0 / Stopwatch.Frequency;
                     return new double[] {
                         (lastMiss - start) * ms, (stamp - start) * ms, (returned - stamp) * ms,

@@ -9,13 +9,16 @@ param(
     [switch]$BeforeIdle,
     [switch]$Ansi,
     [ValidateRange(1, 1000)][int]$EchoSamples = 40,
+    [ValidateSet('F7','Spacebar')][string]$EchoKey = 'F7',
     [ValidateRange(10, 1000)][int]$CadenceMs,
+    [ValidateRange(24, 1000)][int]$SweepHz,
     [switch]$Paced,
     [switch]$Stream,
     [ValidateRange(1, 200)][int]$StreamSamples = 12
 )
 
 $ErrorActionPreference = 'Stop'
+if ($SweepHz -and !$DesktopProbe) { throw '-SweepHz requires -DesktopProbe for the previous desktop timestamp.' }
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
 . (Join-Path $PSScriptRoot 'compare/pixel.ps1') -ProbePath $DesktopProbe
@@ -47,19 +50,21 @@ function Wait-NamedWindow([string]$Tag) {
 }
 
 function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedicated,
-    [int]$Warmup = 10, [int]$Count = 40, [int]$PauseMs = 0, [int]$IntervalMs = 0) {
+    [int]$Warmup = 10, [int]$Count = 40, [int]$PauseMs = 0, [int]$IntervalMs = 0, [switch]$Sweep) {
+    $hz = [Diagnostics.Stopwatch]::Frequency
     $samples = [Collections.Generic.List[double]]::new()
     $lower = [Collections.Generic.List[double]]::new()
     if ($DesktopProbe) {
         $readback = [Collections.Generic.List[double]]::new()
         $delivery = [Collections.Generic.List[double]]::new()
         $copy = [Collections.Generic.List[double]]::new()
+        $afterHit = [Collections.Generic.List[double]]::new()
         $stale = 0
         $updates = [Collections.Generic.List[int]]::new()
     }
-    if ($IntervalMs) {
+    if ($Sweep) { $period = $hz / $SweepHz }
+    if ($IntervalMs -or $Sweep) {
         $slip = [Collections.Generic.List[double]]::new()
-        $hz = [Diagnostics.Stopwatch]::Frequency
         $origin = [Diagnostics.Stopwatch]::GetTimestamp()
     }
     $colors = @(0xC99326, 0x246FD1) # COLORREF for the two workload frames
@@ -73,24 +78,32 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
             if ($Dedicated) { $process.Refresh(); $cpu = $process.TotalProcessorTime }
         }
         if ($PauseMs) { Start-Sleep -Milliseconds $PauseMs }
+        if ($DesktopProbe) { $previous = $pixel.LastHit }
         if ($IntervalMs) {
             # Anchor to one clock. Waiting from the previous readback changes the typing rhythm.
             $target = $origin + [long]($i * $IntervalMs * $hz / 1000)
+            $pixel.WaitUntil($target)
+        } elseif ($Sweep -and $i -gt 1) {
+            # Allow two refreshes for readback. Visit all eleven offsets in a
+            # non-monotonic order so clock drift does not favor the last slot.
+            $target = $previous + [long]((2 + (($i * 5) % 11) / 11) * $period)
             $pixel.WaitUntil($target)
         }
         $startTime = [Diagnostics.Stopwatch]::GetTimestamp()
         [TerminalWindowInput]::PressKeys($handle, $Key)
         $bounds = $pixel.WaitFor($colors[$i % 2], $startTime)
         if ($i -eq 1) { $first = [math]::Round($bounds[1], 2) }
-        if ($IntervalMs) {
+        if ($IntervalMs -or ($Sweep -and $i -gt 1)) {
             $late = ($startTime - $target) * 1000 / $hz
-            if ($late -ge $IntervalMs) { throw "$Name missed a full $IntervalMs ms interval at key $i." }
+            if ($IntervalMs -and $late -ge $IntervalMs) { throw "$Name missed a full $IntervalMs ms interval at key $i." }
+            if ($Sweep -and $startTime - $target -ge $period) { throw "$Name missed a full refresh at key $i." }
             if ($i -gt $Warmup) { $slip.Add([math]::Round($late, 3)) }
         }
         if ($i -gt $Warmup) {
             $lower.Add([math]::Round($bounds[0], 2))
             $samples.Add([math]::Round($bounds[1], 2))
             if ($DesktopProbe) {
+                $afterHit.Add([math]::Round(($startTime - $previous) * 1000 / $hz, 3))
                 $readback.Add([math]::Round($bounds[2], 2))
                 $updates.Add($bounds[3])
                 $delivery.Add([math]::Round($bounds[4], 3))
@@ -106,14 +119,16 @@ function Measure-Frames([string]$Name, [string]$Action, [int]$Key, [bool]$Dedica
     $result | Add-Member -NotePropertyName p95_lower_ms -NotePropertyValue $bounds.p95_ms
     $result | Add-Member -NotePropertyName first_ms -NotePropertyValue $first
     if ($DesktopProbe) {
+        $result | Add-Member -NotePropertyName dispatch_after_hit_ms -NotePropertyValue $afterHit.ToArray()
         $result | Add-Member -NotePropertyName readback_ms -NotePropertyValue $readback.ToArray()
         $result | Add-Member -NotePropertyName frame_delivery_ms -NotePropertyValue $delivery.ToArray()
         $result | Add-Member -NotePropertyName pixel_copy_ms -NotePropertyValue $copy.ToArray()
         $result | Add-Member -NotePropertyName skipped_old_frames -NotePropertyValue $stale
         $result | Add-Member -NotePropertyName desktop_updates -NotePropertyValue $updates.ToArray()
     }
-    if ($IntervalMs) {
-        $result | Add-Member -NotePropertyName interval_ms -NotePropertyValue $IntervalMs
+    if ($IntervalMs) { $result | Add-Member -NotePropertyName interval_ms -NotePropertyValue $IntervalMs }
+    if ($Sweep) { $result | Add-Member -NotePropertyName sweep_hz -NotePropertyValue $SweepHz }
+    if ($IntervalMs -or $Sweep) {
         $result | Add-Member -NotePropertyName dispatch_lag_ms -NotePropertyValue $slip.ToArray()
     }
     $consoleProcess.Refresh()
@@ -129,6 +144,8 @@ function Compare-Window([string]$Name) {
     $tag = 'ZT-' + [guid]::NewGuid().ToString('N')
     $ready = Join-Path $stage "$tag.json"
     $command = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $workload + '" -ReadyFile "' + $ready + '"'
+    $key = [int][ConsoleKey]$EchoKey
+    $command += " -EchoKey $EchoKey"
     if ($Ansi) { $command += ' -Ansi' }
     $window = $null
     $process = $null
@@ -196,7 +213,7 @@ function Compare-Window([string]$Name) {
         if ($hosts.Count -ne 1) { throw "Expected one new console host for $Name, found $($hosts.Count)." }
         $consoleProcess = [Diagnostics.Process]::GetProcessById($hosts[0].ProcessId)
         if ($BeforeIdle) {
-            $early = Measure-Frames $Name 'key_to_tile_before_idle' 0x76 $dedicated -Count $EchoSamples
+            $early = Measure-Frames $Name 'key_to_tile_before_idle' $key $dedicated -Count $EchoSamples
         }
         $idle = if ($dedicated) {
             Measure-IdleProcess $process
@@ -210,23 +227,29 @@ function Compare-Window([string]$Name) {
             private_mib = [math]::Round($consoleProcess.PrivateMemorySize64 / 1MB, 2)
             working_set_mib = [math]::Round($consoleProcess.WorkingSet64 / 1MB, 2)
         }
-        $echo = Measure-Frames $Name 'key_to_tile' 0x76 $dedicated -Count $EchoSamples
+        $echo = Measure-Frames $Name 'key_to_tile' $key $dedicated -Count $EchoSamples
+        if ($SweepHz) {
+            Start-Sleep -Milliseconds 3900
+            $sweep = Measure-Frames $Name 'key_to_tile_sweep' $key $dedicated -Sweep -Count $EchoSamples
+        }
         $burst = Measure-Frames $Name '2048_lines_to_tile' 0x77 $dedicated
         $result = [ordered]@{
             terminal = $Name; version = $process.MainModule.FileVersionInfo.ProductVersion; binary_sha256 = (Get-FileHash -LiteralPath $process.MainModule.FileName).Hash
             timing = if ($DesktopProbe) { 'dxgi_desktop_update' } else { 'getpixel_return' }
             client_px = $client
+            echo_key = $EchoKey
             grid = $grid; ansi = $Ansi.IsPresent; burst_bytes = $info.burst_bytes; exclusive_process = $dedicated
             idle = $idle; console_host = $console; echo = $echo; burst = $burst
         }
         if ($BeforeIdle) { $result.before_idle = $early }
+        if ($SweepHz) { $result.sweep = $sweep }
         if ($CadenceMs) {
             # Give the GPU the same settling time after the burst as before continuous echo.
             Start-Sleep -Milliseconds 3900
-            $result.cadence = Measure-Frames $Name 'key_to_tile_fixed_rate' 0x76 $dedicated -IntervalMs $CadenceMs -Count $EchoSamples
+            $result.cadence = Measure-Frames $Name 'key_to_tile_fixed_rate' $key $dedicated -IntervalMs $CadenceMs -Count $EchoSamples
         }
         if ($Paced) {
-            $result.paced = Measure-Frames $Name 'key_to_tile_after_90ms' 0x76 $dedicated -PauseMs 90
+            $result.paced = Measure-Frames $Name 'key_to_tile_after_90ms' $key $dedicated -PauseMs 90
         }
         if ($Stream) {
             $result.stream_bytes = $info.stream_bytes

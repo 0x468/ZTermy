@@ -1,4 +1,8 @@
-use std::{env, path::PathBuf, time::Duration};
+use std::{
+    env,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
@@ -140,13 +144,42 @@ async fn interact(
     Ok(Some(status.code()))
 }
 
+const COALESCE: Duration = Duration::from_micros(500);
+
+struct Burst {
+    last: Instant,
+    bytes: usize,
+}
+
+impl Burst {
+    fn new() -> Self {
+        Self {
+            last: Instant::now(),
+            bytes: 0,
+        }
+    }
+
+    fn pause_after(&mut self, count: usize, now: Instant) -> bool {
+        const SMALL_READ: usize = 4 * 1024;
+        let gap = now - self.last;
+        self.last = now;
+        let full = self.bytes == SMALL_READ;
+        self.bytes = (self.bytes + count).min(SMALL_READ);
+        if self.bytes < SMALL_READ || count >= SMALL_READ {
+            return false;
+        }
+        // Keep the byte boundary even across idle gaps. Resetting it makes
+        // the next burst wait longer to batch its first short writes.
+        self.bytes = 0;
+        full || gap < COALESCE
+    }
+}
+
 async fn read_output(pipe: &mut OwnedReadHalf, output: &mpsc::Sender<Output>) -> Result<()> {
-    const SMALL_READ: usize = 4 * 1024;
     let mut buffer = vec![0; 32 * 1024];
-    let mut bytes_until_pause = SMALL_READ;
+    let mut burst = Burst::new();
     loop {
         let count = pipe.read(&mut buffer).await.context("无法读取本机终端")?;
-        bytes_until_pause = bytes_until_pause.saturating_sub(count);
         if count == 0
             || output
                 .send(Output::Data(Bytes::copy_from_slice(&buffer[..count])))
@@ -155,11 +188,37 @@ async fn read_output(pipe: &mut OwnedReadHalf, output: &mpsc::Sender<Output>) ->
         {
             return Ok(());
         }
-        if bytes_until_pause == 0 && count < SMALL_READ {
-            // Deliver the current bytes first. A fast consumer can empty the queue
-            // between short writes even during a sustained burst.
-            bytes_until_pause = SMALL_READ;
-            tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_micros(500))).await?;
+        if burst.pause_after(count, Instant::now()) {
+            // Deliver first, then let short writes accumulate even when the UI drains quickly.
+            tokio::task::spawn_blocking(|| std::thread::sleep(COALESCE)).await?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spaced_echoes_do_not_start_a_blocking_wait() {
+        let mut burst = Burst::new();
+        let mut now = burst.last;
+        for _ in 0..426 {
+            now += Duration::from_millis(5);
+            assert!(!burst.pause_after(189, now));
+        }
+    }
+
+    #[test]
+    fn logs_after_idle_keep_the_first_batch_boundary() {
+        let mut burst = Burst::new();
+        let start = burst.last;
+        assert!(!burst.pause_after(1024, start));
+        let now = start + Duration::from_millis(20);
+        assert!(!burst.pause_after(1536, now));
+        assert!(burst.pause_after(1536, now + Duration::from_micros(100)));
+        let now = now + Duration::from_millis(1);
+        assert!(!burst.pause_after(32768, now));
+        assert!(burst.pause_after(256, now + Duration::from_millis(1)));
     }
 }
