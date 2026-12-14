@@ -10,6 +10,7 @@ mod filter;
 mod follow;
 mod header;
 mod history;
+mod icon;
 mod insert;
 mod job;
 mod local;

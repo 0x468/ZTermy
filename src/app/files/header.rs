@@ -4,7 +4,6 @@ use gpui_kit::{
         ActiveTheme, Disableable, IconName, Sizable,
         button::{Button, ButtonVariants},
         input::Input,
-        live_region::LiveRegion,
     },
     prelude::FluentBuilder,
     *,
@@ -19,6 +18,7 @@ impl Files {
     fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let busy = self.busy();
         let nav = &self.navigation;
+        let compact = self.workspace.is_some() && self.columns.compact();
         let history_button = |direction| {
             let (id, icon, label, shortcut) = match direction {
                 Back => ("back", IconName::ArrowLeft, "后退", "Alt+←"),
@@ -44,7 +44,7 @@ impl Files {
             .aria_label("远端文件")
             .flex()
             .items_center()
-            .gap(px(2.))
+            .gap(px(if compact { 1. } else { 2. }))
             .when(self.workspace.is_some(), |toolbar| {
                 toolbar.child(super::view::side_label(
                     "远端",
@@ -131,10 +131,18 @@ impl Files {
                 let count = self.download_count();
                 Button::new("download")
                     .small()
-                    .label(if count > 1 {
-                        format!("下载 ({count})")
-                    } else {
-                        "下载".into()
+                    .map(|button| match count {
+                        0 | 1 => button.label("下载"),
+                        _ if compact => {
+                            let label = format!("下载 ({count})");
+                            button
+                                .icon(gpui_kit::assets::IconName::FileDown)
+                                .px_1()
+                                .label(count.to_string())
+                                .accessibility_label(label.clone())
+                                .tooltip(label)
+                        }
+                        _ => button.label(format!("下载 ({count})")),
                     })
                     .disabled(
                         !self.can_write()
@@ -223,29 +231,7 @@ impl Files {
             return header.child(edit.editor(!self.connection.is_closed(), cx));
         }
         header.when_some(self.navigation.filter.as_ref(), |bar, filter| {
-            let count = self.row_count();
-            let total = self.entries.len();
-            bar.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&filter.field)
-                                .small()
-                                .cleanable(true)
-                                .aria_label("筛选文件名"),
-                        ),
-                    )
-                    .when(count > 0 && count != total, |row| {
-                        row.child(
-                            LiveRegion::new("file-count", format!("{count} / {total}"))
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                    }),
-            )
+            bar.child(filter.input("筛选文件名", self.entries.len(), cx))
         })
     }
 }

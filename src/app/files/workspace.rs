@@ -9,7 +9,6 @@ use russh_sftp::protocol::SftpString;
 
 use super::{
     Files,
-    filter::NameFilter,
     local::{LocalFiles, Upload},
 };
 
@@ -50,9 +49,7 @@ impl Files {
         self.navigation.list.move_to_window(window, cx);
         rebind_input(&self.navigation.field, window, cx);
         if let Some(filter) = &mut self.navigation.filter {
-            rebind_input(&filter.field, window, cx);
-            filter.results_focus =
-                NameFilter::watch_results(&self.navigation.list.focus, window, cx);
+            filter.rebind(&self.navigation.list.focus, window, cx);
         }
         if let Some(edit) = &self.name_edit {
             rebind_input(&edit.field, window, cx);

@@ -1,3 +1,4 @@
+mod input;
 mod selection;
 mod view;
 
@@ -16,6 +17,7 @@ use gpui_kit::{
 use super::{
     FileWindow, Files,
     columns::Columns,
+    filter::NameFilter,
     selection::Marks,
     sort::{Key, Order},
 };
@@ -76,6 +78,7 @@ pub(super) struct LocalFiles {
     up: FocusHandle,
     row: FocusHandle,
     field: Entity<InputState>,
+    filter: Option<NameFilter>,
     editing: bool,
     refresh_after_edit: bool,
     pending: Option<Task<()>>,
@@ -123,6 +126,7 @@ impl LocalFiles {
             up: cx.focus_handle(),
             row: cx.focus_handle(),
             field,
+            filter: None,
             editing: false,
             refresh_after_edit: false,
             pending: None,
@@ -134,6 +138,9 @@ impl LocalFiles {
     pub(super) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.list.move_to_window(window, cx);
         rebind_input(&self.field, window, cx);
+        if let Some(filter) = &mut self.filter {
+            filter.rebind(&self.list.focus, window, cx);
+        }
         cx.notify();
     }
 
@@ -192,6 +199,11 @@ impl LocalFiles {
                         files.path = Some(path);
                         files.entries = entries;
                         files.restore_marks(marks);
+                        if same {
+                            files.refilter(cx);
+                        } else {
+                            files.filter = None;
+                        }
                         files.editing = false;
                         files.refresh_after_edit = false;
                         if files.panel.contains_focused(window, cx) {
@@ -209,67 +221,27 @@ impl LocalFiles {
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
         if self.editing {
             window.focus(&self.field.focus_handle(cx), cx);
-        } else if let Some(row) = self.selected {
+            return;
+        }
+        let selected = self.selected_row();
+        if let Some(row) = selected {
             self.list.reveal(row);
+        }
+        if let Some(filter) = &self.filter
+            && (!filter.in_results || selected.is_none())
+        {
+            window.focus(&filter.field.focus_handle(cx), cx);
+        } else if selected.is_some() {
             window.focus(&self.row, cx);
         } else {
             window.focus(&self.list.focus, cx);
         }
     }
 
-    fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| {
-            if !self.editing {
-                let value = self
-                    .path
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default();
-                field.set_value(value, window, cx);
-            }
-            field.focus(window, cx);
-            field.select_all(window, cx);
-        });
-        self.editing = true;
-        cx.notify();
-    }
-
     fn parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(parent) = self.directory().and_then(Path::parent) {
             self.load(Some(parent.to_owned()), window, cx);
         }
-    }
-
-    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if window.default_prevented() || self.editing && self.field.read(cx).is_composing() {
-            return;
-        }
-        let key = &event.keystroke;
-        match (key.key.as_str(), key.modifiers) {
-            ("l", m) if m == Modifiers::control() && self.pending.is_none() => {
-                self.edit(window, cx)
-            }
-            ("up", m) if m == Modifiers::alt() => self.parent(window, cx),
-            ("down", m) if m == Modifiers::default() && self.up.is_focused(window) => {
-                return self.row_key(None, event, window, cx);
-            }
-            ("escape", m) if m == Modifiers::default() && self.editing => {
-                self.pending = None;
-                self.editing = false;
-                self.error = None;
-                if self.refresh_after_edit {
-                    self.refresh(window, cx);
-                }
-                self.focus(window, cx);
-                cx.notify();
-            }
-            _ if self.list.focus.is_focused(window) => {
-                return self.row_key(self.selected, event, window, cx);
-            }
-            _ => return,
-        }
-        window.prevent_default();
-        cx.stop_propagation();
     }
 }
 

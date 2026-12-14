@@ -29,6 +29,7 @@ impl LocalFiles {
                 .order
                 .reorder(column, &mut self.entries, Entry::key, self.selected);
         self.restore_marks(marks);
+        self.refilter(cx);
         if self.selected.is_none() {
             self.list.reset();
         }
@@ -65,6 +66,23 @@ impl LocalFiles {
             )
             .child(div().flex_1())
             .child(
+                Button::new("filter-local-files")
+                    .small()
+                    .ghost()
+                    .icon(IconName::Search)
+                    .accessibility_label("筛选本机文件")
+                    .tooltip("筛选文件名 · Ctrl+F")
+                    .toggled(self.filter.is_some())
+                    .disabled(self.pending.is_some())
+                    .on_click(cx.listener(|files, _, window, cx| {
+                        if files.filter.is_some() {
+                            files.close_filter(window, cx);
+                        } else {
+                            files.open_filter(window, cx);
+                        }
+                    })),
+            )
+            .child(
                 Button::new("local-refresh")
                     .small()
                     .ghost()
@@ -99,39 +117,47 @@ impl LocalFiles {
             .as_ref()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        header.child(
-            Button::new("local-location")
-                .small()
-                .ghost()
-                .px_1()
-                .w_full()
-                .min_w_0()
-                .accessibility_label(format!("本机目录 · {path}"))
-                .tooltip(format!("{path} · Ctrl+L"))
-                .disabled(self.pending.is_some())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_ellipsis_middle()
-                        .child(path),
-                )
-                .child(
-                    Icon::new(gpui_kit::assets::IconName::Pencil)
-                        .xsmall()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .on_click(cx.listener(|files, _, window, cx| files.edit(window, cx))),
-        )
+        header
+            .child(
+                Button::new("local-location")
+                    .small()
+                    .ghost()
+                    .px_1()
+                    .w_full()
+                    .min_w_0()
+                    .accessibility_label(format!("本机目录 · {path}"))
+                    .tooltip(format!("{path} · Ctrl+L"))
+                    .disabled(self.pending.is_some())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .child(path),
+                    )
+                    .child(
+                        Icon::new(gpui_kit::assets::IconName::Pencil)
+                            .xsmall()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .on_click(cx.listener(|files, _, window, cx| files.edit(window, cx))),
+            )
+            .when_some(self.filter.as_ref(), |header, filter| {
+                header.child(filter.input("筛选本机文件名", self.entries.len(), cx))
+            })
     }
 
     pub(in crate::app::files) fn drop_directory(
         &self,
         mouse: Point<Pixels>,
     ) -> Option<drag::Destination<&OsStr>> {
-        drag::destination(&self.list, mouse, |i| {
-            let entry = self.entries.get(i)?;
+        let rows = self.visible_rows();
+        drag::destination(&self.list, mouse, |row| {
+            if row >= rows.len() {
+                return None;
+            }
+            let entry = &self.entries[rows.index(row)];
             entry.size.is_none().then_some(entry.name.as_os_str())
         })
     }
@@ -143,21 +169,19 @@ impl LocalFiles {
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
         let parent = self.up.is_focused(window);
+        let visible = self.visible_rows();
+        let selected = self.selected_row();
         range
-            .map(|index| {
+            .map(|row| {
+                let index = visible.index(row);
                 let entry = &self.entries[index];
-                let icon = if entry.size.is_some() {
-                    IconName::File
-                } else {
-                    IconName::Folder
-                };
                 let button = entry_button(
                     ("local-file", index),
-                    icon,
+                    false,
                     entry.name.to_string_lossy().into_owned().into(),
                     self.columns,
                     entry.key(),
-                    (self.selected == Some(index)).then_some(&self.row),
+                    (selected == Some(row)).then_some(&self.row),
                     cx,
                 )
                 .when(parent, |button| button.selected(false))
@@ -179,7 +203,7 @@ impl LocalFiles {
                             files.selected = Some(index);
                             files.activate(window, cx);
                         } else {
-                            files.select_row(index, event.modifiers(), window, cx);
+                            files.select_row(row, event.modifiers(), window, cx);
                         }
                     }),
                 );
@@ -192,7 +216,7 @@ impl LocalFiles {
                     .flex()
                     .items_center()
                     .capture_key_down(cx.listener(move |files, event, window, cx| {
-                        files.row_key(Some(index), event, window, cx);
+                        files.row_key(Some(row), event, window, cx);
                     }))
                     .child(button)
                     .when_some(
@@ -213,7 +237,8 @@ impl LocalFiles {
 
 impl Render for LocalFiles {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected = self.selected;
+        let selected = self.selected_row();
+        let count = self.visible_rows().len();
         div()
             .size_full()
             .flex()
@@ -241,7 +266,7 @@ impl Render for LocalFiles {
                 )
             })
             .when(
-                self.path.as_deref().and_then(Path::parent).is_some(),
+                self.filter.is_none() && self.path.as_deref().and_then(Path::parent).is_some(),
                 |panel| {
                     panel.child(entry::parent_row(
                         "本机上级目录",
@@ -265,7 +290,7 @@ impl Render for LocalFiles {
                     .view(
                         uniform_list(
                             "local-list",
-                            self.entries.len(),
+                            count,
                             cx.processor(|files, range, window, cx| files.rows(range, window, cx)),
                         ),
                         &self.row,
@@ -274,8 +299,15 @@ impl Render for LocalFiles {
                     .flex_1()
                     .min_h_0()
                     .when(
-                        self.entries.is_empty() && self.pending.is_none() && self.error.is_none(),
-                        |list| list.child(empty_label("local-empty", "空目录", cx)),
+                        count == 0 && self.pending.is_none() && self.error.is_none(),
+                        |list| {
+                            let message = if self.entries.is_empty() {
+                                "空目录"
+                            } else {
+                                "没有匹配的文件"
+                            };
+                            list.child(empty_label("local-empty", message, cx))
+                        },
                     ),
             )
             .when(self.pending.is_some(), |panel| {

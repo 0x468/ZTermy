@@ -2,7 +2,8 @@ use std::{ffi::OsString, path::Path};
 
 use gpui_kit::*;
 
-use super::{super::selection::SavedMarks, Entry, LocalFiles, Upload};
+use super::{Entry, LocalFiles, Upload};
+use crate::app::files::{filter::VisibleRows, selection::SavedMarks};
 
 impl Entry {
     fn selection_key(&self) -> (&[u8], bool) {
@@ -30,10 +31,10 @@ impl LocalFiles {
                 return row;
             }
         } else if path.parent() == Some(old)
-            && let Some(index) = self.selected
-            && path.file_name() == Some(&self.entries[index].name)
+            && let Some(row) = self.selected_row()
+            && path.file_name() == Some(&self.entries[self.visible_rows().index(row)].name)
         {
-            self.parent_tops.push(self.list.row_top(index));
+            self.parent_tops.push(self.list.row_top(row));
         } else {
             self.parent_tops.clear();
         }
@@ -64,14 +65,14 @@ impl LocalFiles {
     pub(super) fn can_upload(&self) -> bool {
         self.upload_target.is_some()
             && self.directory().is_some()
-            && self.marks.selected(self.selected).next().is_some()
+            && self.marks.selected(self.cursor()).next().is_some()
     }
 
     pub(super) fn upload_selection(&self, cx: &mut Context<Self>) {
         let base = self.directory().unwrap();
         let paths = self
             .marks
-            .selected(self.selected)
+            .selected(self.cursor())
             .map(|i| base.join(&self.entries[i].name))
             .collect();
         cx.emit(Upload(paths));
@@ -79,7 +80,7 @@ impl LocalFiles {
 
     pub(super) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.marks.active()
-            && let Some(index) = self.selected
+            && let Some(index) = self.cursor()
             && self.entries[index].size.is_none()
             && let Some(base) = self.directory()
         {
@@ -89,17 +90,25 @@ impl LocalFiles {
         }
     }
 
+    pub(super) fn focus_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = Some(self.visible_rows().index(row));
+        self.list.reveal(row);
+        window.focus(&self.row, cx);
+        cx.notify();
+    }
+
     pub(super) fn select_row(
         &mut self,
-        index: usize,
+        row: usize,
         modifiers: Modifiers,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.marks.click(index, self.selected, modifiers, |_| true);
-        self.selected = Some(index);
-        self.focus(window, cx);
-        cx.notify();
+        let index = self.visible_rows().index(row);
+        self.marks.click(index, self.cursor(), modifiers, |i| {
+            self.filter.as_ref().is_none_or(|filter| filter.includes(i))
+        });
+        self.focus_row(row, window, cx);
     }
 
     pub(super) fn row_key(
@@ -109,30 +118,32 @@ impl LocalFiles {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.directory().is_none() || self.entries.is_empty() {
+        let count = self.visible_rows().len();
+        if self.directory().is_none() || count == 0 {
             return;
         }
         let key = &event.keystroke;
         let row = if self.row.is_focused(window) {
-            self.selected
+            self.selected_row()
         } else {
             row
         };
         match (key.key.as_str(), key.modifiers) {
             ("up", m)
                 if row == Some(0)
+                    && self.filter.is_none()
                     && m == Modifiers::default()
                     && self.path.as_ref().and_then(|path| path.parent()).is_some() =>
             {
                 window.focus(&self.up, cx);
             }
             ("a", m) if m == Modifiers::control() => {
-                self.marks.replace(0..self.entries.len(), row);
-                self.selected = row
-                    .filter(|&i| self.marks.contains(i))
-                    .or_else(|| self.marks.indices().next());
-                self.focus(window, cx);
-                cx.notify();
+                let rows = VisibleRows::new(self.filter.as_ref(), self.entries.len());
+                self.marks.replace(
+                    (0..count).map(|r| rows.index(r)),
+                    row.map(|r| rows.index(r)),
+                );
+                self.focus_row(row.unwrap_or(0), window, cx);
             }
             ("space", m) if m == Modifiers::control() => {
                 if !event.is_held
@@ -147,7 +158,7 @@ impl LocalFiles {
             }
             ("enter", m) if m == Modifiers::default() && !self.list.focus.is_focused(window) => {
                 if !event.is_held {
-                    self.selected = row;
+                    self.selected = row.map(|r| self.visible_rows().index(r));
                     self.activate(window, cx);
                     cx.notify();
                 }
@@ -157,18 +168,16 @@ impl LocalFiles {
                     || m == Modifiers::shift()
                     || m == Modifiers::control_shift() =>
             {
-                let index = match row {
-                    Some(i) => self
-                        .list
-                        .movement(&key.key, i, self.entries.len(), |_| true),
+                let next = match row {
+                    Some(i) => self.list.movement(&key.key, i, count, |_| true),
                     None => match key.key.as_str() {
                         "home" | "down" | "pagedown" => Some(0),
-                        "end" | "up" | "pageup" => Some(self.entries.len() - 1),
+                        "end" | "up" | "pageup" => Some(count - 1),
                         _ => None,
                     },
                 };
-                let Some(index) = index else { return };
-                self.select_row(index, m, window, cx);
+                let Some(next) = next else { return };
+                self.select_row(next, m, window, cx);
             }
             _ => return,
         }

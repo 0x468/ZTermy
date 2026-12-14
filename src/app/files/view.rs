@@ -2,7 +2,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     NavigationDirection::{Back, Forward},
     component::{
-        ActiveTheme, Icon, IconName, Selectable, Sizable,
+        ActiveTheme, Selectable, Sizable,
         button::{Button, ButtonVariants},
         clipboard::Clipboard,
         label::Label,
@@ -15,7 +15,7 @@ use super::{
     Files, TransferNotice,
     columns::{self, Columns},
     directory::{Entry, display_path},
-    entry,
+    entry, icon,
     sort::{Column, Key},
 };
 
@@ -33,18 +33,19 @@ pub(super) fn side_label(name: &'static str, active: bool, cx: &App) -> impl Int
 
 pub(super) fn entry_button(
     id: (&'static str, usize),
-    icon: IconName,
+    link: bool,
     name: SharedString,
     columns: Columns,
     key: Key<'_>,
     focus: Option<&FocusHandle>,
     cx: &App,
 ) -> Button {
-    let muted = cx.theme().muted_foreground;
-    let label = if matches!(icon, IconName::ExternalLink) {
-        format!("{name} · 符号链接").into()
+    let (icon, label) = if link {
+        (icon::link(cx), format!("{name} · 符号链接").into())
+    } else if key.directory {
+        (icon::folder(cx), name.clone())
     } else {
-        name.clone()
+        (icon::file(&name, cx), name.clone())
     };
     let content = div()
         .w_full()
@@ -52,7 +53,7 @@ pub(super) fn entry_button(
         .flex()
         .items_center()
         .gap_2()
-        .child(Icon::new(icon).small().text_color(muted))
+        .child(icon)
         .child(
             div()
                 .min_w_0()
@@ -111,18 +112,11 @@ impl Files {
                 let index = self.entry_index(row);
                 let entry = &self.entries[index];
                 let name: SharedString = display_path(&entry.name).into_owned().into();
-                let icon = if entry.kind.is_symlink() {
-                    IconName::ExternalLink
-                } else if entry.kind.is_dir() {
-                    IconName::Folder
-                } else {
-                    IconName::File
-                };
                 let enabled = ready && entry.can_open();
                 let focus = (selected_row == Some(row)).then_some(&self.navigation.row);
                 let button = entry_button(
                     ("file", index),
-                    icon,
+                    entry.kind.is_symlink(),
                     name,
                     self.columns,
                     entry.key(),

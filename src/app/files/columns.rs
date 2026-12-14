@@ -102,6 +102,10 @@ pub(super) fn tooltip(
 }
 
 impl Columns {
+    pub(super) fn compact(self) -> bool {
+        self.width != Width::Full
+    }
+
     // Keep the heading and all virtual rows on the same pair of column widths.
     fn metadata(self) -> (Option<Pixels>, Option<Pixels>) {
         match self.width {
@@ -177,12 +181,12 @@ impl Columns {
             .h(px(26.))
             .pl_2()
             .pr_4()
-            .on_prepaint(move |bounds, _, cx| {
+            .on_prepaint(move |bounds, window, cx| {
                 let width = Width::for_panel(bounds.size.width);
                 if width != self.width {
-                    owner.update(cx, |files, cx| {
-                        columns(files).width = width;
-                        cx.notify();
+                    owner.update(cx, |files, _| columns(files).width = width);
+                    window.on_next_frame(move |_, cx| {
+                        owner.update(cx, |_, cx| cx.notify());
                     });
                 }
             });
@@ -223,7 +227,7 @@ impl Columns {
         };
         header
             .child(button(Column::Name).flex_1().min_w_0())
-            .when(self.width != Width::Full, |row| {
+            .when(self.compact(), |row| {
                 row.child(self.sort_menu(side, enabled, sort, cx))
             })
             .when_some(time, |row, width| {

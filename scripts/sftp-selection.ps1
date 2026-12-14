@@ -60,11 +60,34 @@ function Test-SftpDoubleClick([string]$Folder) {
     }
 }
 
+function Test-NarrowDownload {
+    $wide = $window.Current.BoundingRectangle
+    $dpi = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+    [TerminalWindowInput]::Resize($handle, [int](540 * $dpi), $wide.Height)
+    $null = Wait-For {
+        (Find-Button '下载 (3)').Current.BoundingRectangle.Top -gt (Find-Button '上传').Current.BoundingRectangle.Bottom
+    } 'stacked panes retained the selection'
+    [TerminalWindowInput]::Resize($handle, [int](650 * $dpi), $wide.Height)
+    $null = Wait-For {
+        $bar = (Find-Control '远端文件' ([System.Windows.Automation.ControlType]::ToolBar)).Current.BoundingRectangle
+        $download = (Find-Button '下载 (3)').Current.BoundingRectangle
+        $arrow = (Find-Button "子目录 · $keyHome/$remote/multi").Current.BoundingRectangle
+        $bar.Width -gt 0 -and $bar.Width -lt 320 * $dpi -and $download.Width -gt 0 -and
+            $download.Right -le $bar.Right -and $arrow.Width -gt 0 -and $arrow.Right -le $bar.Right
+    } 'count and current directory arrow fit after returning to side-by-side panes'
+    [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
+    $null = Wait-For {
+        $bar = (Find-Control '远端文件' ([System.Windows.Automation.ControlType]::ToolBar)).Current.BoundingRectangle
+        $bar.Width -gt 320 * $dpi -and (Find-Button '下载 (3)').Current.IsEnabled
+    } 'restored wide panes'
+}
+
 function Test-SftpSelection {
     $send = [IO.Directory]::CreateDirectory((Join-Path $stage 'multi-send')).FullName
     $receive = [IO.Directory]::CreateDirectory((Join-Path $stage 'multi-receive')).FullName
     $child = [IO.Directory]::CreateDirectory((Join-Path $receive 'into')).FullName
-    $a, $b, $c, $d = 'pack-a.log', 'pack-b.bin', 'pack-c.log', 'pack-d.bin'
+    $other = [IO.Directory]::CreateDirectory((Join-Path $receive 'aaa-hidden')).FullName
+    $a, $b, $c, $d = 'pack-a汇总.log', 'pack-b.bin', 'pack-c汇总.Log', 'pack-d.bin'
     try {
         foreach ($name in $a, $b, $c, $d) { [IO.File]::WriteAllText((Join-Path $send $name), $name) }
         Invoke-FixtureCommand "mkdir -p '$remote/multi/folder.log' && printf hidden > '$remote/multi/$b'"
@@ -76,13 +99,54 @@ function Test-SftpSelection {
         $row = (Find-Button $c).Current.BoundingRectangle
         [TerminalWindowInput]::ControlClick($handle, ($row.Left + $row.Width / 2), ($row.Top + $row.Height / 2))
         $null = Wait-For { Find-Button '上传 (2)' } 'Ctrl+click adds a nonadjacent local file'
+        [TerminalWindowInput]::Chord($handle, @(17,70))
+        $null = Wait-For {
+            (Find-Control '筛选本机文件名' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus
+        } 'focused local file filter'
+        [TerminalWindowInput]::Text($handle, '汇总.LOGx')
+        $null = Wait-For {
+            $upload = Find-Button '上传'
+            $upload -and !$upload.Current.IsEnabled -and !(Find-Button $a) -and !(Find-Button $c)
+        } 'empty local filter dropped both selections and disabled upload'
+        [TerminalWindowInput]::PressKeys($handle, 8)
+        $null = Wait-For { (Find-Button $a) -and (Find-Button $c) -and !(Find-Button $b) -and !(Find-Button $d) } 'local Unicode and case-insensitive matches'
+        [TerminalWindowInput]::PressKeys($handle, 40)
+        $null = Wait-For { (Find-Button $a).Current.HasKeyboardFocus -or (Find-Button $c).Current.HasKeyboardFocus } 'Down entered local results'
+        [TerminalWindowInput]::Chord($handle, @(17,65))
+        $null = Wait-For { (Find-Button '上传 (2)').Current.IsEnabled } 'Ctrl+A selected only the visible local files'
         Invoke-Button '本机按名称排序'
-        Wait-SftpRowOrder $d $a
+        Wait-SftpRowOrder $c $a
         Move-SftpFile $a 'multi'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已上传 2 个文件')) } 'dragging a selection after reversing the order'
         Invoke-FixtureCommand "cd '$remote/multi' && printf '$a' | cmp - '$a' && printf '$c' | cmp - '$c' && printf hidden | cmp - '$b' && test ! -e '$d' && test ! -e '../$a' && test ! -e '../$c'"
+        Click-VisibleButton $c
+        Wait-FileRow $c
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Wait-SftpRowOrder $d $a
+        Write-Output 'PASS local filter, empty results, Ctrl+A, sort and drag uploaded exactly the two visible files'
         Invoke-Button '本机按名称排序'
         Wait-SftpRowOrder $a $d
+
+        $extra = 1..40 | ForEach-Object { Join-Path $send "pack-extra-$_.tmp" }
+        try {
+            foreach ($file in $extra) { [IO.File]::WriteAllText($file, '') }
+            Invoke-Button '刷新本机文件'
+            $null = Wait-For { Find-Button 'pack-extra-1.tmp' } 'local list longer than the viewport'
+            Click-VisibleButton $a
+            Wait-FileRow $a
+            [TerminalWindowInput]::Chord($handle, @(17,70))
+            Set-Field '筛选本机文件名' 'pack-'
+            Invoke-Button '本机按名称排序'
+            Wait-SftpRowOrder $d $a
+            Assert-VisibleControl (Find-Button $a)
+            [TerminalWindowInput]::PressKeys($handle, 40)
+            Wait-FileRow $a
+            [TerminalWindowInput]::PressKeys($handle, 27)
+            Invoke-Button '本机按名称排序'
+            Wait-SftpRowOrder $a $d
+        } finally {
+            foreach ($file in $extra) { [IO.File]::Delete($file) }
+        }
 
         Set-SftpLocalDirectory $receive
         Invoke-Button 'multi'
@@ -90,6 +154,7 @@ function Test-SftpSelection {
         Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(16,35))
         $null = Wait-For { Find-Button '下载 (3)' } 'Shift+End extends the remote selection'
+        Test-NarrowDownload
         if ([IO.Directory]::GetFiles($receive).Length -or (Find-Button '取消传输')) { throw 'Selecting a range triggered a download' }
         [TerminalWindowInput]::Chord($handle, @(17,70))
         Wait-FileFilter
@@ -106,12 +171,20 @@ function Test-SftpSelection {
         Write-Output 'PASS filtered two-file OLE export by index, Escape and right-click cancellation'
 
         [IO.File]::WriteAllText((Join-Path $child $a), 'keep')
+        Click-VisibleButton 'into'
+        Wait-FileRow 'into'
+        [TerminalWindowInput]::Chord($handle, @(17,70))
+        Set-Field '筛选本机文件名' 'into'
+        $null = Wait-For { !(Find-Button 'aaa-hidden') -and (Find-Button 'into') } 'filtered out the first drop target'
         Move-SftpFile $c 'into'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已下载 1 · 跳过同名 1')) } 'skip existing child file and continue'
         if ([IO.File]::ReadAllText((Join-Path $child $a)) -cne 'keep' -or
             [IO.File]::ReadAllText((Join-Path $child $c)) -cne $c -or [IO.File]::Exists((Join-Path $child $b))) {
             throw 'Filtered drag overwrote the original, omitted the next file or included a hidden file'
         }
+
+        Click-VisibleControl ($window.FindFirst($tree::Descendants, (Named '筛选本机文件')))
+        $null = Wait-For { Find-Button 'aaa-hidden' } 'unfiltered local drop targets'
 
         (Find-Button '文件传输').SetFocus()
         $null = Wait-For { (Find-Button '文件传输').Current.HasKeyboardFocus } 'transfer trigger focused'
@@ -188,7 +261,7 @@ function Test-SftpSelection {
         $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'parent directory after multi-selection'
         Write-Output 'PASS SFTP multi-select, sort, filtered range, two-way drag, collision, invalid name, cancelled download and path draft'
     } finally {
-        foreach ($folder in $send, $child, $receive) {
+        foreach ($folder in $send, $child, $other, $receive) {
             foreach ($name in $a, $b, $c, $d) { [IO.File]::Delete((Join-Path $folder $name)) }
             [IO.Directory]::Delete($folder)
         }

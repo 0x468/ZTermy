@@ -127,11 +127,13 @@ impl Files {
             .items_center()
             .min_w_0()
             .overflow_hidden()
-            .on_prepaint(move |bounds, _, cx| {
+            .on_prepaint(move |bounds, window, cx| {
                 if bounds.size.width != width {
-                    owner.update(cx, |files, cx| {
-                        files.navigation.address_width = bounds.size.width;
-                        cx.notify();
+                    owner.update(cx, |files, _| {
+                        files.navigation.address_width = bounds.size.width
+                    });
+                    window.on_next_frame(move |_, cx| {
+                        owner.update(cx, |_, cx| cx.notify());
                     });
                 }
             });
