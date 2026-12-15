@@ -4,11 +4,10 @@ mod tests;
 use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
-    assets::IconName,
     base::{Keyframe, Keyframes, Timing, animate_keyframes},
     component::{
         ActiveTheme, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
+        button::Button,
         clipboard::Clipboard,
         dialog::{Dialog, DialogEntrance},
         menu::{PopupMenu, PopupMenuItem},
@@ -99,13 +98,22 @@ fn signature(window: &mut Window, cx: &mut App) -> Div {
     )
     .value;
     let blend = smooth((t - 0.73) * 4.);
-    let replay = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-        generation.update(cx, |n, _| *n += 1);
-        window.refresh();
-    };
-
-    let scene = div()
-        .size_full()
+    let logo = div()
+        .id("about-art")
+        .absolute()
+        .size(px(80.))
+        .opacity(blend)
+        .when(!cx.reduce_motion(), |logo| {
+            logo.cursor_pointer().on_click(move |_, window, cx| {
+                generation.update(cx, |n, _| *n += 1);
+                window.refresh();
+            })
+        })
+        .child(img(Arc::clone(&APP_MARK)).size_full());
+    div()
+        .w_full()
+        .h(px(116.))
+        .relative()
         .flex()
         .items_center()
         .justify_center()
@@ -120,35 +128,7 @@ fn signature(window: &mut Window, cx: &mut App) -> Div {
                     .child(matrix(t, blend, cx)),
             )
         })
-        .child(
-            div()
-                .absolute()
-                .size(px(80.))
-                .opacity(blend)
-                .child(img(Arc::clone(&APP_MARK)).size_full()),
-        );
-    let panel = div().w_full().h(px(116.)).relative();
-    if cx.reduce_motion() {
-        return panel.child(scene);
-    }
-    panel
-        .child(
-            scene
-                .id("about-art")
-                .cursor_pointer()
-                .on_click(replay.clone()),
-        )
-        .child(
-            div().absolute().top_0().right_0().child(
-                Button::new("about-replay")
-                    .small()
-                    .ghost()
-                    .icon(IconName::RotateCcw)
-                    .accessibility_label("重播字符动效")
-                    .tooltip("重播")
-                    .on_click(replay),
-            ),
-        )
+        .child(logo)
 }
 
 fn smooth(x: f32) -> f32 {

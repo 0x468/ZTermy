@@ -234,7 +234,6 @@ function Test-FrameSwitcher {
     }
     Click-VisibleButton '关于菜单'
     Click-FrameMenuItem '关于 ztermy'
-    Click-VisibleButton '重播字符动效'
     Click-VisibleButton '版本信息'
     Assert-VisibleControl (Wait-For { Find-Button '复制版本信息' } 'version details at minimum width')
     [TerminalWindowInput]::PressKeys($handle, 27)
@@ -300,7 +299,6 @@ $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 $start.WorkingDirectory = [IO.Path]::GetTempPath()
 $settings = Join-Path $stage 'settings.json'
 try {
-    [IO.File]::WriteAllText($settings, '{"motion":"on"}')
     $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    Context, IntoElement, Render, TestAppContext, Window, component::WindowExt, test::TestWindowExt,
+    Context, IntoElement, Render, TestAppContext, Window, component::WindowExt, point, px,
+    test::TestWindowExt,
 };
 
 use crate::app::{handoff::window_min_size, tests::workspace};
@@ -59,7 +60,6 @@ fn glyphs_replay_and_stop_at_the_logo_unless_motion_is_disabled(cx: &mut TestApp
         ui.update(|window, cx| {
             window.simulate_next_frame(cx);
             window.render_frame(cx);
-            assert_eq!(window.try_find("about-replay").is_some(), !reduced);
             assert_eq!(window.simulate_next_frame(cx) > 0, !reduced);
         });
         ui.background_executor
@@ -71,17 +71,18 @@ fn glyphs_replay_and_stop_at_the_logo_unless_motion_is_disabled(cx: &mut TestApp
         });
         ui.background_executor
             .advance_clock(Duration::from_millis(700));
-        ui.update(|window, cx| {
+        let center = ui.update(|window, cx| {
             // Deliver the last pending tick before checking whether the
             // frame at the new clock time requests another one.
             window.simulate_next_frame(cx);
             window.render_frame(cx);
             assert_eq!(window.simulate_next_frame(cx), 0);
-            if !reduced {
-                window.click("about-replay", cx);
-                window.render_frame(cx);
-                assert!(window.simulate_next_frame(cx) > 0);
-            }
+            point(window.viewport_size().width / 2., px(58.))
+        });
+        ui.simulate_click(center, Default::default());
+        ui.update(|window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.simulate_next_frame(cx) > 0, !reduced);
         });
     }
 }
