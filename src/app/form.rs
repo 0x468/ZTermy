@@ -1,6 +1,8 @@
 mod address;
 mod options;
 mod profile;
+#[cfg(test)]
+mod tests;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::{
@@ -40,11 +42,12 @@ pub(super) struct Form {
     pub key: Entity<InputState>,
     pub key_auth: bool,
     terminal: TerminalOptions,
+    pub(super) mux: Entity<InputState>,
     options_open: bool,
 }
 
 impl Form {
-    fn plain_fields(&self) -> [&Entity<InputState>; 7] {
+    fn plain_fields(&self) -> [&Entity<InputState>; 8] {
         [
             &self.host,
             &self.port,
@@ -53,6 +56,7 @@ impl Form {
             &self.group,
             &self.tags,
             &self.key,
+            &self.mux,
         ]
     }
 
@@ -83,6 +87,7 @@ impl Form {
             }),
             key_auth: false,
             terminal: TerminalOptions::default(),
+            mux: cx.new(|cx| InputState::new(window, cx).placeholder("留空使用普通 SSH")),
             options_open: false,
         }
     }
@@ -122,8 +127,15 @@ impl Form {
         Ok((endpoint, auth))
     }
 
-    pub fn login(&self, ask_passphrase: bool, cx: &App) -> Result<Login> {
+    pub fn login(&self, ask_passphrase: bool, purpose: Purpose, cx: &App) -> Result<Login> {
         let (endpoint, auth) = self.identity(ask_passphrase, cx)?;
+        // SFTP keeps the saved preference and never validates the hidden draft.
+        let mut terminal = self.terminal.clone();
+        if purpose == Purpose::Terminal {
+            let value = self.mux.read(cx).value();
+            let name = value.trim();
+            terminal.mux = (!name.is_empty()).then(|| name.parse()).transpose()?;
+        }
         Ok(Login {
             name: self.name.read(cx).value().trim().to_owned(),
             group: match self.group.read(cx).value().trim() {
@@ -134,7 +146,7 @@ impl Form {
             endpoint,
             auth,
             protected: None,
-            terminal: self.terminal,
+            terminal,
         })
     }
 
@@ -147,11 +159,20 @@ impl Form {
             (&self.host, endpoint.host.clone()),
             (&self.port, endpoint.port.to_string()),
             (&self.user, endpoint.user.clone()),
+            (
+                &self.mux,
+                login
+                    .terminal
+                    .mux
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+            ),
         ] {
             field.update(cx, |field, cx| field.set_value(value, window, cx));
         }
         self.key_auth = login.key_path().is_some();
-        self.terminal = login.terminal;
+        self.terminal.clone_from(&login.terminal);
         self.options_open = false;
         self.organization_open = false;
         if let Some(path) = login.key_path() {

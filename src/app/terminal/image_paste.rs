@@ -6,7 +6,7 @@ use image::{DynamicImage, ImageDecoder, ImageReader};
 use tokio::sync::oneshot;
 use ztermy::ssh::clipboard;
 
-use super::Terminal;
+use super::{Command, TermMode, Terminal};
 
 pub(in crate::app) struct ImagePasteChanged;
 impl EventEmitter<ImagePasteChanged> for Terminal {}
@@ -32,7 +32,12 @@ impl Terminal {
 
     pub(super) fn paste_clipboard(&mut self, item: ClipboardItem, cx: &mut Context<Self>) {
         if let Some(text) = item.text() {
-            self.send(self.screen.paste(&text).into_bytes(), cx);
+            let payload = self.screen.paste(&text);
+            if self.screen.term.mode().contains(TermMode::BRACKETED_PASTE) {
+                self.send(payload.into_bytes(), cx);
+            } else {
+                self.send_as(payload, Command::Paste, cx);
+            }
         } else if let Some(image) = clipboard_image(item) {
             self.paste_image(image, cx);
         }

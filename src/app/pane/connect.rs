@@ -37,7 +37,7 @@ impl Pane {
             (_, Some(session)) if !self.editing_connection() => {
                 Ok(self.saved.read(cx).retry_login(&session.login))
             }
-            _ => self.form.login(!secret.is_empty(), cx),
+            _ => self.form.login(!secret.is_empty(), self.purpose, cx),
         };
         let (login, pins) = match login.and_then(|login| {
             if let Some(session) = &self.session
@@ -62,7 +62,6 @@ impl Pane {
         let title = self.purpose.title(&login);
         let connection_name = login.name.clone();
         let purpose = self.purpose;
-        let options = login.terminal;
         let (check, previous) =
             if matches!(self.saved_view, SavedView::Open(_)) || login.protected.is_some() {
                 let check = self
@@ -92,7 +91,7 @@ impl Pane {
             .await??;
             let connection = Connection::connect(&login.endpoint, credentials, pins, ask).await?;
             let shell = match purpose {
-                Purpose::Terminal => Some(connection.shell(initial, options).await?),
+                Purpose::Terminal => Some(connection.shell(initial, login.terminal.clone()).await?),
                 Purpose::Sftp => None,
             };
             Ok::<_, anyhow::Error>(Some((login, Arc::new(connection), shell)))

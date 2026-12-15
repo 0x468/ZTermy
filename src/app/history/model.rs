@@ -32,7 +32,7 @@ impl Remote {
             purpose,
             endpoint: login.endpoint.clone(),
             name: login.name.clone(),
-            terminal: login.terminal,
+            terminal: login.terminal.clone(),
             key: login.key_path().is_some(),
         }
     }
@@ -41,7 +41,7 @@ impl Remote {
         Login {
             endpoint: self.endpoint.clone(),
             name: self.name.clone(),
-            terminal: self.terminal,
+            terminal: self.terminal.clone(),
             auth: if self.key {
                 Authentication::Key {
                     path: Default::default(),
@@ -160,4 +160,25 @@ pub(in crate::app) fn load(directory: &Path) -> anyhow::Result<Vec<Frame>> {
         }
     }
     Ok(frames)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Purpose, Remote};
+
+    #[test]
+    fn offline_panes_for_one_host_keep_their_own_mux_sessions() {
+        let mut login = crate::app::saved::test_account("ops");
+        let names = [Some("build"), Some("logs"), None];
+        let panes = names.map(|name| {
+            login.terminal.mux = name.map(|value| value.parse().unwrap());
+            Remote::new(Purpose::Terminal, &login)
+        });
+        let bytes = serde_json::to_vec(&panes).unwrap();
+        let restored: [Remote; 3] = serde_json::from_slice(&bytes).unwrap();
+        for (pane, expected) in restored.iter().zip(names) {
+            let mux = pane.form().terminal.mux;
+            assert_eq!(mux.as_ref().map(|name| name.as_str()), expected);
+        }
+    }
 }

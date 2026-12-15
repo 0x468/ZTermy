@@ -76,7 +76,10 @@ pub(super) enum Purpose {
 impl Purpose {
     pub(super) fn title(self, login: &Login) -> SharedString {
         match self {
-            Self::Terminal => login.title().into(),
+            Self::Terminal => match &login.terminal.mux {
+                Some(name) => format!("{name} · {}", login.title()).into(),
+                None => login.title().into(),
+            },
             Self::Sftp => format!("SFTP · {}", login.title()).into(),
         }
     }
@@ -193,7 +196,7 @@ impl Pane {
                         form.secret
                             .update(cx, |input, cx| input.set_value("", window, cx));
                     }
-                    if this.error.take().is_some() {
+                    if this.error.take().is_some() || field == &form.mux {
                         cx.notify();
                     }
                 }

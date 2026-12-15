@@ -167,7 +167,8 @@ async fn terminal(session: &Connection, user: &str) -> Result<()> {
             ztermy::terminal::GridSize::new(80, 24),
             ztermy::ssh::TerminalOptions::default(),
         )
-        .await?;
+        .await?
+        .channel;
     pty.window_change(97, 31, 0, 0).await?;
     pty.data_bytes(b"printf 'ZTERMY:%s:%s\\n' \"$(id -un)\" \"$(stty size)\"; exit 0\r".as_slice())
         .await?;

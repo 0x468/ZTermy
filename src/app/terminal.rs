@@ -19,9 +19,9 @@ mod transport;
 use alacritty_terminal::{grid::Scroll, term::TermMode};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use russh::{Channel, client};
 use std::{sync::Arc, time::Instant};
 use tokio::sync::mpsc;
+use ztermy::ssh::TerminalChannel;
 use ztermy::terminal::{GridSize, Screen, path::PathHit};
 
 pub(super) use directory::ShellDirectory;
@@ -97,7 +97,7 @@ impl Terminal {
     }
 
     pub(super) fn ssh(
-        open: impl Future<Output = anyhow::Result<Channel<client::Msg>>> + Send + 'static,
+        open: impl Future<Output = anyhow::Result<TerminalChannel>> + Send + 'static,
         host: &str,
         connection: Arc<ztermy::ssh::Connection>,
         runtime: &tokio::runtime::Handle,
@@ -273,18 +273,29 @@ impl Terminal {
     }
 
     fn send(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) -> bool {
+        self.send_as(bytes, Command::Input, cx)
+    }
+
+    fn send_as<T: AsRef<[u8]>>(
+        &mut self,
+        bytes: T,
+        wrap: fn(T) -> Command,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if matches!(self.state, State::Ended) {
             return false;
         }
         if let Some(remote) = &mut self.remote {
-            remote.prompt.input(&bytes, *self.screen.term.mode());
+            remote
+                .prompt
+                .input(bytes.as_ref(), *self.screen.term.mode());
         }
         self.cancel_image_paste(cx);
         if self.screen.term.selection.take().is_some() {
             cx.notify();
         }
         self.reveal_input(cx);
-        let sent = self.input.send(Command::Input(bytes)).is_ok();
+        let sent = self.input.send(wrap(bytes)).is_ok();
         if sent && self.screen.term.is_focused {
             self.echo_window = winsafe::HWND::GetActiveWindow();
         }

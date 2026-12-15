@@ -5,6 +5,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         input::InputContentType,
+        label::Label,
         tab::{Tab, TabBar},
         tooltip::Tooltip,
     },
@@ -89,15 +90,15 @@ impl Pane {
                         .tab_stop(open)
                         .when(!revealed, |item| item.role(None))
                 };
-                div()
+                let compact = layout == LoginLayout::Compact;
+                let named = !self.form.mux.read(cx).value().trim().is_empty();
+                let checks = div()
                     .flex()
-                    .flex_wrap()
                     .when_else(
-                        layout == LoginLayout::Compact,
-                        |row| row.gap_x_2(),
-                        |row| row.gap_x_4(),
+                        compact,
+                        |row| row.flex_col().gap_1(),
+                        |row| row.flex_wrap().gap_x_4().gap_y_2(),
                     )
-                    .gap_y_2()
                     .child(
                         option("utf8-locale")
                             .label("请求 UTF-8 字符环境")
@@ -112,14 +113,35 @@ impl Pane {
                     .child(
                         option("sixel-terminfo")
                             .label("使用 ztermy-sixel 终端描述")
-                            .tooltip("用于显示终端图片，需先在远端安装对应的终端描述")
-                            .checked(self.form.terminal.sixel_terminfo)
+                            .tooltip(if named {
+                                "复用会话使用 tmux 的终端描述"
+                            } else {
+                                "用于显示终端图片，需先在远端安装对应的终端描述"
+                            })
+                            .disabled(busy || named)
+                            .checked(!named && self.form.terminal.sixel_terminfo)
                             .on_click(cx.listener(|pane, checked: &bool, _, cx| {
                                 pane.activate_manual_form();
                                 pane.form.terminal.sixel_terminfo = *checked;
                                 cx.notify();
                             })),
-                    )
+                    );
+                let label = "tmux 会话";
+                let mux = layout.input(&self.form.mux, label, busy || !open);
+                if compact {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(checks)
+                        .child(Label::new(label).text_sm())
+                        .child(div().flex_1().min_w_0().child(mux))
+                } else {
+                    layout
+                        .column()
+                        .child(checks)
+                        .child(layout.field(label, mux))
+                }
             },
         )
     }

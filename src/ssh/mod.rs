@@ -1,6 +1,7 @@
 pub mod clipboard;
 pub mod edit;
 pub mod forward;
+pub mod mux;
 pub mod profiles;
 pub mod transfer;
 mod trust;
@@ -61,12 +62,19 @@ impl Endpoint {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct TerminalOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mux: Option<mux::SessionName>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub utf8_locale: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sixel_terminfo: bool,
+}
+
+pub struct TerminalChannel {
+    pub channel: Channel<client::Msg>,
+    pub control: Option<mux::Control>,
 }
 
 pub enum Credentials {
@@ -178,33 +186,40 @@ impl Connection {
         &self,
         grid: crate::terminal::GridSize,
         options: TerminalOptions,
-    ) -> Result<Channel<client::Msg>> {
-        self.session(async |channel| {
-            let (width, height) = grid.raster_size();
-            let term_type = if options.sixel_terminfo {
-                "ztermy-sixel"
-            } else {
-                crate::terminal::TERM_TYPE
-            };
-            channel
-                .request_pty(
-                    true,
-                    term_type,
-                    grid.cols.into(),
-                    grid.rows.into(),
-                    width,
-                    height,
-                    &[],
-                )
-                .await?;
-            wait_for_accept(channel, "服务器拒绝分配终端").await?;
-            if options.utf8_locale {
-                channel.set_env(false, "LC_CTYPE", "C.UTF-8").await?;
-            }
-            channel.request_shell(true).await?;
-            wait_for_accept(channel, "服务器拒绝启动 Shell").await
-        })
-        .await
+    ) -> Result<TerminalChannel> {
+        let mut control = None;
+        let channel = self
+            .session(async |channel| {
+                if let Some(name) = &options.mux {
+                    control = Some(mux::attach(channel, name, grid, options.utf8_locale).await?);
+                    return Ok(());
+                }
+                let (width, height) = grid.raster_size();
+                let term_type = if options.sixel_terminfo {
+                    "ztermy-sixel"
+                } else {
+                    crate::terminal::TERM_TYPE
+                };
+                channel
+                    .request_pty(
+                        true,
+                        term_type,
+                        grid.cols.into(),
+                        grid.rows.into(),
+                        width,
+                        height,
+                        &[],
+                    )
+                    .await?;
+                wait_for_accept(channel, "服务器拒绝分配终端").await?;
+                if options.utf8_locale {
+                    channel.set_env(false, "LC_CTYPE", "C.UTF-8").await?;
+                }
+                channel.request_shell(true).await?;
+                wait_for_accept(channel, "服务器拒绝启动 Shell").await
+            })
+            .await?;
+        Ok(TerminalChannel { channel, control })
     }
 
     pub async fn files(&self) -> Result<SftpSession> {

@@ -4,6 +4,7 @@ mod local;
 mod restore;
 use gpui_kit::*;
 use local::LocalTab;
+use ztermy::ssh::profiles::Login;
 
 use super::{
     TaskTab, Workspace,
@@ -45,6 +46,12 @@ pub(super) enum TabContent {
 pub(super) struct ShellEnded(pub Entity<Terminal>);
 impl EventEmitter<ShellEnded> for LocalTab {}
 impl EventEmitter<ShellEnded> for Pane {}
+
+fn independent_terminal_login(source: &Login) -> Login {
+    let mut login = source.clone();
+    login.terminal.mux = None;
+    login
+}
 
 impl Workspace {
     fn new_pane(
@@ -212,7 +219,8 @@ impl Workspace {
             TabContent::Local(tab) => self.local_tab(tab.read(cx).shell, window, cx),
             TabContent::Ssh(source) => {
                 let (login, connection) = source.read(cx).connection_for(Purpose::Terminal)?;
-                let (login, connection) = (login.clone(), connection.clone());
+                let login = independent_terminal_login(login);
+                let connection = connection.clone();
                 let pane = self.new_pane(Purpose::Terminal, window, cx);
                 pane.update(cx, |pane, cx| {
                     pane.open_terminal(login, connection, window, cx)
@@ -319,5 +327,19 @@ impl SessionTab {
             TabContent::Offline(_) => None,
             TabContent::Ssh(pane) => pane.read(cx).terminal_view(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_split_or_duplicate_gets_an_independent_shell_with_the_same_terminal_settings() {
+        let mut source = crate::app::saved::test_account("ops");
+        source.terminal.utf8_locale = true;
+        source.terminal.mux = Some("build".parse().unwrap());
+        let next = super::independent_terminal_login(&source);
+        assert!(next.terminal.mux.is_none());
+        assert!(next.terminal.utf8_locale);
+        assert_eq!(next.endpoint, source.endpoint);
     }
 }

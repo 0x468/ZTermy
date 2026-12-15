@@ -122,7 +122,8 @@ async fn sample(
     small_downloads(link, &sftp, &payload[..4096]).await?;
     let channel = connection
         .shell(GridSize::new(80, 24), Default::default())
-        .await?;
+        .await?
+        .channel;
     let mut shell = BufReader::new(channel.into_stream());
     shell.get_mut().write_all(b"stty -echo; printf 'ready-%s\\n' shell; while IFS= read -r token; do printf 'reply-%s\\n' \"$token\"; done\r").await?;
     wait_line(&mut shell, "ready-shell").await?;

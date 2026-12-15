@@ -27,6 +27,8 @@ use catalog::{Directory, Records, Row};
 pub(super) use hosts::{HostAction, Hosts, OpenHost};
 pub(super) use list::SavedList;
 pub(super) use quick::QuickHosts;
+#[cfg(test)]
+pub(super) use tests::account as test_account;
 
 pub(super) fn data_directory() -> Result<PathBuf> {
     if let Some(directory) = std::env::var_os("ZTERMY_DATA_DIR") {
@@ -102,6 +104,13 @@ impl SavedConnections {
         self.entries.iter().find(|entry| entry.same_account(login))
     }
 
+    pub fn restore_login(&self, pane: &Login) -> Option<Login> {
+        let mut login = self.account(pane)?.clone();
+        // A plain shell must stay plain even if the host now defaults to a named session.
+        login.terminal.mux.clone_from(&pane.terminal.mux);
+        Some(login)
+    }
+
     pub(super) fn groups(&self) -> Vec<String> {
         self.entries
             .all
@@ -136,7 +145,7 @@ impl SavedConnections {
                 group: stored.group.clone(),
                 tags: stored.tags.clone(),
                 endpoint: login.endpoint.clone(),
-                terminal: login.terminal,
+                terminal: login.terminal.clone(),
                 auth: login.auth.clone(),
                 protected: login.protected.clone(),
             },

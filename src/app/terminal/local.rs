@@ -114,6 +114,11 @@ async fn interact(
     let write = async {
         while let Some(command) = commands.recv().await {
             match command {
+                Command::Paste(text) => parts
+                    .input
+                    .write_all(text.as_bytes())
+                    .await
+                    .context("无法写入本机终端")?,
                 Command::Input(bytes) => parts
                     .input
                     .write_all(&bytes)

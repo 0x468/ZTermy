@@ -193,7 +193,7 @@ impl Pane {
         let secret = Zeroizing::new(self.form.secret.read(cx).text().to_string());
         let passphrase = !secret.is_empty()
             || original.is_some_and(|old| old.key_path().is_some() && old.needs_input());
-        match self.form.login(passphrase, cx) {
+        match self.form.login(passphrase, self.purpose, cx) {
             Ok(after) => {
                 let change = match original {
                     Some(before) => Change::Edit {

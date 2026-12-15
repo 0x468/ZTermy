@@ -7,7 +7,7 @@ use ztermy::ssh::{
 use super::{SavedConnections, sidebar::HostSidebar};
 use crate::app::{pane::Pane, theme};
 
-pub(super) fn account(user: &str) -> Login {
+pub(in crate::app) fn account(user: &str) -> Login {
     Login {
         name: String::new(),
         group: String::new(),
@@ -38,6 +38,27 @@ fn bookmarking_a_live_session_respects_a_later_rename() {
     assert_eq!(before, saved);
     saved.terminal = session.terminal;
     assert_eq!(after, saved);
+}
+
+#[test]
+fn restoring_and_retrying_keep_the_pane_session_when_the_host_default_changes() {
+    let mut catalog = SavedConnections::new(Ok(std::env::temp_dir()));
+    let mut saved = account("ops");
+    saved.name = "新名称".into();
+    saved.terminal.utf8_locale = true;
+    saved.terminal.mux = Some("default".parse().unwrap());
+    catalog.replace(Some(vec![saved.clone()].into()), Ok(Default::default()));
+
+    let mut pane = account("ops");
+    for name in [Some("build"), None] {
+        pane.terminal.mux = name.map(|value| value.parse().unwrap());
+        let restored = catalog.restore_login(&pane).unwrap();
+        assert_eq!(restored.terminal.mux, pane.terminal.mux);
+        assert_eq!(restored.name, saved.name);
+        assert!(restored.terminal.utf8_locale);
+        assert_eq!(catalog.retry_login(&pane), pane);
+        assert_eq!(catalog.account(&pane), Some(&saved));
+    }
 }
 
 #[test]

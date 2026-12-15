@@ -64,7 +64,7 @@ impl Workspace {
             Target::Remote(remote) => {
                 let pane = self.new_pane(remote.purpose, window, cx);
                 let login = remote.form();
-                let saved = self.shared.saved.read(cx).account(&login).cloned();
+                let saved = self.shared.saved.read(cx).restore_login(&login);
                 pane.update(cx, |pane, cx| {
                     pane.restoring = Some(Box::new(remote));
                     if let Some(saved) = saved {

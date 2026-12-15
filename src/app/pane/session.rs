@@ -53,7 +53,7 @@ impl Pane {
         cx: &mut Context<Self>,
     ) {
         let initial = GridSize::new(80, 24);
-        let options = login.terminal;
+        let options = login.terminal.clone();
         let shared = connection.clone();
         let open = async move { shared.shell(initial, options).await };
         let terminal = cx.new(|cx| {
