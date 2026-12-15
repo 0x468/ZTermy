@@ -48,6 +48,32 @@ fn control_packets_can_split_inside_escapes_and_multibyte_text() {
 }
 
 #[test]
+fn hidden_output_is_not_decoded_but_new_and_restored_panes_receive_the_same_packet() {
+    let mut control = Control {
+        identity: Default::default(),
+        recovery: None,
+        windows: Vec::new(),
+        lines: Default::default(),
+    };
+    let messages = control
+        .receive_for(
+            b"%output %9 \\09\nzt @1 1 %2 b25f,80x24,0,0,2 \n%output %2 first\n",
+            |_| false,
+        )
+        .unwrap();
+    assert!(matches!(&messages[..],[Event::Added(_),Event::Data(2,line)] if line=="first"));
+    control.restore(vec![7]);
+    let reply = b"%begin 1 2 1\nzt-restore\n%end 1 2 1\n\
+        %begin 1 3 1\n%7 1 0 0 0 1 0 0 0 0 0 0\n%end 1 3 1\n\
+        %begin 1 4 1\n%end 1 4 1\n\
+        %begin 1 5 1\nlast\n%end 1 5 1\n%output %7 live\n";
+    let messages = control.receive_for(reply, |_| false).unwrap();
+    assert!(
+        matches!(&messages[..],[Event::Recovered(7,_),Event::RecoveryDone,Event::Data(7,line)] if line=="live")
+    );
+}
+
+#[test]
 fn a_paste_can_never_be_a_second_control_command() {
     assert_eq!(
         input(7, b"\x02\n;#\0\xff"),

@@ -46,7 +46,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 在已装 tmux 的测试主机上，运行 `powershell.exe -NoProfile -STA -File ./scripts/ssh-mux.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证崩溃后接回、同名占用和远端行列数。加 `-Clipboard` 检查 Bash 接回后的首次多行粘贴，要求剪贴板为空或仅有纯文本。
 
-运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证跨标签导航、局部恢复、多窗口、实时分屏、历史搜索、Vim、输出压力和会话管理。测试机需提供 Bash 和 vi。
+运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证单窗与单窗格接回、远端管理、混排重启、跨窗口导航、实时分屏、历史搜索、Vim 和输出压力。测试机需提供 Bash 和 vi。
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
@@ -87,7 +87,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 操作 | 入口 |
 | --- | --- |
 | 标题栏 | Ctrl+Shift+M 打开“会话”，用 ← → 在菜单间切换。Esc 返回原处。拖动空白处移动窗口，双击最大化或还原，右键可选择窗口操作。 |
-| 关于 | “关于 → 关于 ztermy”打开产品面板。“关于 → 版本信息”可复制版本、构建、目标平台、编译器和 ConPTY 选择策略。 |
+| 关于 | “关于 → 关于 ztermy”显示可重播的版本命令回显。“版本信息”可复制版本、构建、目标平台、编译器和 ConPTY 选择策略。 |
 | 设置 | 标题栏齿轮或 Ctrl+, 打开。Ctrl+F 查找，Enter 聚焦结果，Esc 先清空搜索再返回。“已修改”显示数量，可逐项重置。窄窗分类在顶部。所有窗口立即同步。 |
 | 外观与动画 | “常规”可设置程序主题和界面动画，默认采用系统偏好。“终端”可实时预览字体、字号和配色。终端默认跟随程序，也可固定深色。 |
 | 会话结束 | 本地 Shell 退出或 SSH 断开后默认保留窗格和可复制的内容。设置中可关闭内容保留，或改为自动关闭该窗格。最后一个自动关闭时回到连接页。 |
@@ -115,8 +115,9 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 区分同一主机上的任务 | 同一账号或 Shell 从第二个会话起编号。双击标签、从右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑名称。Enter 保存，Escape 撤销，清空恢复默认名称。改名后，分屏标题仍显示登录来源和编号，悬停可看全称。 |
 | 核对 SSH 登录目标 | 底栏显示登录账号、主机和非默认端口。分屏时远端文件栏也显示当前连接和编号，悬停可看全名。底栏绿色对勾表示服务器已接受这个标签的 Shell 请求。 |
 | [复用会话](docs/adr/0019-native-mux.md)（实验） | 已连接 SSH 后按 Ctrl+Shift+U，或点击底栏的复用图标。输入名称点击新建，选中已分离的会话可接回。F5 刷新，↑↓ 选择。也可在登录前填写“终端选项 → tmux 会话”。 |
-| 复用导航 | 切换布局图或列表，用窗口名、前台程序或 `窗口号.窗格号` 搜索。点击已打开的窗格直接切换，点击隐藏项恢复对应窗口并定位到该窗格。“恢复其余”一次补齐缺失视图。 |
-| 分离与结束 | 分离保留整组远端进程。确认结束会话会终止其中所有进程。只退出一个 Shell 用 `exit`。在复用会话里，Ctrl+Shift+D 新建远端窗口，Alt+Shift+= 和 Alt+Shift+- 分别向右和向下拆分远端窗格。 |
+| 复用导航 | 当前会话默认展开。可切换布局图和列表，用窗口名、前台程序或 `窗口号.窗格号` 搜索。单击缩略图、双击条目或按 Enter，打开对应窗口并定位到窗格。已打开时直接跳转。“恢复其余”补齐本地缺失的视图。 |
+| 复用管理 | 右击或点“…”可单独打开窗格、移至新窗口、隐藏、重命名或管理远端分屏。菜单中新建窗口与拆分只更新远端，Ctrl+Shift+D、Alt+Shift+= 和 Alt+Shift+- 会创建并直接打开新窗口、右侧或下方窗格。 |
+| 分离与结束 | 隐藏和分离保留远端进程。“结束远端窗格”或“结束远端窗口”会终止其中的程序。整组结束需先分离。 |
 | 端口转发 | 从 SSH 底栏或“会话”菜单打开。选本地、远程或动态（SOCKS5），监听端口留空可自动分配。启动后可复制监听地址。关闭弹窗会继续转发，退出所属终端或断线后停止。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
@@ -174,7 +175,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 
 同一 SSH 连接上的终端会一起断网。需要独立连接时，用 Ctrl+Shift+T 另行登录。服务器拒绝打开更多终端时，可在新标签点击“重新连接”单独登录。
 
-命名会话使用远端账号的 `tmux -L ztermy`，可用 `tmux -L ztermy ls` 查看。已验证 Linux tmux 3.3a。每个会话限一个客户端、最多 32 个窗格。关闭本地视图保留远端进程，关闭最后一个视图会分离。接回时按远端布局打开标签，恢复可见文字、光标和每个窗格最近 500 行历史。暂不恢复图片及服务器重启前的进程。
+命名会话使用远端账号的 `tmux -L ztermy`，可用 `tmux -L ztermy ls` 查看。已验证 Linux tmux 3.3a。每个会话限一个客户端、最多 32 个窗格。关闭最后一个本地视图会分离。直接接回按远端布局打开选中的内容。开启“恢复工作区”后，重启先显示上次的本地混排，手动连接一个窗格可接回同一 tmux 会话的其他离线窗格。恢复可见文字、光标和最近 500 行历史。暂不恢复图片及服务器重启前的进程。
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。连接名称、分组、标签、主机、账号、私钥来源路径和终端选项可读，密码、私钥内容和口令由 [Windows 当前用户加密保护](https://learn.microsoft.com/en-us/uwp/api/windows.security.cryptography.dataprotection.dataprotectionprovider)。导入后不再依赖原私钥文件。换 Windows 账号需重新填写凭据。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离配置。
 

@@ -62,6 +62,10 @@ impl Pane {
         let title = self.purpose.title(&login);
         let connection_name = login.name.clone();
         let purpose = self.purpose;
+        let restore = self
+            .restoring
+            .as_deref()
+            .and_then(|remote| remote.resume_target(&login));
         let (check, previous) =
             if matches!(self.saved_view, SavedView::Open(_)) || login.protected.is_some() {
                 let check = self
@@ -82,7 +86,7 @@ impl Pane {
             {
                 return Ok(None);
             }
-            let (login, credentials) = tokio::task::spawn_blocking(move || {
+            let (mut login, credentials) = tokio::task::spawn_blocking(move || {
                 let mut login = login;
                 login
                     .prepare(secret, previous.as_ref())
@@ -91,7 +95,10 @@ impl Pane {
             .await??;
             let connection = Connection::connect(&login.endpoint, credentials, pins, ask).await?;
             let shell = match purpose {
-                Purpose::Terminal => Some(connection.shell(initial, login.terminal.clone()).await?),
+                Purpose::Terminal => Some(match restore {
+                    Some(target) => target.attach(&connection, &mut login, initial).await?,
+                    None => connection.shell(initial, login.terminal.clone()).await?,
+                }),
                 Purpose::Sftp => None,
             };
             Ok::<_, anyhow::Error>(Some((login, Arc::new(connection), shell)))

@@ -56,7 +56,7 @@ fn independent_terminal_login(source: &Login) -> Login {
 }
 
 impl Workspace {
-    fn new_pane(
+    pub(super) fn new_pane(
         &self,
         purpose: Purpose,
         window: &mut Window,

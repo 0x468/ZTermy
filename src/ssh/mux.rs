@@ -4,7 +4,9 @@ pub mod layout;
 mod recovery;
 mod snapshot;
 mod stream;
-pub use catalog::{PaneInfo, Request, SessionInfo, WindowInfo};
+pub use catalog::{
+    Change, PaneInfo, Request, Selection, SessionInfo, WindowInfo, validate_window_name,
+};
 use layout::Layout;
 use snapshot::handshake;
 #[cfg(test)]
@@ -62,7 +64,7 @@ impl fmt::Display for SessionName {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Identity {
     pub server: u32,
     pub session: u32,
@@ -126,7 +128,7 @@ pub(super) async fn attach(
     utf8: bool,
     request: Option<&Request>,
 ) -> Result<Control> {
-    let operation = if let Some(Request::Attach(info)) = request {
+    let operation = if let Some(info) = request.and_then(Request::target) {
         catalog::attach_command(info)
     } else {
         let auto = if request.is_none() { " -A" } else { "" };
@@ -158,28 +160,47 @@ pub enum Event {
 }
 
 impl Control {
-    pub fn take_screen(&mut self, pane: u32) -> Bytes {
-        self.lines.screens.remove(&pane).unwrap().into()
+    pub fn take_screen(&mut self, pane: u32) -> Option<Bytes> {
+        self.lines.screens.remove(&pane).map(Into::into)
     }
 
     pub fn receive(&mut self, bytes: &[u8]) -> Result<Vec<Event>> {
+        self.receive_for(bytes, |_| true)
+    }
+
+    pub fn receive_for(
+        &mut self,
+        bytes: &[u8],
+        visible: impl Fn(u32) -> bool,
+    ) -> Result<Vec<Event>> {
         self.lines.push(bytes);
         let mut events = Vec::new();
+        // Ports become visible to the router only after this packet returns.
+        let mut opening = Vec::new();
         while let Some(line) = self.lines.next()? {
+            let before = events.len();
             if let Some(batch) = &mut self.recovery
                 && batch.consume(&line, &mut events)
             {
+                if let Some(Event::Recovered(id, _)) = events.get(before) {
+                    opening.push(*id);
+                }
                 if batch.done() {
                     self.recovery = None;
                 }
                 continue;
             }
             if let Some((id, encoded)) = stream::output(&line)? {
+                if !visible(id) && !opening.contains(&id) {
+                    continue;
+                }
                 let mut data = Vec::with_capacity(encoded.len());
                 stream::unescape(encoded, &mut data)?;
                 events.push(Event::Data(id, data.into()));
             } else if let Some(row) = line.strip_prefix(b"zt ") {
-                events.push(Event::Added(RemoteWindow::parse(row)?));
+                let info = RemoteWindow::parse(row)?;
+                opening.push(info.focused);
+                events.push(Event::Added(info));
             } else if let Some(row) = line.strip_prefix(b"%layout-change ") {
                 let mut fields = std::str::from_utf8(row)?.split(' ');
                 let win = id(fields.next(), '@')?;

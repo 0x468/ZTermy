@@ -39,6 +39,38 @@ impl Session {
 }
 
 impl Pane {
+    pub(in crate::app) fn mux_login(&self) -> Option<&Login> {
+        self.session.as_ref().map(|session| &session.login)
+    }
+
+    pub(in crate::app) fn rename_mux(
+        &mut self,
+        change: &ztermy::ssh::mux::Change,
+        cx: &mut Context<Self>,
+    ) {
+        use ztermy::ssh::mux::Change;
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        match change {
+            Change::RenameSession(name) => {
+                session.login.terminal.mux = Some(name.clone());
+                session.title = self.purpose.title(&session.login);
+            }
+            Change::RenameWindow(_, name) => {
+                if let Some(terminal) = session.terminal() {
+                    terminal.update(cx, |view, cx| {
+                        view.mux_window = Some(name.clone().into());
+                        cx.notify()
+                    });
+                }
+            }
+            _ => return,
+        }
+        cx.emit(TabChanged);
+        cx.notify();
+    }
+
     fn imported_key(&self, login: &Login, cx: &App) -> bool {
         login.key_path().is_some()
             && (matches!(self.saved_view, SavedView::Open(_))

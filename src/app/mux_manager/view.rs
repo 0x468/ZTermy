@@ -1,9 +1,11 @@
+mod session;
+
 use gpui_kit::{
     assets::IconName,
-    base::TestSupportExt as _,
+    base::{TestSupportExt as _, Transition, transition},
     component::{
         Disableable, Icon, Sizable,
-        button::{Button, ButtonVariant, ButtonVariants},
+        button::{Button, ButtonVariants},
         input::Input,
         label::Label,
         scroll::ScrollableElement,
@@ -13,7 +15,6 @@ use gpui_kit::{
 };
 
 use super::*;
-use crate::app::theme::text_tooltip;
 
 impl Workspace {
     pub(super) fn show_manager(
@@ -54,44 +55,6 @@ impl Workspace {
 }
 
 impl Manager {
-    fn detached(&self, key: Identity) -> Option<&SessionInfo> {
-        self.rows
-            .iter()
-            .map(|row| &row.info)
-            .find(|info| info.identity() == key && info.attached == 0)
-    }
-
-    fn confirm_end(&self, info: &SessionInfo, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready() {
-            return;
-        }
-        let panel = cx.weak_entity();
-        let info = info.clone();
-        window.open_alert_dialog(cx, move |dialog, window, _| {
-            let panel = panel.clone();
-            let target = info.clone();
-            dialog
-                .confirm()
-                .centered()
-                .width(px(388.).min(window.viewport_size().width - px(40.)))
-                .entrance(DialogEntrance::FadeSlide)
-                .title("结束远端会话？")
-                .description(format!(
-                    "「{}」中的所有窗口和进程都将关闭，未保存的内容会丢失。",
-                    info.name
-                ))
-                .cancel_text("取消")
-                .ok_text("确认结束")
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, _, cx| {
-                    let _ = panel.update(cx, |manager, cx| {
-                        manager.send(Operation::End(target.clone()), cx);
-                    });
-                    true
-                })
-        });
-    }
-
     fn toolbar(&self, create: bool, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
@@ -141,100 +104,11 @@ impl Manager {
                                 manager.send(Operation::Refresh, cx)
                             })),
                     )
-                    .when(!self.local.is_empty(), |bar| bar.child(self.selector(cx))),
+                    .when(
+                        self.rows.iter().any(|row| !row.info.views.is_empty()),
+                        |bar| bar.child(self.selector(cx)),
+                    ),
             )
-    }
-
-    fn row(&self, row: &Row, cx: &mut Context<Self>) -> Div {
-        let info = &row.info;
-        let id = info.id as usize;
-        let name: SharedString = info.name.to_string().into();
-        let detached = info.attached == 0;
-        let current = !detached && self.current.as_ref() == Some(&info.name);
-        let status = if current {
-            "当前"
-        } else if detached {
-            "已分离"
-        } else {
-            "使用中"
-        };
-        let local = self.local.get(&info.id);
-        let details = match local {
-            Some(local) => local.summary(info),
-            None => format!("{status} · {} 个窗口 · {} 个窗格", info.windows, info.panes),
-        };
-        let muted = cx.theme().muted_foreground;
-        let body = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(56.))
-            .px_3()
-            .gap_1()
-            .child(
-                div()
-                    .id(("mux-name", id))
-                    .tooltip(text_tooltip(name.clone()))
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        Label::new(name.clone())
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate()
-                            .text_ellipsis_middle()
-                            .when(current, |text| text.text_color(cx.theme().primary)),
-                    )
-                    .child(Label::new(details).text_xs().text_color(muted).truncate()),
-            )
-            .when(
-                local.is_some_and(|local| local.visible.len() < info.panes),
-                |body| body.child(self.restore_button(info, cx)),
-            );
-        if local.is_some() && !current {
-            return body;
-        }
-        if !detached && !current {
-            return body.child(
-                Label::new(format!("{} 个客户端", info.attached))
-                    .text_xs()
-                    .text_color(muted),
-            );
-        }
-        let label = if detached { "接回" } else { "分离" };
-        let key = info.identity();
-        let primary = Button::new(("mux-open", id))
-            .small()
-            .when(detached, |button| button.primary())
-            .track_focus(&row.primary)
-            .label(label)
-            .accessibility_label(format!("{label} {name}"))
-            .disabled(!self.ready())
-            .on_click(cx.listener(move |manager, _, _, cx| {
-                if !detached {
-                    manager.send(Operation::Detach, cx);
-                } else if let Some(info) = manager.detached(key) {
-                    manager.send(Operation::Open(Request::Attach(info.clone())), cx);
-                }
-            }));
-        body.child(primary).when(detached, |body| {
-            body.child(
-                Button::new(("mux-end", id))
-                    .small()
-                    .ghost()
-                    .track_focus(&row.end)
-                    .icon(IconName::CircleStop)
-                    .accessibility_label(format!("结束 {name}"))
-                    .tooltip(format!("结束 {name}"))
-                    .loading(matches!(self.state, State::Ending(target) if target == info.id))
-                    .disabled(!self.ready())
-                    .on_click(cx.listener(move |manager, _, window, cx| {
-                        if let Some(info) = manager.detached(key) {
-                            manager.confirm_end(info, window, cx);
-                        }
-                    })),
-            )
-        })
     }
 }
 
@@ -255,21 +129,55 @@ impl Render for Manager {
             .size_full();
         let mut count = 0;
         let filter = query.to_lowercase();
+        let mut list_height = 56. * self.rows.len().max(1) as f32;
+        let detail_height = self.detail_height();
         for row in self.matches(&query) {
+            let open = row.open(!query.is_empty());
             if reveal && row.focused(window) {
                 self.scroll.scroll_to_item(count);
             }
-            let item = self.row(row, cx).when(count > 0, |row| {
+            let item = self.row(row, open, cx).when(count > 0, |row| {
                 row.border_t_1()
                     .border_color(cx.theme().border.opacity(0.65))
             });
             list = list.child(item);
             count += 1;
-            for (item, focused) in self.details(row, &filter, window, cx) {
+            if row.info.views.is_empty() {
+                continue;
+            }
+            let motion = cx.theme().motion_tokens();
+            let progress = transition(
+                ElementId::from(("mux-reveal", row.info.id as usize)),
+                f32::from(open),
+                Transition::new(motion.duration_normal).easing(motion.easing_move.clone()),
+                window,
+                cx,
+            );
+            if progress <= 0. {
+                continue;
+            }
+            let details = self.details(row, &filter, window, cx);
+            let mut remaining = detail_height * details.len() as f32 * progress;
+            list_height += remaining;
+            for (item, focused) in details {
+                if remaining <= 0. {
+                    break;
+                }
                 if reveal && focused {
                     self.scroll.scroll_to_item(count);
                 }
-                list = list.child(item);
+                list = if remaining < detail_height {
+                    list.child(
+                        div()
+                            .flex_none()
+                            .h(px(remaining))
+                            .overflow_hidden()
+                            .child(item),
+                    )
+                } else {
+                    list.child(item)
+                };
+                remaining -= detail_height;
                 count += 1;
             }
         }
@@ -287,7 +195,8 @@ impl Render for Manager {
             _ => Some("没有匹配的会话".into()),
         };
         // Keep the field still while filtering, even if only one result matches.
-        let height = (window.viewport_size().height - px(192.)).clamp(px(58.), self.list_height());
+        let height = (window.viewport_size().height - px(192.))
+            .clamp(px(58.), px(2. + list_height.min(476.)));
         let theme = cx.theme();
         let mut content = div()
             .h(height)

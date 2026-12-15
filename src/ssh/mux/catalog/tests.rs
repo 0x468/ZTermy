@@ -42,7 +42,9 @@ fn both_actions_recheck_the_detached_snapshot_and_exact_id_on_the_server() {
     let end = end_command(&info).unwrap();
     for command in [&attach, &end] {
         assert!(command.starts_with("if-shell -t '$4:' -F "));
-        assert!(command.contains(&format!("#{{==:{FORMAT},{row}}}")));
+        assert!(command.contains(&format!(
+            "#{{==:{FORMAT} #{{W:#{{window_linked}}}},{row} 00}}"
+        )));
         assert!(command.ends_with("'display-message -p stale'"));
     }
     assert!(attach.contains(r"'attach-session -t \$4'"));

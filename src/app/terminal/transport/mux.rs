@@ -38,7 +38,7 @@ pub(in crate::app) struct WindowParts {
 
 pub(in crate::app) struct Port {
     pub(in crate::app::terminal) name: Option<String>,
-    pub(in crate::app::terminal) endpoint: Endpoint,
+    pub(in crate::app) endpoint: Endpoint,
     pub(in crate::app::terminal) size: GridSize,
     pub(in crate::app::terminal) channels: Channels,
 }
@@ -60,6 +60,7 @@ enum Action {
     Select(u32),
     Create(u32, Create, Reply<Port>),
     Recover(Vec<u32>, Reply<HashMap<u32, Port>>),
+    Discover(Vec<mux::WindowInfo>),
     Detach,
 }
 
@@ -119,6 +120,10 @@ impl Endpoint {
         self.request(|reply| Action::Create(self.pane, kind, reply))
             .await
     }
+    pub fn discover(&self, views: &[mux::WindowInfo]) {
+        let _ = self.tx.send(Action::Discover(views.to_vec()));
+    }
+
     pub async fn recover(&self, ids: Vec<u32>) -> Result<HashMap<u32, Port>> {
         self.request(|reply| Action::Recover(ids, reply)).await
     }
@@ -137,6 +142,7 @@ struct Router {
     proportions: Proportions,
     panes: HashMap<u32, Sink>,
     windows: HashMap<u32, Layout>,
+    names: HashMap<u32, String>,
     sizes: HashMap<u32, GridSize>,
     dirty: HashSet<u32>,
     pending: Option<Pending>,
@@ -179,6 +185,7 @@ impl Router {
         if let Some(layout) = layout {
             self.windows.insert(window, layout);
         } else {
+            self.names.remove(&window);
             self.proportions.forget(window);
         }
     }
@@ -257,18 +264,25 @@ pub(in crate::app) fn start(
     for info in std::mem::take(&mut control.windows) {
         let mut ports = HashMap::new();
         for pane in info.layout.panes() {
-            let port = router.port(&info, pane, &tx, control.take_screen(pane));
-            ports.insert(pane, port);
+            if let Some(screen) = control.take_screen(pane) {
+                let port = router.port(&info, pane, &tx, screen);
+                ports.insert(pane, port);
+            }
         }
         router.windows.insert(info.id, info.layout.clone());
-        parts.push(WindowParts { info, ports });
+        if let Some(name) = info.name.clone() {
+            router.names.insert(info.id, name);
+        }
+        if !ports.is_empty() {
+            parts.push(WindowParts { info, ports });
+        }
     }
     // Holding a live sender here would keep detached sessions connected forever.
     let sender = tx.downgrade();
     runtime.spawn(async move {
         let (mut read, write) = open.channel.split();
         let pump = async {
-            for event in control.receive(&[])? {
+            for event in control.receive_for(&[], |id| router.visible(id))? {
                 router.event(event, &host, &sender)?;
             }
             let resize = tokio::time::sleep(Duration::ZERO);
@@ -280,7 +294,7 @@ pub(in crate::app) fn start(
                 tokio::select! {
                     msg = read.wait(), if queued < MAX_QUEUED => match msg {
                         Some(ChannelMsg::Data { data }) => {
-                            for event in control.receive(&data)? {
+                            for event in control.receive_for(&data, |id| router.visible(id))? {
                                 router.event(event, &host, &sender)?;
                             }
                         }
@@ -308,13 +322,14 @@ pub(in crate::app) fn start(
                         Some(Action::Create(pane, kind, callback)) => {
                             if router.pending.is_some() {
                                 let _ = callback.send(Err(anyhow::anyhow!("正在创建或恢复窗格")));
-                            } else if router.panes.len() >= mux::MAX_PANES {
-                                let _ = callback.send(Err(anyhow::anyhow!("复用会话最多支持 {} 个窗格",mux::MAX_PANES)));
+                            } else if router.windows.values().map(|w| w.panes().len()).sum::<usize>() >= mux::MAX_PANES {
+                                let _ = callback.send(Err(anyhow::anyhow!("复用会话最多支持 {} 个窗格", mux::MAX_PANES)));
                             } else {
                                 router.pending = Some(Pending::Create(callback));
                                 write.data_bytes(kind.command(pane)).await?;
                             }
                         }
+                        Some(Action::Discover(views)) => router.discover(views),
                         Some(Action::Recover(ids, callback)) => {
                             if router.begin_recovery(&ids, callback) {
                                 write.data_bytes(control.restore(ids)).await?;
@@ -343,7 +358,7 @@ pub(in crate::app) fn start(
             }
         };
         let result: Result<&str> = pump.await;
-        let reason = result.map(str::to_owned).unwrap_or_else(|e|e.to_string());
+        let reason = result.map(str::to_owned).unwrap_or_else(|e| e.to_string());
         drop(read);
         let _ = write.close().await;
         for (_,sink) in router.panes {

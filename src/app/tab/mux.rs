@@ -20,9 +20,9 @@ use crate::app::{
 // The owning workspace may change while SSH is authenticating. Deliver the
 // ports to the login pane's current owner, exactly once.
 pub(in crate::app) struct MuxReady {
-    login: Login,
-    connection: Arc<Connection>,
-    parts: RefCell<Vec<WindowParts>>,
+    pub(in crate::app) login: Login,
+    pub(in crate::app) connection: Arc<Connection>,
+    pub(in crate::app) parts: RefCell<Vec<WindowParts>>,
 }
 impl EventEmitter<MuxReady> for Pane {}
 
@@ -51,6 +51,17 @@ impl Workspace {
         &mut self,
         source: &Entity<Pane>,
         request: Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.launch_mux(source, request, false, window, cx);
+    }
+
+    pub(in crate::app) fn launch_mux(
+        &mut self,
+        source: &Entity<Pane>,
+        request: Request,
+        separate: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -83,6 +94,9 @@ impl Workspace {
                         let target = this.new_pane(Purpose::Terminal, window, cx);
                         this.insert_tab(TabContent::Ssh(target.clone()), Some(after), window, cx);
                         this.mux_ready(&target, &ready, window, cx);
+                        if separate {
+                            this.detach_tab(this.active, window, cx);
+                        }
                     }
                     Err(error) => window.push_notification(error.to_string(), cx),
                 }
@@ -91,7 +105,7 @@ impl Workspace {
         .detach();
     }
 
-    fn install_mux_port(
+    pub(in crate::app) fn install_mux_port(
         &self,
         pane: &Entity<Pane>,
         login: &Login,
@@ -116,6 +130,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.resume_mux_history(source, ready, window, cx) {
+            return;
+        }
         let id = source.entity_id();
         if let Some(previous) = source.read(cx).mux_endpoint(cx)
             && previous.is_closed()
@@ -129,10 +146,18 @@ impl Workspace {
         let active = parts.iter().position(|w| w.info.active).unwrap();
         let selected = &mut parts[active];
         let port = selected.ports.remove(&selected.info.focused).unwrap();
+        let identity = port.endpoint.identity;
+        let ids = std::iter::once(port.endpoint.pane)
+            .chain(parts.iter().flat_map(|w| w.ports.keys().copied()))
+            .collect::<Vec<_>>();
         self.install_mux_port(source, &ready.login, &ready.connection, port, window, cx);
         self.pane_changed(source, window, cx);
         let panels = self.tabs[index].panels;
         for (position, WindowParts { info, mut ports }) in (index..).zip(parts) {
+            // A single-pane attachment has no local siblings to split around it.
+            if info.active && ports.is_empty() {
+                continue;
+            }
             let panes = info.layout.panes();
             let mut ids = HashMap::new();
             let mut sessions = Vec::with_capacity(panes.len());
@@ -166,6 +191,7 @@ impl Workspace {
                 }
             }
         }
+        self.clear_mux_history(&ready.login, identity, &ids, window, cx);
         if source.read(cx).active && !window.has_active_dialog(cx) {
             self.select(self.active, window, cx);
         }
@@ -241,18 +267,6 @@ impl Workspace {
         })
         .detach();
         true
-    }
-
-    pub(in crate::app) fn detach_mux(
-        &mut self,
-        source: &Entity<Pane>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(endpoint) = source.read(cx).mux_endpoint(cx) {
-            endpoint.detach();
-            self.remove_mux_peers(&endpoint, None, window, cx);
-        }
     }
 
     fn remove_mux_peers(

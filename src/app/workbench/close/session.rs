@@ -48,7 +48,10 @@ impl Workspace {
         if task.sessions[task.position(id)].transferring(cx) {
             self.confirm_close(
                 "中断文件传输并关闭会话？".into(),
-                true,
+                super::Impact {
+                    transferring: true,
+                    ..Default::default()
+                },
                 window,
                 cx,
                 move |this, window, cx| {

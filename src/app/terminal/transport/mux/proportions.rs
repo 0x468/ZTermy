@@ -13,7 +13,7 @@ impl Proportions {
         let mut saved = self.0.lock().unwrap();
         if ids
             .iter()
-            .any(|id| panes.get(id).is_some_and(Sink::is_closed))
+            .any(|id| panes.get(id).is_none_or(Sink::is_closed))
         {
             if saved.get(&window).is_none_or(|old| old.panes() != ids) {
                 saved.insert(window, layout.clone());

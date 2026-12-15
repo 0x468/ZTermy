@@ -5,6 +5,8 @@ use russh::ChannelMsg;
 use tokio::time::timeout;
 
 use super::{Identity, SessionName};
+mod change;
+pub use change::{Change, validate_window_name};
 mod views;
 use crate::ssh::{Connection, wait_for_accept};
 pub use views::{PaneInfo, WindowInfo};
@@ -16,13 +18,29 @@ mod tests;
 pub enum Request {
     Create(SessionName),
     Attach(SessionInfo),
+    Open(SessionInfo, Selection),
+    Restore(SessionInfo, u32, Vec<u32>),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Selection {
+    All,
+    Window(u32, u32),
+    Pane(u32),
 }
 
 impl Request {
     pub fn name(&self) -> &SessionName {
         match self {
             Self::Create(name) => name,
-            Self::Attach(info) => &info.name,
+            Self::Attach(info) | Self::Open(info, _) | Self::Restore(info, ..) => &info.name,
+        }
+    }
+
+    pub(super) fn target(&self) -> Option<&SessionInfo> {
+        match self {
+            Self::Create(_) => None,
+            Self::Attach(info) | Self::Open(info, _) | Self::Restore(info, ..) => Some(info),
         }
     }
 }
@@ -109,27 +127,33 @@ fn counts(layout: &str) -> Result<(usize, usize)> {
 }
 
 // -F inserts the chosen command directly into tmux's command queue. No shell
-// or second SSH round trip can race the check for zero attached clients.
-fn guarded_command(info: &SessionInfo, command: &str) -> String {
+// or second SSH round trip can race the snapshot check. The same window may
+// be linked into another session: a kill or split would affect both.
+fn guarded_command(info: &SessionInfo, attached: usize, command: &str) -> String {
     let id = info.id;
     let expected = format!(
-        "{} ${id} {} 0 {} {}",
-        info.server_pid, info.created, info.layout, info.name
+        "{} ${id} {} {attached} {} {} {}",
+        info.server_pid,
+        info.created,
+        info.layout,
+        info.name,
+        "0".repeat(info.windows)
     );
     format!(
-        "if-shell -t '${id}:' -F '#{{==:{FORMAT},{expected}}}' \
+        "if-shell -t '${id}:' -F '#{{==:{FORMAT} #{{W:#{{window_linked}}}},{expected}}}' \
          '{command}' 'display-message -p stale'"
     )
 }
 
 pub(super) fn attach_command(info: &SessionInfo) -> String {
-    guarded_command(info, &format!("attach-session -t \\${}", info.id))
+    guarded_command(info, 0, &format!("attach-session -t \\${}", info.id))
 }
 
 fn end_command(info: &SessionInfo) -> Result<String> {
     ensure!(info.attached == 0, STALE);
     Ok(guarded_command(
         info,
+        0,
         &format!("kill-session -t \\${} ; display-message -p ended", info.id),
     ))
 }

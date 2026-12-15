@@ -10,10 +10,11 @@ impl Target {
             Self::Remote(remote) => {
                 let login = remote.form();
                 let source = remote.purpose.title(&login);
-                (
-                    Some(source),
-                    (!login.name.is_empty()).then(|| login.name.into()),
-                )
+                let window = remote
+                    .mux
+                    .as_deref()
+                    .and_then(|target| target.window.as_deref());
+                remote.purpose.labels(&login, source, window)
             }
         }
     }
@@ -61,9 +62,14 @@ impl Workspace {
         }
         let content = match page.read(cx).target.clone() {
             Target::Local(shell) => self.local_tab(shell, window, cx),
-            Target::Remote(remote) => {
-                let pane = self.new_pane(remote.purpose, window, cx);
+            Target::Remote(mut remote) => {
                 let login = remote.form();
+                if let Some(target) = remote.mux.as_deref_mut()
+                    && self.prepare_mux_history(&login, target, window, cx)
+                {
+                    return;
+                }
+                let pane = self.new_pane(remote.purpose, window, cx);
                 let saved = self.shared.saved.read(cx).restore_login(&login);
                 pane.update(cx, |pane, cx| {
                     pane.restoring = Some(Box::new(remote));
@@ -77,12 +83,25 @@ impl Workspace {
                 TabContent::Ssh(pane)
             }
         };
-        let group = &mut self.tabs[self.active];
-        let session = group.current_mut();
+        let id = self.replace_offline(old, content, window, cx);
+        self.focus_pane(id, window, cx);
+    }
+
+    pub(in crate::app) fn replace_offline(
+        &mut self,
+        old: EntityId,
+        content: TabContent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> EntityId {
+        let index = self.task_index(old).unwrap();
+        let group = &mut self.tabs[index];
+        let position = group.position(old);
+        let session = &mut group.sessions[position];
         session._bindings = content.bind(&session.focus, window, cx);
         session.content = content;
         let id = session.id();
         group.replace_id(old, id);
-        self.focus_pane(id, window, cx);
+        id
     }
 }

@@ -5,7 +5,7 @@ use gpui_kit::{
     size, test::TestWindowExt,
 };
 
-use super::{Manager, Operation, Request, SessionInfo, State, Workspace};
+use super::{Local, Manager, Operation, Request, Selection, SessionInfo, State, Workspace};
 use crate::app::tests::workspace;
 
 pub(super) fn session(id: usize, attached: usize, name: &str) -> SessionInfo {
@@ -25,14 +25,21 @@ pub(super) fn open(
             .clone()
             .downcast::<Workspace>()
             .unwrap();
-        let panel = cx.new(|cx| {
-            Manager::new(
-                Some("active".parse().unwrap()),
-                Default::default(),
-                window,
-                cx,
-            )
-        });
+        let known = sessions
+            .iter()
+            .filter(|s| s.name.as_str() == "active" && s.attached == 1)
+            .map(|s| {
+                (
+                    s.identity(),
+                    Local {
+                        active: Some(0),
+                        visible: [0, 1, 2].into_iter().collect(),
+                        proportions: Default::default(),
+                    },
+                )
+            })
+            .collect();
+        let panel = cx.new(|cx| Manager::new(known, window, cx));
         let log = events.clone();
         cx.subscribe(&panel, move |_, op: &Operation, _| {
             log.borrow_mut().push(op.clone());
@@ -64,7 +71,13 @@ fn enter_cannot_take_over_a_busy_session_or_detach_the_current_one(cx: &mut Test
         assert!(events.borrow().is_empty());
         window.click(("mux-open", 0usize), cx);
     });
-    assert!(matches!(events.borrow().as_slice(), [Operation::Detach]));
+    assert!(matches!(
+        events.borrow().as_slice(),
+        [Operation::Hide {
+            session: 0,
+            target: Selection::All
+        }]
+    ));
 }
 
 #[gpui_kit::test]

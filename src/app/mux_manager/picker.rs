@@ -21,23 +21,32 @@ const LINE_HEIGHT: f32 = 36.;
 #[derive(Default)]
 pub(super) struct Picker {
     panes: HashMap<(u32, u32), FocusHandle>,
+    windows: HashMap<(u32, u32), FocusHandle>,
 }
 
 impl Picker {
-    pub(super) fn sync(
-        &mut self,
-        rows: &[Row],
-        local: &HashMap<u32, Local>,
-        cx: &mut Context<Manager>,
-    ) {
+    pub(super) fn sync(&mut self, rows: &[Row], cx: &mut Context<Manager>) {
         let mut panes = HashMap::with_capacity(self.panes.len());
-        for row in rows.iter().filter(|row| local.contains_key(&row.info.id)) {
-            for pane in row.info.views.iter().flat_map(|view| &view.panes) {
-                let id = (row.info.id, pane.id);
-                let focus = self.panes.remove(&id).unwrap_or_else(|| cx.focus_handle());
-                panes.insert(id, focus);
+        let mut windows = HashMap::with_capacity(self.windows.len());
+        for row in rows.iter().filter(|row| row.writable()) {
+            for view in &row.info.views {
+                let id = (row.info.id, view.id);
+                windows.insert(
+                    id,
+                    self.windows
+                        .remove(&id)
+                        .unwrap_or_else(|| cx.focus_handle()),
+                );
+                for pane in &view.panes {
+                    let id = (row.info.id, pane.id);
+                    panes.insert(
+                        id,
+                        self.panes.remove(&id).unwrap_or_else(|| cx.focus_handle()),
+                    );
+                }
             }
         }
+        self.windows = windows;
         self.panes = panes;
     }
 }
@@ -61,26 +70,6 @@ fn filter<'a>(info: &SessionInfo, query: &'a str) -> &'a str {
         ""
     } else {
         query
-    }
-}
-
-impl Local {
-    pub(super) fn summary(&self, info: &SessionInfo) -> String {
-        let open = info
-            .views
-            .iter()
-            .filter(|view| {
-                view.panes
-                    .iter()
-                    .any(|pane| self.visible.contains(&pane.id))
-            })
-            .count();
-        format!(
-            "本机 {open}/{} 个窗口 · {}/{} 个窗格",
-            info.windows,
-            self.visible.len(),
-            info.panes
-        )
     }
 }
 
@@ -185,39 +174,29 @@ impl Manager {
         )
     }
 
-    pub(super) fn restore_button(&self, info: &SessionInfo, cx: &Context<Self>) -> Button {
-        let session = info.id;
-        Button::new(("mux-restore", session as usize))
-            .small()
-            .ghost()
-            .label("恢复其余")
-            .accessibility_label(format!("恢复其余 {}", info.name))
-            .disabled(!self.ready())
-            .on_click(cx.listener(move |manager, _, _, cx| {
-                manager.send(
-                    Operation::Visit {
-                        session,
-                        pane: None,
-                    },
-                    cx,
-                );
-            }))
-    }
-
     pub(super) fn targets(&self, query: &str) -> Vec<&FocusHandle> {
         let query = query.to_lowercase();
         let mut targets = Vec::new();
         for row in self.matches(&query) {
             let info = &row.info;
-            if self.local.contains_key(&info.id) {
+            if !row.writable() {
+                continue;
+            }
+            if info.views.is_empty() {
+                targets.push(&row.primary);
+            } else if row.open(!query.is_empty()) {
                 let query = filter(info, &query);
                 for view in &info.views {
+                    if !self.list_mode && query.is_empty() {
+                        targets.push(&self.picker.windows[&(info.id, view.id)]);
+                        continue;
+                    }
                     for pane in matching(view, query) {
                         targets.push(&self.picker.panes[&(info.id, pane.id)]);
                     }
                 }
-            } else if info.attached == 0 || self.current.as_ref() == Some(&info.name) {
-                targets.push(&row.primary);
+            } else {
+                targets.push(&row.header);
             }
         }
         targets
@@ -230,31 +209,26 @@ impl Manager {
         let query = query.to_lowercase();
         self.rows.iter().find_map(|row| {
             let session = row.info.id;
-            self.local.get(&session)?;
+            if !row.writable() {
+                return None;
+            }
             row.info.views.iter().find_map(|view| {
                 let pane = matching(view, &query).next()?;
                 Some(Operation::Visit {
                     session,
-                    pane: Some(pane.id),
+                    target: Selection::Window(view.id, pane.id),
+                    destination: Destination::Here,
                 })
             })
         })
     }
 
-    pub(super) fn list_height(&self) -> Pixels {
-        let mut height = 56. * self.rows.len().max(1) as f32;
-        for row in self
-            .rows
-            .iter()
-            .filter(|row| self.local.contains_key(&row.info.id))
-        {
-            height += if self.list_mode {
-                LINE_HEIGHT * row.info.panes as f32
-            } else {
-                MAP_HEIGHT * row.info.views.len() as f32
-            };
+    pub(super) fn detail_height(&self) -> f32 {
+        if self.list_mode {
+            LINE_HEIGHT
+        } else {
+            MAP_HEIGHT
         }
-        px(2. + height.min(if self.local.is_empty() { 280. } else { 476. }))
     }
 
     pub(super) fn details(
@@ -265,27 +239,33 @@ impl Manager {
         cx: &mut Context<Self>,
     ) -> Vec<(Div, bool)> {
         let mut items = Vec::new();
-        let Some(local) = self.local.get(&row.info.id) else {
-            return items;
-        };
+        let local = row.local.as_ref();
         let query = filter(&row.info, query);
         for view in &row.info.views {
             let tile = Tile {
-                session: &row.info,
+                row,
                 view,
+                window,
                 local,
                 manager: self,
             };
             let mut panes = matching(view, query);
             if self.list_mode {
                 for pane in panes {
-                    items.push((tile.line(pane, cx), tile.focus(pane).is_focused(window)));
+                    items.push((
+                        tile.line(pane, cx),
+                        tile.focus(pane)
+                            .is_some_and(|focus| focus.is_focused(window)),
+                    ));
                 }
             } else if panes.next().is_some() {
-                let focused = view
-                    .panes
-                    .iter()
-                    .any(|pane| tile.focus(pane).is_focused(window));
+                let focused = tile
+                    .window_focus()
+                    .is_some_and(|focus| focus.is_focused(window))
+                    || view.panes.iter().any(|pane| {
+                        tile.focus(pane)
+                            .is_some_and(|focus| focus.is_focused(window))
+                    });
                 items.push((tile.map(cx), focused));
             }
         }
@@ -294,14 +274,21 @@ impl Manager {
 }
 
 struct Tile<'a> {
-    session: &'a SessionInfo,
+    row: &'a Row,
     view: &'a WindowInfo,
-    local: &'a Local,
+    window: &'a Window,
+    local: Option<&'a Local>,
     manager: &'a Manager,
 }
 
 impl Tile<'_> {
-    fn focus(&self, pane: &PaneInfo) -> &FocusHandle {
-        &self.manager.picker.panes[&(self.session.id, pane.id)]
+    fn focus(&self, pane: &PaneInfo) -> Option<&FocusHandle> {
+        self.manager.picker.panes.get(&(self.row.info.id, pane.id))
+    }
+    fn window_focus(&self) -> Option<&FocusHandle> {
+        self.manager
+            .picker
+            .windows
+            .get(&(self.row.info.id, self.view.id))
     }
 }

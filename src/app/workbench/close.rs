@@ -2,7 +2,7 @@ mod session;
 
 use std::{collections::HashSet, rc::Rc};
 
-use crate::app::{CloseTab, TaskTab, Workspace};
+use crate::app::{CloseTab, SessionTab, TaskTab, Workspace};
 use gpui_kit::{
     component::{
         WindowExt,
@@ -10,6 +10,7 @@ use gpui_kit::{
         dialog::DialogEntrance,
         menu::{PopupMenu, PopupMenuItem},
     },
+    prelude::FluentBuilder,
     *,
 };
 
@@ -20,6 +21,38 @@ enum Close {
     Left,
     Right,
     All,
+}
+
+#[derive(Default)]
+struct Impact {
+    ordinary: usize,
+    mux: usize,
+    transferring: bool,
+}
+
+impl Impact {
+    fn include(&mut self, session: &SessionTab, cx: &App) {
+        self.transferring |= session.transferring(cx);
+        if session.ready(cx) && session.end_reason(cx).is_none() {
+            if session
+                .ssh()
+                .and_then(|s| s.read(cx).mux_endpoint(cx))
+                .is_some_and(|e| !e.is_closed())
+            {
+                self.mux += 1;
+            } else {
+                self.ordinary += 1;
+            }
+        }
+    }
+
+    fn detail(&self) -> Option<String> {
+        match (self.ordinary, self.mux) {
+            (_, 0) => None,
+            (0, n) => Some(format!("{n} 个 tmux 窗格会继续在远端运行。")),
+            (m, n) => Some(format!("结束 {m} 个普通终端，保留 {n} 个远端 tmux 窗格。")),
+        }
+    }
 }
 
 impl Workspace {
@@ -69,22 +102,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let mut running = 0;
-        let mut transferring = false;
+        let mut impact = Impact::default();
         for session in self.tabs.iter().flat_map(|task| &task.sessions) {
-            if session.ready(cx) && session.end_reason(cx).is_none() {
-                running += 1;
-            }
-            transferring |= session.transferring(cx);
+            impact.include(session, cx);
         }
-        let title = match (transferring, running) {
+        let running = impact.ordinary + impact.mux;
+        let title = match (impact.transferring, running) {
             (false, 0 | 1) => return true,
+            (false, _) if impact.mux > 0 => "关闭窗口？".into(),
             (false, _) => format!("关闭窗口中的 {running} 个终端？"),
+            (true, _) if impact.mux > 0 => "中断文件传输并关闭窗口？".into(),
             (true, 0 | 1) => "中断文件传输并关闭窗口？".to_owned(),
             (true, _) => format!("中断传输并关闭窗口中的 {running} 个终端？"),
         };
         if !window.has_active_dialog(cx) {
-            self.confirm_close(title, transferring, window, cx, |_, window, _| {
+            self.confirm_close(title, impact, window, cx, |_, window, _| {
                 window.remove_window()
             });
         }
@@ -117,7 +149,7 @@ impl Workspace {
         }
         let anchor = tab.current().id();
         let mut targets = HashSet::new();
-        let mut transferring = false;
+        let mut impact = Impact::default();
         let mut count = 0usize;
         for (pos, tab) in self.tabs.iter().enumerate() {
             let selected = match scope {
@@ -132,23 +164,27 @@ impl Workspace {
             }
             count += 1;
             for session in &tab.sessions {
-                transferring |= session.transferring(cx);
+                impact.include(session, cx);
                 targets.insert(session.id());
             }
         }
         let sessions = targets.len();
+        let transferring = impact.transferring;
         if sessions == 1 && !transferring {
             self.remove_tabs(anchor, &targets, window, cx);
             return;
         }
         let title = match (transferring, count, sessions) {
+            (true, _, _) if impact.mux > 0 => format!("中断传输并关闭 {count} 个标签页？"),
+            (false, 1, _) if impact.mux > 0 => "关闭标签页？".into(),
+            (false, _, _) if impact.mux > 0 => format!("关闭 {count} 个标签页？"),
             (true, _, 1) => "中断文件传输并关闭会话？".to_owned(),
             (true, _, _) => format!("中断文件传输并关闭 {sessions} 个会话？"),
             (false, 1, _) => format!("关闭标签页中的 {sessions} 个会话？"),
             (false, _, _) if count == sessions => format!("关闭 {count} 个标签页？"),
             _ => format!("关闭 {count} 个标签页中的 {sessions} 个会话？"),
         };
-        self.confirm_close(title, transferring, window, cx, move |this, window, cx| {
+        self.confirm_close(title, impact, window, cx, move |this, window, cx| {
             this.remove_tabs(anchor, &targets, window, cx);
         });
     }
@@ -220,12 +256,14 @@ impl Workspace {
     fn confirm_close(
         &self,
         title: String,
-        transferring: bool,
+        impact: Impact,
         window: &mut Window,
         cx: &mut Context<Self>,
         close: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let owner = cx.weak_entity();
+        let transferring = impact.transferring;
+        let detail = impact.detail();
         let restore = self.dialog_return(window, cx);
         // A menu restores its previous focus after running the action. Let the
         // dialog remember that input target instead of the disappearing menu.
@@ -259,6 +297,17 @@ impl Workspace {
                     .entrance(DialogEntrance::FadeSlide)
                     .w(px(360.))
                     .close_button(false)
+                    .when_some(detail.clone(), |dialog, detail| {
+                        dialog.child(
+                            div()
+                                .id("close-impact")
+                                .role(Role::Status)
+                                .aria_label(detail.clone())
+                                .text_sm()
+                                .pb_3()
+                                .child(detail),
+                        )
+                    })
                     .child(
                         div()
                             .flex()

@@ -74,6 +74,31 @@ pub(super) enum Purpose {
 }
 
 impl Purpose {
+    pub(super) fn labels(
+        self,
+        login: &Login,
+        title: SharedString,
+        window: Option<&str>,
+    ) -> (Option<SharedString>, Option<SharedString>) {
+        if self == Self::Terminal
+            && let Some(mux) = &login.terminal.mux
+        {
+            if let Some(window) = window {
+                return (
+                    Some(format!("{window} · {title}").into()),
+                    Some(format!("{window} · {mux}").into()),
+                );
+            }
+            if !login.name.is_empty() {
+                return (Some(title), Some(format!("{mux} · {}", login.name).into()));
+            }
+        }
+        (
+            Some(title),
+            (!login.name.is_empty()).then(|| login.name.clone().into()),
+        )
+    }
+
     pub(super) fn title(self, login: &Login) -> SharedString {
         match self {
             Self::Terminal => match &login.terminal.mux {
@@ -212,34 +237,22 @@ impl Pane {
     }
 
     pub(super) fn tab_labels(&self, cx: &App) -> (Option<SharedString>, Option<SharedString>) {
-        let (source, name) = if let Some(pending) = &self.pending {
-            (&pending.title, &pending.connection_name)
+        if let Some(pending) = &self.pending {
+            (
+                Some(pending.title.clone()),
+                (!pending.connection_name.is_empty())
+                    .then(|| pending.connection_name.clone().into()),
+            )
         } else if let Some(session) = &self.session {
-            if let Some(terminal) = session.terminal()
-                && let Some(mux) = &session.login.terminal.mux
-            {
-                if let Some(window) = &terminal.read(cx).mux_window {
-                    return (
-                        Some(format!("{window} · {}", session.title).into()),
-                        Some(format!("{window} · {mux}").into()),
-                    );
-                }
-                if !session.login.name.is_empty() {
-                    return (
-                        Some(session.title.clone()),
-                        Some(format!("{mux} · {}", session.login.name).into()),
-                    );
-                }
-            }
-            (&session.title, &session.login.name)
+            let window = session
+                .terminal()
+                .and_then(|t| t.read(cx).mux_window.as_deref());
+            self.purpose
+                .labels(&session.login, session.title.clone(), window)
         } else {
             let source = (self.purpose == Purpose::Sftp).then(|| "SFTP 连接".into());
-            return (source, None);
-        };
-        (
-            Some(source.clone()),
-            (!name.is_empty()).then(|| name.clone().into()),
-        )
+            (source, None)
+        }
     }
 
     pub(super) fn session_login(&self) -> Option<&Login> {

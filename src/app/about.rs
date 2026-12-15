@@ -4,14 +4,16 @@ mod tests;
 use std::sync::Arc;
 
 use gpui_kit::{
+    assets::IconName,
     base::{Keyframe, Keyframes, Timing, animate_keyframes},
     component::{
         ActiveTheme, Sizable, WindowExt,
-        button::Button,
+        button::{Button, ButtonVariants},
         clipboard::Clipboard,
         dialog::{Dialog, DialogEntrance},
         menu::{PopupMenu, PopupMenuItem},
     },
+    prelude::FluentBuilder,
     *,
 };
 
@@ -33,7 +35,7 @@ pub(super) fn menu(menu: PopupMenu, owner: &WeakEntity<Workspace>) -> PopupMenu 
 }
 
 fn about(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
-    let logo = signature(window, cx);
+    let echo = signature(window, cx);
     let theme = cx.theme();
     dialog
         .centered()
@@ -47,7 +49,7 @@ fn about(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
                 .items_center()
                 .gap_2()
                 .pb_1()
-                .child(logo)
+                .child(img(Arc::clone(&APP_MARK)).size(px(64.)))
                 .child(
                     div()
                         .text_size(px(28.))
@@ -60,61 +62,98 @@ fn about(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
                         .text_color(theme.muted_foreground)
                         .child("SSH · SFTP · tmux"),
                 )
+                .child(echo)
                 .child(
-                    div()
-                        .mt_3()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .font_family(theme.mono_font_family.clone())
-                                .text_sm()
-                                .child(format!("v{VERSION}")),
-                        )
-                        .child(
-                            Button::new("show-version")
-                                .small()
-                                .label("版本信息")
-                                .on_click(|_, window, cx| {
-                                    window.open_dialog(cx, version);
-                                }),
-                        ),
+                    Button::new("show-version")
+                        .small()
+                        .label("版本信息")
+                        .on_click(|_, window, cx| {
+                            window.open_dialog(cx, version);
+                        }),
                 ),
         )
 }
 
 fn signature(window: &mut Window, cx: &mut App) -> Div {
-    let heights = [8., 18., 28., 12., 20., 8., 14., 6., 4.];
-    // One pulse travels out from the mark. The Kit clock stops requesting
-    // frames at the end and jumps straight there with reduced motion.
-    let sweep = Keyframes::try_new([
-        Keyframe::new(0., -2.),
-        Keyframe::new(1., heights.len() as f32 + 2.),
+    const COMMAND: &str = concat!(env!("CARGO_PKG_NAME"), " --version");
+    let replay = window.use_keyed_state("about-replay", cx, |_, _| 0usize);
+    let end = COMMAND.len() as f32;
+    let typing = Keyframes::try_new([
+        Keyframe::new(0., 0.),
+        Keyframe::new(0.78, end),
+        Keyframe::new(1., end + 1.),
     ])
     .unwrap();
-    let timing = Timing::new(cx.theme().motion_tokens().duration_slow * 2);
-    let position = animate_keyframes("about-signal", &sweep, timing, window, cx).value;
-    let bars = heights.into_iter().enumerate().map(|(index, height)| {
-        let distance = index as f32;
-        let peak = (1. - (position - distance).abs() * 0.5).max(0.);
-        let color = cx
-            .theme()
-            .primary
-            .opacity(0.45 - 0.04 * distance + peak * 0.5);
-        div()
-            .w(px(3.))
-            .h(px(height + peak * 18.))
-            .rounded_full()
-            .bg(color)
-    });
+    let timing = Timing::new(cx.theme().motion_tokens().duration_slow * 5);
+    let step = animate_keyframes(
+        ElementId::from(("about-command", *replay.read(cx))),
+        &typing,
+        timing,
+        window,
+        cx,
+    )
+    .value as usize;
+    let theme = cx.theme();
+    let cursor = || div().w(px(7.)).h(px(15.)).bg(theme.primary);
+    let prompt = || div().text_color(theme.primary).child("❯");
     div()
+        .w_full()
         .flex()
-        .items_center()
-        .gap_1p5()
-        .children(bars.clone().rev())
-        .child(div().mx_3().child(img(Arc::clone(&APP_MARK)).size(px(64.))))
-        .children(bars)
+        .items_start()
+        .justify_between()
+        .my_2()
+        .p_3()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .font_family(theme.mono_font_family.clone())
+        .text_sm()
+        .line_height(px(20.))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .child(prompt())
+                        .child(div().ml_2().child(&COMMAND[..step.min(COMMAND.len())]))
+                        .when(step <= COMMAND.len(), |line| line.child(cursor())),
+                )
+                .child(div().h(px(20.)).when(step > COMMAND.len(), |line| {
+                    line.child(concat!(
+                        env!("CARGO_PKG_NAME"),
+                        " ",
+                        env!("CARGO_PKG_VERSION")
+                    ))
+                }))
+                .child(
+                    div()
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .when(step > COMMAND.len(), |line| {
+                            line.child(prompt()).child(cursor().ml_2())
+                        }),
+                ),
+        )
+        .when(!cx.reduce_motion(), |panel| {
+            panel.child(
+                Button::new("about-replay-command")
+                    .small()
+                    .ghost()
+                    .icon(IconName::RotateCcw)
+                    .accessibility_label("重播命令回显")
+                    .tooltip("重播")
+                    .on_click(move |_, window, cx| {
+                        replay.update(cx, |generation, _| *generation += 1);
+                        window.refresh();
+                    }),
+            )
+        })
 }
 
 const DETAILS: [(&str, &str); 5] = [

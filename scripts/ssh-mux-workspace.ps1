@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
 . (Join-Path $PSScriptRoot 'ssh-mux-navigation.ps1')
+. (Join-Path $PSScriptRoot 'ssh-mux-actions.ps1')
 
 function New-WorkspaceFixture {
     # Each command has multiple arguments, so tmux execs it directly. The two
@@ -83,12 +84,12 @@ function Switch-WorkspaceTab {
     Wait-Tab $name
 }
 
-function Wait-WorkspaceSplit {
+function Wait-WorkspaceSplit([int]$TabCount = 2) {
     $null = Wait-For {
         $pair = Get-SplitPanes
         $pair -and $pair[0].Current.BoundingRectangle.Right -lt $pair[1].Current.BoundingRectangle.Left -and
-            @(Get-WorkspaceTabs).Count -eq 2
-    } 'one native tab per window and two side-by-side terminal documents'
+            @(Get-WorkspaceTabs).Count -eq $TabCount
+    } "$TabCount native tmux tabs and two side-by-side terminal documents"
 }
 
 function Read-WorkspacePane($Pane) {
@@ -138,8 +139,8 @@ function Test-WorkspaceEditor([switch]$Resume) {
     Wait-WorkspaceSplit
 }
 
-function Disconnect-WorkspaceSession([string]$Pids) {
-    Open-WorkspaceManager
+function Disconnect-WorkspaceSession([string]$Pids, [switch]$ManagerOpen) {
+    if (!$ManagerOpen) { Open-WorkspaceManager }
     $null = Wait-For { Find-Button "分离 $session" } 'detach only the active remote workspace'
     if (Find-Button "结束 $session") { throw 'Active session offered a destructive action' }
     Invoke-Button "分离 $session"
@@ -256,10 +257,13 @@ try {
     $shells = @(New-WorkspaceFixture)
     $start.WorkingDirectory = $stage
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
+    [IO.File]::WriteAllText((Join-Path $stage 'settings.json'), '{"startup":"restore"}')
     $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
     Connect-WorkspaceHost
+    Invoke-Button '保存连接'
+    $null = Wait-For { Find-Button '取消保存连接' } 'saved key account for offline history'
     foreach ($resume in $false,$true) {
         Open-WorkspaceManager
         Invoke-Button "接回 $session"
@@ -269,6 +273,8 @@ try {
         Disconnect-WorkspaceSession ($shells -join ' ')
     }
     Write-Output 'PASS two SSH tabs, isolated Bash panes and an unsaved Vim buffer retained their PIDs and state after detach and reattach'
+    Test-WorkspaceActions
+    . (Join-Path $PSScriptRoot 'ssh-mux-history.ps1')
     Stop-WorkspaceSession -CheckCancel
     Invoke-Button '新建'
     $null = Wait-For { @(Get-WorkspaceTabs).Count -eq 1 } 'one native tab for the new remote session'

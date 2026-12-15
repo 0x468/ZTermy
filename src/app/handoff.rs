@@ -74,6 +74,21 @@ impl Source {
 }
 
 impl Workspace {
+    pub(super) fn peer_workspaces(
+        window: &Window,
+        cx: &App,
+    ) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
+        cx.windows()
+            .into_iter()
+            .filter(|h| *h != window.window_handle())
+            .filter_map(|handle| {
+                let root = handle.downcast::<gpui_kit::base::Root>()?.read(cx).ok()?;
+                let view = root.view().clone().downcast::<Workspace>().ok()?;
+                Some((handle, view))
+            })
+            .collect()
+    }
+
     pub(super) fn detach_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let drag = DraggedTab::new(self.tabs[index].current().id(), false, cx);
         if self.can_detach(&drag)

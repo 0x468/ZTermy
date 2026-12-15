@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use ztermy::ssh::mux::{SessionInfo, WindowInfo};
+use ztermy::ssh::mux::{Selection, SessionInfo, WindowInfo};
 
 use super::*;
 use crate::app::{PanelLayout, SessionTab};
@@ -9,23 +9,26 @@ impl Workspace {
         &mut self,
         owner: &Entity<Pane>,
         info: &SessionInfo,
-        target: Option<u32>,
-        visible: HashSet<u32>,
+        target: Selection,
+        placement: (HashSet<u32>, bool),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let (visible, separate) = placement;
         let endpoint = owner.read(cx).mux_endpoint(cx).unwrap();
         let mut views = Vec::new();
         let mut ids = Vec::new();
         for view in &info.views {
-            if target.is_some_and(|p| view.layout.size(p).is_none()) {
+            if matches!(target, Selection::Window(win, _) if win != view.id) {
                 continue;
             }
             let missing: Vec<_> = view
                 .layout
                 .panes()
                 .into_iter()
-                .filter(|id| !visible.contains(id))
+                .filter(|id| {
+                    !visible.contains(id) && !matches!(target, Selection::Pane(pane) if *id != pane)
+                })
                 .collect();
             if !missing.is_empty() {
                 ids.extend(missing);
@@ -35,9 +38,10 @@ impl Workspace {
         if ids.is_empty() {
             return;
         }
+        endpoint.discover(&views);
         let owner = owner.downgrade();
         cx.spawn_in(window, async move |workspace, cx| {
-            let result = endpoint.recover(ids).await;
+            let result = endpoint.recover(ids.clone()).await;
             let _ = workspace.update_in(cx, |this, window, cx| {
                 let Some(source) = owner.upgrade() else {
                     return;
@@ -72,8 +76,10 @@ impl Workspace {
                             let pane = this.new_pane(Purpose::Terminal, window, cx);
                             this.install_mux_port(&pane, &login, &connection, port, window, cx);
                             if select.is_none()
-                                || target == Some(id)
-                                || target.is_none() && id == view.focused
+                                || match target {
+                                    Selection::All => id == view.focused,
+                                    Selection::Window(_, p) | Selection::Pane(p) => id == p,
+                                }
                             {
                                 select = Some(pane.entity_id());
                             }
@@ -86,12 +92,22 @@ impl Workspace {
                             incoming.push(session);
                         }
                     }
-                    this.rebuild_window(&endpoint, view, incoming, panels, cx);
+                    if matches!(target, Selection::Pane(_)) {
+                        this.assign_numbers(&mut incoming);
+                        this.tabs
+                            .extend(incoming.into_iter().map(|s| TaskTab::new(s, panels)));
+                    } else {
+                        this.rebuild_window(&endpoint, view, incoming, panels, cx);
+                    }
                 }
+                this.clear_mux_history(&login, endpoint.identity, &ids, window, cx);
                 if let Some(id) = select
                     && !window.has_active_dialog(cx)
                 {
                     this.focus_pane(id, window, cx);
+                    if separate {
+                        this.detach_tab(this.active, window, cx);
+                    }
                 }
                 cx.notify();
             });

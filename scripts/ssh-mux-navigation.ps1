@@ -16,7 +16,7 @@ function Test-WorkspaceNavigation {
 
     Open-WorkspaceManager
     Select-WorkspaceView '窗口布局图'
-    Invoke-Button "切换窗口 $session $notes"
+    Invoke-ButtonDoubleClick "切换窗口 $session $notes"
     Focus-Terminal
     $null = Wait-Text '(?m)^ZT-EDITOR-EDIT\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,16,87))
@@ -32,7 +32,9 @@ function Test-WorkspaceNavigation {
     if ((Read-WorkspaceFixture) -cne $attached) { throw 'Closing a local tab changed the remote client or editor' }
 
     Open-WorkspaceManager
-    Invoke-Button "恢复窗口 $session $notes"
+    Click-VisibleButton "恢复窗口 $session $notes"
+    $null = Wait-For { (Find-Button "恢复窗口 $session $notes").Current.HasKeyboardFocus } 'window selected without opening it'
+    [TerminalWindowInput]::PressKeys($handle, 13)
     Focus-Terminal
     $null = Wait-Text '(?m)^ZT-EDITOR-EDIT\s*$'
     if ((Read-WorkspaceFixture) -cne $attached) { throw 'Restoring one tab changed the client count or PIDs' }
@@ -40,7 +42,7 @@ function Test-WorkspaceNavigation {
     Open-WorkspaceManager
     Select-WorkspaceView '窗格列表'
     $null = Wait-For { !(Find-Button "切换窗口 $session $notes") } 'compact list in place of maps'
-    Invoke-Button "切换窗格 $session $left"
+    Invoke-ButtonDoubleClick "切换窗格 $session $left"
     Wait-WorkspaceSplit
     $null = Wait-For { (Get-SplitPanes)[0].Current.HasKeyboardFocus } 'list selected the left Bash pane'
     [TerminalWindowInput]::Chord($handle, @(17,16,87))
@@ -52,7 +54,9 @@ function Test-WorkspaceNavigation {
 
     Open-WorkspaceManager
     Select-WorkspaceView '窗格列表'
-    Invoke-Button "恢复窗格 $session $left"
+    Click-VisibleButton "恢复窗格 $session $left"
+    $null = Wait-For { (Find-Button "恢复窗格 $session $left").Current.HasKeyboardFocus } 'hidden pane selected'
+    [TerminalWindowInput]::PressKeys($handle, 13)
     Wait-WorkspaceSplit
     $null = Wait-For { (Get-SplitPanes)[0].Current.HasKeyboardFocus } 'restored left Bash pane received focus'
     Send-Line ' echo VISIT-$$-$zt'

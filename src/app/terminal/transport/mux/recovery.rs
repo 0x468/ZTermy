@@ -43,16 +43,51 @@ impl Pending {
 }
 
 impl Router {
+    pub(super) fn visible(&self, id: u32) -> bool {
+        self.panes.get(&id).is_some_and(|s| !s.is_closed())
+    }
+
+    // A management command may have added a detached window since the handshake.
+    // Prefer current resize events over the (potentially older) manager snapshot.
+    pub(super) fn discover(&mut self, views: Vec<super::mux::WindowInfo>) {
+        for view in views {
+            if !view.automatic && !view.name.is_empty() {
+                self.names.insert(view.id, view.name);
+            }
+            let layout = self
+                .windows
+                .entry(view.id)
+                .or_insert_with(|| view.layout.clone());
+            if view.panes.iter().any(|p| layout.size(p.id).is_none()) {
+                *layout = view.layout;
+            }
+        }
+    }
+
+    fn hidden(&self, id: u32) -> Option<(u32, super::GridSize, Option<String>)> {
+        if let Some(sink) = self.panes.get(&id) {
+            return sink.is_closed().then(|| {
+                (
+                    sink.window,
+                    sink.size,
+                    self.names
+                        .get(&sink.window)
+                        .cloned()
+                        .or_else(|| sink.name.clone()),
+                )
+            });
+        }
+        self.windows
+            .iter()
+            .find_map(|(&win, layout)| Some((win, layout.size(id)?, self.names.get(&win).cloned())))
+    }
+
     pub(super) fn begin_recovery(&mut self, ids: &[u32], reply: Reply<HashMap<u32, Port>>) -> bool {
         if self.pending.is_some() {
             let _ = reply.send(Err(anyhow::anyhow!("正在创建或恢复窗格")));
             return false;
         }
-        if ids.is_empty()
-            || !ids
-                .iter()
-                .all(|id| self.panes.get(id).is_some_and(Sink::is_closed))
-        {
+        if ids.is_empty() || !ids.iter().all(|id| self.hidden(*id).is_some()) {
             let _ = reply.send(Err(anyhow::anyhow!(CHANGED)));
             return false;
         }
@@ -70,6 +105,9 @@ impl Router {
         screen: Bytes,
         tx: &mpsc::WeakUnboundedSender<Action>,
     ) {
+        let Some((window, size, name)) = self.hidden(id) else {
+            return;
+        };
         // Bind at the snapshot boundary. Live output may precede the next pane's reply.
         if let Some(Pending::Recover {
             requested,
@@ -78,14 +116,11 @@ impl Router {
         }) = &mut self.pending
             && !reply.is_closed()
             && requested.contains(&id)
-            && let Some(sink) = self.panes.get_mut(&id)
-            && sink.is_closed()
             && let Some(tx) = tx.upgrade()
         {
-            let endpoint =
-                Endpoint::new(id, self.identity, self.proportions.clone(), sink.size, tx);
-            let (fresh, port) = Sink::open(sink.window, sink.name.take(), endpoint, screen);
-            *sink = fresh;
+            let endpoint = Endpoint::new(id, self.identity, self.proportions.clone(), size, tx);
+            let (fresh, port) = Sink::open(window, name, endpoint, screen);
+            self.panes.insert(id, fresh);
             ports.insert(id, port);
         }
     }

@@ -6,13 +6,14 @@ use super::{INVALID, SessionInfo};
 use crate::ssh::mux::{id, layout::Layout};
 
 // These are display-only fields. They never enter a command or persisted profile.
-pub(super) const DETAILS: &str = r"\; list-windows -a -F 'W #{session_id} #{window_id} #{window_index} #{pane_id} #{window_layout} #{window_name}' \; list-panes -a -F 'P #{session_id} #{window_id} #{pane_id} #{pane_index} #{pane_current_command}'";
+pub(super) const DETAILS: &str = r"\; list-windows -a -F 'W #{session_id} #{window_id} #{window_index} #{pane_id} #{window_layout} #{automatic-rename} #{window_name}' \; list-panes -a -F 'P #{session_id} #{window_id} #{pane_id} #{pane_index} #{pane_current_command}'";
 
 #[derive(Clone, Debug)]
 pub struct WindowInfo {
     pub id: u32,
     pub index: u32,
     pub name: String,
+    pub automatic: bool,
     pub focused: u32,
     pub layout: Layout,
     pub panes: Vec<PaneInfo>,
@@ -50,10 +51,11 @@ pub(super) fn parse(rows: &str) -> Result<Vec<SessionInfo>> {
         let info = &mut sessions[*indices.get(&session).context(INVALID)?];
         let row = fields.next().context(INVALID)?;
         if line.starts_with("W ") {
-            let mut fields = row.splitn(4, ' ');
+            let mut fields = row.splitn(5, ' ');
             let index = fields.next().context(INVALID)?.parse()?;
             let focused = id(fields.next(), '%')?;
             let layout: Layout = fields.next().context(INVALID)?.parse()?;
+            let automatic = fields.next().context(INVALID)? == "1";
             let name = label(fields.next());
             ensure!(layout.size(focused).is_some(), INVALID);
             windows.insert((session, window), info.views.len());
@@ -62,6 +64,7 @@ pub(super) fn parse(rows: &str) -> Result<Vec<SessionInfo>> {
                 index,
                 focused,
                 layout,
+                automatic,
                 name,
                 panes: Vec::new(),
             });
@@ -92,7 +95,9 @@ pub(super) fn parse(rows: &str) -> Result<Vec<SessionInfo>> {
 
 #[test]
 fn window_names_and_processes_stay_with_their_own_session() {
-    let list=parse("300 $0 123 1 @0%0%1/ build\n300 $1 124 1 @2%2/ dev\nW $1 @2 3 %2 b25f,80x24,0,0,2 shell\nW $0 @0 1 %1 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} work tree\nP $0 @0 %0 0 bash\nP $1 @2 %2 0 nvim\nP $0 @0 %1 1 tail\n").unwrap();
+    let list=parse("300 $0 123 1 @0%0%1/ build\n300 $1 124 1 @2%2/ dev\nW $1 @2 3 %2 b25f,80x24,0,0,2 1 shell\nW $0 @0 1 %1 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} 0 work tree\nP $0 @0 %0 0 bash\nP $1 @2 %2 0 nvim\nP $0 @0 %1 1 tail\n").unwrap();
+    assert!(!list[0].views[0].automatic);
+    assert!(list[1].views[0].automatic);
     assert_eq!(list[0].views[0].name, "work tree");
     assert_eq!(list[0].views[0].panes[1].command, "tail");
     assert_eq!(list[1].views[0].panes[0].command, "nvim");

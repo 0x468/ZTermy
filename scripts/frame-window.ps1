@@ -234,6 +234,7 @@ function Test-FrameSwitcher {
     }
     Click-VisibleButton '关于菜单'
     Click-FrameMenuItem '关于 ztermy'
+    if (Find-Button '重播命令回显') { Click-VisibleButton '重播命令回显' }
     Click-VisibleButton '版本信息'
     Assert-VisibleControl (Wait-For { Find-Button '复制版本信息' } 'version details at minimum width')
     [TerminalWindowInput]::PressKeys($handle, 27)

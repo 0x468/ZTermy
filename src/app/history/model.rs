@@ -11,7 +11,7 @@ use super::super::{
     PanelLayout, SessionTab, Shell, Workspace, pane::Purpose, preferences, splits::SavedTree,
     tab::TabContent,
 };
-use super::Placement;
+use super::{Placement, mux::SavedPane};
 
 pub(super) const FILE: &str = "workspace.json";
 
@@ -24,17 +24,28 @@ pub(in crate::app) struct Remote {
     name: String,
     terminal: TerminalOptions,
     key: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mux: Option<Box<SavedPane>>,
 }
 
 impl Remote {
-    fn new(purpose: Purpose, login: &Login) -> Self {
+    pub(super) fn new(purpose: Purpose, login: &Login) -> Self {
         Self {
             purpose,
             endpoint: login.endpoint.clone(),
             name: login.name.clone(),
             terminal: login.terminal.clone(),
             key: login.key_path().is_some(),
+            mux: None,
         }
+    }
+
+    pub fn resume_target(&self, login: &Login) -> Option<SavedPane> {
+        let target = self.mux.as_deref()?;
+        (self.purpose == Purpose::Terminal
+            && login.terminal.mux == self.terminal.mux
+            && login.same_account(&self.form()))
+        .then(|| target.clone())
     }
 
     pub fn form(&self) -> Login {
@@ -79,7 +90,18 @@ impl Leaf {
             TabContent::Ssh(pane) => {
                 let pane = pane.read(cx);
                 Target::Remote(if let Some(login) = pane.session_login() {
-                    Remote::new(pane.purpose, login)
+                    let mut remote = Remote::new(pane.purpose, login);
+                    if let Some(terminal) = pane.terminal_view() {
+                        let term = terminal.read(cx);
+                        if let Some(endpoint) = &term.mux {
+                            remote.mux = Some(Box::new(SavedPane::new(
+                                endpoint.identity,
+                                endpoint.pane,
+                                term.mux_window.as_ref().map(ToString::to_string),
+                            )));
+                        }
+                    }
+                    remote
                 } else {
                     pane.restoring.as_deref()?.clone()
                 })
@@ -113,23 +135,12 @@ impl Frame {
     pub(super) fn capture(view: &Workspace, placement: Placement, cx: &App) -> Option<Self> {
         let mut tabs = Vec::new();
         let mut active = 0;
-        let mut attachments = Vec::new();
         for (i, task) in view.tabs.iter().enumerate() {
             // Sessions follow the leaves in display order.
             let mut sessions = task.sessions.iter();
             let Some(tree) = task.snapshot(|id| {
                 let session = sessions.next().unwrap();
                 debug_assert_eq!(session.id(), id);
-                // A single attach restores all windows and panes on that control channel.
-                if let Some(endpoint) = session
-                    .ssh()
-                    .and_then(|pane| pane.read(cx).mux_endpoint(cx))
-                {
-                    if attachments.iter().any(|old| endpoint.same_session(old)) {
-                        return None;
-                    }
-                    attachments.push(endpoint);
-                }
                 Leaf::capture(session, id == task.current().id(), cx)
             }) else {
                 continue;
@@ -175,7 +186,71 @@ pub(in crate::app) fn load(directory: &Path) -> anyhow::Result<Vec<Frame>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Purpose, Remote};
+    use super::{Authentication, Leaf, Purpose, Remote, SavedPane, SavedTree, Target};
+    use gpui_kit::Axis;
+    use ztermy::ssh::mux::Identity;
+
+    #[test]
+    fn mixed_layout_reconnects_only_its_account_and_original_remote_panes() {
+        let mut login = crate::app::saved::test_account("ops");
+        login.auth = Authentication::Key {
+            path: "private-test-path".into(),
+            ask_passphrase: false,
+        };
+        login.terminal.mux = Some("logs".parse().unwrap());
+        let identity = Identity {
+            server: 9,
+            session: 1,
+            created: 300,
+        };
+        let leaf = |pane, user: &str, focused| {
+            let mut remote = Remote::new(Purpose::Terminal, &login);
+            remote.endpoint.user = user.to_owned();
+            remote.mux = Some(Box::new(SavedPane::new(
+                identity,
+                pane,
+                Some("build".into()),
+            )));
+            SavedTree::Leaf(Leaf {
+                target: Target::Remote(remote),
+                custom_name: Some("task".into()),
+                number: pane,
+                focused,
+            })
+        };
+        let tree = SavedTree::Split {
+            axis: Axis::Horizontal,
+            ratio: 0.6,
+            children: Box::new([
+                leaf(7, &login.endpoint.user, false),
+                SavedTree::Split {
+                    axis: Axis::Vertical,
+                    ratio: 0.4,
+                    children: Box::new([
+                        leaf(7, "another-user", false),
+                        leaf(12, &login.endpoint.user, true),
+                    ]),
+                },
+            ]),
+        };
+        let json = serde_json::to_string(&tree).unwrap();
+        assert!(!json.contains("private-test-path"));
+        let restored: SavedTree<Leaf> = serde_json::from_str(&json).unwrap();
+        assert!(restored == tree);
+        let mut matches = Vec::new();
+        restored.visit(|leaf| {
+            let Target::Remote(remote) = &leaf.target else {
+                panic!()
+            };
+            if let Some(id) = remote.saved_id(&login, identity) {
+                matches.push((id, leaf.focused));
+            }
+            let mut edited = login.clone();
+            edited.terminal.mux = Some("other".parse().unwrap());
+            assert!(remote.resume_target(&edited).is_none());
+        });
+        assert_eq!(matches, [(7, false), (12, true)]);
+    }
 
     #[test]
     fn offline_panes_for_one_host_keep_their_own_mux_sessions() {

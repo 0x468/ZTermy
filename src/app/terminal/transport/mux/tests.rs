@@ -119,6 +119,33 @@ fn recovering_a_closed_pane_preserves_its_live_neighbor_and_output_after_capture
 }
 
 #[test]
+fn a_pane_skipped_at_attach_can_join_without_restarting_the_visible_pty() {
+    let (tx, _) = mpsc::unbounded_channel();
+    let mut router = Router::default();
+    let win = window();
+    let mut first = router.port(&win, 0, &tx, Bytes::new());
+    router.windows.insert(win.id, win.layout);
+    router.names.insert(win.id, "logs".into());
+    assert!(!router.visible(1));
+    let (reply, mut result) = oneshot::channel();
+    assert!(router.begin_recovery(&[1], reply));
+    for event in [
+        Event::Data(0, Bytes::from_static(b"live")),
+        Event::Recovered(1, Bytes::from_static(b"held")),
+        Event::RecoveryDone,
+    ] {
+        router.event(event, "host", &tx.downgrade()).unwrap();
+    }
+    let mut restored = result.try_recv().unwrap().unwrap().remove(&1).unwrap();
+    assert!(restored.endpoint.same_session(&first.endpoint));
+    assert_eq!(restored.name.as_deref(), Some("logs"));
+    for (port, expected) in [(&mut first, "live"), (&mut restored, "held")] {
+        assert!(matches!(port.channels.1.try_recv(), Ok(Output::Opened)));
+        assert!(matches!(port.channels.1.try_recv(), Ok(Output::Data(b)) if b == expected));
+    }
+}
+
+#[test]
 fn a_partial_recovery_releases_its_ports_and_allows_a_retry() {
     let (tx, _actions) = mpsc::unbounded_channel();
     let weak = tx.downgrade();

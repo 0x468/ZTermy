@@ -4,7 +4,9 @@ use anyhow::{Context, Result, bail, ensure};
 use bytes::Bytes;
 use russh::{Channel, client};
 
-use super::{Control, INVALID, Lines, MAX_PANES, RemoteWindow, Request, SessionName, WINDOW};
+use super::{
+    Control, INVALID, Lines, MAX_PANES, RemoteWindow, Request, Selection, SessionName, WINDOW,
+};
 
 const HISTORY: usize = 500;
 const VIEW: &str = "#{pane_id} #{pane_height} #{cursor_x} #{cursor_y} #{alternate_on} #{cursor_flag} #{keypad_cursor_flag} #{mouse_standard_flag} #{mouse_button_flag} #{mouse_all_flag} #{mouse_sgr_flag} #{history_size} #{alternate_saved_x} #{alternate_saved_y}";
@@ -16,7 +18,8 @@ pub(super) async fn handshake(
 ) -> Result<Control> {
     let mut lines = Lines::default();
     lines.reply(channel, 0).await?;
-    if matches!(request, Some(Request::Attach(_))) {
+    let target = request.and_then(Request::target);
+    if target.is_some() {
         // The guarded attach has one reply for if-shell and one for its branch.
         lines
             .reply(channel, 0)
@@ -42,7 +45,7 @@ pub(super) async fn handshake(
         session: super::id(fields.next(), '$')?,
         created: fields.next().context(INVALID)?.parse()?,
     };
-    if let Some(Request::Attach(target)) = request {
+    if let Some(target) = target {
         ensure!(identity == target.identity(), "tmux 会话已更改，请刷新列表");
     }
     ensure!(
@@ -76,8 +79,16 @@ pub(super) async fn handshake(
 
     // Queue each display and capture together. Fixed row counts prevent terminal text
     // that looks like a protocol marker from being interpreted as a notification.
-    let commands: String = panes.iter().copied().map(capture).collect();
+    let selection = select(request, &mut windows, &mut panes)?;
+    let mut commands = selection
+        .map(|(window, pane)| format!("select-window -t @{window}\nselect-pane -t %{pane}\n"))
+        .unwrap_or_default();
+    commands.extend(panes.iter().copied().map(capture));
     channel.data_bytes(commands).await?;
+    if selection.is_some() {
+        lines.reply(channel, 0).await?;
+        lines.reply(channel, 0).await?;
+    }
     for id in panes {
         let state = lines.reply(channel, 1).await?;
         let view = View::parse(&state[0])?;
@@ -92,6 +103,72 @@ pub(super) async fn handshake(
         lines,
         recovery: None,
     })
+}
+
+// Keep the complete remote layout for sizing and future local restores. Only
+// the chosen PTYs need an initial screen and history over the SSH channel.
+fn select(
+    request: Option<&Request>,
+    windows: &mut [RemoteWindow],
+    panes: &mut HashSet<u32>,
+) -> Result<Option<(u32, u32)>> {
+    let (window_id, pane) = match request {
+        Some(Request::Open(_, Selection::Window(id, focus))) => (Some(*id), *focus),
+        Some(Request::Open(_, Selection::Pane(focus)) | Request::Restore(_, focus, _)) => {
+            (None, *focus)
+        }
+        _ => return Ok(None),
+    };
+    let index = windows
+        .iter()
+        .position(|w| window_id.is_none_or(|id| w.id == id) && w.layout.size(pane).is_some())
+        .context("目标窗格已变更，请刷新列表")?;
+    for (i, w) in windows.iter_mut().enumerate() {
+        w.active = i == index;
+    }
+    let selected = &mut windows[index];
+    selected.focused = pane;
+    panes.retain(|id| match request {
+        Some(Request::Restore(_, _, saved)) => *id == pane || saved.contains(id),
+        _ if window_id.is_some() => selected.layout.size(*id).is_some(),
+        _ => *id == pane,
+    });
+    Ok(Some((selected.id, pane)))
+}
+
+#[test]
+fn partial_attach_keeps_the_remote_tree_but_only_captures_requested_panes() {
+    let mut windows = [
+        RemoteWindow::parse(b"@2 0 %0 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} edit").unwrap(),
+        RemoteWindow::parse(b"@3 1 %2 b25f,80x24,0,0,2 logs").unwrap(),
+    ];
+    let info: super::SessionInfo = "300 $4 123 0 @2%0%1/@3%2/ test".parse().unwrap();
+    let ids = HashSet::from([0, 1, 2]);
+    for (request, expected) in [
+        (
+            Request::Open(info.clone(), Selection::Window(2, 1)),
+            HashSet::from([0, 1]),
+        ),
+        (
+            Request::Open(info.clone(), Selection::Pane(1)),
+            HashSet::from([1]),
+        ),
+        (
+            Request::Restore(info.clone(), 1, vec![1, 2, 8]),
+            HashSet::from([1, 2]),
+        ),
+    ] {
+        let mut capture = ids.clone();
+        assert_eq!(
+            select(Some(&request), &mut windows, &mut capture).unwrap(),
+            Some((2, 1))
+        );
+        assert_eq!(capture, expected);
+        assert_eq!(windows[0].layout.panes(), [0, 1]);
+        assert!(windows[0].active && windows[0].focused == 1 && !windows[1].active);
+    }
+    let wrong = Request::Open(info, Selection::Window(2, 2));
+    assert!(select(Some(&wrong), &mut windows, &mut ids.clone()).is_err());
 }
 
 pub(super) fn capture(id: u32) -> String {
