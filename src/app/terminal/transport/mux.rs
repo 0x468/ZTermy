@@ -1,7 +1,11 @@
 //! One SSH control channel, one bounded output queue and OSC parser per remote PTY.
+mod proportions;
+mod recovery;
+pub(in crate::app) use proportions::Proportions;
 mod sink;
 #[cfg(test)]
 mod tests;
+use recovery::Pending;
 use sink::Sink;
 use std::{
     collections::{HashMap, HashSet},
@@ -25,6 +29,8 @@ use ztermy::{
 
 use super::{Channels, Command, Input, OUTPUT_CAPACITY, Output, Reports};
 
+const MAX_QUEUED: usize = 4 * 1024 * 1024;
+
 pub(in crate::app) struct WindowParts {
     pub info: RemoteWindow,
     pub ports: HashMap<u32, Port>,
@@ -39,22 +45,42 @@ pub(in crate::app) struct Port {
 
 #[derive(Clone)]
 pub(in crate::app) struct Endpoint {
-    pane: u32,
+    pub pane: u32,
+    pub identity: mux::Identity,
+    pub proportions: Proportions,
     actual: GridSize,
     requested: Option<GridSize>,
     tx: mpsc::UnboundedSender<Action>,
 }
 
-type Created = oneshot::Sender<Result<Port>>;
+type Reply<T> = oneshot::Sender<Result<T>>;
 
 enum Action {
     Forward(u32, Command),
     Select(u32),
-    Create(u32, Create, Created),
+    Create(u32, Create, Reply<Port>),
+    Recover(Vec<u32>, Reply<HashMap<u32, Port>>),
     Detach,
 }
 
 impl Endpoint {
+    fn new(
+        pane: u32,
+        identity: mux::Identity,
+        proportions: Proportions,
+        actual: GridSize,
+        tx: mpsc::UnboundedSender<Action>,
+    ) -> Self {
+        Self {
+            pane,
+            identity,
+            proportions,
+            actual,
+            tx,
+            requested: None,
+        }
+    }
+
     pub(super) fn send(&self, command: Command) -> Result<(), ()> {
         self.tx
             .send(Action::Forward(self.pane, command))
@@ -90,8 +116,15 @@ impl Endpoint {
         self.tx.same_channel(&other.tx)
     }
     pub async fn create(&self, kind: Create) -> Result<Port> {
+        self.request(|reply| Action::Create(self.pane, kind, reply))
+            .await
+    }
+    pub async fn recover(&self, ids: Vec<u32>) -> Result<HashMap<u32, Port>> {
+        self.request(|reply| Action::Recover(ids, reply)).await
+    }
+    async fn request<T>(&self, action: impl FnOnce(Reply<T>) -> Action) -> Result<T> {
         let (tx, rx) = oneshot::channel();
-        if self.tx.send(Action::Create(self.pane, kind, tx)).is_err() {
+        if self.tx.send(action(tx)).is_err() {
             bail!("复用会话已断开")
         }
         rx.await.map_err(|_| anyhow::anyhow!("复用会话已断开"))?
@@ -100,11 +133,13 @@ impl Endpoint {
 
 #[derive(Default)]
 struct Router {
+    identity: mux::Identity,
+    proportions: Proportions,
     panes: HashMap<u32, Sink>,
     windows: HashMap<u32, Layout>,
     sizes: HashMap<u32, GridSize>,
     dirty: HashSet<u32>,
-    creating: Option<Created>,
+    pending: Option<Pending>,
 }
 
 impl Router {
@@ -116,24 +151,16 @@ impl Router {
         screen: Bytes,
     ) -> Port {
         let size = info.layout.size(pane).unwrap();
-        let (output, receive) = mpsc::channel(OUTPUT_CAPACITY);
-        output.try_send(Output::Opened).unwrap();
-        if !screen.is_empty() {
-            output.try_send(Output::Data(screen)).unwrap();
-        }
-        self.panes.insert(pane, Sink::new(info.id, size, output));
-        let endpoint = Endpoint {
+        let endpoint = Endpoint::new(
             pane,
-            tx: tx.clone(),
-            actual: size,
-            requested: None,
-        };
-        Port {
-            name: info.name.clone(),
+            self.identity,
+            self.proportions.clone(),
             size,
-            channels: (Input::Mux(endpoint.clone()), receive),
-            endpoint,
-        }
+            tx.clone(),
+        );
+        let (sink, port) = Sink::open(info.id, info.name.clone(), endpoint, screen);
+        self.panes.insert(pane, sink);
+        port
     }
 
     fn layout(&mut self, window: u32, layout: Option<Layout>, host: &str) {
@@ -151,6 +178,8 @@ impl Router {
         }
         if let Some(layout) = layout {
             self.windows.insert(window, layout);
+        } else {
+            self.proportions.forget(window);
         }
     }
 
@@ -167,7 +196,8 @@ impl Router {
                 }
             }
             Event::Added(info) => {
-                if let Some(pending) = self.creating.take()
+                if let Some(Pending::Create(pending)) =
+                    self.pending.take_if(|p| matches!(p, Pending::Create(_)))
                     && let Some(tx) = tx.upgrade()
                 {
                     ensure!(
@@ -185,14 +215,17 @@ impl Router {
                 }
             }
             Event::Removed(id) => self.layout(id, None, host),
-            Event::Rejected => {
-                if let Some(pending) = self.creating.take() {
-                    let _ =
-                        pending.send(Err(anyhow::anyhow!("无法创建 tmux 窗格，请检查可用空间")));
-                } else {
-                    bail!("tmux 拒绝了终端操作");
+            Event::Recovered(id, screen) => self.recovered(id, screen, tx),
+            Event::RecoveryDone => self.finish_recovery(),
+            Event::Rejected => match self.pending.take() {
+                Some(Pending::Create(reply)) => {
+                    let _ = reply.send(Err(anyhow::anyhow!("无法创建 tmux 窗格，请检查可用空间")));
                 }
-            }
+                Some(Pending::Recover { reply, .. }) => {
+                    let _ = reply.send(Err(anyhow::anyhow!("无法恢复 tmux 窗格，请刷新后重试")));
+                }
+                None => bail!("tmux 拒绝了终端操作"),
+            },
         }
         Ok(())
     }
@@ -201,6 +234,7 @@ impl Router {
         let mut commands = String::new();
         for id in self.dirty.drain() {
             if let Some(layout) = self.windows.get(&id) {
+                self.proportions.before_resize(id, layout, &self.panes);
                 commands.push_str(&layout.resize_commands(id, &self.sizes));
             }
         }
@@ -215,7 +249,10 @@ pub(in crate::app) fn start(
 ) -> Vec<WindowParts> {
     let mut control = open.control.unwrap();
     let (tx, mut actions) = mpsc::unbounded_channel();
-    let mut router = Router::default();
+    let mut router = Router {
+        identity: control.identity,
+        ..Router::default()
+    };
     let mut parts = Vec::new();
     for info in std::mem::take(&mut control.windows) {
         let mut ports = HashMap::new();
@@ -241,7 +278,7 @@ pub(in crate::app) fn start(
             loop {
                 let queued: usize = router.panes.values().map(|s| s.pending).sum();
                 tokio::select! {
-                    msg = read.wait(), if queued < 4 * 1024 * 1024 => match msg {
+                    msg = read.wait(), if queued < MAX_QUEUED => match msg {
                         Some(ChannelMsg::Data { data }) => {
                             for event in control.receive(&data)? {
                                 router.event(event, &host, &sender)?;
@@ -251,6 +288,7 @@ pub(in crate::app) fn start(
                         Some(ChannelMsg::Close) | None => break Ok("连接已断开"),
                         _ => {}
                     },
+                    _ = Pending::release_unread(&mut router.pending, &router.panes, queued), if router.pending.is_some() => {},
                     _ = flush.tick(), if queued > 0 => {
                         for sink in router.panes.values_mut() {
                             if sink.pending > 0 { sink.flush(&host); }
@@ -268,13 +306,18 @@ pub(in crate::app) fn start(
                             }
                         }
                         Some(Action::Create(pane, kind, callback)) => {
-                            if router.creating.is_some() {
-                                let _ = callback.send(Err(anyhow::anyhow!("正在创建窗格")));
+                            if router.pending.is_some() {
+                                let _ = callback.send(Err(anyhow::anyhow!("正在创建或恢复窗格")));
                             } else if router.panes.len() >= mux::MAX_PANES {
                                 let _ = callback.send(Err(anyhow::anyhow!("复用会话最多支持 {} 个窗格",mux::MAX_PANES)));
                             } else {
-                                router.creating = Some(callback);
+                                router.pending = Some(Pending::Create(callback));
                                 write.data_bytes(kind.command(pane)).await?;
+                            }
+                        }
+                        Some(Action::Recover(ids, callback)) => {
+                            if router.begin_recovery(&ids, callback) {
+                                write.data_bytes(control.restore(ids)).await?;
                             }
                         }
                         Some(Action::Forward(id, command)) => {

@@ -22,7 +22,10 @@ impl Workspace {
         for index in 0..incoming.len() {
             let id = &incoming[index].identity;
             let mut highest = 0;
-            let mut collision = false;
+            // Several restored panes are created before the tab enters the workspace.
+            let mut collision = incoming[..index].iter().any(|earlier| {
+                earlier.identity.source == id.source && earlier.identity.number == id.number
+            });
             for used in self.reserved_numbers(&id.source) {
                 highest = highest.max(used);
                 collision |= used == id.number;

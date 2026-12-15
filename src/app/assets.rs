@@ -32,6 +32,7 @@ gpui_kit::assets::icon_assets!(
         Tags,
         ChevronsDownUp,
         ListFilter,
+        List,
         LayoutGrid,
         Mouse,
         SlidersHorizontal,

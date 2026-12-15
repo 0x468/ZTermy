@@ -4,8 +4,10 @@ use anyhow::{Context, Result, bail, ensure};
 use russh::ChannelMsg;
 use tokio::time::timeout;
 
-use super::SessionName;
+use super::{Identity, SessionName};
+mod views;
 use crate::ssh::{Connection, wait_for_accept};
+pub use views::{PaneInfo, WindowInfo};
 
 #[cfg(test)]
 mod tests;
@@ -33,9 +35,20 @@ pub struct SessionInfo {
     pub attached: usize,
     pub created: u64,
     pub id: u32,
+    pub views: Vec<WindowInfo>,
     // A restarted server may reuse a session ID in the same second.
     server_pid: u32,
     layout: Arc<str>,
+}
+
+impl SessionInfo {
+    pub fn identity(&self) -> Identity {
+        Identity {
+            server: self.server_pid,
+            session: self.id,
+            created: self.created,
+        }
+    }
 }
 
 // One record per session. Include every window's pane IDs even when inactive.
@@ -69,6 +82,7 @@ impl FromStr for SessionInfo {
             created,
             id,
             server_pid,
+            views: Vec::new(),
             layout: layout.into(),
         })
     }
@@ -122,7 +136,7 @@ fn end_command(info: &SessionInfo) -> Result<String> {
 
 impl Connection {
     pub async fn mux_sessions(&self) -> Result<Vec<SessionInfo>> {
-        self.mux_exec(&format!("list-sessions -F '{FORMAT}'"))
+        self.mux_exec(&format!("list-sessions -F '{FORMAT}' {}", views::DETAILS))
             .await?
             .sessions()
     }
@@ -202,6 +216,6 @@ impl Output {
         }
         ensure!(status == 0, "无法读取 tmux 会话，请检查版本和权限");
         let rows = std::str::from_utf8(&self.stdout).context(INVALID)?;
-        rows.lines().map(str::parse).collect()
+        views::parse(rows)
     }
 }

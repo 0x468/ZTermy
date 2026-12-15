@@ -47,7 +47,7 @@
 - 从 Windows 拖入文件时保留系统拖动图标，SSH 文件栏与独立 SFTP 远端列表共用上述目标框。多选上传在文件名前显示当前序号和总数，进度条对应当前文件。结束时在栏底汇总完成、跳过和剩余数量。传输目录时显示已完成文件数和累计字节数。[Motty 的外部文件投放](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/sftp_drop.go#L224-L250) · [Arke 的外部拖放反馈](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/explorer/dnd.rs#L1555-L1586)
 - 从远端列表拖动文件或目录到窗外其他程序时改用 Windows 复制光标，按 Esc 或右键取消。资源管理器处理重名和目标选择。松手后开始读取目录或文件时才计入传输记录，记录里不提供未知落点的定位按钮。[Motty 的拖出交接](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/sftp_drag_move.go#L439) · [Arke 的按需读取](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/platform/windows/remote_clip.rs#L1020)
 
-- [标题栏](adr/0011-window-frame.md)保留“会话”“标签页”“外观”三个菜单。中央切换入口随窗口连续缩放，已命名会话没有可见窗格标题时补充来源。最窄时菜单和切换入口之间仍可拖窗和右击。窄窗将布局开关收进菜单。左右侧栏和底部面板各自停靠，状态栏单独控制。底部面板承载可操作内容，状态栏显示当前会话信息。各区可以完全隐藏。收起所有辅助区时，标题栏仍能恢复布局。新窗口复用相同框架。参考 [VS Code 的布局控制](https://code.visualstudio.com/docs/configure/custom-layout)。
+- [标题栏](adr/0011-window-frame.md)保留“会话”“标签页”“外观”“关于”四个菜单。中央切换入口随窗口连续缩放，已命名会话没有可见窗格标题时补充来源。最窄时菜单和切换入口之间仍可拖窗和右击。窄窗将布局开关收进菜单。左右侧栏和底部面板各自停靠，状态栏单独控制。底部面板承载可操作内容，状态栏显示当前会话信息。各区可以完全隐藏。收起所有辅助区时，标题栏仍能恢复布局。新窗口复用相同框架。参考 [VS Code 的布局控制](https://code.visualstudio.com/docs/configure/custom-layout)。
 - [恢复工作区](adr/0015-workspace-history.md)使用 Kit 确认框，显示会话数量和离线状态。Enter 恢复，Esc 跳过。各窗格沿用会话图标，标题优先显示自定义名称，下方显示来源，按钮在同一高度。点击标签或切换窗格只移动焦点。
 - 自绘标题栏须在 Windows 11 分别实测悬停最大化按钮和 Win+Z 唤起系统贴靠布局。拖动留白、点击菜单和拖动标签的命中区域分开验证。[Windows 贴靠布局验收依据](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)
 

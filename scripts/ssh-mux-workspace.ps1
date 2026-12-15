@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'terminal-find.ps1')
 . (Join-Path $PSScriptRoot 'ssh-fields.ps1')
 . (Join-Path $PSScriptRoot 'ssh-file-window.ps1')
+. (Join-Path $PSScriptRoot 'ssh-mux-navigation.ps1')
 
 function New-WorkspaceFixture {
     # Each command has multiple arguments, so tmux execs it directly. The two
@@ -64,7 +65,7 @@ function Open-WorkspaceManager {
 }
 
 function Get-WorkspaceTabs {
-    $window.FindAll($tree::Descendants, $tabs) | Where-Object { $_.Current.Name.Contains($session) }
+    $window.FindAll($tree::Descendants, $tabs) | Where-Object { $_.Current.Name -like "*$session*" }
 }
 
 function Switch-WorkspaceTab {
@@ -264,6 +265,7 @@ try {
         Invoke-Button "接回 $session"
         Test-WorkspacePanes -Resume:$resume
         Test-WorkspaceEditor -Resume:$resume
+        if (!$resume) { Test-WorkspaceNavigation }
         Disconnect-WorkspaceSession ($shells -join ' ')
     }
     Write-Output 'PASS two SSH tabs, isolated Bash panes and an unsaved Vim buffer retained their PIDs and state after detach and reattach'

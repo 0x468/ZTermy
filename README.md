@@ -46,7 +46,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 在已装 tmux 的测试主机上，运行 `powershell.exe -NoProfile -STA -File ./scripts/ssh-mux.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证崩溃后接回、同名占用和远端行列数。加 `-Clipboard` 检查 Bash 接回后的首次多行粘贴，要求剪贴板为空或仅有纯文本。
 
-运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证多窗口、实时分屏、历史搜索、Vim、输出压力和会话管理。测试机需提供 Bash 和 vi。
+运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证跨标签导航、局部恢复、多窗口、实时分屏、历史搜索、Vim、输出压力和会话管理。测试机需提供 Bash 和 vi。
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
@@ -87,6 +87,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 操作 | 入口 |
 | --- | --- |
 | 标题栏 | Ctrl+Shift+M 打开“会话”，用 ← → 在菜单间切换。Esc 返回原处。拖动空白处移动窗口，双击最大化或还原，右键可选择窗口操作。 |
+| 关于 | “关于 → 关于 ztermy”打开产品面板。“关于 → 版本信息”可复制版本、构建、目标平台、编译器和 ConPTY 选择策略。 |
 | 设置 | 标题栏齿轮或 Ctrl+, 打开。Ctrl+F 查找，Enter 聚焦结果，Esc 先清空搜索再返回。“已修改”显示数量，可逐项重置。窄窗分类在顶部。所有窗口立即同步。 |
 | 外观与动画 | “常规”可设置程序主题和界面动画，默认采用系统偏好。“终端”可实时预览字体、字号和配色。终端默认跟随程序，也可固定深色。 |
 | 会话结束 | 本地 Shell 退出或 SSH 断开后默认保留窗格和可复制的内容。设置中可关闭内容保留，或改为自动关闭该窗格。最后一个自动关闭时回到连接页。 |
@@ -113,7 +114,8 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 快速连接主机 | Ctrl+Shift+H，或在标题栏的搜索面板选「主机」。用名称、账号、分组或 `#标签` 搜索，↑↓ 选择。Enter 新开 SSH，Alt+Enter 或点击文件夹新开独立 SFTP。切回「标签页」保留搜索词。 |
 | 区分同一主机上的任务 | 同一账号或 Shell 从第二个会话起编号。双击标签、从右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑名称。Enter 保存，Escape 撤销，清空恢复默认名称。改名后，分屏标题仍显示登录来源和编号，悬停可看全称。 |
 | 核对 SSH 登录目标 | 底栏显示登录账号、主机和非默认端口。分屏时远端文件栏也显示当前连接和编号，悬停可看全名。底栏绿色对勾表示服务器已接受这个标签的 Shell 请求。 |
-| [复用会话](docs/adr/0019-native-mux.md)（实验） | 已连接 SSH 后按 Ctrl+Shift+U，或点击底栏的复用图标。输入新名称按 Enter 新建，输入已有名称按 Enter 接回。F5 刷新，↑↓ 选择。也可在登录前填写“终端选项 → tmux 会话”。 |
+| [复用会话](docs/adr/0019-native-mux.md)（实验） | 已连接 SSH 后按 Ctrl+Shift+U，或点击底栏的复用图标。输入名称点击新建，选中已分离的会话可接回。F5 刷新，↑↓ 选择。也可在登录前填写“终端选项 → tmux 会话”。 |
+| 复用导航 | 切换布局图或列表，用窗口名、前台程序或 `窗口号.窗格号` 搜索。点击已打开的窗格直接切换，点击隐藏项恢复对应窗口并定位到该窗格。“恢复其余”一次补齐缺失视图。 |
 | 分离与结束 | 分离保留整组远端进程。确认结束会话会终止其中所有进程。只退出一个 Shell 用 `exit`。在复用会话里，Ctrl+Shift+D 新建远端窗口，Alt+Shift+= 和 Alt+Shift+- 分别向右和向下拆分远端窗格。 |
 | 端口转发 | 从 SSH 底栏或“会话”菜单打开。选本地、远程或动态（SOCKS5），监听端口留空可自动分配。启动后可复制监听地址。关闭弹窗会继续转发，退出所属终端或断线后停止。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
@@ -125,7 +127,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 粘贴截图到远端 | 在 SSH 标签按 Ctrl+Shift+V 或 Alt+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。剪贴板里没有图片时，Alt+V 交给前台程序。 |
 | 查找终端内容 | Ctrl+Shift+F、Ctrl+Shift+F3 或点击放大镜。可区分大小写、匹配全字。Enter 或 F3 下一项，加 Shift 上一项。Ctrl+Shift+C 复制匹配原文。点击终端继续输入，查找栏保留。拖动手柄调整位置，更多菜单可开启闲置淡化。查找框内按 Esc 关闭。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
-| 字体与字号 | 在“设置 → 终端”中搜索本机等宽字体，调整默认字号（8 至 48，初始为 15）。Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 重新跟随默认字号。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
+| 字体与字号 | 在“设置 → 终端”中搜索本机等宽字体，调整默认字号（8 至 48，初始为 15）。外观菜单和终端右键菜单可连续调节，点击中间的数字重置。Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 重新跟随默认字号。同一标签重开 Shell 或重连 SSH 时沿用字号。 |
 | SSH 断线后继续 | 点击“重新连接”。已保存且未变更的凭据可直接使用。密码或私钥口令未保存、已移除或被替换时，按提示重新填写。取消或失败后仍可查看断线前的输出。 |
 | 输入 SSH 地址 | 在主机框输入 `user@host:2222`、`host:2222` 或 `ssh://user@[2001:db8::1]:2222` 后按 Enter。整栏粘贴时直接回填。核对账号和端口后连接。 |
 | 保存 SSH 或 SFTP 连接 | 填好资料点“保存连接”，也可以登录后点底部星标。可选的连接名称会用作默认标签名。保存密码或导入私钥及口令后可直接登录。只想保存地址和账号时，选择密码登录并留空密码。 |

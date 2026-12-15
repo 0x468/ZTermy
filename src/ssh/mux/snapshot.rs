@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fmt::Write};
+use std::collections::HashSet;
 
 use anyhow::{Context, Result, bail, ensure};
 use bytes::Bytes;
@@ -25,7 +25,7 @@ pub(super) async fn handshake(
     }
     channel
         .data_bytes(
-            b"display-message -p '#{session_name} #{session_attached} #{session_windows}'\n"
+            b"display-message -p '#{session_name} #{session_attached} #{session_windows} #{pid} #{session_id} #{session_created}'\n"
                 .as_slice(),
         )
         .await?;
@@ -37,6 +37,14 @@ pub(super) async fn handshake(
         "此 tmux 会话已在使用，请先断开原窗口"
     );
     let count = fields.next().context(INVALID)?.parse::<usize>()?;
+    let identity = super::Identity {
+        server: fields.next().context(INVALID)?.parse()?,
+        session: super::id(fields.next(), '$')?,
+        created: fields.next().context(INVALID)?.parse()?,
+    };
+    if let Some(Request::Attach(target)) = request {
+        ensure!(identity == target.identity(), "tmux 会话已更改，请刷新列表");
+    }
     ensure!(
         (1..=MAX_PANES).contains(&count),
         "复用会话最多支持 {MAX_PANES} 个窗格"
@@ -68,13 +76,7 @@ pub(super) async fn handshake(
 
     // Queue each display and capture together. Fixed row counts prevent terminal text
     // that looks like a protocol marker from being interpreted as a notification.
-    let mut commands = String::new();
-    for id in &panes {
-        writeln!(
-            commands,
-            "display-message -p -t %{id} '{VIEW}'\ncapture-pane -p -a -q -e -t %{id}\ncapture-pane -p -e -S -{HISTORY} -t %{id}"
-        )?;
-    }
+    let commands: String = panes.iter().copied().map(capture).collect();
     channel.data_bytes(commands).await?;
     for id in panes {
         let state = lines.reply(channel, 1).await?;
@@ -84,13 +86,24 @@ pub(super) async fn handshake(
         let rows = lines.reply(channel, view.rows + view.history).await?;
         lines.remember(id, view.render(&rows, &saved))?;
     }
-    Ok(Control { windows, lines })
+    Ok(Control {
+        identity,
+        windows,
+        lines,
+        recovery: None,
+    })
+}
+
+pub(super) fn capture(id: u32) -> String {
+    format!(
+        "display-message -p -t %{id} '{VIEW}'\ncapture-pane -p -a -q -e -t %{id}\ncapture-pane -p -e -S -{HISTORY} -t %{id}\n"
+    )
 }
 
 pub(super) struct View {
-    pane: u32,
-    rows: usize,
-    history: usize,
+    pub(super) pane: u32,
+    pub(super) rows: usize,
+    pub(super) history: usize,
     x: u16,
     y: u16,
     modes: [bool; 7],

@@ -57,6 +57,35 @@ fn terminal_menu_pastes_to_the_owner_and_returns_its_focus(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn zoom_controls_stay_open_and_reset_to_the_configured_size(cx: &mut TestAppContext) {
+    let (terminal, mut commands, _output, ui) = rooted_terminal(cx);
+    ui.update(|_, cx| cx.global_mut::<Preferences>().font_size = 18.into());
+    let focus = focus_terminal(&terminal, ui);
+    ui.simulate_keystrokes("shift-f10");
+    ui.run_until_parked();
+    for (button, size) in [
+        ("zoom-in", 19),
+        ("zoom-in", 20),
+        ("zoom-out", 19),
+        ("zoom-reset", 18),
+    ] {
+        ui.update(|window, cx| {
+            window.click(button, cx);
+            assert!(window.find("popup-menu").visible());
+            assert_eq!(terminal.read(cx).font_size(cx).value(), size);
+            assert_eq!(cx.global::<Preferences>().font_size.value(), 18);
+        });
+    }
+    ui.simulate_keystrokes("escape tab");
+    ui.update(|window, cx| {
+        assert!(focus.is_focused(window));
+        cx.global_mut::<Preferences>().font_size = 16.into();
+        assert_eq!(terminal.read(cx).font_size(cx).value(), 16);
+    });
+    assert_eq!(input_bytes(&mut commands), b"\t");
+}
+
+#[gpui_kit::test]
 fn right_click_copies_once_then_pastes_only_when_enabled(cx: &mut TestAppContext) {
     let (terminal, mut commands, output, ui) = rooted_terminal(cx);
     output

@@ -1,9 +1,21 @@
+use std::{env, process::Command};
+
 fn main() {
     const RESOURCE: &str = "packaging/windows/ztermy.rc";
     println!("cargo::rerun-if-changed={RESOURCE}");
     println!("cargo::rerun-if-changed=resources/branding/ztermy.ico");
     println!("cargo::rerun-if-changed=packaging/windows/ztermy.manifest");
     println!("cargo::rustc-link-arg-bin=ztermy=/Brepro");
+    for key in ["TARGET", "PROFILE"] {
+        println!("cargo::rustc-env=ZTERMY_{key}={}", env::var(key).unwrap());
+    }
+    let rustc = Command::new(env::var_os("RUSTC").unwrap())
+        .arg("-V")
+        .output()
+        .expect("query Rust compiler version");
+    let version = str::from_utf8(&rustc.stdout).unwrap();
+    println!("cargo::rustc-env=ZTERMY_RUSTC={}", version.trim());
+
     let version = [
         concat!(
             "ZTERMY_VERSION_NUM=",

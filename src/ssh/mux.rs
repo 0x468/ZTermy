@@ -1,9 +1,10 @@
 //! A private tmux control client for all windows of a named SSH session.
 mod catalog;
 pub mod layout;
+mod recovery;
 mod snapshot;
 mod stream;
-pub use catalog::{Request, SessionInfo};
+pub use catalog::{PaneInfo, Request, SessionInfo, WindowInfo};
 use layout::Layout;
 use snapshot::handshake;
 #[cfg(test)]
@@ -61,9 +62,18 @@ impl fmt::Display for SessionName {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub struct Identity {
+    pub server: u32,
+    pub session: u32,
+    pub created: u64,
+}
+
 pub struct Control {
+    pub identity: Identity,
     pub windows: Vec<RemoteWindow>,
     lines: Lines,
+    recovery: Option<recovery::Batch>,
 }
 
 pub struct RemoteWindow {
@@ -143,6 +153,8 @@ pub enum Event {
     Layout(u32, Layout),
     Removed(u32),
     Rejected,
+    Recovered(u32, Bytes),
+    RecoveryDone,
 }
 
 impl Control {
@@ -154,6 +166,14 @@ impl Control {
         self.lines.push(bytes);
         let mut events = Vec::new();
         while let Some(line) = self.lines.next()? {
+            if let Some(batch) = &mut self.recovery
+                && batch.consume(&line, &mut events)
+            {
+                if batch.done() {
+                    self.recovery = None;
+                }
+                continue;
+            }
             if let Some((id, encoded)) = stream::output(&line)? {
                 let mut data = Vec::with_capacity(encoded.len());
                 stream::unescape(encoded, &mut data)?;

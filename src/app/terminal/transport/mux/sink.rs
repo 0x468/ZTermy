@@ -4,7 +4,7 @@ use bytes::Bytes;
 use tokio::sync::mpsc;
 use ztermy::terminal::GridSize;
 
-use super::{Output, Reports};
+use super::{Endpoint, Input, OUTPUT_CAPACITY, Output, Port, Reports};
 
 enum Pending {
     Data(Vec<u8>),
@@ -13,6 +13,7 @@ enum Pending {
 
 pub(super) struct Sink {
     pub window: u32,
+    pub name: Option<String>,
     pub size: GridSize,
     output: mpsc::Sender<Output>,
     reports: Reports,
@@ -21,15 +22,38 @@ pub(super) struct Sink {
 }
 
 impl Sink {
-    pub fn new(window: u32, size: GridSize, output: mpsc::Sender<Output>) -> Self {
-        Self {
+    pub fn open(
+        window: u32,
+        name: Option<String>,
+        endpoint: Endpoint,
+        screen: Bytes,
+    ) -> (Self, Port) {
+        let size = endpoint.actual;
+        let (output, receive) = mpsc::channel(OUTPUT_CAPACITY);
+        output.try_send(Output::Opened).unwrap();
+        if !screen.is_empty() {
+            output.try_send(Output::Data(screen)).unwrap();
+        }
+        let port = Port {
+            name: name.clone(),
+            size,
+            channels: (Input::Mux(endpoint.clone()), receive),
+            endpoint,
+        };
+        let sink = Self {
             window,
+            name,
             size,
             output,
             reports: Reports::default(),
             queue: VecDeque::new(),
             pending: 0,
-        }
+        };
+        (sink, port)
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.output.is_closed()
     }
 
     // Keep reading other PTYs while this terminal parses a large batch. Bound

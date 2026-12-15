@@ -26,9 +26,33 @@ function Test-TerminalBackground {
     $null = Wait-For { (Get-FramePixel $point).Name -eq $original } 'OSC 111 restored the theme'
 }
 
+function Get-FrameShellColumns([string]$Label, [string[]]$Buttons) {
+    if ($Buttons) {
+        Click-VisibleButton '外观菜单'
+        foreach ($button in $Buttons) { Click-VisibleButton $button }
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Focus-Terminal
+    }
+    Send-Line "'FRAME-$Label=' + [Console]::WindowWidth"
+    [int](Wait-Text "(?m)^FRAME-$Label=(\d+)\s*$").Groups[1].Value
+}
+
+function Test-FrameZoom {
+    $initial = Get-FrameShellColumns 'BASE'
+    $larger = Get-FrameShellColumns 'LARGE' '放大字号'
+    # Both clicks must work in a single popup, then Escape must restore shell input.
+    $smaller = Get-FrameShellColumns 'SMALL' '重置字号', '缩小字号'
+    $reset = Get-FrameShellColumns 'RESET' '重置字号'
+    if ($larger -ge $initial -or $smaller -le $initial -or $reset -ne $initial) {
+        throw "Unexpected PowerShell columns after zoom: $initial -> $larger -> $smaller -> $reset"
+    }
+}
+
 function Test-FrameAppearance {
     [TerminalWindowInput]::Chord($handle, @(17,16,77))
     $null = Get-FrameMenuItem '新建 SSH 连接'
+    [TerminalWindowInput]::PressKeys($handle, 37)
+    $null = Get-FrameMenuItem '关于 ztermy'
     [TerminalWindowInput]::PressKeys($handle, 37)
     $null = Get-FrameMenuItem '跟随系统'
     [TerminalWindowInput]::PressKeys($handle, 27)

@@ -15,75 +15,54 @@ use gpui_kit::{
 use super::*;
 use crate::app::theme::text_tooltip;
 
+impl Workspace {
+    pub(super) fn show_manager(
+        &mut self,
+        panel: Entity<Manager>,
+        title: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opening = Cell::new(true);
+        self.workspace_dialog(window, cx, move |dialog, window, cx| {
+            if opening.replace(false) {
+                window.focus(&panel.read(cx).field.focus_handle(cx), cx);
+            }
+            let caption = div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap_3()
+                .child(div().flex_none().child("复用会话"))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(title.clone()),
+                );
+            dialog
+                .title(caption)
+                .centered()
+                .entrance(DialogEntrance::FadeSlide)
+                .w(px(560.).min(window.viewport_size().width - px(40.)))
+                .child(panel.clone())
+        });
+    }
+}
+
 impl Manager {
-    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let field = self.field.read(cx);
-        if field.is_composing() {
-            return;
-        }
-        let key = &event.keystroke;
-        if key.key == "f" && key.modifiers == Modifiers::control() {
-            self.field.update(cx, |input, cx| {
-                input.focus(window, cx);
-                input.select_all(window, cx);
-            });
-        } else if key.modifiers == Modifiers::default() && key.key == "f5" {
-            if !event.is_held {
-                self.send(Operation::Refresh, cx);
-            }
-        } else if key.modifiers == Modifiers::default()
-            && matches!(key.key.as_str(), "up" | "down")
-            && self.ready()
-        {
-            let rows: Vec<_> = self
-                .matches(&field.value())
-                .filter(|row| {
-                    row.info.attached == 0 || self.current.as_ref() == Some(&row.info.name)
-                })
-                .collect();
-            let current = rows.iter().position(|row| row.focused(window));
-            let target = match (current, key.key.as_str()) {
-                (Some(index), "down") => rows.get(index + 1),
-                (Some(index), _) => index.checked_sub(1).and_then(|i| rows.get(i)),
-                (None, "down") => rows.first(),
-                (None, _) => rows.last(),
-            };
-            if let Some(row) = target {
-                window.focus(&row.primary, cx);
-            } else {
-                window.focus(&self.field.focus_handle(cx), cx);
-            }
-        } else {
-            return;
-        }
-        window.prevent_default();
-        cx.stop_propagation();
-    }
-
-    fn escape(&mut self, _: &base::actions::Cancel, window: &mut Window, cx: &mut Context<Self>) {
-        let field = self.field.read(cx);
-        if field.value().is_empty() {
-            cx.propagate();
-        } else if !field.is_composing() {
-            self.field.update(cx, |input, cx| {
-                input.clean(window, cx);
-                input.focus(window, cx);
-            });
-        }
-    }
-
-    fn confirm(&mut self, action: &base::actions::Confirm, _: &mut Window, cx: &mut Context<Self>) {
-        let field = self.field.read(cx);
-        if !action.secondary
-            && !field.is_composing()
-            && let Ok(Some(request)) = self.request(&field.value())
-        {
-            self.send(Operation::Open(request), cx);
-        }
+    fn detached(&self, key: Identity) -> Option<&SessionInfo> {
+        self.rows
+            .iter()
+            .map(|row| &row.info)
+            .find(|info| info.identity() == key && info.attached == 0)
     }
 
     fn confirm_end(&self, info: &SessionInfo, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready() || info.attached != 0 {
+        if !self.ready() {
             return;
         }
         let panel = cx.weak_entity();
@@ -161,7 +140,8 @@ impl Manager {
                             .on_click(cx.listener(|manager, _, _, cx| {
                                 manager.send(Operation::Refresh, cx)
                             })),
-                    ),
+                    )
+                    .when(!self.local.is_empty(), |bar| bar.child(self.selector(cx))),
             )
     }
 
@@ -178,7 +158,11 @@ impl Manager {
         } else {
             "使用中"
         };
-        let details = format!("{status} · {} 个窗口 · {} 个窗格", info.windows, info.panes);
+        let local = self.local.get(&info.id);
+        let details = match local {
+            Some(local) => local.summary(info),
+            None => format!("{status} · {} 个窗口 · {} 个窗格", info.windows, info.panes),
+        };
         let muted = cx.theme().muted_foreground;
         let body = div()
             .flex()
@@ -202,7 +186,14 @@ impl Manager {
                             .when(current, |text| text.text_color(cx.theme().primary)),
                     )
                     .child(Label::new(details).text_xs().text_color(muted).truncate()),
+            )
+            .when(
+                local.is_some_and(|local| local.visible.len() < info.panes),
+                |body| body.child(self.restore_button(info, cx)),
             );
+        if local.is_some() && !current {
+            return body;
+        }
         if !detached && !current {
             return body.child(
                 Label::new(format!("{} 个客户端", info.attached))
@@ -211,11 +202,7 @@ impl Manager {
             );
         }
         let label = if detached { "接回" } else { "分离" };
-        let action = if detached {
-            Operation::Open(Request::Attach(info.clone()))
-        } else {
-            Operation::Detach
-        };
+        let key = info.identity();
         let primary = Button::new(("mux-open", id))
             .small()
             .when(detached, |button| button.primary())
@@ -223,9 +210,14 @@ impl Manager {
             .label(label)
             .accessibility_label(format!("{label} {name}"))
             .disabled(!self.ready())
-            .on_click(cx.listener(move |manager, _, _, cx| manager.send(action.clone(), cx)));
+            .on_click(cx.listener(move |manager, _, _, cx| {
+                if !detached {
+                    manager.send(Operation::Detach, cx);
+                } else if let Some(info) = manager.detached(key) {
+                    manager.send(Operation::Open(Request::Attach(info.clone())), cx);
+                }
+            }));
         body.child(primary).when(detached, |body| {
-            let target = info.clone();
             body.child(
                 Button::new(("mux-end", id))
                     .small()
@@ -237,7 +229,9 @@ impl Manager {
                     .loading(matches!(self.state, State::Ending(target) if target == info.id))
                     .disabled(!self.ready())
                     .on_click(cx.listener(move |manager, _, window, cx| {
-                        manager.confirm_end(&target, window, cx);
+                        if let Some(info) = manager.detached(key) {
+                            manager.confirm_end(info, window, cx);
+                        }
                     })),
             )
         })
@@ -260,6 +254,7 @@ impl Render for Manager {
             .track_scroll(&self.scroll)
             .size_full();
         let mut count = 0;
+        let filter = query.to_lowercase();
         for row in self.matches(&query) {
             if reveal && row.focused(window) {
                 self.scroll.scroll_to_item(count);
@@ -270,9 +265,17 @@ impl Render for Manager {
             });
             list = list.child(item);
             count += 1;
+            for (item, focused) in self.details(row, &filter, window, cx) {
+                if reveal && focused {
+                    self.scroll.scroll_to_item(count);
+                }
+                list = list.child(item);
+                count += 1;
+            }
         }
         let error = match &self.state {
             State::Failed(reason) => Some(reason.clone()),
+            _ if count > 0 && self.search_target(&query).is_some() => None,
             _ => request.err().map(|error| error.to_string().into()),
         };
         let message: Option<SharedString> = match &self.state {
@@ -284,9 +287,7 @@ impl Render for Manager {
             _ => Some("没有匹配的会话".into()),
         };
         // Keep the field still while filtering, even if only one result matches.
-        let rows = self.rows.len().clamp(1, 5);
-        let height =
-            (window.viewport_size().height - px(192.)).clamp(px(58.), px(2. + 56. * rows as f32));
+        let height = (window.viewport_size().height - px(192.)).clamp(px(58.), self.list_height());
         let theme = cx.theme();
         let mut content = div()
             .h(height)

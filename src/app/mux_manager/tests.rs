@@ -8,13 +8,13 @@ use gpui_kit::{
 use super::{Manager, Operation, Request, SessionInfo, State, Workspace};
 use crate::app::tests::workspace;
 
-fn session(id: usize, attached: usize, name: &str) -> SessionInfo {
+pub(super) fn session(id: usize, attached: usize, name: &str) -> SessionInfo {
     format!("300 ${id} 1700000000 {attached} @0%0%1/@1%2/ {name}")
         .parse()
         .unwrap()
 }
 
-fn open(
+pub(super) fn open(
     ui: &mut VisualTestContext,
     sessions: Vec<SessionInfo>,
 ) -> (Entity<Manager>, Rc<RefCell<Vec<Operation>>>) {
@@ -25,7 +25,14 @@ fn open(
             .clone()
             .downcast::<Workspace>()
             .unwrap();
-        let panel = cx.new(|cx| Manager::new(Some("active".parse().unwrap()), window, cx));
+        let panel = cx.new(|cx| {
+            Manager::new(
+                Some("active".parse().unwrap()),
+                Default::default(),
+                window,
+                cx,
+            )
+        });
         let log = events.clone();
         cx.subscribe(&panel, move |_, op: &Operation, _| {
             log.borrow_mut().push(op.clone());

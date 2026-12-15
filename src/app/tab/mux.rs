@@ -1,3 +1,4 @@
+mod reopen;
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 use gpui_kit::{component::WindowExt, *};

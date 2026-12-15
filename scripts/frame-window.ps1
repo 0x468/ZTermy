@@ -97,7 +97,7 @@ function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
         $point = Wait-For {
             # The HWND can reach its restored size before UIA publishes the corresponding layout.
             $frame = $window.Current.BoundingRectangle
-            $menu = (Find-Button '外观菜单').Current.BoundingRectangle
+            $menu = (Find-Button '关于菜单').Current.BoundingRectangle
             $switcher = (Find-Button '切换标签页').Current.BoundingRectangle
             if ($menu -and $switcher -and $switcher.Left -gt $menu.Right -and
                 [Math]::Abs($switcher.Left + $switcher.Width / 2 - $frame.Left - $frame.Width / 2) -le 2) {
@@ -112,7 +112,7 @@ function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
 
 function Test-FrameHitTargets($Caption) {
     # Keep the pointer stationary. Windows may ask about any point before delivering a mouse move.
-    foreach ($name in '外观菜单', '切换标签页', '自定义布局', '设置') {
+    foreach ($name in '外观菜单', '关于菜单', '切换标签页', '自定义布局', '设置') {
         $bounds = (Find-Button $name).Current.BoundingRectangle
         $x = [int]($bounds.Left + $bounds.Width / 2)
         $y = [int]($bounds.Top + $bounds.Height / 2)
@@ -213,7 +213,7 @@ function Test-FrameSwitcher {
     $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
     $previous = $null
     # Straddle each breakpoint far enough for the centered UIA bounds to distinguish consecutive frames.
-    foreach ($width in 764, 756, 536, 528, 455) {
+    foreach ($width in 764, 756, 608, 600, 536, 528, 455) {
         $target = [int]($width * $scale + $border)
         [TerminalWindowInput]::Resize($handle, $target, $frame.Height)
         $null = Wait-For { $window.Current.BoundingRectangle.Width -eq $target } "client width $width DIP"
@@ -232,6 +232,14 @@ function Test-FrameSwitcher {
     if ($switcher.Width -lt (Find-Button '标签页菜单').Current.BoundingRectangle.Width -or $switcher.Right -gt $layout.Left) {
         throw "Narrow switcher lost title space or overlapped layout controls ($switcher, $layout)"
     }
+    Click-VisibleButton '关于菜单'
+    Click-FrameMenuItem '关于 ztermy'
+    Click-VisibleButton '版本信息'
+    Assert-VisibleControl (Wait-For { Find-Button '复制版本信息' } 'version details at minimum width')
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { !(Find-Button '复制版本信息') -and (Find-Button '版本信息') } 'return to About'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    Focus-Terminal
 }
 
 function Test-FrameMenu {
@@ -256,6 +264,10 @@ function Test-FrameMenu {
     $null = Get-FrameMenuItem '重命名标签页'
     [TerminalWindowInput]::PressKeys($handle, 39)
     $null = Get-FrameMenuItem '深色'
+    [TerminalWindowInput]::PressKeys($handle, 39)
+    $null = Get-FrameMenuItem '关于 ztermy'
+    Click-FrameMenuItem '版本信息'
+    Assert-VisibleControl (Wait-For { Find-Button '复制版本信息' } 'version details opened directly')
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
 
@@ -274,6 +286,7 @@ function Test-FrameMenu {
     $childId = (Wait-Text '(?m)^FRAME-SHELL=(\d+)\s*$').Groups[1].Value
     if ($childId -ne $shell.Id) { throw 'Caption menu changed the active shell' }
     Test-TerminalBackground
+    Test-FrameZoom
 }
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)

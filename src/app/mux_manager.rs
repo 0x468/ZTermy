@@ -1,3 +1,5 @@
+mod navigation;
+mod picker;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -15,7 +17,7 @@ use gpui_kit::{
 use tokio::{runtime::Handle, task::AbortHandle};
 use ztermy::ssh::{
     Connection,
-    mux::{Request, SessionInfo, SessionName},
+    mux::{Identity, Request, SessionInfo, SessionName},
 };
 
 use super::{Workspace, pane::Purpose};
@@ -25,6 +27,7 @@ const SEARCH: &str = "搜索或新建会话";
 #[derive(Clone)]
 enum Operation {
     Refresh,
+    Visit { session: u32, pane: Option<u32> },
     Open(Request),
     Detach,
     End(SessionInfo),
@@ -52,7 +55,20 @@ impl Row {
     }
 }
 
+struct Local {
+    proportions: super::terminal::mux::Proportions,
+    visible: std::collections::HashSet<u32>,
+    active: Option<u32>,
+}
+
+struct ListMode(bool);
+impl Global for ListMode {}
+
 struct Manager {
+    known: HashMap<Identity, Local>,
+    local: HashMap<u32, Local>,
+    picker: picker::Picker,
+    list_mode: bool,
     current: Option<SessionName>,
     field: Entity<InputState>,
     focus: FocusHandle,
@@ -84,7 +100,8 @@ impl Workspace {
         let origin = source.entity_id();
         let connection = connection.clone();
         let server = Arc::downgrade(&connection);
-        let panel = cx.new(|cx| Manager::new(current, window, cx));
+        let known = self.mux_views(login, origin, window, cx);
+        let panel = cx.new(|cx| Manager::new(current, known, window, cx));
         cx.subscribe_in(
             &panel,
             window,
@@ -112,6 +129,18 @@ impl Workspace {
                     return;
                 };
                 match op {
+                    Operation::Visit { session, pane } => {
+                        let info = panel
+                            .read(cx)
+                            .rows
+                            .iter()
+                            .find(|r| r.info.id == *session)
+                            .unwrap()
+                            .info
+                            .clone();
+                        window.close_dialog(cx);
+                        workspace.visit_mux(&source, &info, *pane, window, cx);
+                    }
                     Operation::Open(request) => {
                         window.close_dialog(cx);
                         workspace.open_mux(&source, request.clone(), window, cx);
@@ -125,6 +154,9 @@ impl Workspace {
                             Operation::End(info) => Some(info.clone()),
                             _ => None,
                         };
+                        let login = source.read(cx).connection_for(Purpose::Terminal).unwrap().0;
+                        let known = workspace.mux_views(login, origin, window, cx);
+                        panel.update(cx, |m, _| m.known = known);
                         Manager::fetch(panel, &workspace.shared.runtime, connection, end, cx);
                     }
                 }
@@ -134,46 +166,15 @@ impl Workspace {
         Manager::fetch(&panel, &self.shared.runtime, connection, None, cx);
         self.show_manager(panel, title, window, cx);
     }
-
-    fn show_manager(
-        &mut self,
-        panel: Entity<Manager>,
-        title: SharedString,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let opening = Cell::new(true);
-        self.workspace_dialog(window, cx, move |dialog, window, cx| {
-            if opening.replace(false) {
-                window.focus(&panel.read(cx).field.focus_handle(cx), cx);
-            }
-            let caption = div()
-                .flex()
-                .min_w_0()
-                .items_center()
-                .gap_3()
-                .child(div().flex_none().child("复用会话"))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_ellipsis_middle()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(title.clone()),
-                );
-            dialog
-                .title(caption)
-                .centered()
-                .entrance(DialogEntrance::FadeSlide)
-                .w(px(560.).min(window.viewport_size().width - px(40.)))
-                .child(panel.clone())
-        });
-    }
 }
 
 impl Manager {
-    fn new(current: Option<SessionName>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        current: Option<SessionName>,
+        known: HashMap<Identity, Local>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let field = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH));
         let focus = cx.focus_handle();
         cx.on_focus(&focus, window, |manager, window, cx| {
@@ -188,6 +189,10 @@ impl Manager {
         })
         .detach();
         Self {
+            known,
+            local: HashMap::new(),
+            picker: picker::Picker::default(),
+            list_mode: cx.try_global::<ListMode>().is_some_and(|mode| mode.0),
             current,
             field,
             focus,
@@ -197,6 +202,13 @@ impl Manager {
             scroll: ScrollHandle::new(),
             last_focus: None,
         }
+    }
+
+    fn toggle_view(&mut self, cx: &mut Context<Self>) {
+        self.list_mode = !self.list_mode;
+        cx.set_global(ListMode(self.list_mode));
+        self.scroll.set_offset(Point::default());
+        cx.notify();
     }
 
     fn ready(&self) -> bool {
@@ -217,7 +229,7 @@ impl Manager {
         self.state = match &op {
             Operation::Refresh => State::Loading,
             Operation::End(info) => State::Ending(info.id),
-            Operation::Open(_) | Operation::Detach => State::Leaving,
+            Operation::Visit { .. } | Operation::Open(_) | Operation::Detach => State::Leaving,
         };
         cx.emit(op);
         cx.notify();
@@ -254,7 +266,16 @@ impl Manager {
     fn loaded(&mut self, result: anyhow::Result<Vec<SessionInfo>>, cx: &mut Context<Self>) {
         self.query = None;
         self.state = match result {
-            Ok(sessions) => {
+            Ok(mut sessions) => {
+                self.local = sessions
+                    .iter_mut()
+                    .filter(|info| info.attached > 0)
+                    .filter_map(|info| {
+                        let local = self.known.remove(&info.identity())?;
+                        local.proportions.apply(&mut info.views);
+                        Some((info.id, local))
+                    })
+                    .collect();
                 let mut previous: HashMap<_, _> = self
                     .rows
                     .drain(..)
@@ -274,17 +295,21 @@ impl Manager {
                 State::Ready
             }
             Err(error) => {
+                self.local.clear();
                 self.rows.clear();
                 State::Failed(error.to_string().into())
             }
         };
+        self.picker.sync(&self.rows, &self.local, cx);
         cx.notify();
     }
 
     fn matches(&self, query: &str) -> impl Iterator<Item = &Row> {
-        let query = query.to_ascii_lowercase();
+        let query = query.to_lowercase();
         self.rows.iter().filter(move |row| {
-            query.is_empty() || row.info.name.as_str().to_ascii_lowercase().contains(&query)
+            query.is_empty()
+                || row.info.name.as_str().to_ascii_lowercase().contains(&query)
+                || self.local.contains_key(&row.info.id) && picker::matches(&row.info, &query)
         })
     }
 

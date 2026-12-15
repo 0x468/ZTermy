@@ -1,12 +1,12 @@
+mod title;
+
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{
-    base::actions::{SelectLeft, SelectRight},
     component::{
-        ActiveTheme, Selectable, Sizable, TitleBar, WindowExt,
+        Selectable, Sizable,
         button::{Button, ButtonVariants},
-        kbd::Kbd,
-        menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
+        menu::PopupMenu,
     },
     prelude::FluentBuilder,
     *,
@@ -14,11 +14,11 @@ use gpui_kit::{
 
 use super::{
     CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NextTab,
-    OpenForwards, OpenMenu, OpenSettings, PreviousTab, QuickConnect, RenameTab, SeparatePane,
-    SwitchTab, Workspace,
+    OpenForwards, OpenMenu, PreviousTab, QuickConnect, RenameTab, SeparatePane, SwitchTab,
+    Workspace,
 };
 
-static APP_MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
+pub(super) static APP_MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
     let png = include_bytes!("../../resources/branding/mark.png");
     Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
 });
@@ -28,6 +28,7 @@ enum Section {
     Session,
     Tabs,
     Appearance,
+    About,
 }
 
 impl Section {
@@ -35,8 +36,9 @@ impl Section {
         use Section::*;
         match (self, forward) {
             (Session, true) | (Appearance, false) => Tabs,
-            (Tabs, true) | (Session, false) => Appearance,
-            (Appearance, true) | (Tabs, false) => Session,
+            (Tabs, true) | (About, false) => Appearance,
+            (Appearance, true) | (Session, false) => About,
+            (About, true) | (Tabs, false) => Session,
         }
     }
 }
@@ -49,158 +51,6 @@ pub(super) struct WindowMenu {
 }
 
 impl Workspace {
-    pub(super) fn title_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let width = window.viewport_size().width;
-        let current = self.tabs[self.active].current();
-        let ready = current.ready(cx);
-        let wide = width >= px(760.);
-        // Reserve a draggable gap after the last menu even at minimum width.
-        let search_width = (width * 0.35).min(width - px(364.)).min(px(410.)).floor();
-        let show_source = current.alias().is_some()
-            && current.source().is_some()
-            && (self.tabs[self.active].sessions.len() == 1 || self.shown_tool().is_some());
-        let caption = if show_source {
-            current.source_title()
-        } else if search_width < px(112.) {
-            "切换".into()
-        } else {
-            "切换标签页".into()
-        };
-        let theme = cx.theme();
-        let search = Button::new("switch-tab")
-            .small()
-            .ghost()
-            .tab_stop(false)
-            .accessibility_label("切换标签页")
-            .tooltip("切换标签页 · Ctrl+Shift+P\n连接主机 · Ctrl+Shift+H")
-            .w(search_width)
-            .icon(gpui_kit::assets::IconName::Search)
-            .bg(theme.background)
-            .border_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_ellipsis_middle()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(caption),
-            )
-            .when(wide && !show_source, |button| {
-                button.children(Kbd::binding_for_action(
-                    &SwitchTab,
-                    Some("Workspace"),
-                    window,
-                ))
-            })
-            .capture_any_mouse_down(|_, window, _| window.prevent_default())
-            .on_click(cx.listener(|this, _, window, cx| this.switch_tabs(window, cx)));
-        let menus = div()
-            .id("main-menu")
-            .role(Role::MenuBar)
-            .key_context("AppMenuBar")
-            .occlude()
-            .flex()
-            .items_center()
-            .on_action(
-                cx.listener(|this, _: &SelectLeft, window, cx| this.cycle_menu(false, window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectRight, window, cx| this.cycle_menu(true, window, cx)),
-            )
-            .child(self.menu_trigger(Section::Session, "会话", cx))
-            .child(self.menu_trigger(Section::Tabs, "标签页", cx))
-            .child(self.menu_trigger(Section::Appearance, "外观", cx));
-        let bar = TitleBar::new()
-            .pl_0()
-            .border_b_0()
-            .bg(cx.theme().tokens.tab_bar)
-            .child(
-                div()
-                    .relative()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .pl_2()
-                    .gap_1p5()
-                    .child(img(Arc::clone(&APP_MARK)).size(px(18.)).flex_none())
-                    .child(menus)
-                    .child(Self::caption_area(cx))
-                    .child(
-                        div()
-                            .absolute()
-                            .occlude()
-                            .left((width - search_width) * 0.5)
-                            .child(search),
-                    )
-                    .child(
-                        div()
-                            .occlude()
-                            .flex()
-                            .items_center()
-                            .gap_0p5()
-                            .mr_2()
-                            .when(ready, |row| row.child(self.layout_controls(wide, cx)))
-                            .child(
-                                Button::new("settings")
-                                    .small()
-                                    .ghost()
-                                    .tab_stop(false)
-                                    .icon(gpui_kit::assets::IconName::Settings)
-                                    .accessibility_label("设置")
-                                    .tooltip("设置 · Ctrl+,")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_settings(&OpenSettings, window, cx);
-                                    })),
-                            ),
-                    ),
-            );
-        // Let the title bar handle dragging first. Its native buttons must not
-        // transfer keyboard focus to the workspace underneath.
-        div()
-            .flex_shrink_0()
-            .child(bar)
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-    }
-
-    fn caption_area(cx: &Context<Self>) -> impl IntoElement {
-        let owner = cx.weak_entity();
-        div()
-            .flex_1()
-            .h_full()
-            .context_menu(move |menu, window, _| {
-                let zoom = if window.is_maximized() {
-                    PopupMenuItem::new("还原").on_click(|_, window, cx| {
-                        // GPUI's Windows zoom() only requests SW_MAXIMIZE.
-                        if window.is_window_active()
-                            && let Some(hwnd) = winsafe::HWND::GetActiveWindow()
-                            && let Err(err) = hwnd.ShowWindowAsync(winsafe::co::SW::RESTORE)
-                        {
-                            window.push_notification(format!("还原窗口失败 · {err}"), cx);
-                        }
-                    })
-                } else {
-                    PopupMenuItem::new("最大化").on_click(|_, window, _| window.zoom_window())
-                };
-                let owner = owner.clone();
-                menu.item(
-                    PopupMenuItem::new("最小化").on_click(|_, window, _| window.minimize_window()),
-                )
-                .item(zoom)
-                .separator()
-                .item(
-                    PopupMenuItem::new("关闭窗口").on_click(move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| {
-                            if this.should_close_window(window, cx) {
-                                window.remove_window();
-                            }
-                        });
-                    }),
-                )
-            })
-    }
-
     pub(super) fn prepare_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(menu) = self.window_menu.take() {
             window.focus(&menu.previous, cx);
@@ -219,7 +69,7 @@ impl Workspace {
         let trigger = Button::new(("window-trigger", section as usize))
             .ghost()
             .small()
-            .px_1p5()
+            .px_1()
             .tab_stop(false)
             .label(label)
             .accessibility_label(format!("{label}菜单"))
@@ -295,8 +145,14 @@ impl Workspace {
             let menu = menu.action_context(previous.clone());
             match section {
                 Section::Appearance => {
-                    super::settings::menu(menu.accessibility_label("外观"), &self.shared.saved, cx)
+                    let menu = super::settings::menu(
+                        menu.accessibility_label("外观"),
+                        &self.shared.saved,
+                        cx,
+                    );
+                    super::terminal::Terminal::zoom_menu(menu, task.current().terminal_view(cx), cx)
                 }
+                Section::About => super::about::menu(menu, &owner),
                 Section::Session => menu
                     .accessibility_label("会话")
                     .menu("新建 SSH 连接", Box::new(NewTab))

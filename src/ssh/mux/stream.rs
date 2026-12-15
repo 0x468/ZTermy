@@ -6,7 +6,8 @@ use russh::{Channel, ChannelMsg, client};
 
 use super::INVALID;
 
-const LIMIT: usize = 4 * 1024 * 1024;
+pub(super) const LIMIT: usize = 4 * 1024 * 1024;
+pub(super) const SESSION_LIMIT: usize = 32 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Lines {
@@ -56,7 +57,7 @@ impl Lines {
 
     fn account(&mut self, bytes: usize) -> Result<()> {
         self.total += bytes;
-        ensure!(self.total <= 32 * 1024 * 1024, "tmux 会话快照过大");
+        ensure!(self.total <= SESSION_LIMIT, "tmux 会话快照过大");
         Ok(())
     }
 

@@ -1,3 +1,4 @@
+mod about;
 mod assets;
 mod dialog;
 mod edge_scroll;
