@@ -43,10 +43,10 @@ fn about_and_nested_version_restore_the_original_input_at_minimum_size(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn echo_stops_requesting_frames_when_finished_or_motion_is_disabled(cx: &mut TestAppContext) {
-    // Isolate the echo from the terminal caret and the dialog's own entrance.
-    struct Echo;
-    impl Render for Echo {
+fn glyphs_replay_and_stop_at_the_logo_unless_motion_is_disabled(cx: &mut TestAppContext) {
+    // Isolate the mark from the terminal caret and the dialog's own entrance.
+    struct Mark;
+    impl Render for Mark {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             super::signature(window, cx)
         }
@@ -55,13 +55,22 @@ fn echo_stops_requesting_frames_when_finished_or_motion_is_disabled(cx: &mut Tes
     cx.update(crate::app::theme::init);
     for reduced in [false, true] {
         cx.update(|cx| cx.set_reduce_motion(reduced));
-        let (_, ui) = cx.add_window_view(|_, _| Echo);
+        let (_, ui) = cx.add_window_view(|_, _| Mark);
+        ui.update(|window, cx| {
+            window.simulate_next_frame(cx);
+            window.render_frame(cx);
+            assert_eq!(window.try_find("about-replay").is_some(), !reduced);
+            assert_eq!(window.simulate_next_frame(cx) > 0, !reduced);
+        });
+        ui.background_executor
+            .advance_clock(Duration::from_millis(600));
         ui.update(|window, cx| {
             window.simulate_next_frame(cx);
             window.render_frame(cx);
             assert_eq!(window.simulate_next_frame(cx) > 0, !reduced);
         });
-        ui.background_executor.advance_clock(Duration::from_secs(2));
+        ui.background_executor
+            .advance_clock(Duration::from_millis(700));
         ui.update(|window, cx| {
             // Deliver the last pending tick before checking whether the
             // frame at the new clock time requests another one.
@@ -69,7 +78,7 @@ fn echo_stops_requesting_frames_when_finished_or_motion_is_disabled(cx: &mut Tes
             window.render_frame(cx);
             assert_eq!(window.simulate_next_frame(cx), 0);
             if !reduced {
-                window.click("about-replay-command", cx);
+                window.click("about-replay", cx);
                 window.render_frame(cx);
                 assert!(window.simulate_next_frame(cx) > 0);
             }
