@@ -16,7 +16,7 @@ use colors::{CellColors, match_ink};
 
 pub(super) const PADDING: Pixels = px(10.);
 
-pub(super) fn palette(cx: &App) -> &'static palette::Palette {
+pub(in crate::app) fn palette(cx: &App) -> &'static palette::Palette {
     if theme::terminal_is_dark(cx) {
         &palette::DARK
     } else {
@@ -49,7 +49,7 @@ impl Geometry {
     }
 }
 
-pub(super) fn ink(color: Rgb) -> Hsla {
+pub(in crate::app) fn ink(color: Rgb) -> Hsla {
     rgb(u32::from_be_bytes([0, color.r, color.g, color.b])).into()
 }
 

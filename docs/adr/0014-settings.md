@@ -2,7 +2,15 @@
 
 2026-12-14。偏好按常规、终端和文件分组，放进同一张 Kit 对话框。标题栏齿轮和 Ctrl+, 打开，Esc 回到原工作区。外观快捷菜单保留。选项立即生效，无需提交表单。
 
-参考 [Arke 分组](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/registry.rs#L29)、[Netcatty 终端跟随](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/tabs/SettingsTerminalTab.tsx#L423)和 [Motty 退出条件](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/close_on_end.go#L8)。默认显示全部选项，最小窗口收起重复的组标题，保留分类按钮和分隔线。
+参考 [Arke 分组](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/registry.rs#L29)、[Netcatty 终端跟随](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/tabs/SettingsTerminalTab.tsx#L423)和 [Motty 退出条件](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/close_on_end.go#L8)。
+
+## 2026-12-15 · 布局与动效
+
+保留设置弹窗，让用户快速回到原来的输入位置。默认显示全部选项。参考 [Arke 的分组卡片](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/rows.rs#L169-L226)和 [Motty 的紧凑布局](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/settings_paint.go#L13-L41)，固定顶部搜索和左侧分类。视口宽度小于 760 或高度小于 540 逻辑像素时改用顶部分类。终端拆成外观、鼠标与复制、会话三组。借鉴 [VS Code](https://code.visualstudio.com/docs/configure/settings) 的筛选与重置，直接在导航显示已修改数量。
+
+参考 [Windows Terminal 外观预览](https://github.com/microsoft/terminal/blob/main/src/cascadia/TerminalSettingsEditor/Profiles_Appearance.xaml#L61)和 [Netcatty 样张](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/tabs/SettingsTerminalTabControls.tsx#L271-L314)，用固定字样和 16 色色条对照字体、字号和配色。复用终端的字体与颜色解析，不启动 Shell，也不读取会话内容或会话内的颜色覆盖。
+
+`motion` 保存在 `settings.json`，取 `system`（默认）、`on`、`off`。使用 Kit 全局动画偏好，Windows 系统值在程序启动时读取。分段按钮的选中值立即生效，背景滑块和分类指示条使用主题弹簧动效，布尔值使用 Kit 原生开关。关闭动画时直接到位。搜索框的 Enter 定位首个结果，选项上的 Enter 或空格交给控件处理。Tab 和 Shift+Tab 让焦点所在的分组滚入视口。
 
 ## 查找和重置
 

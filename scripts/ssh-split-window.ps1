@@ -353,6 +353,7 @@ try {
     Wait-SessionStatus $keyTitle
     Focus-Terminal
     [TerminalWindowInput]::Chord($handle, @(17,188))
+    Select-SettingsCategory '终端'
     Click-VisibleButton '关闭窗格'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal

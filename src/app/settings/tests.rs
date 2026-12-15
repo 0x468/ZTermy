@@ -7,67 +7,118 @@ use super::{Preferences, controls::Item, preferences};
 use crate::app::tests::workspace;
 
 #[gpui_kit::test]
+fn keyboard_navigation_reveals_controls_in_both_directions(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    ui.simulate_resize(size(px(455.), px(420.)));
+    ui.simulate_keystrokes("ctrl-, enter");
+    for (key, target) in [("tab", "内置"), ("shift-tab", "跟随系统")] {
+        let mut reached = false;
+        for _ in 0..40 {
+            ui.simulate_keystrokes(key);
+            reached = ui.update(|window, cx| {
+                window.render_frame(cx);
+                let control = window.find(target);
+                if control.focused() != Some(true) {
+                    return false;
+                }
+                let viewport = window.find("settings-results").bounds();
+                assert!(
+                    control.bounds().top() >= viewport.top()
+                        && control.bounds().bottom() <= viewport.bottom(),
+                    "{target} focused outside {viewport:?} at {:?}",
+                    control.bounds()
+                );
+                true
+            });
+            if reached {
+                break;
+            }
+        }
+        assert!(reached, "{key} never reached {target}");
+    }
+}
+
+#[gpui_kit::test]
 fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut TestAppContext) {
     let (_runtime, ui) = workspace(cx);
     ui.simulate_keystrokes("ctrl-,");
+    let rows = [
+        "跟随系统",
+        "不恢复",
+        "始终开启",
+        "terminal-preview",
+        "font-family",
+        "font-size",
+        "跟随程序",
+        "始终菜单",
+        "copy-on-select",
+        "clear-after-copy",
+        "保留窗格",
+        "keep-output",
+        "双击",
+        "内置",
+    ];
     for (width, height) in [(940., 640.), (455., 420.), (940., 640.)] {
         ui.simulate_resize(size(px(width), px(height)));
-        let center = ui.update(|window, cx| {
-            window.render_frame(cx);
-            let surface = window.within("dialog").find("surface").bounds();
-            let mut bottom = surface.top();
-            for control in [
-                "跟随系统",
-                "不恢复",
-                "font-family",
-                "font-size",
-                "跟随程序",
-                "始终菜单",
-                "copy-on-select",
-                "clear-after-copy",
-                "保留窗格",
-            ] {
-                let item = window.find(control);
-                let bounds = item.bounds();
-                assert!(
-                    item.visible() && bounds.top() >= bottom,
-                    "{control} at {bounds:?}"
-                );
-                bottom = bounds.bottom();
-            }
-            for group in [
-                ["不恢复", "询问", "自动恢复"],
-                ["复制或菜单", "始终菜单", "复制或粘贴"],
-            ] {
-                let mut edge = surface.left();
-                for name in group {
-                    let item = window.find(name);
-                    let bounds = item.bounds();
-                    assert!(
-                        item.visible() && bounds.left() >= edge && bounds.right() < surface.right(),
-                        "{name} at {bounds:?}"
-                    );
-                    edge = bounds.right();
+        let mut next = 0;
+        for _ in 0..rows.len() {
+            let viewport = ui.update(|window, cx| {
+                window.render_frame(cx);
+                let surface = window.within("dialog").find("surface").bounds();
+                let viewport = window.find("settings-results").bounds();
+                let nav = window.find("全部");
+                assert!(nav.visible());
+                if width == 455. {
+                    assert!(nav.bounds().bottom() <= viewport.top());
+                } else {
+                    assert!(nav.bounds().right() <= viewport.left());
                 }
+                let mut bottom = viewport.top();
+                while let Some(&row) = rows.get(next) {
+                    let item = window.find(row);
+                    let bounds = item.bounds();
+                    if bounds.bottom() > viewport.bottom() {
+                        break;
+                    }
+                    assert!(
+                        item.visible() && bounds.top() >= bottom,
+                        "{row} at {bounds:?}, viewport {viewport:?}"
+                    );
+                    for name in match row {
+                        "不恢复" => ["不恢复", "询问", "自动恢复"].as_slice(),
+                        "始终菜单" => ["复制或菜单", "始终菜单", "复制或粘贴"].as_slice(),
+                        _ => &[],
+                    } {
+                        let button = window.find(*name);
+                        assert!(
+                            button.visible()
+                                && button.bounds().left() > viewport.left()
+                                && button.bounds().right() < surface.right(),
+                            "{name}"
+                        );
+                    }
+                    bottom = bounds.bottom();
+                    next += 1;
+                }
+                viewport
+            });
+            if next == rows.len() {
+                break;
             }
-            surface.center()
-        });
-        ui.simulate_event(ScrollEvent {
-            position: center,
-            delta: ScrollDelta::Pixels(point(px(0.), px(-500.))),
-            ..Default::default()
-        });
+            ui.simulate_event(ScrollEvent {
+                position: viewport.center(),
+                delta: ScrollDelta::Pixels(point(px(0.), -viewport.size.height / 2.)),
+                ..Default::default()
+            });
+        }
+        assert_eq!(next, rows.len(), "unreachable rows: {:?}", &rows[next..]);
         ui.update(|window, cx| {
+            window.click("终端", cx);
             window.render_frame(cx);
-            let surface = window.within("dialog").find("surface").bounds();
-            assert!(window.find("全部").visible());
-            let mut bottom = window.find("全部").bounds().bottom();
-            for name in ["keep-output", "双击", "内置"] {
-                let item = window.find(name);
-                assert!(item.visible() && item.bounds().top() >= bottom, "{name}");
-                bottom = item.bounds().bottom();
-            }
-            assert!(bottom < surface.bottom(), "file row clipped by {surface:?}");
+            assert!(window.find("terminal-preview").visible());
+            window.click("全部", cx);
+            window.render_frame(cx);
+            assert!(window.find("跟随系统").visible());
         });
     }
 }

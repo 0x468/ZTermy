@@ -34,6 +34,8 @@ pwsh -NoProfile -File ./scripts/check.ps1 -Native
 
 终端字体的桌面用例使用 Windows 的 Consolas 和 Courier New。额外运行 `powershell.exe -NoProfile -STA -File ./scripts/settings-window.ps1 -Executable <exe> -Clipboard` 可检查右键复制、清除选区和始终菜单。该项使用空白或纯文本剪贴板，完成后还原。
 
+用 `powershell.exe -NoProfile -MTA -File ./scripts/settings-motion.ps1 -Executable <exe>` 在前台采样设置滑块、开关和重启后的动画偏好。可加 `-ScreenshotDirectory <空目录>` 保存明暗主题与紧凑布局截图。
+
 大目录性能复测在 Windows 桌面运行。脚本使用独立的合成主机目录，测量搜索、新建与切换标签、保存改名和进程私有内存。输出 JSON，包含每次搜索与切回的原始样本。
 
 ```powershell
@@ -81,7 +83,8 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 操作 | 入口 |
 | --- | --- |
 | 标题栏 | Ctrl+Shift+M 打开“会话”，用 ← → 在菜单间切换。Esc 返回原处。拖动空白处移动窗口，双击最大化或还原，右键可选择窗口操作。 |
-| 设置 | 标题栏齿轮或 Ctrl+, 打开。Ctrl+F 查找，Enter 聚焦结果，Esc 先清空搜索再返回。可筛选“已修改”并逐项重置。应用可跟随系统或固定浅色、深色。终端默认跟随程序，也可始终深色。所有窗口立即同步。 |
+| 设置 | 标题栏齿轮或 Ctrl+, 打开。Ctrl+F 查找，Enter 聚焦结果，Esc 先清空搜索再返回。“已修改”显示数量，可逐项重置。窄窗分类在顶部。所有窗口立即同步。 |
+| 外观与动画 | “常规”可设置程序主题和界面动画，默认采用系统偏好。“终端”可实时预览字体、字号和配色。终端默认跟随程序，也可固定深色。 |
 | 会话结束 | 本地 Shell 退出或 SSH 断开后默认保留窗格和可复制的内容。设置中可关闭内容保留，或改为自动关闭该窗格。最后一个自动关闭时回到连接页。 |
 | 窗口位置 | 正常退出会记住最后关闭的窗口所在的屏幕、位置、大小和最大化状态。原屏幕不可用时回到主屏，尽量保留大小。 |
 | 恢复工作区 | “设置 → 常规 → 恢复工作区”默认关闭，可选询问或自动恢复。下次打开时，窗口、标签和分屏按原布局离线显示。点“启动”或“连接”只打开当前窗格。跳过或切回“不恢复”会清除会话记录。 |

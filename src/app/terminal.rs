@@ -27,6 +27,7 @@ use ztermy::terminal::{GridSize, Screen, path::PathHit};
 pub(super) use directory::ShellDirectory;
 pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
 pub(super) use local::Shell;
+pub(super) use paint::{ink, palette};
 use transport::{Command, Output};
 
 use super::settings::{FontSize, preferences};

@@ -32,6 +32,10 @@ gpui_kit::assets::icon_assets!(
         Tags,
         ChevronsDownUp,
         ListFilter,
+        LayoutGrid,
+        Mouse,
+        SlidersHorizontal,
+        SearchX,
         Pin,
         RotateCcw,
         RotateCcwClock

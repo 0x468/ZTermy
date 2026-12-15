@@ -2,18 +2,20 @@ mod controls;
 mod family;
 mod font;
 mod panel;
+mod preview;
 #[cfg(test)]
 mod tests;
 
 use std::path::Path;
 
 use gpui_kit::{
-    App, AppContext, Context, Entity, Global, ParentElement, SharedString, Task, Window,
+    App, AppContext, Context, Entity, Global, ParentElement, SharedString, Styled, Task, Window,
+    base::{ReduceMotionPreference, set_reduce_motion_preference},
     component::{
         dialog::DialogEntrance,
         menu::{PopupMenu, PopupMenuItem},
     },
-    px,
+    px, rems,
 };
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +49,26 @@ pub(super) enum Startup {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Motion {
+    #[default]
+    System,
+    On,
+    Off,
+}
+
+impl Motion {
+    fn apply(self, cx: &mut App) {
+        let preference = match self {
+            Self::System => ReduceMotionPreference::System,
+            Self::On => ReduceMotionPreference::Allow,
+            Self::Off => ReduceMotionPreference::Reduce,
+        };
+        set_reduce_motion_preference(preference, cx);
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum RightClick {
     #[default]
@@ -60,6 +82,7 @@ pub(super) enum RightClick {
 pub(super) struct Preferences {
     pub(super) appearance: Appearance,
     pub(super) startup: Startup,
+    pub(super) motion: Motion,
     pub(super) follow_theme: bool,
     pub(super) font_family: Option<SharedString>,
     pub(super) font_size: FontSize,
@@ -77,6 +100,7 @@ impl Default for Preferences {
         Self {
             appearance: Appearance::System,
             startup: Startup::Off,
+            motion: Motion::System,
             follow_theme: true,
             font_family: None,
             font_size: FontSize::DEFAULT,
@@ -99,6 +123,12 @@ struct PendingSave(Option<Task<()>>);
 impl Global for PendingSave {}
 
 pub(super) fn init(cx: &mut App) {
+    // Settings apply immediately. Enter belongs to the focused control.
+    cx.bind_keys([gpui_kit::KeyBinding::new(
+        "enter",
+        gpui_kit::NoAction,
+        Some("SettingsControls"),
+    )]);
     cx.set_global(Preferences::default());
     cx.on_app_quit(|cx| {
         let pending = cx.default_global::<PendingSave>().0.take();
@@ -128,7 +158,12 @@ pub(super) fn load(directory: Option<&Path>) -> anyhow::Result<Preferences> {
 
 pub(super) fn restore(result: anyhow::Result<Preferences>, window: &mut Window, cx: &mut App) {
     match result {
-        Ok(values) => cx.set_global(values),
+        Ok(values) => {
+            if values.motion != Motion::System {
+                values.motion.apply(cx);
+            }
+            cx.set_global(values);
+        }
         Err(_) => window.defer(cx, |window, cx| {
             theme::warn::<Preferences>("无法读取设置，已使用默认值", window, cx)
         }),
@@ -155,8 +190,12 @@ fn change(
     edit: impl FnOnce(&mut Preferences),
 ) {
     let previous_mode = preferences(cx).startup;
+    let previous_motion = preferences(cx).motion;
     edit(cx.global_mut::<Preferences>());
     let values = preferences(cx).clone();
+    if values.motion != previous_motion {
+        values.motion.apply(cx);
+    }
     if previous_mode != values.startup {
         if !cx.has_global::<super::history::Journal>() {
             cx.global_mut::<Preferences>().startup = previous_mode;
@@ -199,13 +238,20 @@ impl Workspace {
         let saved = self.shared.saved.clone();
         let panel = cx.new(|cx| panel::Panel::new(saved, window, cx));
         self.workspace_dialog(window, cx, move |dialog, window, _| {
-            let height = panel::height(window);
+            let compact = panel::compact(window);
             dialog
                 .title("设置")
-                .margin_top((window.viewport_size().height - height) / 2.)
+                .p_0()
+                .pt(panel::header_inset(compact))
+                .pl(px(if compact { 16. } else { 44. }))
+                .centered()
                 .entrance(DialogEntrance::FadeSlide)
-                .w(px(550.))
-                .child(panel.clone())
+                .w(px(852.))
+                // Share the title line with search while keeping Kit's accessible dialog name.
+                .content({
+                    let panel = panel.clone();
+                    move |body, _, _| body.p_0().mt(rems(-1.75)).child(panel.clone())
+                })
         });
     }
 }

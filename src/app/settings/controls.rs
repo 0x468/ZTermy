@@ -1,9 +1,13 @@
+mod segments;
+#[cfg(test)]
+mod tests;
+
 use gpui_kit::{
     assets::IconName,
     base::TestSupportExt as _,
     component::{
-        ActiveTheme, Disableable, Selectable, Sizable,
-        button::{Button, ButtonGroup, ButtonVariants},
+        ActiveTheme, Disableable, Sizable,
+        button::{Button, ButtonVariants},
         kbd::Kbd,
         switch::Switch,
     },
@@ -12,11 +16,10 @@ use gpui_kit::{
 };
 
 use super::{
-    APPEARANCES, Preferences, RightClick, SavedConnections, Startup, change, family, font,
+    APPEARANCES, Motion, Preferences, RightClick, SavedConnections, Startup, change, family, font,
 };
 use crate::app::files::{Program, available_editors};
-
-const CONTROL_WIDTH: f32 = 256.;
+use segments::choices;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Item {
@@ -32,6 +35,8 @@ pub(super) enum Item {
     Keep,
     Open,
     Editor,
+    // Append new settings to preserve reset button IDs. The panel owns the display order.
+    Motion,
 }
 
 impl Item {
@@ -39,6 +44,7 @@ impl Item {
         match self {
             Self::Appearance => "程序主题",
             Self::Startup => "恢复工作区",
+            Self::Motion => "界面动画",
             Self::Family => "终端字体",
             Self::Font => "默认字号",
             Self::Theme => "终端配色",
@@ -57,6 +63,9 @@ impl Item {
             Self::Appearance => "外观 深色 浅色 跟随系统 theme appearance dark light system",
             Self::Startup => {
                 "启动 历史 会话 重启 询问 自动恢复 startup restore session history workspace"
+            }
+            Self::Motion => {
+                "动画 动效 减少动态效果 系统默认 始终开启 始终关闭 motion animation transition accessibility"
             }
             Self::Family => "等宽 字形 font family monospace typeface",
             Self::Font => "字体大小 缩放 font size zoom",
@@ -79,6 +88,7 @@ impl Item {
         match self {
             Self::Appearance => prefs.appearance = defaults.appearance,
             Self::Startup => prefs.startup = defaults.startup,
+            Self::Motion => prefs.motion = defaults.motion,
             Self::Family => prefs.font_family = defaults.font_family,
             Self::Font => prefs.font_size = defaults.font_size,
             Self::RightClick => prefs.right_click = defaults.right_click,
@@ -104,13 +114,18 @@ impl Item {
         family: &family::Picker,
         font: &font::Control,
         saved: &Entity<SavedConnections>,
+        compact: bool,
         cx: &App,
     ) -> Div {
+        let width = px(match (compact, self) {
+            (false, _) => 286.,
+            (true, Self::Editor) => 190., // Leave room for F4 and reset.
+            (true, _) => 238.,
+        });
         let disabled = self == Self::Keep && prefs.close_on_exit;
         let toggle = |id: &'static str, checked, set: fn(&mut Preferences, bool)| {
             let saved = saved.clone();
             Switch::new(id)
-                .small()
                 .accessibility_label(self.title())
                 .checked(checked)
                 .disabled(disabled)
@@ -122,6 +137,7 @@ impl Item {
         let control = match self {
             Self::Appearance => choices(
                 "appearance",
+                width,
                 saved,
                 APPEARANCES,
                 prefs.appearance,
@@ -129,6 +145,7 @@ impl Item {
             ),
             Self::Startup => choices(
                 "startup",
+                width,
                 saved,
                 [
                     ("不恢复", Startup::Off),
@@ -138,10 +155,19 @@ impl Item {
                 prefs.startup,
                 |prefs, value| prefs.startup = value,
             ),
-            Self::Family => div()
-                .w(px(CONTROL_WIDTH))
-                .child(family.view())
-                .into_any_element(),
+            Self::Motion => choices(
+                "motion",
+                width,
+                saved,
+                [
+                    ("系统默认", Motion::System),
+                    ("始终开启", Motion::On),
+                    ("始终关闭", Motion::Off),
+                ],
+                prefs.motion,
+                |prefs, value| prefs.motion = value,
+            ),
+            Self::Family => div().w(width).child(family.view()).into_any_element(),
             Self::Font => div()
                 .id("font-size")
                 .test_support()
@@ -150,6 +176,7 @@ impl Item {
                 .into_any_element(),
             Self::Theme => choices(
                 "terminal-theme",
+                width,
                 saved,
                 [("跟随程序", true), ("始终深色", false)],
                 prefs.follow_theme,
@@ -157,6 +184,7 @@ impl Item {
             ),
             Self::RightClick => choices(
                 "right-click",
+                width,
                 saved,
                 [
                     ("复制或菜单", RightClick::CopyOrMenu),
@@ -168,6 +196,7 @@ impl Item {
             ),
             Self::Exit => choices(
                 "session-exit",
+                width,
                 saved,
                 [("保留窗格", false), ("关闭窗格", true)],
                 prefs.close_on_exit,
@@ -175,6 +204,7 @@ impl Item {
             ),
             Self::Open => choices(
                 "file-open",
+                width,
                 saved,
                 [("双击", false), ("单击", true)],
                 prefs.single_click,
@@ -185,6 +215,7 @@ impl Item {
                 let selected = prefs.editor.filter(|p| programs.contains(p));
                 choices(
                     "editor",
+                    width,
                     saved,
                     std::iter::once(("内置", None)).chain(
                         programs
@@ -207,12 +238,14 @@ impl Item {
         };
         div()
             .flex()
+            .flex_none()
             .items_center()
-            .h_7()
-            .gap_2()
+            .h(px(if compact { 36. } else { 40. }))
+            .gap(if compact { px(4.) } else { px(8.) })
             .text_sm()
             .child(
                 div()
+                    .whitespace_nowrap()
                     .when(disabled, |label| {
                         label.text_color(cx.theme().muted_foreground)
                     })
@@ -241,27 +274,4 @@ impl Item {
             })
             .child(control)
     }
-}
-
-fn choices<T: Copy + PartialEq + 'static>(
-    id: &'static str,
-    saved: &Entity<SavedConnections>,
-    choices: impl IntoIterator<Item = (&'static str, T)>,
-    selected: T,
-    set: fn(&mut Preferences, T),
-) -> AnyElement {
-    ButtonGroup::new(id)
-        .small()
-        .w(px(CONTROL_WIDTH))
-        .children(choices.into_iter().map(|(label, value)| {
-            let saved = saved.clone();
-            Button::new(label)
-                .flex_grow(1.)
-                .label(label)
-                .selected(value == selected)
-                .on_click(move |_, window, cx| {
-                    change(&saved, window, cx, |prefs| set(prefs, value));
-                })
-        }))
-        .into_any_element()
 }

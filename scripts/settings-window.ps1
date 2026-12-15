@@ -43,6 +43,7 @@ function Test-RightClickCopy {
         [TerminalWindowInput]::PressKeys($handle, 27)
         Focus-Terminal
         Click-VisibleButton '设置'
+        Select-SettingsCategory '终端'
         Click-VisibleButton '始终菜单'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Focus-Terminal
@@ -54,6 +55,7 @@ function Test-RightClickCopy {
         [TerminalWindowInput]::PressKeys($handle, 27)
         Focus-Terminal
         Click-VisibleButton '设置'
+        Select-SettingsCategory '终端'
         Click-VisibleButton '重置右键行为'
         [TerminalWindowInput]::PressKeys($handle, 27)
         Focus-Terminal
@@ -116,6 +118,7 @@ try {
     $null = Wait-For { $search.Current.HasKeyboardFocus -and !(Find-Button '选中即复制') } 'search regained focus after resetting the last matching row'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Click-VisibleButton '全部'
+    Select-SettingsCategory '终端'
     Click-VisibleButton '选中即复制'
     'PASS bilingual settings search, Enter, Ctrl+F, modified-only reset and focus recovery'
     Click-VisibleButton '增加'
@@ -160,6 +163,7 @@ try {
     [TerminalWindowInput]::Text($handle, '"SURVIVED-')
     $null = Wait-Text 'SURVIVED-\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,188))
+    Select-SettingsCategory '终端'
     Click-VisibleButton '关闭窗格'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
@@ -183,6 +187,7 @@ try {
     Select-Shell '命令提示符'
     $null = Wait-Text '>\s*$'
     Click-VisibleButton '设置'
+    Select-SettingsCategory '终端'
     Click-VisibleButton '保留窗格'
     $toggle = [System.Windows.Automation.PropertyCondition]::new($element::IsTogglePatternAvailableProperty, $true)
     $keep = [System.Windows.Automation.AndCondition]::new((Named '保留终端内容'), $toggle)
@@ -229,6 +234,7 @@ try {
         throw "Font family was not restored independently of font size ($restart vs $configured)"
     }
     Click-VisibleButton '设置'
+    Select-SettingsCategory '终端'
     Click-VisibleButton '重置终端字体'
     $copy = Wait-For { Find-Button '选中即复制' } 'copy on select switch'
     if ($copy.GetCurrentPropertyValue([System.Windows.Automation.TogglePattern]::ToggleStateProperty) -ne [System.Windows.Automation.ToggleState]::On) {

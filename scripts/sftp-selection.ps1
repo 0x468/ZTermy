@@ -41,6 +41,7 @@ function Test-SftpDoubleClick([string]$Folder) {
         $null = Wait-For { (Find-Button "本机目录 · $Folder") -and (Find-Button 'saved') } 'local parent restored'
         Wait-FileRow 'saved'
         Click-VisibleButton '设置'
+        Select-SettingsCategory '文件'
         Click-VisibleButton '单击'
         [TerminalWindowInput]::PressKeys($handle, 27)
         $null = Wait-For { !(Find-Button '单击') } 'dismissed settings'
@@ -57,6 +58,7 @@ function Test-SftpDoubleClick([string]$Folder) {
             (Find-Button "本机目录 · $Folder") -and (Find-Button '上传 (2)').Current.IsEnabled
         } 'releasing Ctrl before mouse up selected the folder without opening it in single-click mode'
         Click-VisibleButton '设置'
+        Select-SettingsCategory '文件'
         Click-VisibleButton '双击'
         [TerminalWindowInput]::PressKeys($handle, 27)
         $null = Wait-For { !(Find-Button '双击') } 'restored double click'

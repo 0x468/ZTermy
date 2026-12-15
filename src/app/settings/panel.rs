@@ -1,16 +1,18 @@
+mod navigation;
+
 use gpui_kit::{
     assets::IconName,
     base::TestSupportExt as _,
     component::{
-        ActiveTheme, Icon, Selectable, Sizable,
-        button::{Button, ButtonGroup},
-        input::{Input, InputEvent, InputState},
+        ActiveTheme, Icon, Sizable,
+        input::{InputEvent, InputState},
         scroll::ScrollableElement,
     },
+    prelude::FluentBuilder,
     *,
 };
 
-use super::{Preferences, SavedConnections, controls::Item, family, font, preferences};
+use super::{Preferences, SavedConnections, controls::Item, family, font, preferences, preview};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
@@ -21,57 +23,59 @@ enum Scope {
     Modified,
 }
 
-impl Scope {
-    fn title(self) -> &'static str {
-        match self {
-            Self::All => "全部",
-            Self::General => "常规",
-            Self::Terminal => "终端",
-            Self::Files => "文件",
-            Self::Modified => "已修改",
-        }
-    }
-}
-
 struct Section {
     scope: Scope,
+    title: &'static str,
     keywords: &'static str,
     icon: IconName,
     items: &'static [Item],
 }
 
-const SECTIONS: [Section; 3] = [
+const SECTIONS: [Section; 5] = [
     Section {
         scope: Scope::General,
+        title: "常规",
         keywords: "常规 general",
-        icon: IconName::Settings,
-        items: &[Item::Appearance, Item::Startup],
+        icon: IconName::SlidersHorizontal,
+        items: &[Item::Appearance, Item::Startup, Item::Motion],
     },
     Section {
         scope: Scope::Terminal,
-        keywords: "终端 terminal shell ssh",
+        title: "终端外观",
+        keywords: "终端 外观 terminal appearance shell ssh",
         icon: IconName::SquareTerminal,
-        items: &[
-            Item::Family,
-            Item::Font,
-            Item::Theme,
-            Item::RightClick,
-            Item::Copy,
-            Item::Clear,
-            Item::Exit,
-            Item::Keep,
-        ],
+        items: &[Item::Family, Item::Font, Item::Theme],
+    },
+    Section {
+        scope: Scope::Terminal,
+        title: "鼠标与复制",
+        keywords: "终端 鼠标 复制 terminal shell ssh mouse clipboard",
+        icon: IconName::Mouse,
+        items: &[Item::RightClick, Item::Copy, Item::Clear],
+    },
+    Section {
+        scope: Scope::Terminal,
+        title: "会话",
+        keywords: "终端 会话 terminal shell ssh session",
+        icon: IconName::Monitor,
+        items: &[Item::Exit, Item::Keep],
     },
     Section {
         scope: Scope::Files,
+        title: "文件",
         keywords: "文件 ssh sftp file",
         icon: IconName::Folder,
         items: &[Item::Open, Item::Editor],
     },
 ];
 
-pub(super) fn height(window: &Window) -> Pixels {
-    (window.viewport_size().height - px(32.)).min(px(558.))
+pub(super) fn compact(window: &Window) -> bool {
+    let viewport = window.viewport_size();
+    viewport.width < px(760.) || viewport.height < px(540.)
+}
+
+pub(super) fn header_inset(compact: bool) -> Pixels {
+    px(if compact { 12. } else { 16. })
 }
 
 pub(super) struct Panel {
@@ -81,7 +85,10 @@ pub(super) struct Panel {
     family: family::Picker,
     font: font::Control,
     focus: FocusHandle,
-    _events: [Subscription; 2],
+    groups: [FocusHandle; SECTIONS.len()],
+    last_focus: Option<WeakFocusHandle>,
+    scroll: ScrollHandle,
+    _events: Vec<Subscription>,
 }
 
 impl Panel {
@@ -91,16 +98,21 @@ impl Panel {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| InputState::new(window, cx).placeholder("搜索设置"));
-        let input = cx.subscribe(&field, |_, _, event, cx| {
+        let input = cx.subscribe(&field, |panel, _, event, cx| {
             if matches!(event, InputEvent::Change) {
+                panel.scroll.set_offset(Point::default());
                 cx.notify();
             }
         });
         // Kit restores focus to the nearest mounted ancestor when a filtered row disappears.
         let focus = cx.focus_handle();
-        let restore = cx.on_focus(&focus, window, |panel, window, cx| {
-            window.focus(&panel.field.focus_handle(cx), cx);
-        });
+        let groups = std::array::from_fn(|_| cx.focus_handle());
+        let mut events = vec![input];
+        for handle in std::iter::once(&focus).chain(&groups) {
+            events.push(cx.on_focus(handle, window, |panel, window, cx| {
+                window.focus(&panel.field.focus_handle(cx), cx);
+            }));
+        }
         Self {
             scope: Scope::All,
             family: family::Picker::new(&saved, window, cx),
@@ -108,30 +120,37 @@ impl Panel {
             saved,
             field,
             focus,
-            _events: [input, restore],
+            groups,
+            last_focus: None,
+            scroll: ScrollHandle::new(),
+            _events: events,
         }
     }
 
-    fn results(
+    fn rows(
         &self,
+        section: &Section,
         query: &str,
         prefs: &Preferences,
-    ) -> impl Iterator<Item = (&'static Section, Item)> {
+    ) -> impl Iterator<Item = Item> {
+        let in_scope =
+            matches!(self.scope, Scope::All | Scope::Modified) || self.scope == section.scope;
+        let visible = move |item: Item| {
+            (self.scope != Scope::Modified || item.modified(prefs))
+                && item.matches(section.keywords, query)
+        };
+        section.items.iter().copied().filter(move |&item| {
+            // Show the enabling choice next to a disabled retention switch, even during search.
+            in_scope
+                && (visible(item)
+                    || (item == Item::Exit && prefs.close_on_exit && visible(Item::Keep)))
+        })
+    }
+
+    fn results(&self, query: &str, prefs: &Preferences) -> impl Iterator<Item = Item> {
         SECTIONS
             .iter()
-            .filter(|section| {
-                matches!(self.scope, Scope::All | Scope::Modified) || self.scope == section.scope
-            })
-            .flat_map(|section| section.items.iter().map(move |&item| (section, item)))
-            .filter(move |(section, item)| {
-                let visible = |row: Item| {
-                    (self.scope != Scope::Modified || row.modified(prefs))
-                        && row.matches(section.keywords, query)
-                };
-                // A filtered, disabled retention switch needs its enabling choice beside it.
-                visible(*item)
-                    || (*item == Item::Exit && prefs.close_on_exit && visible(Item::Keep))
-            })
+            .flat_map(move |section| self.rows(section, query, prefs))
     }
 
     fn search(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -175,111 +194,149 @@ impl Panel {
         let field = self.field.read(cx);
         let query = field.value().to_lowercase();
         if !field.is_composing() && self.results(&query, preferences(cx)).next().is_some() {
+            self.scroll.set_offset(Point::default());
             window.focus_next(cx);
         }
     }
 
-    fn toolbar(&self, cx: &mut Context<Self>) -> Div {
-        let scopes = [
-            Scope::All,
-            Scope::General,
-            Scope::Terminal,
-            Scope::Files,
-            Scope::Modified,
-        ];
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
+    fn content(
+        &mut self,
+        query: &str,
+        compact: bool,
+        window: &Window,
+        cx: &App,
+    ) -> impl IntoElement {
+        // Reveal a new keyboard target once. Subsequent wheel scrolling stays under user control.
+        let focused = window.focused(cx).map(|handle| handle.downgrade());
+        let reveal = focused != self.last_focus && window.last_input_was_keyboard();
+        self.last_focus = focused;
+        let prefs = preferences(cx);
+        let theme = cx.theme();
+        let mut body = div()
+            .id("settings-results")
+            .test_support()
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .when_else(
+                compact,
+                |body| body.px_3().pb_3(),
+                |body| body.px_5().pb_5(),
+            );
+        let mut visible = 0;
+        for (section, group) in SECTIONS.iter().zip(&self.groups) {
+            let mut rows = self.rows(section, query, prefs).peekable();
+            if rows.peek().is_none() {
+                continue;
+            }
+            if reveal && group.contains_focused(window, cx) {
+                self.scroll.scroll_to_item(visible);
+            }
+            visible += 1;
+            let title = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(if compact { 32. } else { 36. }))
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(Icon::new(section.icon).small().text_color(theme.primary))
+                .child(section.title);
+            let mut card = div()
+                .bg(theme.popover)
+                .rounded(theme.radius_lg)
+                .border_1()
+                .border_color(theme.border)
+                .px(if compact { px(10.) } else { px(14.) });
+            if section.items.contains(&Item::Family) {
+                card = card.child(div().pt_2().child(preview::sample(compact, cx)));
+            }
+            for (index, item) in rows.enumerate() {
+                if index > 0 {
+                    card = card.child(div().h_px().bg(theme.border.opacity(0.65)));
+                }
+                card =
+                    card.child(item.row(prefs, &self.family, &self.font, &self.saved, compact, cx));
+            }
+            body = body.child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .on_action(cx.listener(Self::focus_result))
+                    .track_focus(group)
+                    .flex_none()
+                    .child(title)
+                    .child(card),
+            );
+        }
+        if visible == 0 {
+            let modified = self.scope == Scope::Modified && query.trim().is_empty();
+            body = body.child(
+                div()
+                    .id("empty-settings")
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_3()
+                    .pt_12()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
                     .child(
-                        Input::new(&self.field)
-                            .aria_label("搜索设置")
-                            .small()
-                            .prefix(Icon::new(IconName::Search).small())
-                            .cleanable(true),
-                    ),
-            )
-            .child(
-                ButtonGroup::new("setting-scope")
-                    .small()
-                    .children(scopes.map(|scope| {
-                        Button::new(scope.title())
-                            .label(scope.title())
-                            .tab_index(1)
-                            .selected(self.scope == scope)
-                            .on_click(cx.listener(move |panel, _, _, cx| {
-                                panel.scope = scope;
-                                cx.notify();
-                            }))
-                    })),
-            )
+                        Icon::new(if modified {
+                            IconName::CircleCheck
+                        } else {
+                            IconName::SearchX
+                        })
+                        .large(),
+                    )
+                    .child(if modified {
+                        "暂无修改"
+                    } else {
+                        "未找到匹配的设置"
+                    }),
+            );
+        }
+        div()
+            .relative()
+            .min_h_0()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(body)
+            .vertical_scrollbar(&self.scroll)
     }
 }
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = window.viewport_size().height < px(540.);
+        let viewport = window.viewport_size();
+        let compact = compact(window);
+        let height = (viewport.height - px(if compact { 36. } else { 44. })).min(px(748.))
+            - header_inset(compact);
         let query = self.field.read(cx).value().to_lowercase();
-        let panel = div()
+        let nav = self.navigation(compact, window, cx);
+        let header = self.header(&query, compact, cx);
+        div()
             .id("settings-panel")
+            .test_support()
             .track_focus(&self.focus)
+            .w_full()
+            .h(height)
+            .flex_none()
             .flex()
             .flex_col()
             .capture_key_down(cx.listener(Self::search))
             .on_action(cx.listener(Self::clear_search))
-            .child(self.toolbar(cx).flex_none());
-        let prefs = preferences(cx);
-        let mut body = div()
-            .id("settings-results")
-            .h(height(window) - px(86.))
-            .pr_2();
-        let mut previous = None;
-        for (section, item) in self.results(&query, prefs) {
-            if previous != Some(section.scope) {
-                let mut header = div().flex().items_center().gap_1p5();
-                if !compact {
-                    header = header
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(Icon::new(section.icon).small())
-                        .child(section.scope.title());
-                }
-                body = body.child(
-                    header
-                        .mt(if compact { px(5.) } else { px(12.) })
-                        .mb_1()
-                        .child(div().flex_1().h_px().bg(cx.theme().border)),
-                );
-                previous = Some(section.scope);
-            }
-            body = body.child(
-                item.row(prefs, &self.family, &self.font, &self.saved, cx)
-                    .my(if compact { px(0.) } else { px(2.) }),
-            );
-        }
-        if previous.is_none() {
-            body = body.child(
+            .child(header)
+            .child(
                 div()
-                    .id("empty-settings")
-                    .test_support()
-                    .py_6()
-                    .text_center()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(
-                        if self.scope == Scope::Modified && query.trim().is_empty() {
-                            "暂无修改"
-                        } else {
-                            "未找到匹配的设置"
-                        },
-                    ),
-            );
-        }
-        panel.child(body.overflow_y_scrollbar())
+                    .key_context("SettingsControls")
+                    .rounded_b(cx.theme().radius_lg)
+                    .overflow_hidden()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(compact, |el| el.flex_col())
+                    .child(nav)
+                    .child(self.content(&query, compact, window, cx)),
+            )
     }
 }
