@@ -16,7 +16,7 @@ mod tests;
 use super::{
     Command, Exited, FindChanged, Output, ShellOpened, State, Terminal,
     directory::{Change, ShellDirectory},
-    transport::OUTPUT_CAPACITY,
+    transport::{Input, OUTPUT_CAPACITY},
 };
 
 const OFFLOAD_BYTES: usize = 8 * 1024;
@@ -30,7 +30,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn parse(&mut self, screen: &mut Screen, input: &mpsc::UnboundedSender<Command>) {
+    fn parse(&mut self, screen: &mut Screen, input: &Input) {
         let reply = |reply: String| {
             let _ = input.send(Command::Input(reply.into_bytes()));
         };
@@ -62,7 +62,7 @@ impl Frame {
 struct Batch {
     screen: Box<Screen>,
     data: Frame,
-    input: mpsc::UnboundedSender<Command>,
+    input: Input,
 }
 
 /// The reader waits for each batch before receiving the next one. If the UI
@@ -85,12 +85,7 @@ impl SessionScreen {
         self.local.get_mut().map(Box::as_mut)
     }
 
-    fn defer(
-        &mut self,
-        data: Frame,
-        input: mpsc::UnboundedSender<Command>,
-        cx: &App,
-    ) -> Task<Frame> {
+    fn defer(&mut self, data: Frame, input: Input, cx: &App) -> Task<Frame> {
         *self.pending.lock().unwrap() = Some(Batch {
             screen: self.local.take().unwrap(),
             data,
@@ -215,6 +210,10 @@ impl Terminal {
                         cx.notify();
                     });
                 }
+            }
+            Some(Output::Resized(size)) => {
+                let grid = self.mux.as_mut().unwrap().resized(size);
+                self.apply_grid(grid, cx);
             }
             Some(Output::Closed(message)) => {
                 if let Some(remote) = &self.remote {

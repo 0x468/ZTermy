@@ -1,11 +1,17 @@
-//! One private tmux pane per named terminal. Only the control protocol crosses SSH.
+//! A private tmux control client for all windows of a named SSH session.
+mod catalog;
+pub mod layout;
+mod snapshot;
 mod stream;
+pub use catalog::{Request, SessionInfo};
+use layout::Layout;
+use snapshot::handshake;
 #[cfg(test)]
 mod tests;
 
 use std::{fmt, str::FromStr, sync::Arc, time::Duration};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use bytes::Bytes;
 use russh::{Channel, client};
 use serde::{Deserialize, Serialize};
@@ -56,182 +62,142 @@ impl fmt::Display for SessionName {
 }
 
 pub struct Control {
+    pub windows: Vec<RemoteWindow>,
     lines: Lines,
-    pane: u32,
-    initial: Bytes,
+}
+
+pub struct RemoteWindow {
+    pub name: Option<String>,
+    pub id: u32,
+    pub active: bool,
+    pub focused: u32,
+    pub layout: Layout,
 }
 
 const INVALID: &str = "tmux 控制协议响应异常";
+const WINDOW: &str = "#{window_id} #{window_active} #{pane_id} #{window_layout} #{?automatic-rename,,#{window_name}}";
+pub const MAX_PANES: usize = 32;
+
+impl RemoteWindow {
+    fn parse(value: &[u8]) -> Result<Self> {
+        let mut fields = std::str::from_utf8(value)?.splitn(5, ' ');
+        let id = id(fields.next(), '@')?;
+        let active = fields.next() == Some("1");
+        let focused = self::id(fields.next(), '%')?;
+        let layout: Layout = fields.next().context(INVALID)?.parse()?;
+        let name = fields
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().filter(|c| !c.is_control()).take(80).collect());
+        ensure!(layout.size(focused).is_some(), INVALID);
+        Ok(Self {
+            name,
+            id,
+            active,
+            focused,
+            layout,
+        })
+    }
+}
+
+fn id(value: Option<&str>, prefix: char) -> Result<u32> {
+    value
+        .and_then(|s| s.strip_prefix(prefix))
+        .context(INVALID)?
+        .parse()
+        .context(INVALID)
+}
 
 pub(super) async fn attach(
     channel: &mut Channel<client::Msg>,
     name: &SessionName,
     grid: GridSize,
     utf8: bool,
+    request: Option<&Request>,
 ) -> Result<Control> {
+    let operation = if let Some(Request::Attach(info)) = request {
+        catalog::attach_command(info)
+    } else {
+        let auto = if request.is_none() { " -A" } else { "" };
+        let locale = if utf8 { " -e LC_CTYPE=C.UTF-8" } else { "" };
+        format!(
+            "new-session{auto} -s {name} -x {} -y {}{locale}",
+            grid.cols, grid.rows
+        )
+    };
     // SSH exec has pipes, not a second PTY. -CC would configure a tty here.
-    // The shared tmux server may have started with another session's locale.
-    let locale = if utf8 { " -e LC_CTYPE=C.UTF-8" } else { "" };
     let command = format!(
-        "export PATH=\"$PATH:$HOME/.local/bin\"; exec tmux -L ztermy -f /dev/null -u -C new-session -A -s {name} -x {} -y {}{locale}",
-        grid.cols, grid.rows
+        "export PATH=\"$PATH:$HOME/.local/bin\"; exec tmux -L ztermy -f /dev/null -u -C {operation}"
     );
     channel.exec(true, command).await?;
     super::wait_for_accept(channel, "服务器拒绝启动 tmux").await?;
-    timeout(Duration::from_secs(10), handshake(channel, name, grid))
+    timeout(Duration::from_secs(15), handshake(channel, name, request))
         .await
         .context("等待 tmux 会话超时")?
 }
 
-async fn handshake(
-    channel: &mut Channel<client::Msg>,
-    name: &SessionName,
-    grid: GridSize,
-) -> Result<Control> {
-    let mut lines = Lines::default();
-    lines.reply(channel, 0).await?;
-    // Check ownership before changing the grid or sending any keystroke.
-    channel.data_bytes(b"display-message -p '#{session_name} #{session_attached} #{session_windows} #{window_panes}'\n".as_slice()).await?;
-    let info = lines.reply(channel, 1).await?;
-    let info = std::str::from_utf8(&info[0]).context(INVALID)?;
-    let mut fields = info.split(' ');
-    ensure!(fields.next() == Some(name.as_str()), "tmux 返回了其他会话");
-    ensure!(
-        fields.next() == Some("1"),
-        "此 tmux 会话已在使用，请先断开原窗口"
-    );
-    ensure!(
-        fields.eq(["1", "1"]),
-        "此会话含有多个窗口或窗格，暂不支持接入"
-    );
-
-    let mut commands = b"set-option status off\n".to_vec();
-    commands.extend_from_slice(&resize(grid));
-    commands.extend_from_slice(b"display-message -p '#{pane_id} #{pane_height} #{cursor_x} #{cursor_y} #{alternate_on} #{cursor_flag} #{keypad_cursor_flag} #{mouse_standard_flag} #{mouse_button_flag} #{mouse_all_flag} #{mouse_sgr_flag}'\ncapture-pane -p -e\n");
-    channel.data_bytes(commands).await?;
-    lines.reply(channel, 0).await?;
-    lines.reply(channel, 0).await?;
-    let state = lines.reply(channel, 1).await?;
-    let state = View::parse(&state[0])?;
-    // A capture is a full screen of rows, including blank rows. It may itself
-    // contain protocol-looking text such as "%end" and "%output".
-    let screen = lines.reply(channel, state.rows).await?;
-    Ok(Control {
-        lines,
-        pane: state.pane,
-        initial: state.render(&screen),
-    })
-}
-
-struct View {
-    pane: u32,
-    rows: usize,
-    x: u16,
-    y: u16,
-    modes: [bool; 7],
-}
-
-impl View {
-    fn parse(line: &[u8]) -> Result<Self> {
-        let line = std::str::from_utf8(line).context(INVALID)?;
-        let mut fields = line.split(' ');
-        let pane = fields
-            .next()
-            .and_then(|id| id.strip_prefix('%'))
-            .context(INVALID)?
-            .parse()
-            .context(INVALID)?;
-        let mut number = || {
-            fields
-                .next()
-                .context(INVALID)?
-                .parse::<u16>()
-                .context(INVALID)
-        };
-        let rows = usize::from(number()?);
-        let x = number()?;
-        let y = number()?;
-        ensure!(usize::from(y) < rows, INVALID);
-        let mut modes = [false; 7];
-        for mode in &mut modes {
-            *mode = match fields.next() {
-                Some("0") => false,
-                Some("1") => true,
-                _ => bail!(INVALID),
-            };
-        }
-        Ok(Self {
-            pane,
-            rows,
-            x,
-            y,
-            modes,
-        })
-    }
-
-    fn render(&self, rows: &[Bytes]) -> Bytes {
-        let mut data = Vec::new();
-        for (enabled, code) in self
-            .modes
-            .into_iter()
-            .zip([1049, 25, 1, 1000, 1002, 1003, 1006])
-        {
-            if enabled {
-                data.extend_from_slice(format!("\x1b[?{code}h").as_bytes());
-            } else if code == 25 {
-                data.extend_from_slice(b"\x1b[?25l");
-            }
-        }
-        for (index, line) in rows.iter().enumerate() {
-            if !line.is_empty() {
-                data.extend_from_slice(format!("\x1b[{};1H", index + 1).as_bytes());
-                data.extend_from_slice(line);
-            }
-        }
-        data.extend_from_slice(
-            format!("\x1b[0m\x1b[{};{}H", self.y + 1, self.x.saturating_add(1)).as_bytes(),
-        );
-        data.into()
-    }
-}
-
-pub fn resize(size: GridSize) -> Vec<u8> {
-    format!("refresh-client -C {},{}\n", size.cols, size.rows).into_bytes()
+pub enum Event {
+    Data(u32, Bytes),
+    Added(RemoteWindow),
+    Layout(u32, Layout),
+    Removed(u32),
+    Rejected,
 }
 
 impl Control {
-    pub fn pane(&self) -> u32 {
-        self.pane
+    pub fn take_screen(&mut self, pane: u32) -> Bytes {
+        self.lines.screens.remove(&pane).unwrap().into()
     }
 
-    pub fn initial(&mut self) -> Result<Bytes> {
-        let initial = std::mem::take(&mut self.initial);
-        let extra = self.receive(&[])?;
-        if extra.is_empty() {
-            return Ok(initial);
-        }
-        let mut data = initial.to_vec();
-        data.extend_from_slice(&extra);
-        Ok(data.into())
-    }
-
-    pub fn receive(&mut self, bytes: &[u8]) -> Result<Bytes> {
+    pub fn receive(&mut self, bytes: &[u8]) -> Result<Vec<Event>> {
         self.lines.push(bytes);
-        let mut data = Vec::new();
+        let mut events = Vec::new();
         while let Some(line) = self.lines.next()? {
-            if let Some(payload) = line.strip_prefix(b"%output %") {
-                let space = payload.iter().position(|b| *b == b' ').context(INVALID)?;
-                let id = std::str::from_utf8(&payload[..space])
-                    .context(INVALID)?
-                    .parse::<u32>()
-                    .context(INVALID)?;
-                ensure!(id == self.pane, "远端 tmux 窗格已更改");
-                stream::unescape(&payload[space + 1..], &mut data)?;
+            if let Some((id, encoded)) = stream::output(&line)? {
+                let mut data = Vec::with_capacity(encoded.len());
+                stream::unescape(encoded, &mut data)?;
+                events.push(Event::Data(id, data.into()));
+            } else if let Some(row) = line.strip_prefix(b"zt ") {
+                events.push(Event::Added(RemoteWindow::parse(row)?));
+            } else if let Some(row) = line.strip_prefix(b"%layout-change ") {
+                let mut fields = std::str::from_utf8(row)?.split(' ');
+                let win = id(fields.next(), '@')?;
+                let layout = fields.next().context(INVALID)?.parse()?;
+                events.push(Event::Layout(win, layout));
+            } else if let Some(row) = line
+                .strip_prefix(b"%window-close ")
+                .or_else(|| line.strip_prefix(b"%unlinked-window-close "))
+            {
+                events.push(Event::Removed(id(Some(std::str::from_utf8(row)?), '@')?));
+            } else if line.starts_with(b"%exit ") && line.windows(7).any(|part| part == b"too far")
+            {
+                anyhow::bail!("tmux 输出积压，请重新连接以恢复画面");
             } else if line.starts_with(b"%error ") {
-                bail!("tmux 拒绝了终端操作");
+                events.push(Event::Rejected);
             }
         }
-        Ok(data.into())
+        Ok(events)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Create {
+    Window,
+    Split { horizontal: bool, before: bool },
+}
+
+impl Create {
+    pub fn command(self, pane: u32) -> String {
+        let op = match self {
+            Self::Window => "new-window".to_owned(),
+            Self::Split { horizontal, before } => {
+                let axis = if horizontal { "-h" } else { "-v" };
+                let side = if before { " -b" } else { "" };
+                format!("split-window {axis}{side} -t %{pane}")
+            }
+        };
+        format!("{op} -c '#{{pane_current_path}}' -P -F 'zt {WINDOW}'\n")
     }
 }
 

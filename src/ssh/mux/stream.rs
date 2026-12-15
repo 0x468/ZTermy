@@ -1,4 +1,6 @@
-use anyhow::{Result, bail, ensure};
+use std::collections::HashMap;
+
+use anyhow::{Context, Result, bail, ensure};
 use bytes::{Bytes, BytesMut};
 use russh::{Channel, ChannelMsg, client};
 
@@ -10,6 +12,8 @@ const LIMIT: usize = 4 * 1024 * 1024;
 pub(super) struct Lines {
     buffer: BytesMut,
     scanned: usize,
+    pub screens: HashMap<u32, Vec<u8>>,
+    total: usize,
 }
 
 impl Lines {
@@ -50,39 +54,85 @@ impl Lines {
         }
     }
 
+    fn account(&mut self, bytes: usize) -> Result<()> {
+        self.total += bytes;
+        ensure!(self.total <= 32 * 1024 * 1024, "tmux 会话快照过大");
+        Ok(())
+    }
+
+    pub fn remember(&mut self, id: u32, screen: Vec<u8>) -> Result<()> {
+        self.account(screen.len())?;
+        self.screens.insert(id, screen);
+        Ok(())
+    }
+
     pub async fn reply(
         &mut self,
         channel: &mut Channel<client::Msg>,
         rows: usize,
     ) -> Result<Vec<Bytes>> {
-        // Notifications before the capture are already represented by the snapshot.
+        self.read_reply(channel, Some(rows)).await
+    }
+
+    // The saved main screen keeps its pre-resize height while a TUI is running.
+    // tmux does not expose that height as a format variable.
+    pub async fn saved_screen(&mut self, channel: &mut Channel<client::Msg>) -> Result<Vec<Bytes>> {
+        self.read_reply(channel, None).await
+    }
+
+    async fn read_reply(
+        &mut self,
+        channel: &mut Channel<client::Msg>,
+        rows: Option<usize>,
+    ) -> Result<Vec<Bytes>> {
+        // Only panes whose capture has completed need intervening live output.
         let begin = loop {
             let line = self.read(channel).await?;
             if line.starts_with(b"%begin ") {
                 break line;
             }
+            if let Some((pane, bytes)) = output(&line)?
+                && let Some(screen) = self.screens.get_mut(&pane)
+            {
+                unescape(bytes, screen)?;
+                self.account(bytes.len())?;
+            }
             ensure!(!line.starts_with(b"%exit"), "tmux 会话已结束");
         };
         let marker = &begin[b"%begin ".len()..];
-        let mut result = Vec::with_capacity(rows);
+        let mut result = Vec::with_capacity(rows.unwrap_or_default());
         let mut total = 0;
-        for _ in 0..rows {
+        loop {
             let line = self.read(channel).await?;
+            if rows == Some(result.len())
+                || rows.is_none() && line.strip_prefix(b"%end ") == Some(marker)
+            {
+                ensure!(
+                    line.strip_prefix(b"%end ") == Some(marker),
+                    "tmux 未能完成会话初始化"
+                );
+                return Ok(result);
+            }
             ensure!(
                 line.strip_prefix(b"%error ") != Some(marker),
                 "tmux 命令执行失败"
             );
             total += line.len();
-            ensure!(total <= LIMIT, "tmux 屏幕快照过大");
+            ensure!(total <= LIMIT && result.len() < 10_000, "tmux 屏幕快照过大");
             result.push(line);
         }
-        let end = self.read(channel).await?;
-        ensure!(
-            end.strip_prefix(b"%end ") == Some(marker),
-            "tmux 未能完成会话初始化"
-        );
-        Ok(result)
     }
+}
+
+pub(super) fn output(line: &[u8]) -> Result<Option<(u32, &[u8])>> {
+    let Some(payload) = line.strip_prefix(b"%output %") else {
+        return Ok(None);
+    };
+    let space = payload.iter().position(|b| *b == b' ').context(INVALID)?;
+    let pane = std::str::from_utf8(&payload[..space])?
+        .parse()
+        .context(INVALID)?;
+    Ok(Some((pane, &payload[space + 1..])))
 }
 
 pub(super) fn unescape(mut encoded: &[u8], output: &mut Vec<u8>) -> Result<()> {

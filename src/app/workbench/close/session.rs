@@ -63,7 +63,7 @@ impl Workspace {
         }
     }
 
-    fn remove_session(
+    pub(in crate::app) fn remove_session(
         &mut self,
         index: usize,
         id: EntityId,

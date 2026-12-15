@@ -23,18 +23,25 @@ fn session_names_cannot_select_another_target_or_execute_shell_syntax() {
 #[test]
 fn control_packets_can_split_inside_escapes_and_multibyte_text() {
     let mut control = Control {
-        pane: 17,
+        windows: Vec::new(),
         lines: Lines::default(),
-        initial: Bytes::new(),
     };
     let raw =
         "%begin 1 2 1\n%end 1 2 1\n%output %17 中文\\015\\012\\033[31m\\134\n%output %17 %exit\n";
     let mut bytes = Vec::new();
     for b in raw.as_bytes() {
-        bytes.extend_from_slice(&control.receive(&[*b]).unwrap());
+        for event in control.receive(&[*b]).unwrap() {
+            let Event::Data(17, data) = event else {
+                panic!("wrong pane")
+            };
+            bytes.extend_from_slice(&data);
+        }
     }
     assert_eq!(bytes, "中文\r\n\x1b[31m\\%exit".as_bytes());
-    assert!(control.receive(b"%output %18 other\n").is_err());
+    let messages = control
+        .receive(b"%output %18 other\n%output %17 next\n")
+        .unwrap();
+    assert!(matches!(&messages[..],[Event::Data(18,x),Event::Data(17,y)] if x=="other"&&y=="next"));
     assert!(control.receive(b"%output %17 \\09\n").is_err());
 }
 
@@ -58,19 +65,30 @@ fn paste_after_attach_uses_the_pty_mode_and_never_splits_a_character() {
 }
 
 #[test]
-fn attach_restores_an_alternate_screen_and_cursor_and_keeps_pending_live_output() {
-    let view = View::parse(b"%9 3 5 2 1 0 1 0 0 0 1").unwrap();
-    let mut control = Control {
-        pane: view.pane,
-        lines: Lines::default(),
-        initial: view.render(&[
+fn attach_restores_an_alternate_screen_and_cursor_with_protocol_markers_as_text() {
+    let view = snapshot::View::parse(b"%9 3 5 2 1 0 1 0 0 0 1 0 3 1").unwrap();
+    let start = view.render(
+        &[
             Bytes::from("%end 1 2 3"),
             Bytes::new(),
             Bytes::from("hello"),
-        ]),
-    };
-    control.lines.push(b"%output %9 !\n%output %9 \\0");
-    let start = control.initial().unwrap();
-    assert_eq!(start, b"\x1b[?1049h\x1b[?25l\x1b[?1h\x1b[?1006h\x1b[1;1H%end 1 2 3\x1b[3;1Hhello\x1b[0m\x1b[3;6H!"[..]);
-    assert_eq!(control.receive(b"15\n").unwrap(), b"\r"[..]);
+        ],
+        &[Bytes::from("shell")],
+    );
+    assert_eq!(
+        start,
+        b"\x1b[1;1Hshell\x1b[0m\x1b[2;4H\x1b[?1049h\x1b[?25l\x1b[?1h\x1b[?1006h\x1b[1;1H%end 1 2 3\x1b[3;1Hhello\x1b[0m\x1b[3;6H"
+            [..]
+    );
+}
+
+#[test]
+fn a_short_history_is_scrolled_off_the_top_before_repainting_the_prompt() {
+    let view = snapshot::View::parse(b"%4 2 0 1 0 1 0 0 0 0 0 1").unwrap();
+    let data = view.render(
+        &[Bytes::from("earlier"), Bytes::new(), Bytes::from("prompt")],
+        &[],
+    );
+    assert!(data.starts_with(b"earlier\r\n\r\n\x1b[0m\x1b[H"));
+    assert!(data.ends_with(b"\x1b[2;1Hprompt\x1b[0m\x1b[2;1H"));
 }

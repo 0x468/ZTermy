@@ -1,3 +1,4 @@
+mod mux;
 mod saved;
 
 use gpui_kit::{Along, Axis, Bounds, EntityId, Pixels, Point, Size, px, size};
@@ -95,6 +96,11 @@ impl Splits {
             minimum: size(px(200.), px(120.)),
             fork: None,
         }
+    }
+
+    pub fn expand(&mut self, target: EntityId, subtree: Self) {
+        *self.find(|node| node.is_leaf(target)).unwrap() = subtree;
+        self.measure();
     }
 
     pub fn insert(&mut self, target: EntityId, incoming: Self, edge: Edge) {

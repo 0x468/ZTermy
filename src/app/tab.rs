@@ -1,6 +1,8 @@
 mod bindings;
 mod label;
 mod local;
+mod mux;
+pub(super) use mux::MuxReady;
 mod restore;
 use gpui_kit::*;
 use local::LocalTab;
@@ -123,7 +125,7 @@ impl Workspace {
     }
 
     pub(super) fn pane_changed(&mut self, pane: &Entity<Pane>, window: &Window, cx: &App) {
-        let (source, connection_name) = pane.read(cx).tab_labels();
+        let (source, connection_name) = pane.read(cx).tab_labels(cx);
         let Some(index) = self.task_index(pane.entity_id()) else {
             return;
         };
@@ -203,6 +205,9 @@ impl Workspace {
     }
 
     pub(super) fn duplicate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.create_mux_pane(index, None, window, cx) {
+            return;
+        }
         if let Some(content) = self.another_terminal(index, window, cx) {
             self.insert_tab(content, Some(index), window, cx);
         }

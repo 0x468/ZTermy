@@ -46,6 +46,8 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 在已装 tmux 的测试主机上，运行 `powershell.exe -NoProfile -STA -File ./scripts/ssh-mux.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证崩溃后接回、同名占用和远端行列数。加 `-Clipboard` 检查 Bash 接回后的首次多行粘贴，要求剪贴板为空或仅有纯文本。
 
+运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证多窗口、实时分屏、历史搜索、Vim、输出压力和会话管理。测试机需提供 Bash 和 vi。
+
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
 Linux 测试机使用独立 `sftp-server` 且 `/proc/<pid>/fd` 提供描述符计数时，可在 Release 构建后测量 3,000 项目录加载和取消后的资源释放。
@@ -111,7 +113,8 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 快速连接主机 | Ctrl+Shift+H，或在标题栏的搜索面板选「主机」。用名称、账号、分组或 `#标签` 搜索，↑↓ 选择。Enter 新开 SSH，Alt+Enter 或点击文件夹新开独立 SFTP。切回「标签页」保留搜索词。 |
 | 区分同一主机上的任务 | 同一账号或 Shell 从第二个会话起编号。双击标签、从右键菜单选择“重命名标签页”，或按 Ctrl+Shift+R 编辑名称。Enter 保存，Escape 撤销，清空恢复默认名称。改名后，分屏标题仍显示登录来源和编号，悬停可看全称。 |
 | 核对 SSH 登录目标 | 底栏显示登录账号、主机和非默认端口。分屏时远端文件栏也显示当前连接和编号，悬停可看全名。底栏绿色对勾表示服务器已接受这个标签的 Shell 请求。 |
-| [保留远端进程](docs/adr/0019-native-mux.md)（实验） | 远端安装 tmux 后，在“终端选项 → tmux 会话”填入 `build` 等名称。关闭标签或退出 ztermy 后，用同一账号、同一名称接回。输入 `exit` 结束 Shell。留空使用普通 SSH。 |
+| [复用会话](docs/adr/0019-native-mux.md)（实验） | 已连接 SSH 后按 Ctrl+Shift+U，或点击底栏的复用图标。输入新名称按 Enter 新建，输入已有名称按 Enter 接回。F5 刷新，↑↓ 选择。也可在登录前填写“终端选项 → tmux 会话”。 |
+| 分离与结束 | 分离保留整组远端进程。确认结束会话会终止其中所有进程。只退出一个 Shell 用 `exit`。在复用会话里，Ctrl+Shift+D 新建远端窗口，Alt+Shift+= 和 Alt+Shift+- 分别向右和向下拆分远端窗格。 |
 | 端口转发 | 从 SSH 底栏或“会话”菜单打开。选本地、远程或动态（SOCKS5），监听端口留空可自动分配。启动后可复制监听地址。关闭弹窗会继续转发，退出所属终端或断线后停止。 |
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
@@ -169,7 +172,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 
 同一 SSH 连接上的终端会一起断网。需要独立连接时，用 Ctrl+Shift+T 另行登录。服务器拒绝打开更多终端时，可在新标签点击“重新连接”单独登录。
 
-命名会话使用独立的 `tmux -L ztermy`，可用 `tmux -L ztermy ls` 查看。已验证 Linux tmux 3.3a。每个名称限一个窗格和一个客户端，复制或分屏默认打开普通 Shell。没有同名会话时会新建。接回恢复可见文字和光标，完整回滚历史、图片和服务器重启后的进程恢复暂不支持。
+命名会话使用远端账号的 `tmux -L ztermy`，可用 `tmux -L ztermy ls` 查看。已验证 Linux tmux 3.3a。每个会话限一个客户端、最多 32 个窗格。关闭本地视图保留远端进程，关闭最后一个视图会分离。接回时按远端布局打开标签，恢复可见文字、光标和每个窗格最近 500 行历史。暂不恢复图片及服务器重启前的进程。
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。连接名称、分组、标签、主机、账号、私钥来源路径和终端选项可读，密码、私钥内容和口令由 [Windows 当前用户加密保护](https://learn.microsoft.com/en-us/uwp/api/windows.security.cryptography.dataprotection.dataprotectionprovider)。导入后不再依赖原私钥文件。换 Windows 账号需重新填写凭据。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离配置。
 

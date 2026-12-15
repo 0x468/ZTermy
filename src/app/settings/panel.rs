@@ -328,7 +328,7 @@ impl Render for Panel {
             .child(header)
             .child(
                 div()
-                    .key_context("SettingsControls")
+                    .key_context("DialogControls")
                     .rounded_b(cx.theme().radius_lg)
                     .overflow_hidden()
                     .flex()

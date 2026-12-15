@@ -121,6 +121,11 @@ impl Pane {
                     Ok(Some((login, connection, shell))) => {
                         pane.saved.update(cx, |saved, cx| saved.visited(&login, cx));
                         if let Some(shell) = shell {
+                            if shell.control.is_some() {
+                                let parts=crate::app::terminal::mux::start(shell,login.endpoint.host.clone(),&pane.runtime);
+                                cx.emit(crate::app::tab::MuxReady::new(login,connection,parts));
+                                return;
+                            }
                             let terminal = cx.new(|cx| Terminal::ssh(
                                 std::future::ready(Ok(shell)), &login.endpoint.host, connection.clone(),
                                 &pane.runtime, initial, window, cx,

@@ -211,10 +211,26 @@ impl Pane {
         Self::listen_enter(&self.form.secret, window, cx);
     }
 
-    pub(super) fn tab_labels(&self) -> (Option<SharedString>, Option<SharedString>) {
+    pub(super) fn tab_labels(&self, cx: &App) -> (Option<SharedString>, Option<SharedString>) {
         let (source, name) = if let Some(pending) = &self.pending {
             (&pending.title, &pending.connection_name)
         } else if let Some(session) = &self.session {
+            if let Some(terminal) = session.terminal()
+                && let Some(mux) = &session.login.terminal.mux
+            {
+                if let Some(window) = &terminal.read(cx).mux_window {
+                    return (
+                        Some(format!("{window} · {}", session.title).into()),
+                        Some(format!("{window} · {mux}").into()),
+                    );
+                }
+                if !session.login.name.is_empty() {
+                    return (
+                        Some(session.title.clone()),
+                        Some(format!("{mux} · {}", session.login.name).into()),
+                    );
+                }
+            }
             (&session.title, &session.login.name)
         } else {
             let source = (self.purpose == Purpose::Sftp).then(|| "SFTP 连接".into());

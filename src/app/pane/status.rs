@@ -250,6 +250,22 @@ impl Pane {
             ));
             actions = match &session.content {
                 Content::Terminal { terminal, .. } => actions
+                    .when(!ended, |row| {
+                        let focus = terminal.focus_handle(cx);
+                        row.child(
+                            Button::new("show-mux")
+                                .ghost()
+                                .tab_stop(false)
+                                .icon(gpui_kit::assets::IconName::PanelsTopLeft)
+                                .selected(session.login.terminal.mux.is_some())
+                                .accessibility_label("复用会话")
+                                .tooltip("复用会话 · Ctrl+Shift+U")
+                                .on_click(move |_, window, cx| {
+                                    focus.focus(window, cx);
+                                    focus.dispatch_action(&crate::app::OpenMux, window, cx);
+                                }),
+                        )
+                    })
                     .when(self.can_forward(), |row| {
                         row.child(session.forward_button(
                             terminal.focus_handle(cx),

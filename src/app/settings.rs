@@ -123,11 +123,11 @@ struct PendingSave(Option<Task<()>>);
 impl Global for PendingSave {}
 
 pub(super) fn init(cx: &mut App) {
-    // Settings apply immediately. Enter belongs to the focused control.
+    // In dialogs with multiple actions, Enter belongs to the focused control.
     cx.bind_keys([gpui_kit::KeyBinding::new(
         "enter",
         gpui_kit::NoAction,
-        Some("SettingsControls"),
+        Some("DialogControls"),
     )]);
     cx.set_global(Preferences::default());
     cx.on_app_quit(|cx| {

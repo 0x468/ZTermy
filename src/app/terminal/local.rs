@@ -100,7 +100,7 @@ pub(super) fn start(shell: Shell, runtime: &Handle, size: GridSize) -> Channels 
         };
         let _ = output.send(Output::Closed(reason)).await;
     });
-    (send, receive)
+    (send.into(), receive)
 }
 
 async fn interact(

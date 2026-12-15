@@ -10,6 +10,7 @@ mod history;
 mod identity;
 mod input;
 mod landing;
+mod mux_manager;
 mod pane;
 mod preferences;
 mod profile_menu;
@@ -48,6 +49,7 @@ actions!(
         OpenMenu,
         OpenSettings,
         OpenForwards,
+        OpenMux,
         NewTab,
         NewSftp,
         ChooseProfile,
@@ -191,6 +193,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::open_menu))
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::open_forwards))
+            .on_action(
+                cx.listener(|this, _: &OpenMux, window, cx| this.open_mux_manager(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &DetachTab, window, cx| {
                 this.detach_tab(this.target_tab(), window, cx);
             }))
@@ -275,6 +280,7 @@ fn bind_keys(cx: &mut App) {
     terminal::Terminal::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-alt-shift-n", DetachTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-u", OpenMux, Some("RemoteShell")),
         KeyBinding::new("ctrl-shift-m", OpenMenu, Some("Workspace")),
         KeyBinding::new("ctrl-,", OpenSettings, Some("Workspace")),
         KeyBinding::new("ctrl-shift-t", NewTab, Some("Workspace")),

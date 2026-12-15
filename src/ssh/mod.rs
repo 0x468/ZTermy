@@ -187,11 +187,36 @@ impl Connection {
         grid: crate::terminal::GridSize,
         options: TerminalOptions,
     ) -> Result<TerminalChannel> {
+        self.open_shell(grid, options, None).await
+    }
+
+    pub async fn open_mux(
+        &self,
+        grid: crate::terminal::GridSize,
+        options: TerminalOptions,
+        request: mux::Request,
+    ) -> Result<TerminalChannel> {
+        self.open_shell(grid, options, Some(request)).await
+    }
+
+    async fn open_shell(
+        &self,
+        grid: crate::terminal::GridSize,
+        options: TerminalOptions,
+        request: Option<mux::Request>,
+    ) -> Result<TerminalChannel> {
         let mut control = None;
         let channel = self
             .session(async |channel| {
-                if let Some(name) = &options.mux {
-                    control = Some(mux::attach(channel, name, grid, options.utf8_locale).await?);
+                if let Some(name) = request
+                    .as_ref()
+                    .map(mux::Request::name)
+                    .or(options.mux.as_ref())
+                {
+                    control = Some(
+                        mux::attach(channel, name, grid, options.utf8_locale, request.as_ref())
+                            .await?,
+                    );
                     return Ok(());
                 }
                 let (width, height) = grid.raster_size();

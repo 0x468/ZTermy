@@ -12,7 +12,7 @@ fn report(screen: &mut Screen, packet: &'static [u8]) {
         chunks: vec![Bytes::from_static(packet)],
         changes: Reports::default().read("host", packet),
     }
-    .parse(screen, &input);
+    .parse(screen, &input.into());
 }
 
 fn path(screen: &Screen, line: i32, column: usize) -> Option<String> {
@@ -106,7 +106,7 @@ fn activating_a_tab_can_take_over_a_queued_batch(cx: &mut gpui_kit::TestAppConte
         ],
         changes: Reports::default().read("host", tail),
     };
-    let _worker = cx.update(|cx| grid.defer(data, input, cx));
+    let _worker = cx.update(|cx| grid.defer(data, input.into(), cx));
     grid.term.is_focused = true;
     grid.feed(b" -new", |_| {});
     cx.run_until_parked();

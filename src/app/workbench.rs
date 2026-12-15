@@ -61,6 +61,23 @@ impl TaskTab {
         self.tree.snapshot(&mut save)
     }
 
+    pub fn expand(
+        &mut self,
+        source: EntityId,
+        tree: Splits,
+        mut peers: Vec<SessionTab>,
+        slot: usize,
+    ) {
+        let pos = self.position(source);
+        let focused = self.current().id();
+        self.tree.expand(source, tree);
+        // Keep the login pane's subscriptions, opener and user-assigned name.
+        peers.insert(slot, self.sessions.remove(pos));
+        self.sessions.splice(pos..pos, peers);
+        self.focused = self.position(focused);
+        self.zoomed = false;
+    }
+
     pub fn replace_id(&mut self, old: EntityId, new: EntityId) {
         self.tree.replace_id(old, new);
         if self.previous == Some(old) {
@@ -236,6 +253,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.create_mux_pane(self.active, Some(edge), window, cx) {
+            return;
+        }
         let Some(content) = self.another_terminal(self.active, window, cx) else {
             return;
         };

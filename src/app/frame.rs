@@ -311,6 +311,14 @@ impl Workspace {
                             .is_some_and(|pane| pane.read(cx).can_forward()),
                         |menu| menu.separator().menu("端口转发…", Box::new(OpenForwards)),
                     )
+                    .when(
+                        task.current().ssh().is_some_and(|pane| {
+                            pane.read(cx)
+                                .connection_for(super::pane::Purpose::Terminal)
+                                .is_some()
+                        }),
+                        |menu| menu.menu("复用会话…", Box::new(super::OpenMux)),
+                    )
                     .when(task.current().can_duplicate(cx), |menu| {
                         menu.separator()
                             .menu("再开一个终端", Box::new(DuplicateTab))

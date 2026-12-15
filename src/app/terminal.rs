@@ -28,6 +28,7 @@ pub(super) use directory::ShellDirectory;
 pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
 pub(super) use local::Shell;
 pub(super) use paint::{ink, palette};
+pub(super) use transport::mux;
 use transport::{Command, Output};
 
 use super::settings::{FontSize, preferences};
@@ -43,7 +44,7 @@ pub(super) struct Terminal {
     state: State,
     screen: output::SessionScreen,
     graphics: graphics::Graphics,
-    input: mpsc::UnboundedSender<Command>,
+    input: transport::Input,
     focus: FocusHandle,
     echo_window: Option<winsafe::HWND>,
     pub(super) font_size_override: Option<FontSize>,
@@ -56,6 +57,8 @@ pub(super) struct Terminal {
     find: Option<find::FindBar>,
     find_options: find::Options,
     remote: Option<Remote>,
+    pub(super) mux: Option<mux::Endpoint>,
+    pub(super) mux_window: Option<SharedString>,
     paste_progress: Option<PasteProgress>,
     sync_timer: Option<(Instant, Task<()>)>,
     _focus_events: [Subscription; 3],
@@ -105,7 +108,31 @@ impl Terminal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (input, output) = transport::start(open, host.to_owned(), runtime);
+        let channels = transport::start(open, host.to_owned(), runtime);
+        Self::connected(channels, connection, runtime, initial, window, cx)
+    }
+
+    pub(super) fn multiplexed(
+        pane: mux::Port,
+        connection: Arc<ztermy::ssh::Connection>,
+        runtime: &tokio::runtime::Handle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut term = Self::connected(pane.channels, connection, runtime, pane.size, window, cx);
+        term.mux = Some(pane.endpoint);
+        term.mux_window = pane.name.map(Into::into);
+        term
+    }
+
+    fn connected(
+        (input, output): transport::Channels,
+        connection: Arc<ztermy::ssh::Connection>,
+        runtime: &tokio::runtime::Handle,
+        initial: GridSize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut term = Self::new(input, output, initial, window, cx);
         term.remote = Some(Remote {
             prompt: prompt::Prompt::default(),
@@ -121,7 +148,7 @@ impl Terminal {
     }
 
     fn new(
-        input: mpsc::UnboundedSender<Command>,
+        input: impl Into<transport::Input>,
         output: mpsc::Receiver<Output>,
         initial: GridSize,
         window: &mut Window,
@@ -136,7 +163,7 @@ impl Terminal {
             state: State::Opening,
             screen: output::SessionScreen::new(Screen::new(initial)),
             graphics: Default::default(),
-            input,
+            input: input.into(),
             focus,
             echo_window: None,
             font_size_override: None,
@@ -149,6 +176,8 @@ impl Terminal {
             find: None,
             find_options: find::Options::default(),
             remote: None,
+            mux: None,
+            mux_window: None,
             paste_progress: None,
             sync_timer: None,
             _focus_events: focus_events,
@@ -218,6 +247,9 @@ impl Terminal {
             return;
         }
         self.screen.term.is_focused = focused;
+        if focused && let Some(endpoint) = &self.mux {
+            endpoint.focus();
+        }
         if !focused {
             self.echo_window = None;
             self.pointer.cancel_selection_drag();
@@ -331,7 +363,13 @@ impl Render for Terminal {
             .map(|hit| hit.range);
         let surface = div()
             .id("terminal")
-            .when(!self.ime.active(), |view| view.key_context("Terminal"))
+            .when(!self.ime.active(), |view| {
+                view.key_context(if self.remote.is_some() {
+                    "Terminal RemoteShell"
+                } else {
+                    "Terminal"
+                })
+            })
             .size_full()
             .overflow_hidden()
             .track_focus(&self.focus)

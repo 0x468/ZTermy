@@ -70,7 +70,7 @@ impl Pane {
         self.install_terminal(login, connection, terminal, window, cx);
     }
 
-    pub(super) fn install_terminal(
+    pub(in crate::app) fn install_terminal(
         &mut self,
         login: Login,
         connection: Arc<Connection>,

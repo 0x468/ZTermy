@@ -166,7 +166,7 @@ impl Terminal {
             .shape_line("M".into(), font_size, &[sample], None)
             .width;
         let area = bounds.inset(PADDING);
-        let grid = GridSize::new(
+        let requested = GridSize::new(
             (area.size.width / cell_width) as u16,
             (area.size.height / cell_height) as u16,
         )
@@ -174,31 +174,50 @@ impl Terminal {
             (f32::from(cell_width) * window.scale_factor()).round() as u16,
             (f32::from(cell_height) * window.scale_factor()).round() as u16,
         );
+        let grid = if let Some(endpoint) = self.mux.as_mut() {
+            // A sibling with a larger font can constrain the shared dimension.
+            // Keep interpreting VT output at the size confirmed by tmux.
+            endpoint.grid(requested)
+        } else {
+            requested
+        };
+        let changed = self.screen.size() != grid;
+        if changed || (self.mux.is_some() && self.geometry.area.size != area.size) {
+            self.show_grid_size(window, cx);
+        }
         self.geometry = Geometry {
             area,
             width: cell_width,
             height: cell_height,
             font_size,
         };
-        let previous = self.screen.size();
-        if previous != grid {
-            self.show_grid_size(window, cx);
-            let reflow = if self.remote.is_some() {
-                self.screen.resize(grid)
-            } else {
-                self.screen.resize_conpty(grid)
-            };
-            if reflow {
-                self.graphics.update(&mut self.screen, cx);
-                self.find_grid_changed(cx);
+        if changed {
+            self.apply_grid(grid, cx);
+            if self.mux.is_none() {
+                let _ = self.input.send(Command::Resize(grid));
             }
-            if previous.cols != grid.cols {
-                self.schedule_history_trim(cx);
-            }
-            let _ = self.input.send(Command::Resize(grid));
         }
         self.screen.palette = palette(cx);
         self.update_history_layout(cx);
+    }
+
+    pub(super) fn apply_grid(&mut self, grid: GridSize, cx: &mut Context<Self>) {
+        let previous = self.screen.size();
+        if previous == grid {
+            return;
+        }
+        let reflow = if self.remote.is_some() {
+            self.screen.resize(grid)
+        } else {
+            self.screen.resize_conpty(grid)
+        };
+        if reflow {
+            self.graphics.update(&mut self.screen, cx);
+            self.find_grid_changed(cx);
+        }
+        if previous.cols != grid.cols {
+            self.schedule_history_trim(cx);
+        }
     }
 
     pub(super) fn input_cell_bounds(&self) -> Bounds<Pixels> {

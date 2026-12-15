@@ -113,12 +113,23 @@ impl Frame {
     pub(super) fn capture(view: &Workspace, placement: Placement, cx: &App) -> Option<Self> {
         let mut tabs = Vec::new();
         let mut active = 0;
+        let mut attachments = Vec::new();
         for (i, task) in view.tabs.iter().enumerate() {
             // Sessions follow the leaves in display order.
             let mut sessions = task.sessions.iter();
             let Some(tree) = task.snapshot(|id| {
                 let session = sessions.next().unwrap();
                 debug_assert_eq!(session.id(), id);
+                // A single attach restores all windows and panes on that control channel.
+                if let Some(endpoint) = session
+                    .ssh()
+                    .and_then(|pane| pane.read(cx).mux_endpoint(cx))
+                {
+                    if attachments.iter().any(|old| endpoint.same_session(old)) {
+                        return None;
+                    }
+                    attachments.push(endpoint);
+                }
                 Leaf::capture(session, id == task.current().id(), cx)
             }) else {
                 continue;

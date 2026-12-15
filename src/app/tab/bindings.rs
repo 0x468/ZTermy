@@ -49,6 +49,7 @@ impl TabContent {
                 ));
                 // A new SFTP form can start a terminal without replacing its pane.
                 bindings.push(cx.subscribe_in(pane, window, Workspace::shell_ended));
+                bindings.push(cx.subscribe_in(pane, window, Workspace::mux_ready));
                 bindings.push(cx.subscribe_in(
                     pane,
                     window,
@@ -79,7 +80,7 @@ impl SessionTab {
         cx: &mut Context<Workspace>,
     ) -> Self {
         let (source, connection_name) = match &content {
-            TabContent::Ssh(pane) => pane.read(cx).tab_labels(),
+            TabContent::Ssh(pane) => pane.read(cx).tab_labels(cx),
             TabContent::Local(tab) => (Some(tab.read(cx).shell.name().into()), None),
             TabContent::Offline(page) => page.read(cx).target.labels(),
         };
