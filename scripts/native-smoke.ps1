@@ -73,7 +73,8 @@ try {
         if ($mode -eq 'saved-rows') { Write-SampleConnections 30 }
         $start = [Diagnostics.ProcessStartInfo]::new($runExe)
         $start.UseShellExecute = $false
-        $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = if ($mode -eq 'empty') { Join-Path $stage 'empty' } else { $stage }
+        $dataDirectory = if ($mode -eq 'empty') { Join-Path $stage 'empty' } else { $stage }
+        $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $dataDirectory
         $start.WorkingDirectory = $stage
         $start.CreateNoWindow = $true
         $launch = [Diagnostics.Stopwatch]::StartNew()
@@ -120,6 +121,7 @@ try {
         } finally {
             if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
             $process.Dispose()
+            Remove-TestWindowState $dataDirectory -RemoveDirectory:($mode -eq 'empty')
         }
     }
 } finally {

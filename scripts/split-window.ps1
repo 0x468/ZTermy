@@ -220,7 +220,8 @@ function Test-SplitResize {
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
-$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $process = [Diagnostics.Process]::Start($start)
 try {
@@ -335,4 +336,5 @@ try {
     $process.Dispose()
     if ($firstShell) { $firstShell.Dispose() }
     if ($secondShell) { $secondShell.Dispose() }
+    Remove-TestWindowState $stage -RemoveDirectory
 }

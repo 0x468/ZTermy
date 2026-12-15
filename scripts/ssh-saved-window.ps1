@@ -39,6 +39,8 @@ $catalog = Join-Path $stage 'connections.json'
 $process = $null
 
 function Open-TestWindow {
+    # Wait-ForSshWindow expects the manual form even after a narrow-list test.
+    Remove-TestWindowState $stage
     $script:process = [Diagnostics.Process]::Start($start)
     $script:window = Wait-ForSshWindow
     $script:handle = [IntPtr]$window.Current.NativeWindowHandle

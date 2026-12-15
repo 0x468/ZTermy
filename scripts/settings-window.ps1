@@ -246,5 +246,5 @@ try {
         $process.Dispose()
     }
     [IO.File]::Delete((Join-Path $stage 'settings.json'))
-    [IO.Directory]::Delete($stage)
+    Remove-TestWindowState $stage -RemoveDirectory
 }

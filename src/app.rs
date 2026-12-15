@@ -329,7 +329,7 @@ pub fn run() -> ExitCode {
             cx.spawn(async move |cx| {
                 let launch = loading.await;
                 let opening = cx.update(|cx| {
-                    let options = handoff::window_options(launch.bounds(cx));
+                    let options = launch.options(cx);
                     gpui_kit::open_window(options, cx, move |window, cx| {
                         launch.open(handle, window, cx)
                     })

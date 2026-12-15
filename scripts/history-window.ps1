@@ -9,6 +9,18 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'session-tab-window.ps1')
 . (Join-Path $PSScriptRoot 'workspace-window.ps1')
 
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class HistoryFrame {
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+}
+'@
+
 function Wait-OfflineWindow([string]$Shell) {
     $owned = [System.Windows.Automation.PropertyCondition]::new($element::ProcessIdProperty, $process.Id)
     $button = Button-Condition "启动 $Shell"
@@ -62,6 +74,57 @@ function Invoke-HistorySession([scriptblock]$Exercise, [switch]$Prompt, [switch]
     }
 }
 
+function Wait-HomeFrame($Expected, [switch]$Maximized) {
+    $null = Wait-For {
+        if ([HistoryFrame]::IsZoomed($handle) -ne $Maximized.IsPresent) { return }
+        $actual = $window.Current.BoundingRectangle
+        foreach ($key in 'Left', 'Top', 'Width', 'Height') {
+            if ([Math]::Abs($actual.$key - $Expected.$key) -gt 1) { return }
+        }
+        $true
+    } "home window $Expected (maximized=$Maximized, initial bounds $($window.Current.BoundingRectangle))"
+}
+
+function Test-HomePlacement {
+    # Use physical coordinates for both WinForms screen enumeration and SetWindowPos.
+    $previous = [HistoryFrame]::SetThreadDpiAwarenessContext([IntPtr](-4))
+    try {
+        $target = [Windows.Forms.Screen]::AllScreens | Sort-Object Primary | Select-Object -First 1
+        $area = $target.WorkingArea
+        $normal = Invoke-HistorySession {
+            [WorkspaceWindows]::Place($handle, $process.Id, $area.Left + 48, $area.Top + 36, 720, 512)
+            $null = Wait-For {
+                [Windows.Forms.Screen]::FromHandle($handle).DeviceName -eq $target.DeviceName
+            } "home on $($target.DeviceName)"
+            $window.Current.BoundingRectangle
+        }
+        if (!([IO.File]::ReadAllText($placement) | ConvertFrom-Json).display.uuid) {
+            throw 'No monitor identity recorded for the home window'
+        }
+        $zoomed = Invoke-HistorySession {
+            Wait-HomeFrame $normal
+            if (![HistoryFrame]::ShowWindowAsync($handle, 3)) { throw 'Windows rejected SW_MAXIMIZE' }
+            Wait-For {
+                $rect = $window.Current.BoundingRectangle
+                if ([HistoryFrame]::IsZoomed($handle) -and $rect.Width -gt $normal.Width) { $rect }
+            } 'maximized home window'
+        }
+        Invoke-HistorySession {
+            Wait-HomeFrame $zoomed -Maximized
+            if (![HistoryFrame]::ShowWindowAsync($handle, 6)) { throw 'Windows rejected SW_MINIMIZE' }
+            $null = Wait-For { [HistoryFrame]::IsIconic($handle) } 'minimized home window'
+        }
+        Invoke-HistorySession {
+            Wait-HomeFrame $zoomed -Maximized
+            if (![HistoryFrame]::ShowWindowAsync($handle, 9)) { throw 'Windows rejected SW_RESTORE' }
+            Wait-HomeFrame $normal
+        }
+        "PASS home on $($target.DeviceName) (primary=$($target.Primary)) restored $normal and $zoomed even after minimizing without session history"
+    } finally {
+        $null = [HistoryFrame]::SetThreadDpiAwarenessContext($previous)
+    }
+}
+
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).ProviderPath)
 $start.UseShellExecute = $false
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
@@ -69,6 +132,7 @@ $stage = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) (
 $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 $settings = Join-Path $stage 'settings.json'
 $snapshot = Join-Path $stage 'workspace.json'
+$placement = Join-Path $stage 'window.json'
 try {
     Invoke-HistorySession -CloseSplit {
         Click-VisibleButton '设置'
@@ -190,7 +254,12 @@ try {
     }
     if ([IO.File]::Exists($snapshot)) { throw 'Window close recreated disabled workspace history' }
     'PASS offline windows survived forced exit and successive closes, disabling restore removed the snapshot'
+
+    [IO.File]::Delete($settings)
+    [IO.File]::Delete($placement)
+    Test-HomePlacement
 } finally {
+    [IO.File]::Delete($placement)
     [IO.File]::Delete($snapshot)
     [IO.File]::Delete($settings)
     [IO.Directory]::Delete($stage)

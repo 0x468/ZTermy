@@ -361,7 +361,7 @@ try {
     [IO.File]::Delete((Join-Path $stage 'settings.json'))
     [IO.File]::Delete($download)
     Remove-EditorFixture $stage
-    [IO.Directory]::Delete($stage)
+    Remove-TestWindowState $stage -RemoveDirectory
     if ($created) {
         Invoke-FixtureCommand "find $directory -maxdepth 1 -type f \( -name '.ztermy-*.part' -o -name 'payload.bin' \) -delete && rmdir -- $directory"
     }

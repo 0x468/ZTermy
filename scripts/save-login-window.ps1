@@ -338,6 +338,8 @@ try {
     Close-LoginWindow
     if ($listener.Pending() -or $alternate.Pending()) { throw 'Saving an offline connection opened a network socket' }
     Write-Output 'PASS offline save, credential isolation, exact login ahead of a conflicting name and focus after hiding the directory'
+    # Group tests need the directory and the manual form side by side.
+    Remove-TestWindowState $stage
     Test-HostGroupDrag $before
 } finally {
     $listener.Stop()

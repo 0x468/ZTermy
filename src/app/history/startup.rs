@@ -9,13 +9,6 @@ use crate::app::{
     settings::{self, Startup},
 };
 
-pub(in crate::app) fn initial_bounds(frames: &[Frame], cx: &App) -> WindowBounds {
-    frames.first().map_or_else(
-        || WindowBounds::centered(None, size(px(940.), px(640.)), cx),
-        |frame| frame.placement.on_screen(cx),
-    )
-}
-
 impl Workspace {
     pub(in crate::app) fn start_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(journal) = cx.try_global::<Journal>().filter(|journal| journal.paused) else {
@@ -82,7 +75,7 @@ impl Workspace {
         let mut pending = Vec::with_capacity(rest.len());
         for frame in rest {
             let frame = frame.clone();
-            let options = handoff::window_options(frame.placement.on_screen(cx));
+            let options = frame.placement.options(cx);
             let shared = self.shared.clone();
             let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 handoff::prepare_window(window, cx);

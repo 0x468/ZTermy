@@ -392,5 +392,5 @@ try {
         $process.Dispose()
     }
     if ($shell) { $shell.Dispose() }
-    [IO.Directory]::Delete($stage)
+    Remove-TestWindowState $stage -RemoveDirectory
 }

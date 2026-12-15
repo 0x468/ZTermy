@@ -1,5 +1,6 @@
 mod model;
 mod offline;
+mod placement;
 mod startup;
 
 use std::{
@@ -13,10 +14,11 @@ use std::{
 use gpui_kit::*;
 
 use super::{Workspace, preferences, settings::Startup, theme};
-use model::{FILE, Placement};
+use model::FILE;
 pub(super) use model::{Frame, Leaf, Remote, Target, load};
 pub(super) use offline::{Decision, Offline};
-pub(super) use startup::initial_bounds;
+use placement::WindowTracker;
+pub(super) use placement::{Placement, WINDOW_FILE};
 
 struct Tracked {
     owner: Option<WeakEntity<Workspace>>,
@@ -32,6 +34,7 @@ pub(super) struct Journal {
     enabled: bool,
     paused: bool,
     windows: Vec<Tracked>,
+    last_closed: Option<Placement>,
     timer: Option<Task<()>>,
     writer: Option<Task<()>>,
     retry: bool,
@@ -52,23 +55,36 @@ pub(super) fn install(
         enabled: mode != Startup::Off,
         paused: !last.is_empty(),
         windows: Vec::new(),
+        last_closed: None,
         timer: None,
         writer: None,
         retry: false,
         last: last.into(),
     });
     cx.on_app_quit(|cx| {
-        let writer = cx.update_global::<Journal, _>(|journal, cx| {
+        cx.update_global::<Journal, _>(|journal, cx| {
             journal.timer = None;
             journal.flush(None, cx);
             journal.paused = true;
-            journal.writer.take()
-        });
-        async move {
-            if let Some(writer) = writer {
-                writer.await;
-            }
-        }
+            let placement = journal
+                .windows
+                .iter()
+                .find(|slot| slot.owner.is_some())
+                .map(|slot| slot.placement)
+                .or(journal.last_closed);
+            let directory = journal.directory.clone();
+            let writer = journal.writer.take();
+            cx.background_executor().spawn(async move {
+                if let Some(placement) = placement
+                    && preferences::write(&directory, WINDOW_FILE, &placement).is_err()
+                {
+                    eprintln!("无法保存窗口位置");
+                }
+                if let Some(writer) = writer {
+                    writer.await;
+                }
+            })
+        })
     })
     .detach();
 }
@@ -95,23 +111,30 @@ pub(super) fn track(window: &mut Window, cx: &mut Context<Workspace>) {
     }
     let owner = cx.weak_entity();
     let id = owner.entity_id();
+    let mut tracker = WindowTracker::new(window);
+    let placement = tracker.capture(window, cx);
     cx.global_mut::<Journal>().windows.push(Tracked {
         owner: Some(owner),
-        placement: Placement::capture(window),
+        placement,
         last: None,
     });
     cx.observe_self(|_, cx| cx.update_global::<Journal, _>(|journal, cx| journal.schedule(cx)))
         .detach();
     cx.observe_window_bounds(window, move |_, window, cx| {
+        // WM_MOVE also fires on minimize, when GPUI reports a windowed state.
+        if tracker.minimized() {
+            return;
+        }
         cx.update_global::<Journal, _>(|journal, cx| {
             let slot = journal.slot(id);
-            slot.placement = Placement::capture(window);
+            slot.placement = tracker.capture(window, cx);
             journal.schedule(cx);
         });
     })
     .detach();
     cx.on_release(move |view, cx| {
         cx.update_global::<Journal, _>(|journal, cx| {
+            journal.last_closed = Some(journal.slot(id).placement);
             if !journal.enabled || journal.paused {
                 journal.windows.retain(|s| !s.matches(id));
                 return;

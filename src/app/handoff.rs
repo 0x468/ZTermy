@@ -8,13 +8,17 @@ use gpui_kit::{
 use raw_window_handle::RawWindowHandle;
 
 use super::{TaskTab, Workspace, tab_order::DraggedTab, theme, workbench::Destination};
-pub(super) use placement::Placement;
+pub(super) use placement::{Placement, fit_window};
+
+pub(super) fn window_min_size() -> Size<Pixels> {
+    size(px(455.), px(420.))
+}
 
 pub(super) fn window_options(bounds: WindowBounds) -> WindowOptions {
     WindowOptions {
         show: false,
         window_bounds: Some(bounds),
-        window_min_size: Some(size(px(455.), px(420.))),
+        window_min_size: Some(window_min_size()),
         ..TitleBar::window_options()
     }
 }

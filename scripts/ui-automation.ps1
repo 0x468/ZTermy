@@ -3,6 +3,13 @@ Add-Type -AssemblyName UIAutomationTypes
 $tree = [System.Windows.Automation.TreeScope]
 $element = [System.Windows.Automation.AutomationElement]
 
+function Remove-TestWindowState([string]$DataDirectory, [switch]$RemoveDirectory) {
+    if (![IO.Directory]::Exists($DataDirectory)) { return }
+    [IO.File]::Delete((Join-Path $DataDirectory 'window.json'))
+    # Keep unexpected files visible as test failures.
+    if ($RemoveDirectory) { [IO.Directory]::Delete($DataDirectory) }
+}
+
 function Named([string]$Name) {
     [System.Windows.Automation.PropertyCondition]::new($element::NameProperty, $Name)
 }

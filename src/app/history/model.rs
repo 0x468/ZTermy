@@ -11,6 +11,7 @@ use super::super::{
     PanelLayout, SessionTab, Shell, Workspace, pane::Purpose, preferences, splits::SavedTree,
     tab::TabContent,
 };
+use super::Placement;
 
 pub(super) const FILE: &str = "workspace.json";
 
@@ -101,51 +102,9 @@ pub(super) struct Group {
     pub restore: Option<PanelLayout>,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub(super) struct Placement {
-    pub bounds: Bounds<Pixels>,
-    pub maximized: bool,
-}
-
-impl Placement {
-    pub fn capture(window: &Window) -> Self {
-        let bounds = window.window_bounds();
-        Self {
-            bounds: bounds.get_bounds(),
-            maximized: matches!(bounds, WindowBounds::Maximized(_)),
-        }
-    }
-
-    pub fn on_screen(self, cx: &App) -> WindowBounds {
-        let mut bounds = self.bounds;
-        let center = bounds.center();
-        let Some(display) = cx
-            .displays()
-            .into_iter()
-            .find(|d| d.bounds().contains(&center))
-        else {
-            return WindowBounds::centered(None, size(px(940.), px(640.)), cx);
-        };
-        let screen = display.bounds();
-        bounds.size.width = bounds.size.width.max(px(455.)).min(screen.size.width);
-        bounds.size.height = bounds.size.height.max(px(420.)).min(screen.size.height);
-        bounds.origin.x = bounds
-            .left()
-            .clamp(screen.left(), screen.right() - bounds.size.width);
-        bounds.origin.y = bounds
-            .top()
-            .clamp(screen.top(), screen.bottom() - bounds.size.height);
-        if self.maximized {
-            WindowBounds::Maximized(bounds)
-        } else {
-            WindowBounds::Windowed(bounds)
-        }
-    }
-}
-
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(in crate::app) struct Frame {
-    pub(super) placement: Placement,
+    pub(in crate::app) placement: Placement,
     pub(super) tabs: Vec<Group>,
     pub(super) active: usize,
 }

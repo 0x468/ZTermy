@@ -10,7 +10,7 @@ use tokio::runtime::Handle;
 use winsafe::co;
 
 use super::{
-    PanelLayout, Workspace, handoff, history, saved,
+    PanelLayout, Workspace, handoff, history, preferences, saved,
     settings::{self, Preferences, Startup},
     theme,
 };
@@ -21,6 +21,7 @@ pub(super) struct Launch {
     panels: Result<PanelLayout>,
     lease: Result<File, &'static str>,
     frames: Result<Vec<history::Frame>>,
+    placement: Result<Option<history::Placement>>,
 }
 
 // A second process can still open an independent workspace. Only the owner
@@ -61,17 +62,29 @@ impl Launch {
             Some(path) if enabled && lease.is_ok() => history::load(path),
             _ => Ok(vec![]),
         };
+        let first = frames.as_deref().unwrap_or_default().first();
+        let placement = match (first, path) {
+            (Some(frame), _) => Ok(Some(frame.placement)),
+            (None, Some(path)) if lease.is_ok() => preferences::read(path, history::WINDOW_FILE),
+            _ => Ok(None),
+        };
         Self {
             directory,
             preferences,
             panels,
             lease,
             frames,
+            placement,
         }
     }
 
-    pub(super) fn bounds(&self, cx: &App) -> WindowBounds {
-        history::initial_bounds(self.frames.as_deref().unwrap_or_default(), cx)
+    pub(super) fn options(&self, cx: &App) -> WindowOptions {
+        match self.placement {
+            Ok(Some(placement)) => placement.options(cx),
+            _ => {
+                handoff::window_options(WindowBounds::centered(None, size(px(940.), px(640.)), cx))
+            }
+        }
     }
 
     pub(super) fn open(
@@ -83,6 +96,11 @@ impl Launch {
         settings::restore(self.preferences, window, cx);
         handoff::prepare_window(window, cx);
         let mode = settings::preferences(cx).startup;
+        if self.placement.is_err() {
+            window.defer(cx, |window, cx| {
+                theme::warn::<history::Placement>("无法读取窗口位置", window, cx)
+            });
+        }
         if self.panels.is_err() {
             window.defer(cx, |window, cx| {
                 theme::warn::<PanelLayout>("读取默认布局失败", window, cx)

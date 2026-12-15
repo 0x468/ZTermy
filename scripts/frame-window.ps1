@@ -312,6 +312,7 @@ try {
     Wait-Tab '命令提示符 · Shell 已退出 · 17'
     Click-FrameArea 17 20 'HTCLOSE'
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Caption button did not close the application normally' }
+    Remove-TestWindowState $stage
     Test-AppearanceRecovery
 } finally {
     if ($process) {
@@ -326,6 +327,6 @@ try {
         $shell.Dispose()
     }
     [IO.File]::Delete($settings)
-    [IO.Directory]::Delete($stage)
+    Remove-TestWindowState $stage -RemoveDirectory
 }
 Write-Output 'PASS caption close protected both live terminals, then ignored the exited shell and empty form'

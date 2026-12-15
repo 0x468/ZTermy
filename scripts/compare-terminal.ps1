@@ -271,6 +271,7 @@ function Compare-Window([string]$Name) {
         }
         if ($consoleProcess) { $consoleProcess.Dispose() }
         if ($process) { $process.Dispose() }
+        if ($builds.ContainsKey($Name)) { Remove-TestWindowState $stage }
         if ($profileDir -and [IO.Directory]::Exists($profileDir)) {
             $owned = Get-Item -LiteralPath $profileDir
             if ($owned.Parent.FullName -eq $stage -and $owned.Name -eq $tag) {

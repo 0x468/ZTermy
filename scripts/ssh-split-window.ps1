@@ -325,6 +325,7 @@ try {
     }
     Write-Output 'PASS split kept the target sidebar width and switched terminal focus, SSH status and SFTP directory together'
     $process.Dispose()
+    Remove-TestWindowState $stage
     $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle

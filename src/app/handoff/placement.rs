@@ -14,12 +14,16 @@ pub(in crate::app) struct Placement {
     bounds: Bounds<Pixels>,
 }
 
+pub(in crate::app) fn fit_window(bounds: Bounds<Pixels>, work: Bounds<Pixels>) -> Bounds<Pixels> {
+    let size = bounds.size.max(&super::window_min_size()).min(&work.size);
+    let space = work.size - size;
+    let last = work.origin + point(space.width, space.height);
+    Bounds::new(bounds.origin.clamp(&work.origin, &last), size)
+}
+
 impl Placement {
     fn fit(mut self, origin: Point<Pixels>) -> Self {
-        let size = self.bounds.size.min(&self.work.size);
-        let space = self.work.size - size;
-        let last = self.work.origin + point(space.width, space.height);
-        self.bounds = Bounds::new(origin.clamp(&self.work.origin, &last), size);
+        self.bounds = fit_window(Bounds::new(origin, self.bounds.size), self.work);
         self
     }
 

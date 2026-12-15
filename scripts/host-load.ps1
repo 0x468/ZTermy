@@ -142,5 +142,5 @@ try {
     }
     [IO.File]::Delete($catalog)
     [IO.File]::Delete((Join-Path $stage 'connections.lock'))
-    [IO.Directory]::Delete($stage)
+    Remove-TestWindowState $stage -RemoveDirectory
 }

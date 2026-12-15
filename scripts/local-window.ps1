@@ -143,7 +143,8 @@ function Assert-OutputHistory([int]$LastLine) {
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).Path)
 $start.UseShellExecute = $false
-$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
 $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
 $start.EnvironmentVariables['PROMPT'] = '$P$G'
 $start.EnvironmentVariables['TERM'] = 'dumb'
@@ -284,6 +285,7 @@ try {
         $child.Dispose()
     }
     $process.Dispose()
+    Remove-TestWindowState $stage -RemoveDirectory
 }
 
 # Simulate a broken PowerShell installation on this instance's PATH.
@@ -331,4 +333,5 @@ try {
     }
     [IO.File]::Delete($brokenShell)
     [IO.Directory]::Delete($fixture)
+    Remove-TestWindowState $stage -RemoveDirectory
 }
