@@ -261,6 +261,11 @@ impl SessionTab {
         }
     }
 
+    pub fn external_count(&self, cx: &App) -> usize {
+        self.ssh()
+            .map_or(0, |pane| pane.read(cx).external_count(cx))
+    }
+
     pub fn transferring(&self, cx: &App) -> bool {
         self.ssh()
             .is_some_and(|pane| pane.read(cx).transferring(cx))

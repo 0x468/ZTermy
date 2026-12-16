@@ -94,7 +94,7 @@ impl RenderOnce for Segments {
             .child(ButtonGroup::new(self.id).small().ghost().children(
                 self.buttons.into_iter().map(|button| {
                     let active = button.is_selected();
-                    button.w(cell).px_0p5().when(active, |button| {
+                    button.w(cell).px_0().when(active, |button| {
                         button.bg(theme.transparent).text_color(theme.primary)
                     })
                 }),

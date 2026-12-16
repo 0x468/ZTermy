@@ -20,6 +20,11 @@
     $null = Wait-For { !(Find-Button '覆盖') -and !(Find-Button '取消传输') } "transfer ended after $Action"
 }
 
+function Invoke-RemoteConflictRow([string]$Name) {
+    $rows = $window.FindAll($tree::Descendants, (Button-Condition $Name)) | Sort-Object { $_.Current.BoundingRectangle.Left }
+    $rows[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
 function Test-SftpConflictChoices {
     $send = [IO.Directory]::CreateDirectory((Join-Path $stage 'collisions')).FullName
     $name = 'same_name.txt'
@@ -43,9 +48,7 @@ function Test-SftpConflictChoices {
         Invoke-FixtureCommand "printf next-version | cmp - '$remote/$name'"
 
         [IO.File]::WriteAllText($path, 'local')
-        $rows = $window.FindAll($tree::Descendants, (Button-Condition $name)) | Sort-Object { $_.Current.BoundingRectangle.Left }
-        Click-VisibleControl $rows[1]
-        Invoke-Button '下载'
+        Invoke-RemoteConflictRow $name
         Resolve-SftpConflict '本机' '跳过' -Remember
         if ([IO.File]::ReadAllText($path) -ne 'local') { throw 'Skipped download replaced the original' }
 
@@ -56,7 +59,7 @@ function Test-SftpConflictChoices {
         $null = Wait-For { !(Find-Button '重置下载同名处理') } 'reset both conflict preferences'
         [TerminalWindowInput]::PressKeys($handle, 27)
         $null = Wait-For { !(Find-Button '双击') } 'closed settings'
-        Invoke-Button '下载'
+        Invoke-RemoteConflictRow $name
         Resolve-SftpConflict '本机' '覆盖'
         if ([IO.File]::ReadAllText($path) -ne 'next-version') { throw 'Confirmed download did not replace the original' }
         'PASS remembered upload overwrite, independent download skip, reset to ask and confirmed download replacement'

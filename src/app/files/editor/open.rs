@@ -10,21 +10,20 @@ use crate::app::{
     settings::preferences,
 };
 
-struct Editors<'a> {
+struct Editors {
     primary: Option<Program>,
-    available: &'a [Program],
+    available: Vec<Program>,
+    external: bool,
 }
 
-impl<'a> Editors<'a> {
-    fn for_file(name: &SftpString, cx: &'a App) -> Self {
-        let available = if windows_file_name(name).is_some() {
-            available_editors(cx)
-        } else {
-            &[]
-        };
+impl Editors {
+    fn for_file(name: &SftpString, cx: &App) -> Self {
+        let external = windows_file_name(name).is_some();
+        let available: Vec<_> = available_editors(cx).filter(|_| external).collect();
         Self {
             primary: preferences(cx).editor.filter(|p| available.contains(p)),
             available,
+            external,
         }
     }
 
@@ -36,8 +35,16 @@ impl<'a> Editors<'a> {
     }
 }
 
-fn editor_label(program: Option<Program>) -> &'static str {
-    program.map_or("内置编辑器", Program::label)
+fn editor_label(program: Option<Program>, cx: &App) -> SharedString {
+    if program == Some(Program::Custom)
+        && let Some(stem) = preferences(cx)
+            .custom_editor
+            .as_ref()
+            .and_then(|p| p.file_stem())
+    {
+        return stem.to_string_lossy().into_owned().into();
+    }
+    program.map_or("内置编辑器", Program::label).into()
 }
 
 impl Files {
@@ -127,7 +134,8 @@ pub(in crate::app::files) fn menu(
     };
     let editors = Editors::for_file(&entry.name, cx);
     let primary = editors.primary;
-    let label = editor_label(primary);
+    let label = editor_label(primary, cx);
+    let accessible = label.clone();
     let single = files.edit_target(index) == Some(index);
     let target = source.clone();
     let menu = menu.item(
@@ -136,24 +144,35 @@ pub(in crate::app::files) fn menu(
                 .flex_1()
                 .justify_between()
                 .gap_3()
-                .child(label)
+                .child(label.clone())
                 .children(single.then(|| Kbd::label("F4").p_0().bg(transparent_white())))
         })
-        .accessibility_label(label)
+        .accessibility_label(accessible)
         .on_click(move |_, window, cx| target.edit_with(primary, window, cx)),
     );
-    if !editors.available.is_empty() {
+    if editors.external {
         let choices = editors.alternatives();
-        return menu.submenu("打开方式", window, cx, move |mut menu, _, _| {
+        return menu.submenu("打开方式", window, cx, move |mut menu, _, cx| {
             for &program in &choices {
                 let source = source.clone();
-                menu = menu.item(PopupMenuItem::new(editor_label(program)).on_click(
+                menu = menu.item(PopupMenuItem::new(editor_label(program, cx)).on_click(
                     move |_, window, cx| {
                         source.edit_with(program, window, cx);
                     },
                 ));
             }
-            menu
+            if !choices.is_empty() {
+                menu = menu.separator();
+            }
+            let source = source.clone();
+            menu.item(
+                PopupMenuItem::new("选择其他程序…").on_click(move |_, window, cx| {
+                    let source = source.clone();
+                    crate::app::settings::choose_editor(window, cx, move |path, window, cx| {
+                        source.external(Program::Custom, Some(path), window, cx);
+                    });
+                }),
+            )
         });
     }
     menu
@@ -161,27 +180,26 @@ pub(in crate::app::files) fn menu(
 
 impl Source {
     fn edit_with(&self, program: Option<Program>, window: &mut Window, cx: &mut App) {
-        self.open(program.map_or(Open::BuiltIn, Open::External), window, cx);
+        if let Some(program) = program {
+            self.external(program, preferences(cx).custom_editor.clone(), window, cx);
+        } else {
+            self.open(Open::BuiltIn, window, cx);
+        }
     }
 
     fn open(&self, open: Open, window: &mut Window, cx: &mut App) {
-        let built_in = !matches!(open, Open::External(_));
-        if built_in {
-            let existing = cx.update_global::<BuiltInEditors, _>(|editors, cx| {
-                editors.find(self, matches!(open, Open::Created(_)), cx)
-            });
-            if let Some(editor) = existing {
-                editor.update(cx, |editor, cx| editor.return_to(self.location, cx));
-                return;
-            }
+        let existing = cx.update_global::<BuiltInEditors, _>(|editors, cx| {
+            editors.find(self, matches!(open, Open::Created(_)), cx)
+        });
+        if let Some(editor) = existing {
+            editor.update(cx, |editor, cx| editor.return_to(self.location, cx));
+            return;
         }
 
         // Register before Kit queues native window creation so a second open
         // can already redirect the pending diagnostic.
         let editor = cx.new(|cx| RemoteEditor::new(self.clone(), cx));
-        if built_in {
-            cx.global_mut::<BuiltInEditors>().0.push(editor.downgrade());
-        }
+        cx.global_mut::<BuiltInEditors>().0.push(editor.downgrade());
         let options = window_options(WindowBounds::centered(None, size(px(860.), px(610.)), cx));
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {
             prepare_window(window, cx);

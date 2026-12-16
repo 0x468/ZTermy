@@ -276,6 +276,13 @@ impl Pane {
         self.pending.as_ref().is_some_and(|p| p.question.is_some())
     }
 
+    pub(super) fn external_count(&self, cx: &App) -> usize {
+        self.session
+            .as_ref()
+            .and_then(Session::files)
+            .map_or(0, |files| files.read(cx).external_count())
+    }
+
     pub(super) fn transferring(&self, cx: &App) -> bool {
         self.session
             .as_ref()

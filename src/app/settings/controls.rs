@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use super::{
     APPEARANCES, ConflictPolicy, Motion, Preferences, RightClick, SavedConnections, Startup,
-    change, family, font,
+    change, editor, family, font,
 };
 use crate::app::files::{Program, available_editors};
 use segments::choices;
@@ -40,6 +40,7 @@ pub(super) enum Item {
     Motion,
     UploadConflict,
     DownloadConflict,
+    CustomEditor,
 }
 
 impl Item {
@@ -58,6 +59,7 @@ impl Item {
             Self::Keep => "保留终端内容",
             Self::Open => "打开方式",
             Self::Editor => "默认编辑器",
+            Self::CustomEditor => "自定义编辑器",
             Self::UploadConflict => "上传时",
             Self::DownloadConflict => "下载时",
         }
@@ -81,7 +83,10 @@ impl Item {
             Self::Exit => "终端 退出 断开 关闭窗格 保留窗格 session exit close disconnect",
             Self::Keep => "会话 退出 断开 输出 历史 缓冲区 keep output history exit scrollback",
             Self::Open => "单击 双击 鼠标 目录 点击 click single double open mouse",
-            Self::Editor => "编辑 外部 内置 记事本 f4 vs code vscode notepad editor",
+            Self::Editor => {
+                "编辑 外部 外置 自定义 内置 记事本 f4 vs code vscode notepad editor custom"
+            }
+            Self::CustomEditor => "外部 外置 本机 选择程序 路径 f4 exe custom external editor path",
             Self::UploadConflict => "上传同名 远端 upload remote",
             Self::DownloadConflict => "下载同名 本机 download local",
         };
@@ -106,6 +111,12 @@ impl Item {
             Self::Keep => prefs.keep_output = defaults.keep_output,
             Self::Open => prefs.single_click = defaults.single_click,
             Self::Editor => prefs.editor = defaults.editor,
+            Self::CustomEditor => {
+                prefs.custom_editor = None;
+                if prefs.editor == Some(Program::Custom) {
+                    prefs.editor = defaults.editor;
+                }
+            }
             Self::UploadConflict => prefs.upload_conflict = defaults.upload_conflict,
             Self::DownloadConflict => prefs.download_conflict = defaults.download_conflict,
         }
@@ -126,11 +137,7 @@ impl Item {
         compact: bool,
         cx: &App,
     ) -> Div {
-        let width = px(match (compact, self) {
-            (false, _) => 286.,
-            (true, Self::Editor) => 190., // Leave room for F4 and reset.
-            (true, _) => 238.,
-        });
+        let width = px(if compact { 238. } else { 286. });
         let disabled = self == Self::Keep && prefs.close_on_exit;
         let toggle = |id: &'static str, checked, set: fn(&mut Preferences, bool)| {
             let saved = saved.clone();
@@ -249,20 +256,20 @@ impl Item {
             }
             Self::Editor => {
                 let programs = available_editors(cx);
-                let selected = prefs.editor.filter(|p| programs.contains(p));
+                let selected = prefs
+                    .editor
+                    .filter(|p| programs.clone().any(|item| item == *p));
                 choices(
                     "editor",
                     width,
                     saved,
-                    std::iter::once(("内置", None)).chain(
-                        programs
-                            .iter()
-                            .map(|&program| (program.label(), Some(program))),
-                    ),
+                    std::iter::once(("内置", None))
+                        .chain(programs.map(|program| (program.label(), Some(program)))),
                     selected,
-                    |prefs, value: Option<Program>| prefs.editor = value,
+                    |prefs, value| prefs.editor = value,
                 )
             }
+            Self::CustomEditor => editor::picker(width, prefs.custom_editor.as_deref(), saved),
             Self::Copy => toggle("copy-on-select", prefs.copy_on_select, |p, v| {
                 p.copy_on_select = v
             }),
@@ -294,6 +301,7 @@ impl Item {
                 let saved = saved.clone();
                 let name = match self {
                     Self::Font | Self::Editor => format!("恢复{}", self.title()),
+                    Self::CustomEditor => "清除自定义编辑器".to_owned(),
                     Self::UploadConflict => "重置上传同名处理".to_owned(),
                     Self::DownloadConflict => "重置下载同名处理".to_owned(),
                     _ => format!("重置{}", self.title()),

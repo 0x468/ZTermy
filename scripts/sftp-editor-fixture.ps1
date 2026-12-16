@@ -13,10 +13,14 @@ using System.IO;
 
 public static class EditorFixture {
     public static int Main(string[] args) {
-        if (args.Length != 2 || args[0] != "--new-window") return 1;
-        string path = Path.GetFullPath(args[1]);
+        bool custom = Path.GetFileName(typeof(EditorFixture).Assembly.Location) != "Code.exe";
+        if (custom ? args.Length != 1 : args.Length != 2 || args[0] != "--new-window") return 1;
+        string path = Path.GetFullPath(args[args.Length - 1]);
         if (!path.StartsWith(Path.GetTempPath() + "ztermy-", StringComparison.OrdinalIgnoreCase)) return 2;
-        if (File.ReadAllText(path) == "in-place") {
+        if (custom) {
+            File.WriteAllText(path, "custom");
+            File.WriteAllText(Path.Combine(Path.GetTempPath(), "custom-opened.txt"), path);
+        } else if (File.ReadAllText(path) == "in-place") {
             File.WriteAllText(path + ".new", "replaced");
             File.Replace(path + ".new", path, null);
         } else {
@@ -27,6 +31,7 @@ public static class EditorFixture {
     }
 }
 '@
+    [IO.File]::Copy((Join-Path $bin.FullName 'Code.exe'), (Join-Path $root '测试 编辑器.exe'))
 }
 
 function Remove-EditorFixture([string]$Stage) {
@@ -38,23 +43,69 @@ function Remove-EditorFixture([string]$Stage) {
     [IO.Directory]::Delete($root, $true)
 }
 
-function Test-UnavailablePreview([string]$Copy) {
+function Start-ExternalEditor([switch]$Shortcut, [switch]$Custom) {
+    $root = Join-Path $stage 'editor-local'
+    if ($process.StartInfo.EnvironmentVariables['LOCALAPPDATA'] -ne $root -or
+        ![IO.File]::Exists((Join-Path $root 'Programs\Microsoft VS Code\Code.exe'))) {
+        throw 'External editor regression requires New-EditorFixture before starting ztermy'
+    }
+    if ($Shortcut) {
+        [TerminalWindowInput]::PressKeys($handle, 115)
+    } else {
+        Open-FileMenu $doc
+        $item = [System.Windows.Automation.ControlType]::MenuItem
+        $rect = (Find-Control '打开方式' $item).Current.BoundingRectangle
+        [TerminalWindowInput]::MovePointer($handle, ($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2))
+        $label = if ($Custom) { '选择其他程序…' } else { 'VS Code' }
+        Click-VisibleControl (Wait-For { Find-Control $label $item } "$label submenu item")
+        if ($Custom) { Complete-FilePicker (Join-Path $root '测试 编辑器.exe') }
+    }
+    $null = Wait-For {
+        $active = [TerminalWindowInput]::GetForegroundWindow()
+        if ($active -ne $handle -and [WorkspaceWindows]::Owned($active, $process.Id)) {
+            throw 'External editing opened another ztermy window'
+        }
+        (Find-Button '上传更改').Current.IsEnabled
+    } 'external save awaiting upload in the source workspace'
+    $owned = [System.Windows.Automation.PropertyCondition]::new($element::ProcessIdProperty, $process.Id)
+    foreach ($frame in $element::RootElement.FindAll($tree::Children, $owned)) {
+        if ($frame.Current.Name -in "$doc — ztermy", "● $doc — ztermy") {
+            throw 'External editing also opened a built-in editor'
+        }
+    }
+    $record = if ($Custom) { 'custom-opened.txt' } else { 'opened.txt' }
+    [IO.File]::ReadAllText((Join-Path $root $record))
+}
+
+function Close-ExternalCopy([string]$Copy) {
+    Invoke-Button '结束外部编辑'
+    Invoke-Button '删除副本'
+    $null = Wait-For {
+        !(Find-Button '结束外部编辑') -and ![IO.Directory]::Exists([IO.Path]::GetDirectoryName($Copy))
+    } 'external copy directory removed'
+}
+
+function Wait-CleanCopy {
+    $null = Wait-For {
+        (Find-Button '重新打开副本').Current.IsEnabled -and !(Find-Button '上传更改') -and !(Find-Button '打开副本位置')
+    } 'external copy is in sync'
+}
+
+function Test-UnavailableCopy([string]$Copy) {
     $locked = [IO.File]::Open($Copy, 'Open', 'Read', 'None')
     try {
-        [TerminalWindowInput]::Chord($handle, @(17,87))
+        Invoke-Button '结束外部编辑'
         Invoke-Button '删除副本'
-        $null = Wait-For { Find-Button '在文件夹中显示' } 'copy locked between preview and close'
+        $null = Wait-For { Find-Button '打开副本位置' } 'locked copy kept after failed deletion'
     } finally {
         $locked.Dispose()
     }
-    $null = Wait-For { Find-Button '另存到本机…' } 'preview after file unlock'
+    Wait-CleanCopy
 
     [IO.File]::WriteAllBytes($Copy, [byte[]]@(0,1))
     Wait-EditorNotice '二进制'
-    if ((Find-Button '查找') -or (Find-Button '另存到本机…') -or (Find-Button '上传').Current.IsEnabled) {
-        throw 'Unreadable copy could export an obsolete preview'
-    }
-    [TerminalWindowInput]::Chord($handle, @(17,87))
+    if ((Find-Button '上传更改').Current.IsEnabled) { throw 'Binary copy offered for upload' }
+    Invoke-Button '结束外部编辑'
     $null = Wait-For { Find-Button '删除副本' } 'discard unreadable copy'
     $written = [IO.File]::GetLastWriteTimeUtc($Copy)
     [IO.File]::WriteAllBytes($Copy, [byte[]]@(0,2))
@@ -65,54 +116,65 @@ function Test-UnavailablePreview([string]$Copy) {
         throw 'A stale confirmation discarded a newer binary save'
     }
     [IO.File]::WriteAllText($Copy, 'in-place')
-    $null = Wait-For { Find-Button '另存到本机…' } 'preview recovered with the last uploaded content'
+    Wait-CleanCopy
+
     [IO.File]::WriteAllBytes($Copy, [byte[]]::new(1MB + 1))
     Wait-EditorNotice '1 MiB'
-    [TerminalWindowInput]::Chord($handle, @(17,87))
+    if ((Find-Button '上传更改').Current.IsEnabled) { throw 'Oversized copy offered for upload' }
+    Invoke-Button '结束外部编辑'
     $null = Wait-For { Find-Button '保留并关闭' } 'close an oversized copy without discarding unknown bytes'
     if (Find-Button '删除副本') { throw 'Unverified copy offered for deletion' }
     Invoke-Button '取消'
     [IO.File]::WriteAllText($Copy, 'in-place')
-    $null = Wait-For { Find-Button '另存到本机…' } 'preview after oversized save'
+    Wait-CleanCopy
+}
+
+function Test-CustomEditor {
+    $copy = Start-ExternalEditor -Custom
+    Close-ExternalCopy $copy
+    Click-VisibleButton '设置'
+    Select-SettingsCategory '文件管理'
+    Invoke-Button '选择程序…'
+    Complete-FilePicker (Join-Path $stage 'editor-local\测试 编辑器.exe')
+    $null = Wait-For { (Find-Button '自定义') -and (Find-Button '清除自定义编辑器') } 'selected custom default'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { !(Find-Button '双击') } 'close settings'
+    Click-VisibleButton $doc
+    Wait-FileRow $doc
+    $copy = Start-ExternalEditor -Shortcut -Custom
+    if ([IO.File]::ReadAllText($copy) -cne 'custom') { throw 'Custom editor did not receive its copy as one argument' }
+    Invoke-Button '关闭标签页'
+    $null = Wait-For { Find-Button '保留副本并关闭' } 'protect open external file on tab close'
+    Invoke-Button '取消'
+    $null = Wait-For { !(Find-Button '保留副本并关闭') } 'keep monitoring'
+    Close-ExternalCopy $copy
+    Click-VisibleButton '设置'
+    Select-SettingsCategory '文件管理'
+    Click-VisibleButton '清除自定义编辑器'
+    $null = Wait-For { (Find-Button '选择程序…') -and !(Find-Button '自定义') } 'custom editor removed'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { !(Find-Button '双击') } 'close settings'
+    'PASS one-off custom program, native picker, F4 with spaces and Unicode, tab close and reset'
 }
 
 function Test-ExternalEditor([string]$Before) {
-    $root = Join-Path $stage 'editor-local'
-    if ($process.StartInfo.EnvironmentVariables['LOCALAPPDATA'] -ne $root -or
-        ![IO.File]::Exists((Join-Path $root 'Programs\Microsoft VS Code\Code.exe'))) {
-        throw 'External editor regression requires New-EditorFixture before starting ztermy'
-    }
-    Invoke-InRemoteEditor $doc -External {
-        foreach ($expected in 'in-place', 'replaced') {
-            if ($expected -eq 'replaced') {
-                $copy = [IO.File]::ReadAllText((Join-Path $root 'opened.txt'))
-                Test-UnavailablePreview $copy
-                Invoke-Button '重新打开'
-            }
-            $null = Wait-For {
-                $window.Current.Name -ceq "● $doc — ztermy" -and (Find-Button '上传').Current.IsEnabled
-            } "detected $expected save"
-            Invoke-FixtureCommand $Before
-            Invoke-Button '上传'
-            $null = Wait-For {
-                $upload = Find-Button '上传'
-                $upload -and !$upload.Current.IsEnabled -and $window.Current.Name -ceq "$doc — ztermy"
-            } 'external edit acknowledged'
-            if ($expected -eq 'in-place') {
-                Invoke-Button '行 1，列 1'
-                Set-Field '转到行' '1:4'
-                Invoke-Button '跳转'
-                Wait-EditorPosition '行 1，列 4'
-                [TerminalWindowInput]::Text($handle, 'x')
-                Wait-EditorPosition '行 1，列 4'
-            }
-            $Before = "cd '$folder' && printf '$expected' | cmp - '$doc' && stat -c %a '$doc' | grep -qx 750"
+    $copy = Start-ExternalEditor
+    Click-VisibleButton 'binary.txt'
+    Wait-FileRow 'binary.txt'
+    foreach ($expected in 'in-place', 'replaced') {
+        if ($expected -eq 'replaced') {
+            Test-UnavailableCopy $copy
+            Invoke-Button '重新打开副本'
+            $null = Wait-For { (Find-Button '上传更改').Current.IsEnabled } 'detected replacement save'
         }
+        if ([IO.File]::ReadAllText($copy) -cne $expected) { throw 'External editor did not reuse its copy' }
         Invoke-FixtureCommand $Before
-        [TerminalWindowInput]::Chord($handle, @(17,87))
-        Invoke-Button '删除副本'
+        Invoke-Button '上传更改'
+        Wait-CleanCopy
+        $Before = "cd '$folder' && printf '$expected' | cmp - '$doc' && stat -c %a '$doc' | grep -qx 750"
+        Invoke-FixtureCommand $Before
     }
-    $copy = [IO.File]::ReadAllText((Join-Path $root 'opened.txt'))
-    $null = Wait-For { ![IO.Directory]::Exists([IO.Path]::GetDirectoryName($copy)) } 'external copy directory removed'
-    Write-Output 'PASS external editor, stale discard blocked, oversized copy protected, in-place and replacement saves uploaded only on request'
+    Close-ExternalCopy $copy
+    Test-CustomEditor
+    Write-Output 'PASS direct external editing, usable file list, protected local copy, explicit in-place and replacement uploads'
 }

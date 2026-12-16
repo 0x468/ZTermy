@@ -1,73 +1,139 @@
 use super::*;
-use tempfile::TempDir;
+use std::{collections::HashSet, path::PathBuf};
+
+#[derive(Default)]
+pub(in crate::app::files) struct ExternalEdits {
+    opening: HashSet<SftpString>,
+    pub(super) copies: Vec<Local>,
+}
 
 pub(super) struct Local {
-    directory: TempDir,
+    pub source: Source,
     pub copy: Arc<CopyFile>,
-    pub revision: u64,
+    base: Arc<Snapshot>,
+    // Store only changes. Unsupported content still has exact bytes to verify.
     pub pending: Option<Arc<Vec<u8>>>,
     pub issue: Option<SharedString>,
+    pub error: Option<SharedString>,
+    pub busy: bool,
     _watch: Task<()>,
 }
 
-impl RemoteEditor {
-    pub(super) fn launch(
-        &mut self,
+impl Source {
+    pub(super) fn external(
+        &self,
         program: Program,
-        base: Arc<Snapshot>,
+        custom: Option<PathBuf>,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut App,
     ) {
-        self.busy = Some(Operation::Launch);
-        let name = self.source.name.clone();
-        let open = cx.background_spawn(async move { CopyFile::open(program, &name, &base.bytes) });
-        cx.spawn_in(window, async move |view, cx| {
-            let result = open.await;
-            let _ = view.update_in(cx, |editor, window, cx| {
-                editor.busy = None;
-                match result {
-                    Ok((directory, copy)) => editor.watch(directory, copy, window, cx),
-                    Err(error) => editor.failure(error),
+        let source = self.clone();
+        // F4 can run during an update of the file list. Launch only if it still exists.
+        window.defer(cx, move |window, cx| {
+            let _ = source.view.clone().update(cx, |files, cx| {
+                let edits = &mut files.edits;
+                if let Some(i) = edits
+                    .copies
+                    .iter()
+                    .position(|local| local.source.path == source.path)
+                {
+                    let local = edits.copies.remove(i);
+                    local.reopen(Some((program, custom)), window, cx);
+                    edits.copies.push(local);
+                    cx.notify();
+                    return;
                 }
-                cx.notify();
+                if !edits.opening.insert(source.path.clone()) {
+                    return;
+                }
+                let sftp = source.sftp.clone();
+                let path = source.path.clone();
+                let name = source.name.clone();
+                let load = source.runtime.spawn(async move {
+                    let base = edit::read(&sftp, &path).await?;
+                    text::validate(&base.bytes)?;
+                    tokio::task::spawn_blocking(move || {
+                        let copy = CopyFile::open(program, custom, &name, &base.bytes)?;
+                        Ok::<_, anyhow::Error>((base, copy))
+                    })
+                    .await?
+                });
+                cx.spawn_in(window, async move |view, cx| {
+                    let result = load.await.map_err(anyhow::Error::from).and_then(|r| r);
+                    source.owner.clone().update(view, cx, |files, window, cx| {
+                        files.edits.opening.remove(&source.path);
+                        match result {
+                            Ok((base, copy)) => {
+                                let local = Local::watch(source, base, copy, window, cx);
+                                files.edits.copies.push(local);
+                                cx.notify();
+                            }
+                            Err(error) => window.push_notification(error.to_string(), cx),
+                        }
+                    });
+                })
+                .detach();
             });
-        })
-        .detach();
+        });
+    }
+}
+
+impl Files {
+    pub(in crate::app) fn external_count(&self) -> usize {
+        self.edits.copies.len() + self.edits.opening.len()
     }
 
+    pub(super) fn local_mut(&mut self, copy: &Arc<CopyFile>) -> Option<&mut Local> {
+        self.edits
+            .copies
+            .iter_mut()
+            .find(|item| Arc::ptr_eq(&item.copy, copy))
+    }
+}
+
+impl Local {
     fn watch(
-        &mut self,
-        directory: TempDir,
+        source: Source,
+        base: Snapshot,
         copy: CopyFile,
         window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+        cx: &mut Context<Files>,
+    ) -> Self {
         let mut watcher = copy.watcher();
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        self.source.runtime.spawn(async move {
+        source.runtime.spawn(async move {
             loop {
                 let result = tokio::select! {
                     _ = tx.closed() => break,
                     result = watcher.changed() => result,
                 };
-                // Decode outside the UI thread. Even unsupported text has exact bytes to verify.
                 let update = match result {
                     Ok(bytes) => {
-                        let decoded = Format::decode(&bytes);
-                        (Some(Arc::new(bytes)), decoded)
+                        let issue = text::validate(&bytes).err();
+                        (Some(Arc::new(bytes)), issue)
                     }
-                    Err(error) => (None, Err(error)),
+                    Err(error) => (None, Some(error)),
                 };
                 if tx.send(update).await.is_err() {
                     break;
                 }
             }
         });
+        let copy = Arc::new(copy);
+        let watched = copy.clone();
         let watch = cx.spawn_in(window, async move |view, cx| {
-            while let Some((bytes, decoded)) = rx.recv().await {
+            while let Some((bytes, issue)) = rx.recv().await {
                 if view
-                    .update_in(cx, |editor, window, cx| {
-                        editor.preview(bytes, decoded, window, cx)
+                    .update(cx, |files, cx| {
+                        let Some(local) = files.local_mut(&watched) else {
+                            return;
+                        };
+                        local.pending = bytes.filter(|b| local.busy || **b != local.base.bytes);
+                        local.issue = issue.map(|e| e.to_string().into());
+                        if local.issue.is_none() {
+                            local.error = None;
+                        }
+                        cx.notify();
                     })
                     .is_err()
                 {
@@ -75,107 +141,116 @@ impl RemoteEditor {
                 }
             }
         });
-        self.local = Some(Local {
-            directory,
-            copy: Arc::new(copy),
-            revision: 0,
+        Self {
+            source,
+            copy,
             pending: None,
+            base: Arc::new(base),
             issue: None,
+            error: None,
+            busy: false,
             _watch: watch,
-        });
-    }
-
-    fn preview(
-        &mut self,
-        bytes: Option<Arc<Vec<u8>>>,
-        decoded: Result<(Format, String)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let local = self.local.as_mut().unwrap();
-        let draft = self.draft.as_mut().unwrap();
-        local.revision += 1;
-        draft.dirty = decoded.is_err() || bytes.as_deref() != Some(&draft.base.bytes);
-        local.pending = bytes;
-        match decoded {
-            Ok((format, text)) => {
-                if local.issue.is_some() {
-                    if self.staging.is_none() {
-                        self.error = None;
-                    }
-                    if self.focus.is_focused(window) {
-                        draft.input.focus_handle(cx).focus(window, cx);
-                    }
-                }
-                local.issue = None;
-                draft
-                    .input
-                    .update(cx, |input, cx| input.set_value(text, window, cx));
-                draft.format = format;
-            }
-            Err(error) => {
-                if draft.input.focus_handle(cx).contains_focused(window, cx) {
-                    self.focus.focus(window, cx);
-                }
-                local.issue = Some(error.to_string().into());
-            }
         }
-        self.title(window);
-        cx.notify();
     }
 
-    pub(super) fn reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let copy = self.local.as_ref().unwrap().copy.clone();
-        let open = cx.background_spawn(async move { copy.reopen() });
+    pub(super) fn dirty(&self) -> bool {
+        self.pending.is_some() || self.issue.is_some()
+    }
+
+    pub(super) fn reopen(
+        &self,
+        other: Option<(Program, Option<PathBuf>)>,
+        window: &mut Window,
+        cx: &mut Context<Files>,
+    ) {
+        let copy = self.copy.clone();
+        let open = cx.background_spawn(async move { copy.reopen(other) });
+        let owner = self.source.owner.clone();
         cx.spawn_in(window, async move |view, cx| {
             if let Err(error) = open.await {
-                let _ = view.update(cx, |editor, cx| {
-                    editor.failure(error);
-                    cx.notify();
+                owner.update(view, cx, |_, window, cx| {
+                    window.push_notification(error.to_string(), cx)
                 });
             }
         })
         .detach();
     }
 
-    pub(super) fn keep_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let local = self.local.take().unwrap();
-        let directory = local.directory.keep();
-        window.remove_window();
-        cx.spawn(async move |_, cx| {
-            // A file removed in the external editor leaves only an empty directory.
-            if cx
-                .background_spawn(async move { std::fs::remove_dir(&directory) })
-                .await
-                .is_err()
-            {
-                cx.update(|cx| cx.reveal_path(local.copy.path()));
+    pub(super) fn upload(&mut self, window: &mut Window, cx: &mut Context<Files>) {
+        let source = self.source.clone();
+        let copy = self.copy.clone();
+        let base = self.base.clone();
+        let expected = self.pending.clone().unwrap();
+        let verify = copy.clone();
+        let path = source.path.clone();
+        let connection = source.connection.clone();
+        let sftp = source.sftp.clone();
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let save = source.runtime.spawn(async move {
+            let bytes = tokio::task::spawn_blocking(move || verify.verified(&expected)).await??;
+            edit::save(&connection, &sftp, &path, &base, bytes).await
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = save.await.map_err(anyhow::Error::from).and_then(|r| r);
+            if result.is_ok() {
+                source.refresh(cx);
             }
+            let _ = view.update(cx, |files, cx| {
+                let Some(local) = files.local_mut(&copy) else {
+                    return;
+                };
+                local.busy = false;
+                match result {
+                    Ok(base) => {
+                        local.pending = local.pending.take().filter(|bytes| **bytes != base.bytes);
+                        local.base = Arc::new(base);
+                    }
+                    Err(e) => match e.downcast::<UnconfirmedUpload>() {
+                        Ok(staging) => {
+                            files.transfer_message =
+                                Some(super::super::TransferNotice::CheckStaging(staging))
+                        }
+                        Err(e) => local.error = Some(e.to_string().into()),
+                    },
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
 
-    pub(super) fn delete_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let local = self.local.as_ref().unwrap();
-        let copy = local.copy.clone();
-        let draft = self.draft.as_ref().unwrap();
-        let base = draft.base.clone();
-        let observed = local.pending.clone();
-        self.busy = Some(Operation::Cleanup);
+    pub(super) fn discard(
+        &mut self,
+        expected: Option<Arc<Vec<u8>>>,
+        window: &mut Window,
+        cx: &mut Context<Files>,
+    ) {
+        let copy = self.copy.clone();
+        let check = copy.clone();
+        self.busy = true;
         cx.notify();
+        let base = self.base.clone();
         let delete = cx.background_spawn(async move {
-            // A save in the other program can precede the watcher notification.
-            copy.cleanup(observed.as_deref().unwrap_or(&base.bytes))
+            check.cleanup(expected.as_deref().unwrap_or(&base.bytes))
         });
         cx.spawn_in(window, async move |view, cx| {
             let result = delete.await;
-            let _ = view.update_in(cx, |editor, window, cx| match result {
-                Ok(()) => window.remove_window(),
-                Err(error) => {
-                    editor.busy = None;
-                    editor.failure(error);
-                    cx.notify();
+            let _ = view.update(cx, |files, cx| {
+                match result {
+                    Ok(()) => files
+                        .edits
+                        .copies
+                        .retain(|item| !Arc::ptr_eq(&item.copy, &copy)),
+                    Err(error) => {
+                        if let Some(local) = files.local_mut(&copy) {
+                            local.busy = false;
+                            local.error = Some(error.to_string().into());
+                        }
+                    }
                 }
+                cx.notify();
             });
         })
         .detach();

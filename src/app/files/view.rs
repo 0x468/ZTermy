@@ -281,6 +281,7 @@ impl Render for Files {
             .flex_col()
             .bg(cx.theme().background)
             .child(content.flex_1().min_h_0())
+            .children(self.external_bar(cx))
             .when_some(self.transfer_message.as_ref(), |panel, notice| {
                 let footer = div()
                     .p_2()

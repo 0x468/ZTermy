@@ -57,11 +57,7 @@ impl RemoteEditor {
         if self.busy == Some(Operation::Load) {
             return None;
         }
-        self.draft.as_ref().filter(|_| {
-            self.local
-                .as_ref()
-                .is_none_or(|local| local.issue.is_none())
-        })
+        self.draft.as_ref()
     }
 
     fn caption(&self, cx: &App) -> impl IntoElement {
@@ -97,9 +93,6 @@ impl RemoteEditor {
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let location: SharedString = display_path(&self.source.path).into_owned().into();
         let blocked = self.busy.is_some();
-        let external = self.program.is_some();
-        let unavailable = self.local.as_ref().filter(|local| local.issue.is_some());
-        let save = if external { "上传" } else { "保存" };
         div()
             .flex()
             .flex_none()
@@ -120,27 +113,6 @@ impl RemoteEditor {
                     .tooltip(text_tooltip(location.clone()))
                     .child(location),
             )
-            .when_some(self.local.as_ref(), |row, local| {
-                row.child(
-                    Button::new("open")
-                        .ghost()
-                        .small()
-                        .label("重新打开")
-                        .tooltip(local.copy.path().display().to_string())
-                        .disabled(blocked)
-                        .on_click(cx.listener(|editor, _, window, cx| editor.reopen(window, cx))),
-                )
-            })
-            .when_some(unavailable, |row, local| {
-                let path = local.copy.path().to_owned();
-                row.child(
-                    Button::new("reveal")
-                        .ghost()
-                        .small()
-                        .label("在文件夹中显示")
-                        .on_click(move |_, _, cx| cx.reveal_path(&path)),
-                )
-            })
             .when_some(self.visible_draft(), |row, draft| {
                 let input = draft.input.clone();
                 row.child(
@@ -167,35 +139,19 @@ impl RemoteEditor {
                 Button::new("save")
                     .small()
                     .primary()
-                    .label(save)
-                    .tooltip(if external {
-                        "确认上传"
-                    } else {
-                        "保存 · Ctrl+S"
-                    })
+                    .label("保存")
+                    .tooltip("保存 · Ctrl+S")
                     .disabled(!self.can_save())
                     .on_click(cx.listener(|editor, _, window, cx| editor.save(false, window, cx))),
             )
     }
 
     fn status(&self, cx: &App) -> impl IntoElement {
-        let status = self
-            .busy
-            .map(Operation::label)
-            .unwrap_or_else(|| match self.program {
-                Some(_)
-                    if self
-                        .local
-                        .as_ref()
-                        .is_some_and(|local| local.issue.is_some()) =>
-                {
-                    "无法预览"
-                }
-                Some(_) if self.dirty() => "本机副本已更改，是否上传？",
-                Some(program) => program.label(),
-                None if self.dirty() => "未保存",
-                None => "",
-            });
+        let status = match self.busy {
+            Some(operation) => operation.label(),
+            None if self.dirty() => "未保存",
+            None => "",
+        };
         div()
             .flex()
             .flex_none()
@@ -218,8 +174,6 @@ impl RemoteEditor {
 
 impl Render for RemoteEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let unreadable = self.local.as_ref().and_then(|local| local.issue.clone());
-        let issue = self.error.clone().or(unreadable);
         div()
             .size_full()
             .flex()
@@ -232,11 +186,9 @@ impl Render for RemoteEditor {
                     navigation::open(&draft.input, window, cx);
                 }
             }))
-            .on_action(cx.listener(|editor, _: &SaveRemote, window, cx| {
-                if editor.program.is_none() {
-                    editor.save(false, window, cx)
-                }
-            }))
+            .on_action(
+                cx.listener(|editor, _: &SaveRemote, window, cx| editor.save(false, window, cx)),
+            )
             .on_action(cx.listener(|editor, _: &CloseRemote, window, cx| {
                 if editor.should_close(window, cx) {
                     window.remove_window()
@@ -244,7 +196,7 @@ impl Render for RemoteEditor {
             }))
             .child(self.caption(cx))
             .child(self.toolbar(cx))
-            .when_some(issue, |root, message| {
+            .when_some(self.error.clone(), |root, message| {
                 root.child(
                     div()
                         .flex()
@@ -288,21 +240,19 @@ impl Render for RemoteEditor {
                                     )
                                 }),
                         )
-                        .when(self.local.is_none(), |row| {
-                            row.child(
-                                Button::new("reload")
-                                    .small()
-                                    .label("重新载入")
-                                    .disabled(self.busy.is_some())
-                                    .on_click(cx.listener(|editor, _, window, cx| {
-                                        if editor.dirty() {
-                                            editor.confirm(true, window, cx);
-                                        } else {
-                                            editor.load(window, cx);
-                                        }
-                                    })),
-                            )
-                        }),
+                        .child(
+                            Button::new("reload")
+                                .small()
+                                .label("重新载入")
+                                .disabled(self.busy.is_some())
+                                .on_click(cx.listener(|editor, _, window, cx| {
+                                    if editor.dirty() {
+                                        editor.confirm(true, window, cx);
+                                    } else {
+                                        editor.load(window, cx);
+                                    }
+                                })),
+                        ),
                 )
             })
             .child(div().flex_1().min_h_0().overflow_hidden().when_some(
@@ -312,7 +262,6 @@ impl Render for RemoteEditor {
                         Editor::new(&draft.input)
                             .appearance(false)
                             .bordered(false)
-                            .readonly(self.program.is_some())
                             .on_paste(|item, window, cx| {
                                 if let Some(text) = item.text()
                                     && let Err(error) = text::check_layout(&text)

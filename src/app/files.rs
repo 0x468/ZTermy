@@ -117,6 +117,7 @@ pub(super) struct Files {
     transfer: Option<Entity<ActiveTransfer>>,
     listing_error: Option<String>,
     transfer_message: Option<TransferNotice>,
+    edits: editor::ExternalEdits,
 }
 
 impl Files {
@@ -145,6 +146,7 @@ impl Files {
             transfer: None,
             listing_error: None,
             transfer_message: None,
+            edits: editor::ExternalEdits::default(),
         }
     }
 

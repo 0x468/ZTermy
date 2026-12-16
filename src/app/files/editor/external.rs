@@ -20,6 +20,7 @@ use ztermy::ssh::edit::LIMIT;
 pub(in crate::app) enum Program {
     Notepad,
     Code,
+    Custom,
 }
 
 impl Program {
@@ -27,7 +28,22 @@ impl Program {
         match self {
             Self::Notepad => "记事本",
             Self::Code => "VS Code",
+            Self::Custom => "自定义",
         }
+    }
+
+    fn resolve(self, custom: Option<PathBuf>) -> Result<PathBuf> {
+        match self {
+            Program::Custom => custom.filter(|path| {
+                path.is_absolute()
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                    && path.is_file()
+            }),
+            _ => self.executable(),
+        }
+        .with_context(|| format!("找不到{}编辑器", self.label()))
     }
 
     pub(super) fn available(self) -> bool {
@@ -35,6 +51,9 @@ impl Program {
     }
 
     fn executable(self) -> Option<PathBuf> {
+        if self == Self::Custom {
+            return None;
+        }
         if self == Self::Notepad {
             let exe = PathBuf::from(env::var_os("SystemRoot")?).join(r"System32\notepad.exe");
             return (exe.is_absolute() && exe.is_file()).then_some(exe);
@@ -78,13 +97,19 @@ pub(super) struct CopyFile {
 }
 
 impl CopyFile {
-    pub(super) fn open(program: Program, name: &str, bytes: &[u8]) -> Result<(TempDir, Self)> {
-        let executable = program
-            .executable()
-            .with_context(|| format!("找不到{}", program.label()))?;
+    pub(super) fn open(
+        program: Program,
+        custom: Option<PathBuf>,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<Self> {
+        let executable = program.resolve(custom)?;
         let (directory, copy) = Self::prepare(program, executable, name, bytes)?;
-        copy.reopen()?;
-        Ok((directory, copy))
+        copy.reopen(None)?;
+        // An editor can keep the document open even after its launcher exits.
+        // Only an explicit, verified discard may remove the user's copy.
+        let _ = directory.keep();
+        Ok(copy)
     }
 
     fn prepare(
@@ -99,7 +124,7 @@ impl CopyFile {
             .context("无法创建本机临时目录")?;
         let mut path = directory.path().join(name);
         // A .code-workspace argument opens the described workspace instead of its JSON.
-        if program == Program::Code && name.to_ascii_lowercase().ends_with(".code-workspace") {
+        if name.to_ascii_lowercase().ends_with(".code-workspace") {
             path.as_mut_os_string().push(".txt");
         }
         fs::write(&path, bytes).context("无法创建本机副本")?;
@@ -119,9 +144,20 @@ impl CopyFile {
         &self.path
     }
 
-    pub(super) fn reopen(&self) -> Result<()> {
-        let mut command = Command::new(&self.executable);
-        if self.program == Program::Code {
+    pub(super) fn reopen(&self, other: Option<(Program, Option<PathBuf>)>) -> Result<()> {
+        let chosen;
+        let (program, executable) = if let Some((program, custom)) = other {
+            chosen = program.resolve(custom)?;
+            (program, &chosen)
+        } else {
+            (self.program, &self.executable)
+        };
+        let mut command = Command::new(executable);
+        if program == Program::Code
+            || executable
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("Code.exe"))
+        {
             command
                 .env_remove("ELECTRON_RUN_AS_NODE")
                 .arg("--new-window");
@@ -129,7 +165,7 @@ impl CopyFile {
         command
             .arg(&self.path)
             .spawn()
-            .with_context(|| format!("无法启动{}", self.program.label()))?;
+            .with_context(|| format!("无法启动{}", program.label()))?;
         Ok(())
     }
 
@@ -140,6 +176,7 @@ impl CopyFile {
             digest: self.original,
             seen: None,
             error: None,
+            rechecking: false,
         }
     }
 
@@ -159,11 +196,13 @@ impl CopyFile {
     }
 
     // Check for file locks while the editor can still let the user retry.
-    // TempDir removes the containing directory when the session is released.
     pub(super) fn cleanup(&self, expected: &[u8]) -> Result<()> {
         self.verified(expected)?;
         match fs::remove_file(&self.path) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                let _ = fs::remove_dir(self.path.parent().unwrap());
+                Ok(())
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error).context("无法删除本机副本，请关闭外部编辑器后重试"),
         }
@@ -204,13 +243,17 @@ pub(super) struct Watcher {
     digest: [u8; 32],
     seen: Option<Stamp>,
     error: Option<String>,
+    rechecking: bool,
 }
 
 impl Watcher {
     pub(super) async fn changed(&mut self) -> Result<Vec<u8>> {
         loop {
             tokio::select! {
-                _ = self.recheck.notified() => self.seen = None,
+                _ = self.recheck.notified() => {
+                    self.seen = None;
+                    self.rechecking = true;
+                },
                 _ = tokio::time::sleep(Duration::from_millis(450)) => {}
             }
             // Observe the path, not an open file handle. Editors may replace the file on save.
@@ -233,7 +276,8 @@ impl Watcher {
             .await?;
             match result {
                 Ok(Some(bytes)) => {
-                    let recovered = self.error.take().is_some();
+                    let recovered = self.error.take().is_some() || self.rechecking;
+                    self.rechecking = false;
                     self.seen = stamp;
                     let hash: [u8; 32] = Sha256::digest(&bytes).into();
                     if recovered || hash != self.digest {

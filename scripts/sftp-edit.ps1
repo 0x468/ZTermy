@@ -1,19 +1,13 @@
 ﻿#Requires -Version 5.1
 
-function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [switch]$External, [int[]]$Keys) {
+function Invoke-InRemoteEditor([string]$Name, [scriptblock]$Exercise, [int[]]$Keys) {
     $null = Wait-For { (Find-Button $Name).Current.IsEnabled } "editable row $Name"
     if ($Keys) {
         [TerminalWindowInput]::Chord($handle, $Keys)
     } else {
         Open-FileMenu $Name
         $item = [System.Windows.Automation.ControlType]::MenuItem
-        if ($External) {
-            $rect = (Find-Control '打开方式' $item).Current.BoundingRectangle
-            [TerminalWindowInput]::MovePointer($handle, ($rect.Left + $rect.Width / 2), ($rect.Top + $rect.Height / 2))
-            Click-VisibleControl (Wait-For { Find-Control 'VS Code' $item } 'VS Code submenu item')
-        } else {
-            Click-VisibleControl (Find-Control '内置编辑器' $item)
-        }
+        Click-VisibleControl (Find-Control '内置编辑器' $item)
     }
     Invoke-EditorWindow $Exercise
 }
@@ -166,13 +160,10 @@ function Test-EditorSave {
     Click-VisibleButton $doc
     Wait-FileRow $doc
     Set-EditorPreference 'VS Code'
-    Invoke-InRemoteEditor $doc -Keys @(115) {
-        $null = Wait-For {
-            $window.Current.Name -ceq "● $doc — ztermy" -and (Find-Button '上传').Current.IsEnabled
-        } 'F4 launched the configured VS Code fixture'
-        [TerminalWindowInput]::Chord($handle, @(17,87))
-        Invoke-Button '删除副本'
-    }
+    $copy = Start-ExternalEditor -Shortcut
+    Close-ExternalCopy $copy
+    Click-VisibleButton $doc
+    Wait-FileRow $doc
     Set-EditorPreference '恢复默认编辑器'
     Invoke-InRemoteEditor $doc -Keys @(115) {
         Set-RemoteDraft 'discard me'
@@ -185,7 +176,6 @@ function Test-EditorSave {
     }
     Invoke-FixtureCommand $check
     Write-Output 'PASS SSH editor, Ctrl+S, UTF-8 BOM, CRLF, file mode, F4 switched to VS Code and back, both drafts discarded without upload'
-    Test-ExternalEditor $check
 }
 
 function Test-EditorConflict {
@@ -198,7 +188,9 @@ function Test-EditorConflict {
         [TerminalWindowInput]::Chord($handle, @(17,87))
         Invoke-Button '放弃更改'
     }
-    Invoke-FixtureCommand "cd '$folder' && printf '\357\273\277new\r\n' | cmp - '$doc' && ! find . -name '*.part' | grep -q ."
+    $check = "cd '$folder' && printf '\357\273\277new\r\n' | cmp - '$doc' && ! find . -name '*.part' | grep -q ."
+    Invoke-FixtureCommand $check
+    Test-ExternalEditor $check
 
     foreach ($file in 'binary.txt', 'oversize.log', 'one-line.json') {
         Invoke-InRemoteEditor $file {

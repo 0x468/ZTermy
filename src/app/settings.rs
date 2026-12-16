@@ -1,4 +1,5 @@
 mod controls;
+mod editor;
 mod family;
 mod font;
 mod panel;
@@ -20,6 +21,7 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 
 use super::{OpenSettings, SavedConnections, Workspace, preferences as storage, theme};
+pub(super) use editor::choose_editor;
 pub(super) use font::FontSize;
 
 const FILE: &str = "settings.json";
@@ -102,6 +104,7 @@ pub(super) struct Preferences {
     pub(super) keep_output: bool,
     pub(super) single_click: bool,
     pub(super) editor: Option<super::files::Program>,
+    pub(super) custom_editor: Option<PathBuf>,
     pub(super) upload_conflict: ConflictPolicy,
     pub(super) download_conflict: ConflictPolicy,
 }
@@ -122,6 +125,7 @@ impl Default for Preferences {
             keep_output: true,
             single_click: false,
             editor: None,
+            custom_editor: None,
             upload_conflict: ConflictPolicy::default(),
             download_conflict: ConflictPolicy::default(),
         }

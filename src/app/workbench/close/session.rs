@@ -22,7 +22,8 @@ impl Workspace {
         let id = source.entity_id();
         let index = self.task_index(id).unwrap();
         let task = &self.tabs[index];
-        if task.sessions[task.position(id)].transferring(cx) {
+        let session = &task.sessions[task.position(id)];
+        if session.transferring(cx) || session.external_count(cx) > 0 {
             return;
         }
         let dialog_focus = window
@@ -45,11 +46,20 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let task = &self.tabs[self.active];
-        if task.sessions[task.position(id)].transferring(cx) {
+        let session = &task.sessions[task.position(id)];
+        let transferring = session.transferring(cx);
+        let external = session.external_count(cx);
+        if transferring || external > 0 {
             self.confirm_close(
-                "中断文件传输并关闭会话？".into(),
+                if transferring {
+                    "中断文件传输并关闭会话？"
+                } else {
+                    "结束外部编辑并关闭会话？"
+                }
+                .into(),
                 super::Impact {
-                    transferring: true,
+                    transferring,
+                    external,
                     ..Default::default()
                 },
                 window,

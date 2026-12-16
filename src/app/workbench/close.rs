@@ -28,11 +28,13 @@ struct Impact {
     ordinary: usize,
     mux: usize,
     transferring: bool,
+    external: usize,
 }
 
 impl Impact {
     fn include(&mut self, session: &SessionTab, cx: &App) {
         self.transferring |= session.transferring(cx);
+        self.external += session.external_count(cx);
         if session.ready(cx) && session.end_reason(cx).is_none() {
             if session
                 .ssh()
@@ -47,11 +49,16 @@ impl Impact {
     }
 
     fn detail(&self) -> Option<String> {
-        match (self.ordinary, self.mux) {
+        let mux = match (self.ordinary, self.mux) {
             (_, 0) => None,
             (0, n) => Some(format!("{n} 个 tmux 窗格会继续在远端运行。")),
             (m, n) => Some(format!("结束 {m} 个普通终端，保留 {n} 个远端 tmux 窗格。")),
+        };
+        if self.external == 0 {
+            return mux;
         }
+        let message = format!("停止跟踪 {} 份外部编辑副本，保留本机文件。", self.external);
+        Some(mux.map_or_else(|| message.clone(), |detail| format!("{detail}{message}")))
     }
 }
 
@@ -108,6 +115,7 @@ impl Workspace {
         }
         let running = impact.ordinary + impact.mux;
         let title = match (impact.transferring, running) {
+            (false, _) if impact.external > 0 => "结束外部编辑并关闭窗口？".into(),
             (false, 0 | 1) => return true,
             (false, _) if impact.mux > 0 => "关闭窗口？".into(),
             (false, _) => format!("关闭窗口中的 {running} 个终端？"),
@@ -143,6 +151,7 @@ impl Workspace {
         if matches!(scope, Close::This)
             && tab.sessions.len() == 1
             && !tab.current().transferring(cx)
+            && tab.current().external_count(cx) == 0
         {
             self.take_group(index, window, cx);
             return;
@@ -170,11 +179,12 @@ impl Workspace {
         }
         let sessions = targets.len();
         let transferring = impact.transferring;
-        if sessions == 1 && !transferring {
+        if sessions == 1 && !transferring && impact.external == 0 {
             self.remove_tabs(anchor, &targets, window, cx);
             return;
         }
         let title = match (transferring, count, sessions) {
+            (false, 1, 1) if impact.external > 0 => "结束外部编辑并关闭会话？".into(),
             (true, _, _) if impact.mux > 0 => format!("中断传输并关闭 {count} 个标签页？"),
             (false, 1, _) if impact.mux > 0 => "关闭标签页？".into(),
             (false, _, _) if impact.mux > 0 => format!("关闭 {count} 个标签页？"),
@@ -264,6 +274,7 @@ impl Workspace {
         let owner = cx.weak_entity();
         let transferring = impact.transferring;
         let detail = impact.detail();
+        let external = impact.external > 0;
         let restore = self.dialog_return(window, cx);
         // A menu restores its previous focus after running the action. Let the
         // dialog remember that input target instead of the disappearing menu.
@@ -284,6 +295,8 @@ impl Workspace {
                     .danger()
                     .label(if transferring {
                         "中断并关闭"
+                    } else if external {
+                        "保留副本并关闭"
                     } else {
                         "全部关闭"
                     })

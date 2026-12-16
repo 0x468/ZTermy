@@ -4,7 +4,7 @@ use gpui_kit::{
 };
 
 use super::{Preferences, controls::Item, preferences};
-use crate::app::tests::workspace;
+use crate::app::{files::Program, tests::workspace};
 
 #[gpui_kit::test]
 fn keyboard_navigation_reveals_controls_in_both_directions(cx: &mut TestAppContext) {
@@ -57,6 +57,7 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
         "keep-output",
         "双击",
         "内置",
+        "choose-editor",
         "上传时询问",
         "下载时询问",
     ];
@@ -125,6 +126,41 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
             assert!(window.find("跟随系统").visible());
         });
     }
+}
+
+#[gpui_kit::test]
+fn resetting_the_default_keeps_the_custom_editor_until_cleared(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    let path = std::path::Path::new(r"C:\Program Files\本机编辑器\Example Editor.exe");
+    ui.update(|_, cx| {
+        let prefs = cx.global_mut::<Preferences>();
+        prefs.custom_editor = Some(path.to_owned());
+        prefs.editor = Some(Program::Custom);
+    });
+    ui.simulate_resize(size(px(455.), px(420.)));
+    ui.simulate_keystrokes("ctrl-, c u s t o m");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("自定义").checked(), Some(true));
+        let viewport = window.find("settings-results").bounds();
+        for name in ["自定义", "choose-editor"] {
+            let button = window.find(name);
+            assert!(button.visible() && button.bounds().right() <= viewport.right());
+        }
+        window.click(("reset-setting", Item::Editor as usize), cx);
+        window.render_frame(cx);
+        assert_eq!(preferences(cx).editor, None);
+        assert_eq!(preferences(cx).custom_editor.as_deref(), Some(path));
+        window.click("自定义", cx);
+        window.render_frame(cx);
+        assert_eq!(preferences(cx).editor, Some(Program::Custom));
+        window.click(("reset-setting", Item::CustomEditor as usize), cx);
+        window.render_frame(cx);
+        assert!(preferences(cx).custom_editor.is_none());
+        assert_eq!(preferences(cx).editor, None);
+        assert!(window.try_find("自定义").is_none());
+        assert_eq!(window.find("内置").checked(), Some(true));
+    });
 }
 
 #[gpui_kit::test]

@@ -207,8 +207,7 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         [IO.File]::WriteAllText($source, 'keep-local')
         Invoke-Button '上传'
         Resolve-SftpConflict '远端'
-        $rows = $window.FindAll($tree::Descendants, (Button-Condition $name)) | Sort-Object { $_.Current.BoundingRectangle.Left }
-        $rows[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Invoke-RemoteConflictRow $name
         Resolve-SftpConflict '本机'
         if ([IO.File]::Exists((Join-Path $send 'anchor.txt'))) { throw 'Downloaded the previously selected file' }
         if ([IO.File]::ReadAllText($source) -cne 'keep-local') { throw 'Download replaced the local file' }

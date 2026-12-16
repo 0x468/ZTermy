@@ -27,11 +27,16 @@ fn is_binary(c: char) -> bool {
     c.is_control() && !matches!(c, '\t' | '\r' | '\n')
 }
 
+pub(super) fn validate(bytes: &[u8]) -> Result<&str> {
+    let value = std::str::from_utf8(bytes).context("仅支持 UTF-8 文本")?;
+    ensure!(!value.chars().any(is_binary), "不能编辑二进制文件");
+    Ok(value)
+}
+
 impl Format {
     pub fn decode(bytes: &[u8]) -> Result<(Self, String)> {
         let bom = bytes.starts_with(BOM);
-        let value = std::str::from_utf8(bytes).context("仅支持 UTF-8 文本")?;
-        ensure!(!value.chars().any(is_binary), "不能编辑二进制文件");
+        let value = validate(bytes)?;
         check_layout(value)?;
         let value = value.strip_prefix('\u{feff}').unwrap_or(value);
         let crlf = value.contains("\r\n");
