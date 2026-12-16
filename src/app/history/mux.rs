@@ -53,7 +53,7 @@ impl SavedPane {
         login: &mut Login,
         initial: GridSize,
     ) -> anyhow::Result<TerminalChannel> {
-        let request = self.request(connection.mux_sessions().await?)?;
+        let request = self.request(connection.mux_catalog().await?.sessions)?;
         login.terminal.mux = Some(request.name().clone());
         connection
             .open_mux(initial, login.terminal.clone(), request)

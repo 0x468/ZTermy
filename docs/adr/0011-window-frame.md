@@ -20,11 +20,13 @@
 
 ## 应用图标
 
-[矢量源](../../resources/branding/ztermy.svg)沿用本仓库 Qt 分支 `5310f8f` 中 `resources/branding/ztermy-app-icon.svg` 和 `ztermy-app-icon-small.svg` 的图形。保留渐变与路径，去掉底板，将视框从 20 缩到 13，主体宽度占比由 58.5% 提到 90%。提示符改为蓝色以适应浅色背景。标题栏和小于 32 像素的资源只画 Z。
+[矢量源](../../resources/branding/ztermy.svg)沿用本仓库 Qt 分支 `5310f8f` 中 `resources/branding/ztermy-app-icon.svg` 和 `ztermy-app-icon-small.svg` 的图形。保留渐变与路径，去掉底板，将视框从 20 缩到 13，主体宽度占比由 58.5% 提到 90%。提示符改为蓝色以适应浅色背景。所有尺寸保留 Z 内的 `>_` 提示符。
 
-沿用 [GPUI 的加载方式](../../vendor/gpui-fast-windows-0.1.22/src/platform.rs#L1777)，在可执行文件中将 [ICON 资源](https://learn.microsoft.com/en-us/windows/win32/menurc/icon-resource)编号设为 1。所有窗口共享图标。ICO 覆盖 [Windows 的常用尺寸](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-construction#icon-scaling)。标题栏使用单独导出的透明 PNG，让 Kit 保留渐变。
+沿用 [GPUI 的加载方式](../../vendor/gpui-fast-windows-0.1.22/src/platform.rs#L1777)，在可执行文件中将 [ICON 资源](https://learn.microsoft.com/en-us/windows/win32/menurc/icon-resource)编号设为 1。所有窗口共享图标。ICO 覆盖 [Windows 的常用尺寸](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-construction#icon-scaling)。标题栏和关于页共用 ICO 内的 256 像素透明 PNG，保留渐变和提示符。
 
 仅改图时用 PowerShell 7.3 以上和锁文件同版的 resvg 更新两份资源。日常构建直接嵌入产物。
+
+从关于页打开版本信息时在同一弹窗内切换，关闭后焦点回到原工作区。版本信息与复制内容分别列出项目提交和 Rust 编译器版本。Git 检出构建读取当前提交短号，源码包缺少仓库信息时省略这一行。
 
 ```powershell
 cargo install resvg --version "=0.49.0" --locked --root .local/icon-tools --target x86_64-pc-windows-msvc

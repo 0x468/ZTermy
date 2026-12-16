@@ -5,7 +5,8 @@ use bytes::Bytes;
 use russh::{Channel, client};
 
 use super::{
-    Control, INVALID, Lines, MAX_PANES, RemoteWindow, Request, Selection, SessionName, WINDOW,
+    Control, GridSize, INVALID, Lines, MAX_PANES, RemoteWindow, Request, Selection, SessionName,
+    WINDOW,
 };
 
 const HISTORY: usize = 500;
@@ -14,6 +15,7 @@ const VIEW: &str = "#{pane_id} #{pane_height} #{cursor_x} #{cursor_y} #{alternat
 pub(super) async fn handshake(
     channel: &mut Channel<client::Msg>,
     name: &SessionName,
+    grid: GridSize,
     request: Option<&Request>,
 ) -> Result<Control> {
     let mut lines = Lines::default();
@@ -27,18 +29,18 @@ pub(super) async fn handshake(
             .context("此 tmux 会话已更改或正被使用，请刷新列表")?;
     }
     channel
-        .data_bytes(
-            b"display-message -p '#{session_name} #{session_attached} #{session_windows} #{pid} #{session_id} #{session_created}'\n"
-                .as_slice(),
-        )
+        .data_bytes(format!(
+            "display-message -p '#{{session_name}} #{{session_attached}} #{{session_windows}} #{{pid}} #{{session_id}} #{{session_created}}'\n\
+             list-clients -t '={name}' -F '#{{client_pid}}'\n"
+        ))
         .await?;
     let info = lines.reply(channel, 1).await?;
     let mut fields = std::str::from_utf8(&info[0])?.split(' ');
     ensure!(fields.next() == Some(name.as_str()), "tmux 返回了其他会话");
-    ensure!(
-        fields.next() == Some("1"),
-        "此 tmux 会话已在使用，请先断开原窗口"
-    );
+    let attached = fields.next().context(INVALID)?.parse::<usize>()?;
+    let clients = lines.variable_reply(channel).await?;
+    ensure!(!clients.is_empty(), INVALID);
+    ensure!(clients.len() == 1, "此 tmux 会话已在使用，请先断开原窗口");
     let count = fields.next().context(INVALID)?.parse::<usize>()?;
     let identity = super::Identity {
         server: fields.next().context(INVALID)?.parse()?,
@@ -52,11 +54,21 @@ pub(super) async fn handshake(
         (1..=MAX_PANES).contains(&count),
         "复用会话最多支持 {MAX_PANES} 个窗格"
     );
+    // tmux 3.0a counts control clients only after they declare a size.
+    // Do this after checking exclusivity and before reading any layout.
+    if attached == 0 {
+        channel
+            .data_bytes(format!("refresh-client -C {},{}\n", grid.cols, grid.rows))
+            .await?;
+    }
     channel
         .data_bytes(format!(
             "set-option status off\nlist-windows -F '{WINDOW}'\n"
         ))
         .await?;
+    if attached == 0 {
+        lines.reply(channel, 0).await?;
+    }
     lines.reply(channel, 0).await?;
     let mut windows = Vec::with_capacity(count);
     let mut panes = HashSet::new();
@@ -93,7 +105,8 @@ pub(super) async fn handshake(
         let state = lines.reply(channel, 1).await?;
         let view = View::parse(&state[0])?;
         ensure!(view.pane == id, INVALID);
-        let saved = lines.saved_screen(channel).await?;
+        // A saved main screen keeps its pre-resize height while a TUI runs.
+        let saved = lines.variable_reply(channel).await?;
         let rows = lines.reply(channel, view.rows + view.history).await?;
         lines.remember(id, view.render(&rows, &saved))?;
     }

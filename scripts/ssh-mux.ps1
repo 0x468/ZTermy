@@ -25,8 +25,9 @@ function Connect-MuxSession {
     Set-Field '用户名' $fixture.key_user
     Select-TabItem '私钥登录'
     Set-Field '私钥文件' $fixture.private_key
-    $options = Wait-For { Find-Button '终端选项' } 'terminal options'
-    $options.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $locale = Open-TerminalOption '请求 UTF-8 字符环境'
+    $locale.Toggle()
+    $null = Wait-For { $locale.Current.ToggleState -eq 'On' } 'request UTF-8 in tmux'
     Set-Field 'tmux 会话' $session
     $null = Wait-For { (Read-Field 'tmux 会话') -ceq $session } 'named tmux session'
     (Find-Button '终端选项').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
@@ -99,7 +100,9 @@ function Invoke-MuxWindow([string]$ExpectedPid, [switch]$Busy) {
         }
         Focus-Terminal
         if (!$ExpectedPid) {
-            Send-Line (' unset HISTFILE; zt_probe={0}; printf "ZT-OPEN-%s-%s\n" "$$" "$zt_probe"' -f $token)
+            Send-Line ' unset HISTFILE; printf "ZT-LOCALE-%s-END\n" "$LC_CTYPE"'
+            $null = Wait-Text '(?m)^ZT-LOCALE-C\.UTF-8-END\s*$'
+            Send-Line (' zt_probe={0}; printf "ZT-OPEN-%s-%s\n" "$$" "$zt_probe"' -f $token)
             $first = Wait-Text '(?m)^ZT-OPEN-([1-9][0-9]*)-([a-f0-9]{12})\s*$'
             if ($first.Groups[2].Value -cne $token) { throw 'Initial shell variable mismatch' }
             Invoke-MuxWindow -Busy

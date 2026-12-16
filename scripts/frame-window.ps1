@@ -237,8 +237,7 @@ function Test-FrameSwitcher {
     Click-VisibleButton '版本信息'
     Assert-VisibleControl (Wait-For { Find-Button '复制版本信息' } 'version details at minimum width')
     [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-For { !(Find-Button '复制版本信息') -and (Find-Button '版本信息') } 'return to About'
-    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { !(Find-Button '复制版本信息') -and !(Find-Button '版本信息') } 'close version details and About'
     Focus-Terminal
 }
 

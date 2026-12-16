@@ -8,7 +8,9 @@ use gpui_kit::{
 use crate::app::{handoff::window_min_size, tests::workspace};
 
 #[gpui_kit::test]
-fn about_and_nested_version_restore_the_original_input_at_minimum_size(cx: &mut TestAppContext) {
+fn version_replaces_about_and_returns_to_the_original_input_at_minimum_size(
+    cx: &mut TestAppContext,
+) {
     let (_runtime, ui) = workspace(cx);
     ui.simulate_resize(window_min_size());
     let original = ui.update(|window, cx| {
@@ -22,24 +24,26 @@ fn about_and_nested_version_restore_the_original_input_at_minimum_size(cx: &mut 
     });
     ui.update(|window, cx| {
         window.render_frame(cx);
+        assert!(window.try_find("show-version").is_none());
         window.click("copy-version", cx);
         let details = cx.read_from_clipboard().unwrap().text().unwrap();
         assert!(details.contains(&format!("ztermy {}", crate::VERSION)));
+        if let Some(revision) = option_env!("ZTERMY_REVISION") {
+            assert!(details.contains(&format!("项目提交 {revision}")));
+        }
         assert!(details.contains(env!("ZTERMY_TARGET")));
-        assert!(details.contains("rustc "));
-    });
-    ui.simulate_keystrokes("escape");
-    ui.update(|window, cx| {
-        window.render_frame(cx);
-        assert!(window.find("show-version").visible());
-        assert!(window.try_find("copy-version").is_none());
-        assert!(!original.is_focused(window));
+        assert!(details.contains("编译器 rustc "));
     });
     ui.simulate_keystrokes("escape");
     ui.update(|window, cx| {
         window.render_frame(cx);
         assert!(!window.has_active_dialog(cx));
         assert!(original.is_focused(window));
+    });
+    ui.simulate_keystrokes("ctrl-shift-m left down enter");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("show-version").visible());
     });
 }
 

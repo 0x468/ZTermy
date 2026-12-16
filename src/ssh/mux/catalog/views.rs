@@ -5,8 +5,8 @@ use anyhow::{Context, Result, ensure};
 use super::{INVALID, SessionInfo};
 use crate::ssh::mux::{id, layout::Layout};
 
-// These are display-only fields. They never enter a command or persisted profile.
-pub(super) const DETAILS: &str = r"\; list-windows -a -F 'W #{session_id} #{window_id} #{window_index} #{pane_id} #{window_layout} #{automatic-rename} #{window_name}' \; list-panes -a -F 'P #{session_id} #{window_id} #{pane_id} #{pane_index} #{pane_current_command}'";
+// Client counts precede the display-only window and pane details.
+pub(super) const DETAILS: &str = r"\; list-clients -F 'C #{session_id}' \; list-windows -a -F 'W #{session_id} #{window_id} #{window_index} #{pane_id} #{window_layout} #{automatic-rename} #{window_name}' \; list-panes -a -F 'P #{session_id} #{window_id} #{pane_id} #{pane_index} #{pane_current_command}'";
 
 #[derive(Clone, Debug)]
 pub struct WindowInfo {
@@ -34,13 +34,21 @@ fn label(raw: Option<&str>) -> String {
         .collect()
 }
 
-pub(super) fn parse(rows: &str) -> Result<Vec<SessionInfo>> {
-    let mut sessions = Vec::new();
-    let mut indices = HashMap::new();
+pub(super) fn parse<'a>(rows: impl Iterator<Item = &'a str>) -> Result<Vec<SessionInfo>> {
+    let mut sessions: Vec<SessionInfo> = Vec::new();
+    let mut indices: HashMap<u32, usize> = HashMap::new();
     let mut windows = HashMap::new();
-    for line in rows.lines() {
+    for line in rows {
+        if let Some(client) = line.strip_prefix("C ") {
+            let session = id(Some(client), '$')?;
+            sessions[*indices.get(&session).context(INVALID)?].attached += 1;
+            continue;
+        }
         if !line.starts_with("W ") && !line.starts_with("P ") {
-            let info: SessionInfo = line.parse()?;
+            let mut info: SessionInfo = line.parse()?;
+            // Unsized control clients are missing from session_attached on 3.0a.
+            // Use list-clients for the UI, keep the format for atomic guards.
+            info.attached = 0;
             indices.insert(info.id, sessions.len());
             sessions.push(info);
             continue;
@@ -95,7 +103,7 @@ pub(super) fn parse(rows: &str) -> Result<Vec<SessionInfo>> {
 
 #[test]
 fn window_names_and_processes_stay_with_their_own_session() {
-    let list=parse("300 $0 123 1 @0%0%1/ build\n300 $1 124 1 @2%2/ dev\nW $1 @2 3 %2 b25f,80x24,0,0,2 1 shell\nW $0 @0 1 %1 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} 0 work tree\nP $0 @0 %0 0 bash\nP $1 @2 %2 0 nvim\nP $0 @0 %1 1 tail\n").unwrap();
+    let list=parse("300 $0 123 1 @0%0%1/ build\n300 $1 124 1 @2%2/ dev\nW $1 @2 3 %2 b25f,80x24,0,0,2 1 shell\nW $0 @0 1 %1 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} 0 work tree\nP $0 @0 %0 0 bash\nP $1 @2 %2 0 nvim\nP $0 @0 %1 1 tail\n".lines()).unwrap();
     assert!(!list[0].views[0].automatic);
     assert!(list[1].views[0].automatic);
     assert_eq!(list[0].views[0].name, "work tree");

@@ -43,7 +43,15 @@ impl Workspace {
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
                         .child(title.clone()),
-                );
+                )
+                .when_some(panel.read(cx).version.clone(), |caption, version| {
+                    caption.child(
+                        Label::new(version)
+                            .flex_none()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                });
             dialog
                 .title(caption)
                 .centered()

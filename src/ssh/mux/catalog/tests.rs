@@ -10,14 +10,15 @@ fn output(status: u32, stdout: &str, stderr: &str) -> Output {
 
 #[test]
 fn discovery_counts_all_windows_and_panes_and_distinguishes_matching_prefixes() {
-    let sessions = output(
+    let catalog = output(
         0,
-        "300 $0 1700000000 0 @0%0%3/@2%2/ build\n300 $1 1700000000 1 @1%1/ build-2\n",
+        "300 $0 1700000000 0 @0%0%3/@2%2/ build\n300 $1 1700000000 0 @1%1/ build-2\nC $1\ntmux 3.0a\n",
         "",
     )
-    .sessions()
+    .catalog()
     .unwrap();
-    let [build, second] = sessions.as_slice() else {
+    assert_eq!(catalog.version, "tmux 3.0a");
+    let [build, second] = catalog.sessions.as_slice() else {
         panic!("expected two sessions");
     };
     assert_eq!(
@@ -49,7 +50,7 @@ fn both_actions_recheck_the_detached_snapshot_and_exact_id_on_the_server() {
     }
     assert!(attach.contains(r"'attach-session -t \$4'"));
     assert!(!attach.contains("new-session"));
-    assert!(end.contains(r"'kill-session -t \$4 ; display-message -p ended'"));
+    assert!(end.contains(r"'display-message -p matched ; kill-session -t \$4'"));
 }
 
 #[test]
@@ -72,26 +73,35 @@ fn absent_server_is_empty_but_missing_tool_and_denied_socket_are_errors() {
     for message in [
         "error connecting to /tmp/tmux-1001/ztermy (No such file or directory)\n",
         "no server running on /tmp/tmux-1001/ztermy\n",
+        "no current target\n",
     ] {
-        assert!(output(1, "", message).sessions().unwrap().is_empty());
+        let empty = output(1, "tmux 3.3a\n", message).catalog().unwrap();
+        assert!(empty.sessions.is_empty());
+        assert_eq!(empty.version, "tmux 3.3a");
     }
+    let partial = output(
+        1,
+        "300 $0 123 0 @0%0/ build\ntmux 3.3a\n",
+        "no current target\n",
+    );
+    assert!(partial.catalog().is_err());
     let denied = "error connecting to /tmp/tmux-1001/ztermy (Permission denied)";
-    assert!(output(1, "", denied).sessions().is_err());
+    assert!(output(1, "tmux 3.3a\n", denied).catalog().is_err());
     let missing = output(127, "", "sh: tmux: not found");
     assert!(
         missing
-            .sessions()
+            .catalog()
             .unwrap_err()
             .to_string()
             .contains("未找到 tmux")
     );
-    assert!(Output::default().sessions().is_err());
+    assert!(Output::default().catalog().is_err());
 }
 
 #[test]
-fn ending_requires_positive_confirmation_and_a_successful_exit() {
-    assert!(output(0, "stale\n", "").ended().is_err());
-    assert!(output(0, "", "").ended().is_err());
-    assert!(output(1, "ended\n", "").ended().is_err());
-    assert!(output(0, "ended\n", "").ended().is_ok());
+fn changes_require_a_matching_snapshot_and_a_successful_exit() {
+    assert!(output(0, "stale\n", "").changed().is_err());
+    assert!(output(0, "", "").changed().is_err());
+    assert!(output(1, "matched\n", "").changed().is_err());
+    assert!(output(0, "matched\n", "").changed().is_ok());
 }

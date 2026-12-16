@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 use gpui_kit::{
     base::{Keyframe, Keyframes, Timing, animate_keyframes},
     component::{
-        ActiveTheme, Sizable, WindowExt,
+        ActiveTheme, Sizable,
         button::Button,
         clipboard::Clipboard,
         dialog::{Dialog, DialogEntrance},
@@ -34,6 +34,10 @@ pub(super) fn menu(menu: PopupMenu, owner: &WeakEntity<Workspace>) -> PopupMenu 
 }
 
 fn about(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
+    let details = window.use_keyed_state("about-version", cx, |_, _| false);
+    if *details.read(cx) {
+        return version(dialog, window, cx);
+    }
     let mark = signature(window, cx);
     let theme = cx.theme();
     dialog
@@ -77,8 +81,9 @@ fn about(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
                             Button::new("show-version")
                                 .small()
                                 .label("版本信息")
-                                .on_click(|_, window, cx| {
-                                    window.open_dialog(cx, version);
+                                .on_click(move |_, window, cx| {
+                                    details.update(cx, |show, _| *show = true);
+                                    window.refresh();
                                 }),
                         ),
                 ),
@@ -213,20 +218,24 @@ fn matrix(t: f32, blend: f32, cx: &App) -> StyledText {
     StyledText::new(text).with_highlights(colors)
 }
 
-const DETAILS: [(&str, &str); 5] = [
-    (NAME, VERSION),
-    ("构建", env!("ZTERMY_PROFILE")),
-    ("目标平台", env!("ZTERMY_TARGET")),
-    ("编译器", env!("ZTERMY_RUSTC")),
-    (
-        "ConPTY",
-        if cfg!(feature = "bundled-conpty") {
-            "自动选择"
-        } else {
-            "系统"
-        },
-    ),
-];
+fn details() -> impl Iterator<Item = (&'static str, &'static str)> {
+    [(NAME, VERSION)]
+        .into_iter()
+        .chain(option_env!("ZTERMY_REVISION").map(|revision| ("项目提交", revision)))
+        .chain([
+            ("构建", env!("ZTERMY_PROFILE")),
+            ("目标平台", env!("ZTERMY_TARGET")),
+            ("编译器", env!("ZTERMY_RUSTC")),
+            (
+                "ConPTY",
+                if cfg!(feature = "bundled-conpty") {
+                    "自动选择"
+                } else {
+                    "系统"
+                },
+            ),
+        ])
+}
 
 fn version(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
     let theme = cx.theme();
@@ -242,7 +251,7 @@ fn version(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
                 .gap_2()
                 .py_2()
                 .text_sm()
-                .children(DETAILS.map(|(key, value)| {
+                .children(details().map(|(key, value)| {
                     div()
                         .flex()
                         .items_center()
@@ -268,8 +277,9 @@ fn version(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
                     .small()
                     .label("复制版本信息")
                     .value_fn(|_, _| {
-                        DETAILS
+                        details()
                             .map(|(name, value)| format!("{name} {value}"))
+                            .collect::<Vec<_>>()
                             .join("\n")
                             .into()
                     }),

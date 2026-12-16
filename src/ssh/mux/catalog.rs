@@ -45,6 +45,12 @@ impl Request {
     }
 }
 
+#[derive(Debug)]
+pub struct Catalog {
+    pub version: String,
+    pub sessions: Vec<SessionInfo>,
+}
+
 #[derive(Clone, Debug)]
 pub struct SessionInfo {
     pub name: SessionName,
@@ -149,30 +155,44 @@ pub(super) fn attach_command(info: &SessionInfo) -> String {
     guarded_command(info, 0, &format!("attach-session -t \\${}", info.id))
 }
 
+// On 3.0a display-message needs a current target, which may be gone after
+// killing the last pane. The marker confirms the guard, exit status the edit.
+fn guarded_change(info: &SessionInfo, operation: &str) -> String {
+    guarded_command(
+        info,
+        info.attached,
+        &format!("display-message -p matched ; {operation}"),
+    )
+}
+
 fn end_command(info: &SessionInfo) -> Result<String> {
     ensure!(info.attached == 0, STALE);
-    Ok(guarded_command(
+    Ok(guarded_change(
         info,
-        0,
-        &format!("kill-session -t \\${} ; display-message -p ended", info.id),
+        &format!("kill-session -t \\${}", info.id),
     ))
 }
 
 impl Connection {
-    pub async fn mux_sessions(&self) -> Result<Vec<SessionInfo>> {
-        self.mux_exec(&format!("list-sessions -F '{FORMAT}' {}", views::DETAILS))
+    pub async fn mux_catalog(&self) -> Result<Catalog> {
+        // Write the version last so an empty or stopped server can supply the
+        // binary version instead, without an extra process on normal refresh.
+        self.mux_exec(&format!(
+            r#"list-sessions -F '{FORMAT}' {} \; display-message -p 'tmux #{{version}}' || {{ status=$?; tmux -V; exit "$status"; }}"#,
+            views::DETAILS
+        ))
             .await?
-            .sessions()
+            .catalog()
     }
 
     pub async fn end_mux_session(&self, info: &SessionInfo) -> Result<()> {
-        self.mux_exec(&end_command(info)?).await?.ended()
+        self.mux_exec(&end_command(info)?).await?.changed()
     }
 
     async fn mux_exec(&self, operation: &str) -> Result<Output> {
         let command = format!(
             "export PATH=\"$PATH:$HOME/.local/bin\" LC_ALL=C; \
-             exec tmux -L ztermy -f /dev/null -u {operation}"
+             tmux -L ztermy -f /dev/null -u {operation}"
         );
         let mut output = Output::default();
         // Keep the entire exchange under session's channel guard so cancelling
@@ -219,27 +239,35 @@ impl Output {
         }
     }
 
-    fn ended(&self) -> Result<()> {
-        ensure!(self.exit_status()? == 0 && self.stdout == b"ended\n", STALE);
+    fn changed(&self) -> Result<()> {
+        ensure!(self.exit_status()? == 0, "tmux 未能完成操作，请刷新列表");
+        ensure!(self.stdout == b"matched\n", STALE);
         Ok(())
     }
 
-    fn sessions(&self) -> Result<Vec<SessionInfo>> {
-        // A socket can either be missing or left behind by a stopped server.
+    fn catalog(&self) -> Result<Catalog> {
         let status = self.exit_status()?;
-        if status == 1 && self.stdout.is_empty() {
+        let mut rows = std::str::from_utf8(&self.stdout).context(INVALID)?.lines();
+        let version = rows.next_back().context(INVALID)?;
+        ensure!(version.starts_with("tmux "), INVALID);
+        if status != 0 {
+            // A live server without sessions can list sessions but has no
+            // current target for list-clients. Never accept a partial catalog.
             let error = std::str::from_utf8(&self.stderr)
                 .unwrap_or_default()
                 .trim_end();
-            if error.starts_with("no server running on ")
+            let empty = error == "no current target"
+                || error.starts_with("no server running on ")
                 || (error.starts_with("error connecting to ")
-                    && error.ends_with("(No such file or directory)"))
-            {
-                return Ok(Vec::new());
-            }
+                    && error.ends_with("(No such file or directory)"));
+            ensure!(
+                status == 1 && empty && rows.next().is_none(),
+                "无法读取 tmux 会话，请检查版本和权限"
+            );
         }
-        ensure!(status == 0, "无法读取 tmux 会话，请检查版本和权限");
-        let rows = std::str::from_utf8(&self.stdout).context(INVALID)?;
-        views::parse(rows)
+        Ok(Catalog {
+            version: version.to_owned(),
+            sessions: views::parse(rows)?,
+        })
     }
 }

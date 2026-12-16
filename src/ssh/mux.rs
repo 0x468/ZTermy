@@ -5,7 +5,7 @@ mod recovery;
 mod snapshot;
 mod stream;
 pub use catalog::{
-    Change, PaneInfo, Request, Selection, SessionInfo, WindowInfo, validate_window_name,
+    Catalog, Change, PaneInfo, Request, Selection, SessionInfo, WindowInfo, validate_window_name,
 };
 use layout::Layout;
 use snapshot::handshake;
@@ -128,25 +128,38 @@ pub(super) async fn attach(
     utf8: bool,
     request: Option<&Request>,
 ) -> Result<Control> {
+    let mut command = String::from("export PATH=\"$PATH:$HOME/.local/bin\"; ");
     let operation = if let Some(info) = request.and_then(Request::target) {
         catalog::attach_command(info)
     } else {
         let auto = if request.is_none() { " -A" } else { "" };
-        let locale = if utf8 { " -e LC_CTYPE=C.UTF-8" } else { "" };
+        let locale = if utf8 {
+            // 3.0 has no new-session -e. Scope the locale to the new shell,
+            // including when the server is already running for another session.
+            command.push_str(
+                r#"case "$(tmux -V)" in "tmux 3.0"*) set -- env LC_CTYPE=C.UTF-8 "$SHELL" -l;; *) set -- -e LC_CTYPE=C.UTF-8;; esac; "#,
+            );
+            " \"$@\""
+        } else {
+            ""
+        };
         format!(
             "new-session{auto} -s {name} -x {} -y {}{locale}",
             grid.cols, grid.rows
         )
     };
     // SSH exec has pipes, not a second PTY. -CC would configure a tty here.
-    let command = format!(
-        "export PATH=\"$PATH:$HOME/.local/bin\"; exec tmux -L ztermy -f /dev/null -u -C {operation}"
-    );
+    command.push_str(&format!(
+        "exec tmux -L ztermy -f /dev/null -u -C {operation}"
+    ));
     channel.exec(true, command).await?;
     super::wait_for_accept(channel, "服务器拒绝启动 tmux").await?;
-    timeout(Duration::from_secs(15), handshake(channel, name, request))
-        .await
-        .context("等待 tmux 会话超时")?
+    timeout(
+        Duration::from_secs(15),
+        handshake(channel, name, grid, request),
+    )
+    .await
+    .context("等待 tmux 会话超时")?
 }
 
 pub enum Event {

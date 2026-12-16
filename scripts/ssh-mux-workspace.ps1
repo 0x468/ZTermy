@@ -197,6 +197,7 @@ function Test-LiveWorkspace([string]$First) {
     [TerminalWindowInput]::Resize($handle, [int](914 * $scale), [int](596 * $scale))
     Disconnect-WorkspaceSession $expected
     Open-WorkspaceManager
+    $null = Wait-For { Find-Button "接回 $session" } 'the matching session is ready for Enter'
     [TerminalWindowInput]::PressKeys($handle, 13)
     $null = Wait-For { @(Get-WorkspaceTabs).Count -eq 2 } 'Enter to attach a matching session'
     $null = Wait-Text '(?m)^EDIT-AFTER-RESIZE\s*$'
@@ -255,7 +256,9 @@ $stage = [IO.Directory]::CreateDirectory((Join-Path $tempRoot $stageName)).FullN
 $process = $null
 try {
     $shells = @(New-WorkspaceFixture)
-    $start.WorkingDirectory = $stage
+    $version = (Invoke-FixtureCommand ($muxPath + "$tmux display-message -p 'tmux #{version}'")).Trim()
+    # The shell may retain its working directory briefly after the window exits.
+    $start.WorkingDirectory = $tempRoot
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
     [IO.File]::WriteAllText((Join-Path $stage 'settings.json'), '{"startup":"restore"}')
     $process = [Diagnostics.Process]::Start($start)
@@ -266,6 +269,7 @@ try {
     $null = Wait-For { Find-Button '取消保存连接' } 'saved key account for offline history'
     foreach ($resume in $false,$true) {
         Open-WorkspaceManager
+        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named $version)) } 'running tmux server version'
         Invoke-Button "接回 $session"
         Test-WorkspacePanes -Resume:$resume
         Test-WorkspaceEditor -Resume:$resume

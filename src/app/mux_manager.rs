@@ -102,6 +102,7 @@ struct Manager {
     field: Entity<InputState>,
     focus: FocusHandle,
     state: State,
+    version: Option<SharedString>,
     query: Option<AbortHandle>,
     rows: Vec<Row>,
     scroll: ScrollHandle,
@@ -226,6 +227,7 @@ impl Manager {
             field,
             focus,
             state: State::Loading,
+            version: None,
             query: None,
             rows: Vec::new(),
             scroll: ScrollHandle::new(),
@@ -266,14 +268,20 @@ impl Manager {
     }
 
     fn fetch(panel: &Entity<Self>, runtime: &Handle, connection: Arc<Connection>, cx: &mut App) {
-        let job = runtime.spawn(async move { connection.mux_sessions().await });
+        let job = runtime.spawn(async move { connection.mux_catalog().await });
         panel.update(cx, |manager, _| manager.query = Some(job.abort_handle()));
         let panel = panel.downgrade();
         cx.spawn(async move |cx| {
             let result = job
                 .await
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("复用会话请求中断，请刷新")));
-            let _ = panel.update(cx, |manager, cx| manager.loaded(result, cx));
+            let _ = panel.update(cx, |manager, cx| {
+                let sessions = result.map(|catalog| {
+                    manager.version = Some(catalog.version.into());
+                    catalog.sessions
+                });
+                manager.loaded(sessions, cx);
+            });
         })
         .detach();
     }
@@ -314,6 +322,7 @@ impl Manager {
                 State::Ready
             }
             Err(error) => {
+                self.version = None;
                 self.rows.clear();
                 State::Failed(error.to_string().into())
             }

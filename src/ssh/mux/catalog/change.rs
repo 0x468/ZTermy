@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 
-use super::{Connection, STALE, SessionInfo, SessionName, guarded_command};
+use super::{Connection, STALE, SessionInfo, SessionName, guarded_change};
 use crate::ssh::mux::MAX_PANES;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -78,20 +78,13 @@ impl Change {
                 format!("split-window -d {axis} -t %{id} -c \"#{{pane_current_path}}\"")
             }
         };
-        Ok(guarded_command(
-            info,
-            info.attached,
-            &format!("{op} ; display-message -p changed"),
-        ))
+        Ok(guarded_change(info, &op))
     }
 }
 
 impl Connection {
     pub async fn change_mux(&self, info: &SessionInfo, change: &Change) -> Result<()> {
-        let result = self.mux_exec(&change.command(info)?).await?;
-        ensure!(result.exit_status()? == 0, "tmux 未能完成操作，请刷新列表");
-        ensure!(result.stdout == b"changed\n", STALE);
-        Ok(())
+        self.mux_exec(&change.command(info)?).await?.changed()
     }
 }
 
@@ -106,7 +99,7 @@ mod tests {
         assert!(Change::KillWindow(1).command(&info).is_err());
         let cmd = Change::KillPane(17).command(&info).unwrap();
         assert!(cmd.contains("#{W:#{window_linked}},300 $4 123 1 @13%17%2/@2%0/ test 00}"));
-        assert!(cmd.contains("'kill-pane -t %17 ; display-message -p changed'"));
+        assert!(cmd.contains("'display-message -p matched ; kill-pane -t %17'"));
         info.attached = 2;
         assert!(Change::KillPane(17).command(&info).is_err());
     }

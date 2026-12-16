@@ -75,9 +75,10 @@ impl Lines {
         self.read_reply(channel, Some(rows)).await
     }
 
-    // The saved main screen keeps its pre-resize height while a TUI is running.
-    // tmux does not expose that height as a format variable.
-    pub async fn saved_screen(&mut self, channel: &mut Channel<client::Msg>) -> Result<Vec<Bytes>> {
+    pub async fn variable_reply(
+        &mut self,
+        channel: &mut Channel<client::Msg>,
+    ) -> Result<Vec<Bytes>> {
         self.read_reply(channel, None).await
     }
 
