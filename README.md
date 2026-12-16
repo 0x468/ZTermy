@@ -2,6 +2,8 @@
 
 Windows 11 x64 原生终端。PowerShell、命令提示符和 SSH 可以分标签使用，也可以在同一标签中并排操作。远端会话支持密码或私钥登录，以及文件浏览、上传和下载。
 
+`main` 现为 Rust 版，与旧 Qt 版没有共同提交。旧版源码归档在 `legacy/qt`。如果本地仍是 Qt 版，请保留原工作目录，另行克隆仓库，不要直接拉取合并。
+
 ## 在 Windows 上从源码运行
 
 准备 x64 MSVC 工具链、Windows SDK、CMake、rustup 和 PowerShell 7。Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载提供本机编译工具。rustup 根据仓库中的 `rust-toolchain.toml` 选择 Rust、rustfmt 和 Clippy。[微软的环境说明](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup)

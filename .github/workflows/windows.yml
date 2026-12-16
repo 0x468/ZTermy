@@ -1,9 +1,9 @@
 name: Windows quality checks
 on:
   push:
-    branches: [rewrite/rust]
+    branches: [main]
   pull_request:
-    branches: [rewrite/rust]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
