@@ -154,6 +154,7 @@ function Test-SftpFolders([string]$Row) {
         } finally { $origin.ResumeReplies() }
         Invoke-FixtureCommand "cd '$remote/targets/$name' && test ! -e 版本/追加.txt"
         Invoke-Button '上传'
+        Resolve-SftpConflict '远端' -Batch
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已上传 1 个文件 · 跳过同名 2')) } 'folder upload merged without overwriting'
         Invoke-FixtureCommand "$check && test -d ../空文件夹 && printf new | cmp - 版本/追加.txt && test -L gateway && test ! -e ../../sidebar/outside.txt"
 
@@ -169,6 +170,7 @@ function Test-SftpFolders([string]$Row) {
         } finally { $origin.ResumeReplies() }
         if ([IO.File]::Exists((Join-Path $merged $extra))) { throw 'Cancelled folder kept copying' }
         Move-SftpFile $name '接收'
+        Resolve-SftpConflict '本机' -Batch
         $null = Wait-For { [IO.File]::Exists((Join-Path $merged $extra)) -and !(Find-Button '取消传输') } 'retry merged the local tree'
         if ([IO.File]::ReadAllText((Join-Path $merged $leaf)) -cne 'keep') { throw 'Merge overwrote the local file' }
 

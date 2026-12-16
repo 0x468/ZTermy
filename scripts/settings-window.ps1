@@ -114,10 +114,14 @@ try {
     [TerminalWindowInput]::Text($handle, '终端 COPY')
     Click-VisibleButton '选中即复制'
     Click-VisibleButton '已修改'
+    $null = Wait-For { (Find-Button '重置选中即复制') -and !(Find-Button '始终菜单') } 'modified-only copy row'
     Click-VisibleButton '重置选中即复制'
     $null = Wait-For { $search.Current.HasKeyboardFocus -and !(Find-Button '选中即复制') } 'search regained focus after resetting the last matching row'
     [TerminalWindowInput]::PressKeys($handle, 27)
     Click-VisibleButton '全部'
+    Select-SettingsCategory '文件管理'
+    Click-VisibleButton '上传时覆盖'
+    Click-VisibleButton '下载时跳过'
     Select-SettingsCategory '终端'
     Click-VisibleButton '选中即复制'
     'PASS bilingual settings search, Enter, Ctrl+F, modified-only reset and focus recovery'
@@ -234,6 +238,18 @@ try {
         throw "Font family was not restored independently of font size ($restart vs $configured)"
     }
     Click-VisibleButton '设置'
+    Select-SettingsCategory '文件管理'
+    $null = Wait-For {
+        (Find-Button '重置上传同名处理') -and (Find-Button '重置下载同名处理')
+    } 'both transfer choices restored after restart'
+    Click-VisibleButton '已修改'
+    [TerminalWindowInput]::Chord($handle, @(17,70))
+    $null = Wait-For { (Find-Control '搜索设置' ([System.Windows.Automation.ControlType]::Edit)).Current.HasKeyboardFocus } 'search file conflicts'
+    [TerminalWindowInput]::Text($handle, 'SFTP upload 覆盖')
+    $null = Wait-For { (Find-Button '上传时覆盖') -and !(Find-Button '下载时跳过') } 'only upload conflict policy matches'
+    Click-VisibleButton '重置上传同名处理'
+    $null = Wait-For { !(Find-Button '上传时覆盖') } 'upload restored to ask'
+    [TerminalWindowInput]::PressKeys($handle, 27)
     Select-SettingsCategory '终端'
     Click-VisibleButton '重置终端字体'
     $copy = Wait-For { Find-Button '选中即复制' } 'copy on select switch'
@@ -245,6 +261,11 @@ try {
     if ((Read-ShellGrid 'RESET') -ne $configured) { throw 'Resetting the family did not restore the original grid' }
     'PASS terminal context menu, Shift+F10, find focus and copy on select setting after restart'
     Close-SettingsWindow
+    $prefs = Get-Content -LiteralPath (Join-Path $stage 'settings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($prefs.upload_conflict -ne 'ask' -or $prefs.download_conflict -ne 'skip') {
+        throw 'Resetting uploads did not keep the independent download policy'
+    }
+    'PASS upload and download policies survived restart and resetting only uploads restored ask'
     "PASS ConPTY grid $initial -> $larger, zoom $zoomed, Ctrl+0 $configured, Courier New $restart, family reset $configured"
 } finally {
     if ($process) {

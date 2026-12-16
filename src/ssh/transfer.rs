@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     fmt,
     path::Path,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -16,6 +16,9 @@ use tokio::{
     sync::oneshot,
 };
 use uuid::Uuid;
+
+pub(super) mod replace;
+pub use replace::{replace_local, replace_remote};
 
 // Four 32 KiB SFTP write packets also carry their headers and file handle.
 // A full 128 KiB of payload needs a fifth, nearly empty request.
@@ -102,20 +105,54 @@ pub async fn upload(
     cancel: &mut oneshot::Receiver<()>,
     progress: impl FnMut(u64),
 ) -> Result<u64> {
+    upload_to(sftp, local, remote.into(), None, cancel, progress).await
+}
+
+async fn upload_to(
+    sftp: &SftpSession,
+    local: &Path,
+    remote: SftpString,
+    original: Option<replace::Remote>,
+    cancel: &mut oneshot::Receiver<()>,
+    progress: impl FnMut(u64),
+) -> Result<u64> {
     let source = File::open(local).await.context("无法打开本地文件")?;
     let minimum = source
         .metadata()
         .await
         .context("无法读取本地文件大小")?
         .len();
-    let remote = remote.into();
-    let (staging, mut dest) = stage(sftp, &remote, FileAttributes::empty()).await?;
-    let written = copy(source, &mut dest, UPLOAD_BUFFER, minimum, cancel, progress).await;
-    let closed = dest.shutdown().await;
-    drop(dest);
+    let attrs = if original.is_some() {
+        replace::private_file()
+    } else {
+        FileAttributes::empty()
+    };
+    let (staging, mut dest) = stage(sftp, &remote, attrs).await?;
+    let written = async {
+        let access = match &original {
+            Some(target) => Some((target.access, replace::Access::staged(&dest).await?)),
+            None => None,
+        };
+        let bytes = copy(source, &mut dest, UPLOAD_BUFFER, minimum, cancel, progress).await?;
+        if let Some((access, initial)) = access {
+            access.apply(&dest, initial).await?;
+        }
+        Ok::<_, anyhow::Error>(bytes)
+    }
+    .await;
+    let closed = dest.close().await;
     let result = async {
         let bytes = written?;
         closed?;
+        if let Some(target) = original {
+            ensure!(
+                replace::Remote::read(sftp, &remote).await? == target,
+                "远端文件已变化，请重试"
+            );
+            begin_commit(cancel)?;
+            replace::commit(sftp, &staging, &remote).await?;
+            return Ok(bytes);
+        }
         begin_commit(cancel)?;
         // SFTP v3 RENAME rejects an existing destination.
         if let Err(error) = sftp.rename(&staging, &remote).await {
@@ -162,6 +199,17 @@ pub async fn download(
     cancel: &mut oneshot::Receiver<()>,
     progress: impl FnMut(u64),
 ) -> Result<u64> {
+    download_to(sftp, remote.into(), local, None, cancel, progress).await
+}
+
+async fn download_to(
+    sftp: &SftpSession,
+    remote: SftpString,
+    local: &Path,
+    original: Option<(u64, SystemTime)>,
+    cancel: &mut oneshot::Receiver<()>,
+    progress: impl FnMut(u64),
+) -> Result<u64> {
     let mut source = BufReader::new(sftp.open(remote).await.context("无法打开远端文件")?);
     let minimum = tokio::select! {
         biased;
@@ -179,8 +227,19 @@ pub async fn download(
     let bytes = copy(source, &mut dest, 128 * 1024, minimum, cancel, progress).await?;
     dest.sync_all().await?;
     drop(dest);
-    begin_commit(cancel)?;
-    commit_download(stage, local)?;
+    if let Some(target) = original {
+        ensure!(
+            replace::local_stamp(local).await? == target,
+            "本机文件已变化，请重试"
+        );
+        begin_commit(cancel)?;
+        stage
+            .persist(local)
+            .context("无法替换本机文件，请检查占用和权限")?;
+    } else {
+        begin_commit(cancel)?;
+        commit_download(stage, local)?;
+    }
     Ok(bytes)
 }
 

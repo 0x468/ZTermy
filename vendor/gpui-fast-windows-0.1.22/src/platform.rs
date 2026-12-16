@@ -1753,6 +1753,9 @@ fn file_save_dialog(
     }
 
     unsafe {
+        // ztermy checks collisions when committing the staged file. The picker
+        // only chooses a path, so it must not ask for a second overwrite decision.
+        dialog.SetOptions(dialog.GetOptions()? & !FOS_OVERWRITEPROMPT)?;
         dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
             pszName: windows::core::w!("All files"),
             pszSpec: windows::core::w!("*.*"),

@@ -6,7 +6,7 @@ mod preview;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{
     App, AppContext, Context, Entity, Global, ParentElement, SharedString, Styled, Task, Window,
@@ -77,6 +77,15 @@ pub(super) enum RightClick {
     CopyOrPaste,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum ConflictPolicy {
+    #[default]
+    Ask,
+    Overwrite,
+    Skip,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Preferences {
@@ -93,6 +102,8 @@ pub(super) struct Preferences {
     pub(super) keep_output: bool,
     pub(super) single_click: bool,
     pub(super) editor: Option<super::files::Program>,
+    pub(super) upload_conflict: ConflictPolicy,
+    pub(super) download_conflict: ConflictPolicy,
 }
 
 impl Default for Preferences {
@@ -111,11 +122,23 @@ impl Default for Preferences {
             keep_output: true,
             single_click: false,
             editor: None,
+            upload_conflict: ConflictPolicy::default(),
+            download_conflict: ConflictPolicy::default(),
         }
     }
 }
 
 impl Global for Preferences {}
+
+impl Preferences {
+    fn set_conflict(&mut self, upload: bool, choice: ConflictPolicy) {
+        if upload {
+            self.upload_conflict = choice;
+        } else {
+            self.download_conflict = choice;
+        }
+    }
+}
 
 #[derive(Default)]
 struct PendingSave(Option<Task<()>>);
@@ -183,12 +206,24 @@ pub(super) fn menu(mut menu: PopupMenu, saved: &Entity<SavedConnections>, cx: &A
     menu
 }
 
+pub(super) fn remember_conflict(
+    upload: bool,
+    choice: ConflictPolicy,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let values = cx.global_mut::<Preferences>();
+    values.set_conflict(upload, choice);
+    save(super::saved::data_directory(), values.clone(), window, cx);
+}
+
 fn change(
     saved: &Entity<SavedConnections>,
     window: &mut Window,
     cx: &mut App,
     edit: impl FnOnce(&mut Preferences),
 ) {
+    let previous_appearance = preferences(cx).appearance;
     let previous_mode = preferences(cx).startup;
     let previous_motion = preferences(cx).motion;
     edit(cx.global_mut::<Preferences>());
@@ -204,10 +239,15 @@ fn change(
         }
         super::history::mode_changed(values.startup, cx);
     }
-    theme::sync_appearance(window, cx);
-    cx.refresh_windows();
-
+    if values.appearance != previous_appearance {
+        theme::sync_appearance(window, cx);
+    }
     let directory = saved.read(cx).directory().map(Path::to_owned);
+    save(directory, values, window, cx);
+}
+
+fn save(directory: anyhow::Result<PathBuf>, values: Preferences, window: &Window, cx: &mut App) {
+    cx.refresh_windows();
     // All windows share the same file. Keep rapid choices in click order.
     let previous = cx.default_global::<PendingSave>().0.take();
     let handle = window.window_handle();

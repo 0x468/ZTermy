@@ -12,11 +12,18 @@ use gpui_kit::{
 use super::LocalFiles;
 use crate::app::{
     dialog::dismiss_on_resize,
-    files::breadcrumbs::{Bar, Browser, Location},
+    files::{
+        breadcrumbs::{Bar, Browser, Location},
+        sort,
+    },
 };
 
 impl Location for PathBuf {
     type Name = OsString;
+
+    fn compare_names(a: &OsString, b: &OsString) -> std::cmp::Ordering {
+        sort::compare_names(a.as_encoded_bytes(), b.as_encoded_bytes())
+    }
 
     fn parents(&self) -> impl Iterator<Item = Self> {
         self.ancestors().skip(1).map(Self::from)
@@ -84,7 +91,7 @@ impl Browser for LocalFiles {
                     names.push(entry.file_name());
                 }
             }
-            names.sort_unstable();
+            names.sort_unstable_by(PathBuf::compare_names);
             Ok(names)
         })
     }

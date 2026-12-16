@@ -31,7 +31,7 @@ struct Section {
     items: &'static [Item],
 }
 
-const SECTIONS: [Section; 5] = [
+const SECTIONS: [Section; 6] = [
     Section {
         scope: Scope::General,
         title: "常规",
@@ -62,10 +62,17 @@ const SECTIONS: [Section; 5] = [
     },
     Section {
         scope: Scope::Files,
-        title: "文件",
-        keywords: "文件 ssh sftp file",
+        title: "文件操作",
+        keywords: "文件管理 文件操作 ssh sftp file",
         icon: IconName::Folder,
         items: &[Item::Open, Item::Editor],
+    },
+    Section {
+        scope: Scope::Files,
+        title: "同名文件",
+        keywords: "文件管理 同名文件 传输 冲突 已存在 询问 不再询问 覆盖 替换 跳过 ssh sftp file transfer conflict existing ask overwrite replace skip",
+        icon: IconName::ArrowUpDown,
+        items: &[Item::UploadConflict, Item::DownloadConflict],
     },
 ];
 

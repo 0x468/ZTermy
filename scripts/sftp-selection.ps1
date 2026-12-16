@@ -41,7 +41,7 @@ function Test-SftpDoubleClick([string]$Folder) {
         $null = Wait-For { (Find-Button "本机目录 · $Folder") -and (Find-Button 'saved') } 'local parent restored'
         Wait-FileRow 'saved'
         Click-VisibleButton '设置'
-        Select-SettingsCategory '文件'
+        Select-SettingsCategory '文件管理'
         Click-VisibleButton '单击'
         [TerminalWindowInput]::PressKeys($handle, 27)
         $null = Wait-For { !(Find-Button '单击') } 'dismissed settings'
@@ -58,7 +58,7 @@ function Test-SftpDoubleClick([string]$Folder) {
             (Find-Button "本机目录 · $Folder") -and (Find-Button '上传 (2)').Current.IsEnabled
         } 'releasing Ctrl before mouse up selected the folder without opening it in single-click mode'
         Click-VisibleButton '设置'
-        Select-SettingsCategory '文件'
+        Select-SettingsCategory '文件管理'
         Click-VisibleButton '双击'
         [TerminalWindowInput]::PressKeys($handle, 27)
         $null = Wait-For { !(Find-Button '双击') } 'restored double click'
@@ -97,7 +97,7 @@ function Test-SftpSelection {
     $receive = [IO.Directory]::CreateDirectory((Join-Path $stage 'multi-receive')).FullName
     $child = [IO.Directory]::CreateDirectory((Join-Path $receive 'into')).FullName
     $other = [IO.Directory]::CreateDirectory((Join-Path $receive 'aaa-hidden')).FullName
-    $a, $b, $c, $d = 'pack-a汇总.log', 'pack-b.bin', 'pack-c汇总.Log', 'pack-d.bin'
+    $a, $b, $c, $d = 'pack-a汇总.log', 'pack-b.bin', 'Pack-c汇总.Log', 'pack-d.bin'
     try {
         foreach ($name in $a, $b, $c, $d) { [IO.File]::WriteAllText((Join-Path $send $name), $name) }
         Invoke-FixtureCommand "mkdir -p '$remote/multi/folder.log' && printf hidden > '$remote/multi/$b'"
@@ -191,6 +191,7 @@ function Test-SftpSelection {
         Set-Field '筛选本机文件名' 'into'
         $null = Wait-For { !(Find-Button 'aaa-hidden') -and (Find-Button 'into') } 'filtered out the first drop target'
         Move-SftpFile $c 'into'
+        Resolve-SftpConflict '本机'
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已下载 1 · 跳过同名 1')) } 'skip existing child file and continue'
         if ([IO.File]::ReadAllText((Join-Path $child $a)) -cne 'keep' -or
             [IO.File]::ReadAllText((Join-Path $child $c)) -cne $c -or [IO.File]::Exists((Join-Path $child $b))) {

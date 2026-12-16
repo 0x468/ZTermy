@@ -17,17 +17,6 @@ function Invoke-ButtonDoubleClick([string]$Name) {
     [TerminalWindowInput]::LeftButton($false)
 }
 
-function Invoke-FileSort([string]$Side, [string]$Column) {
-    $header = '{0}按{1}排序' -f $Side, $Column
-    if (Find-Button $header) {
-        Invoke-Button $header
-        return
-    }
-    Click-VisibleButton ('{0}排序方式' -f $Side)
-    $item = Wait-For { Find-Control $Column ([System.Windows.Automation.ControlType]::MenuItem) } "$Side sort menu item $Column"
-    Click-VisibleControl $item
-}
-
 function Move-SplitItem([int]$X, [int]$Y, [int]$ToX, [int]$ToY, [switch]$Cancel, [switch]$QuickRelease) {
     [TerminalWindowInput]::MovePointer($handle, $X, $Y)
     [TerminalWindowInput]::LeftButton($true)

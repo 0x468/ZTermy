@@ -220,6 +220,7 @@ async fn files(session: &Connection, local: &Path) -> Result<()> {
             tokio::fs::read(&received).await? == content,
             "transferred binary differs"
         );
+        replacements(&sftp, &remote, &sent, &received).await?;
         tokio::fs::remove_file(&received).await?;
         let _ = stop.send(());
         ensure!(
@@ -252,5 +253,54 @@ async fn files(session: &Connection, local: &Path) -> Result<()> {
     cleanup_file?;
     cleanup_dir?;
     sftp.close().await?;
+    Ok(())
+}
+
+async fn replacements(
+    sftp: &russh_sftp::client::SftpSession,
+    remote: &str,
+    sent: &Path,
+    received: &Path,
+) -> Result<()> {
+    let original = tokio::fs::read(received).await?;
+    let replacement = tokio::fs::read(sent).await?;
+    let (mut cancel, progress) = interruption::signal_after(replacement.len() as u64);
+    let upload = transfer::replace_remote(sftp, sent, remote, &mut cancel, progress).await;
+    ensure!(
+        upload.is_err_and(|e| e.to_string() == "传输已取消")
+            && sftp.read(remote).await? == original,
+        "cancelled replacement damaged the remote file"
+    );
+
+    edit::chmod(sftp, &remote.into(), 0o751).await?;
+    let before = sftp.symlink_metadata(remote).await?;
+    let (_keep, mut cancel) = oneshot::channel();
+    transfer::replace_remote(sftp, sent, remote, &mut cancel, |_| {}).await?;
+    let after = sftp.symlink_metadata(remote).await?;
+    ensure!(
+        sftp.read(remote).await? == replacement
+            && before.permissions == after.permissions
+            && before.uid == after.uid
+            && before.gid == after.gid,
+        "upload changed the target's mode or ownership, or kept the old contents"
+    );
+
+    let (mut stop, progress) = interruption::signal_after(replacement.len() as u64);
+    let download = transfer::replace_local(sftp, remote, received, &mut stop, progress).await;
+    ensure!(
+        download.is_err_and(|e| e.to_string() == "传输已取消")
+            && tokio::fs::read(received).await? == original,
+        "cancelled replacement damaged the local file"
+    );
+    let conflict = transfer::replace_local(sftp, remote, received, &mut cancel, |_| {
+        std::fs::write(received, b"concurrent edit").unwrap();
+    })
+    .await;
+    ensure!(
+        conflict.is_err() && tokio::fs::read(received).await? == b"concurrent edit",
+        "download discarded an edit made during the transfer"
+    );
+    transfer::replace_local(sftp, remote, received, &mut cancel, |_| {}).await?;
+    ensure!(tokio::fs::read(received).await? == replacement);
     Ok(())
 }

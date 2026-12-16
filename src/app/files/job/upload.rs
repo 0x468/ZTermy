@@ -1,10 +1,7 @@
 use std::{collections::HashMap, io, path::PathBuf};
 
 use anyhow::{Context, Result, bail};
-use russh_sftp::{
-    client::{SftpSession, error::Error as SftpError},
-    protocol::{SftpString, StatusCode},
-};
+use russh_sftp::protocol::SftpString;
 
 use super::{Entry, Item};
 
@@ -21,9 +18,8 @@ pub(super) struct Uploads {
 }
 
 pub(super) enum Upload {
-    File(u64),
+    File { size: u64, check_name: bool },
     Folder,
-    Skip,
     Ignore,
 }
 
@@ -41,7 +37,10 @@ impl Source {
         Ok(if metadata.is_dir() {
             Upload::Folder
         } else if metadata.is_file() {
-            Upload::File(metadata.len())
+            Upload::File {
+                size: metadata.len(),
+                check_name: self.check_name,
+            }
         } else {
             Upload::Ignore
         })
@@ -108,12 +107,7 @@ impl Uploads {
         })
     }
 
-    pub async fn prepare(
-        &mut self,
-        current: usize,
-        sftp: &SftpSession,
-        remote: &SftpString,
-    ) -> Result<Upload> {
+    pub async fn prepare(&mut self, current: usize) -> Result<Upload> {
         let source = &self.sources[current];
         let kind = source.kind().await?;
         if self.checking_selection {
@@ -122,20 +116,6 @@ impl Uploads {
             }
             self.checking_selection = false;
         }
-        if source.check_name && matches!(kind, Upload::File(_)) && exists(sftp, remote).await? {
-            if self.sources.len() > 1 {
-                return Ok(Upload::Skip);
-            }
-            bail!("远端已有同名文件");
-        }
         Ok(kind)
-    }
-}
-
-pub(super) async fn exists(sftp: &SftpSession, remote: &SftpString) -> Result<bool> {
-    match sftp.symlink_metadata(remote).await {
-        Ok(_) => Ok(true),
-        Err(SftpError::Status(status)) if status.status_code == StatusCode::NoSuchFile => Ok(false),
-        Err(error) => Err(error).context("无法检查远端文件"),
     }
 }

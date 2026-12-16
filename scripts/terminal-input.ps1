@@ -192,7 +192,7 @@ function Click-VisibleButton([string]$Name) {
     Click-VisibleControl (Wait-For { Find-Button $Name } "button $Name")
 }
 
-function Select-SettingsCategory([ValidateSet('终端', '文件')][string]$Name) {
+function Select-SettingsCategory([ValidateSet('终端', '文件管理')][string]$Name) {
     # UI Automation can still return the old offscreen rows until the category has rendered.
     Click-VisibleButton $Name
     $row = if ($Name -eq '终端') { '选中即复制' } else { '双击' }

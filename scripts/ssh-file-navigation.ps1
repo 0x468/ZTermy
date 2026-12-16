@@ -115,7 +115,7 @@ function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sampl
     [TerminalWindowInput]::PressKeys($handle, 27)
     Wait-FileRow 'part-00.log'
     [TerminalWindowInput]::PressKeys($handle, 35)
-    Wait-FileRow 'z-last.log'
+    Wait-FileRow 'Z-last.log'
     [TerminalWindowInput]::PressKeys($handle, 38)
     Wait-FileRow $Report
     [TerminalWindowInput]::Chord($handle, @(17,70))
@@ -290,7 +290,7 @@ function Test-FileNavigation([string]$RemoteHome, [string]$Directory, [string]$S
     $root = "$Directory/build outputs"
     $logs = "$root/nightly"
     $report = 'report windows-x64-nightly-2026-12-12-汇总.log'
-    $last = 'z-last.log'
+    $last = 'Z-last.log'
     $local = Join-Path $StagePath 'navigation-download.log'
     $sample = 'ztermy-remote-file-49'
     $prepare = @'
@@ -316,7 +316,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Wait-FileRow 'part-00.log'
         Invoke-Button '远端按名称排序'
         Wait-FileRow $last
-        Invoke-FileSort '远端' '大小'
+        Invoke-Button '远端按大小排序'
         Wait-FileRow $report
         Invoke-Button '远端按名称排序'
         Wait-FileRow 'part-00.log'
@@ -384,7 +384,7 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         Test-FileHistoryPosition
         [TerminalWindowInput]::PressKeys($handle, 35)
         Wait-FileRow $last
-        Invoke-FileSort '远端' '大小'
+        Invoke-Button '远端按大小排序'
         Wait-FileRow $last
         Edit-RemoteAddress
         $Link.HoldReplies()

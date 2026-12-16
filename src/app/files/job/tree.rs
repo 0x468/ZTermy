@@ -1,6 +1,6 @@
 use std::{
     io,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -13,10 +13,13 @@ use tokio::{
     fs,
     sync::{oneshot, watch},
 };
-use ztermy::ssh::transfer;
 
 use super::super::directory::display_path;
-use super::{Transferred, download, name_taken, upload, windows_file_name};
+use super::{
+    Transferred,
+    file::{Direction, Paths, Transfer},
+    windows_file_name,
+};
 
 #[derive(Default)]
 pub(super) struct Counts {
@@ -59,17 +62,6 @@ impl Counts {
         }
         message
     }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Direction {
-    Upload,
-    Download,
-}
-
-struct Paths {
-    local: PathBuf,
-    remote: SftpString,
 }
 
 struct Frame {
@@ -207,39 +199,33 @@ impl Direction {
             merge,
         }))
     }
-
-    async fn exists(self, sftp: &SftpSession, paths: &Paths) -> Result<bool> {
-        match self {
-            Self::Download => download::exists(&paths.local).await,
-            Self::Upload => upload::exists(sftp, &paths.remote).await,
-        }
-    }
 }
 
 // Keep just the open ancestry. SFTP closes its directory handle before
 // returning the iterator, and each file owns its own staging/commit step.
 pub(super) async fn copy(
-    direction: Direction,
-    sftp: &SftpSession,
-    local: PathBuf,
-    remote: SftpString,
-    mut cancel: oneshot::Receiver<()>,
+    transfer: &mut Transfer<'_>,
+    root: Paths,
     report: watch::Sender<Transferred>,
     counts: &mut Counts,
 ) -> Result<()> {
-    let root = Paths { local, remote };
+    let direction = transfer.direction;
+    let sftp = transfer.sftp;
     if matches!(direction, Direction::Download) {
         // A previously selected directory can have become a link since listing.
         let attrs = tokio::select! {
             biased;
-            _ = &mut cancel => bail!("传输已取消"),
+            _ = &mut transfer.cancel => bail!("传输已取消"),
             attrs = sftp.symlink_metadata(&root.remote) => attrs?,
         };
         if !attrs.is_dir() {
             bail!("远端文件夹已变化，请刷新后重试");
         }
     }
-    let Some(first) = direction.enter(sftp, root, counts, &mut cancel).await? else {
+    let Some(first) = direction
+        .enter(sftp, root, counts, &mut transfer.cancel)
+        .await?
+    else {
         return Ok(());
     };
     let mut stack = vec![first];
@@ -249,7 +235,7 @@ pub(super) async fn copy(
     while let Some(frame) = stack.last_mut() {
         let next = tokio::select! {
             biased;
-            _ = &mut cancel => bail!("传输已取消"),
+            _ = &mut transfer.cancel => bail!("传输已取消"),
             entry = frame.source.next() => entry?,
         };
         let Some(child) = next else {
@@ -269,7 +255,7 @@ pub(super) async fn copy(
         };
         if matches!(child, Child::Directory(_)) {
             if let Some(dir) = direction
-                .enter(sftp, paths, counts, &mut cancel)
+                .enter(sftp, paths, counts, &mut transfer.cancel)
                 .await
                 .with_context(|| name.clone())?
             {
@@ -277,38 +263,22 @@ pub(super) async fn copy(
             }
             continue;
         }
-        if frame.merge {
-            let exists = tokio::select! {
-                biased;
-                _ = &mut cancel => bail!("传输已取消"),
-                check = direction.exists(sftp, &paths) => check?,
-            };
-            if exists {
-                counts.skipped += 1;
-                continue;
-            }
-        }
         let progress = |copied| {
             if last.elapsed() >= Duration::from_millis(100) {
                 report.send_replace(Transferred::folder(total + copied, counts.files));
                 last = Instant::now();
             }
         };
-        let result = match direction {
-            Direction::Upload => {
-                transfer::upload(sftp, &paths.local, paths.remote, &mut cancel, progress).await
-            }
-            Direction::Download => {
-                transfer::download(sftp, paths.remote, &paths.local, &mut cancel, progress).await
-            }
-        };
-        match result {
-            Ok(bytes) => {
+        match transfer
+            .file(&paths, frame.merge, progress)
+            .await
+            .with_context(|| name.clone())?
+        {
+            Some(bytes) => {
                 total += bytes;
                 counts.files += 1;
             }
-            Err(err) if name_taken(&err) => counts.skipped += 1,
-            Err(err) => return Err(err).context(name.clone()),
+            None => counts.skipped += 1,
         }
     }
     Ok(())

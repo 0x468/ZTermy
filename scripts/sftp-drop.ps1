@@ -110,7 +110,7 @@ function Test-ExternalSidebar {
         Invoke-FixtureCommand "cd '$remote' && test ! -e payload.bin && test ! -e targets/payload.bin && echo '$hash  targets/$name' | sha256sum --check --status"
         [IO.File]::WriteAllText($source, 'changed')
         Send-FileToRow $source 'targets'
-        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '远端已有同名文件')) } 'external upload conflict'
+        Resolve-SftpConflict '远端' -Action 'Escape'
         Invoke-FixtureCommand "cd '$remote/targets' && echo '$hash  $name' | sha256sum --check --status"
         Write-Output 'PASS Windows file drop into SSH sidebar, original bytes, cancellation, toolbar ignored and no overwrite'
     } finally {
@@ -160,6 +160,7 @@ function Test-ExternalSftp {
         [IO.File]::WriteAllText($late, 'local')
         [IO.File]::WriteAllText($collision, 'must not overwrite')
         Send-FileToRow @($payload, $collision, $late, $tail) $row
+        Resolve-SftpConflict '远端' -Batch
         $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '已上传 1 · 跳过同名 3')) } 'retry skips listed and late conflicts'
         $null = Wait-For { (Find-Button 'last.txt').Current.IsEnabled } 'remote listing refreshed after the last upload'
         Select-TabItem $keyTitle
@@ -240,7 +241,7 @@ function Test-SftpScrollDrop {
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'skip.txt · 9 B 已完成')) } 'upload into scrolled directory'
     Invoke-FixtureCommand ('cd {0}/targets && test "$(find . -name skip.txt)" = ./group-37/skip.txt && grep -qx untouched group-37/skip.txt' -f $remote)
     Move-SftpFile 'skip.txt' 'group-37'
-    Wait-SftpConflict '远端'
+    Resolve-SftpConflict '远端'
     Invoke-Button '上一级'
     $null = Wait-For { (Find-Button 'anchor.txt').Current.IsEnabled } 'remote parent after filtered upload'
     Write-Output 'PASS stationary edge scroll, Escape restores position, filtered folder target and remote collision'
@@ -277,7 +278,7 @@ function Test-SftpDrop {
         # A collision appearing after the last listing must still prevent replacement.
         [IO.File]::WriteAllText($file, 'keep')
         Move-SftpFile $name 'skip.txt'
-        Wait-SftpConflict '本机'
+        Resolve-SftpConflict '本机'
         if ([IO.File]::ReadAllText($file) -cne 'keep') { throw 'Drop overwrote a local file' }
         [IO.File]::Delete($file)
         Move-SftpFile $name 'skip.txt'

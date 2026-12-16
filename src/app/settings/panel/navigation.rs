@@ -19,7 +19,7 @@ const SCOPES: [(Scope, &str, IconName); 5] = [
     (Scope::All, "全部", IconName::LayoutGrid),
     (Scope::General, "常规", IconName::SlidersHorizontal),
     (Scope::Terminal, "终端", IconName::SquareTerminal),
-    (Scope::Files, "文件", IconName::Folder),
+    (Scope::Files, "文件管理", IconName::Folder),
     (Scope::Modified, "已修改", IconName::Pencil),
 ];
 

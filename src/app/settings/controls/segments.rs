@@ -20,10 +20,23 @@ pub(super) fn choices<T: Copy + PartialEq + 'static>(
 ) -> AnyElement {
     let buttons = choices
         .into_iter()
-        .map(|(label, value)| {
+        .map(|(label, value)| (Button::new(label).label(label), value));
+    button_choices(id, width, saved, buttons, selected, set)
+}
+
+pub(super) fn button_choices<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    width: Pixels,
+    saved: &Entity<SavedConnections>,
+    choices: impl IntoIterator<Item = (Button, T)>,
+    selected: T,
+    set: impl Fn(&mut Preferences, T) + Copy + 'static,
+) -> AnyElement {
+    let buttons = choices
+        .into_iter()
+        .map(|(button, value)| {
             let saved = saved.clone();
-            Button::new(label)
-                .label(label)
+            button
                 .selected(value == selected)
                 .on_click(move |_, window, cx| {
                     change(&saved, window, cx, |prefs| set(prefs, value));

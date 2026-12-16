@@ -118,7 +118,7 @@ fn folders<'a, P: Location>(
             .into_iter()
             .fold(menu, |menu, name| menu.item(item(name)));
     }
-    names.sort_unstable();
+    names.sort_unstable_by(|a, b| P::compare_names(a, b));
     menu = menu.max_w(width);
     for group in names.chunks(GROUP) {
         let first = parent.child(group[0]).label();

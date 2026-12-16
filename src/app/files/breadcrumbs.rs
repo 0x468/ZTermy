@@ -16,8 +16,9 @@ use gpui_kit::{
 
 // Only labels are text. Menu actions retain the server bytes or Windows path.
 pub(super) trait Location: Clone + Eq + 'static {
-    type Name: Clone + Ord + 'static;
+    type Name: Clone + Eq + 'static;
 
+    fn compare_names(a: &Self::Name, b: &Self::Name) -> std::cmp::Ordering;
     fn parents(&self) -> impl Iterator<Item = Self>;
     fn child(&self, name: &Self::Name) -> Self;
     fn toward(&self, descendant: &Self) -> Option<Self::Name>;

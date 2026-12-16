@@ -1,6 +1,7 @@
 mod breadcrumbs;
 mod center;
 mod columns;
+mod conflict;
 mod directory;
 mod drag;
 mod editor;

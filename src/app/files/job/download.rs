@@ -1,9 +1,5 @@
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
 use russh_sftp::protocol::SftpString;
 
 use super::{Item, RemoteItem};
@@ -84,14 +80,6 @@ impl Download {
                 }
             }
         }
-    }
-}
-
-pub(super) async fn exists(local: &Path) -> Result<bool> {
-    match tokio::fs::symlink_metadata(local).await {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error).context("无法检查本机文件"),
     }
 }
 

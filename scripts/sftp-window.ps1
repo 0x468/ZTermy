@@ -2,6 +2,7 @@
 . (Join-Path $PSScriptRoot 'sftp-selection.ps1')
 . (Join-Path $PSScriptRoot 'sftp-folders.ps1')
 . (Join-Path $PSScriptRoot 'sftp-edit.ps1')
+. (Join-Path $PSScriptRoot 'sftp-conflicts.ps1')
 
 function Wait-SftpWorkspace([string]$Title) {
     Wait-Tab "SFTP · $Title"
@@ -23,14 +24,6 @@ function Test-SftpLayout {
     $ratio.SetValue(56)
     $null = Wait-For { $ratio.Current.Value -eq 56 } 'custom SFTP side-by-side split'
     $dpi = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
-    [TerminalWindowInput]::Resize($handle, [int](800 * $dpi), $wide.Height)
-    $null = Wait-For {
-        (Find-Button '远端排序方式') -and (Find-Button '远端按大小排序') -and !(Find-Button '远端按修改时间排序')
-    } 'compact remote header hides the modification date'
-    Invoke-FileSort '远端' '修改时间'
-    $null = Wait-For {
-        (Find-Button '远端按修改时间排序') -and !(Find-Button '远端按大小排序') -and (Find-Button '本机按大小排序')
-    } 'choosing modification time swaps only the remote detail column'
     [TerminalWindowInput]::Resize($handle, [int](540 * $dpi), $wide.Height)
     $null = Wait-For {
         $a = (Find-Button '下载').Current.BoundingRectangle
@@ -48,8 +41,17 @@ function Test-SftpLayout {
     }
     [TerminalWindowInput]::PressKeys($handle, 13)
     $null = Wait-For { $ratio.Current.Value -eq 50 } 'Enter restores the stacked split'
+    Invoke-Button '远端按修改时间排序'
+    [TerminalWindowInput]::Resize($handle, [int](800 * $dpi), $wide.Height)
+    $null = Wait-For {
+        (Find-Button '远端按大小排序') -and (Find-Button '本机按大小排序') -and
+            !(Find-Button '远端按修改时间排序') -and !(Find-Button '本机按修改时间排序') -and
+            !(Find-Button '远端排序方式') -and !(Find-Button '本机排序方式')
+    } 'compact headers show only name and size even when sorted by modification time'
     [TerminalWindowInput]::Resize($handle, $wide.Width, $wide.Height)
-    $null = Wait-For { $ratio.Current.Value -eq 56 } 'horizontal split restored'
+    $null = Wait-For {
+        $ratio.Current.Value -eq 56 -and (Find-Button '本机按修改时间排序')
+    } 'horizontal split restored at full width'
     $rect = $grip.Current.BoundingRectangle
     [TerminalWindowInput]::MovePointer($handle, [int]($rect.Left + $rect.Width / 2), [int]($rect.Top + $rect.Height / 2))
     foreach ($click in 1..2) {
@@ -131,16 +133,6 @@ function Test-LocalBreadcrumbs([string]$Root) {
     Write-Output "PASS local breadcrumbs, siblings, address blur in both panes and drive $current to $drive"
 }
 
-function Wait-SftpConflict([string]$Side) {
-    $text = [System.Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-    $null = Wait-For {
-        if ([IO.File]::Exists((Join-Path $send 'anchor.txt'))) { throw 'Downloaded the previously selected file' }
-        foreach ($label in $window.FindAll($tree::Descendants, $text)) {
-            if ($label.Current.Name -like "$($Side)已有同名文件*") { return $true }
-        }
-    } "no overwrite on $Side"
-}
-
 function Wait-SftpRowOrder([string]$First, [string]$Second) {
     $null = Wait-For {
         $a = Find-Button $First
@@ -162,7 +154,7 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         Set-SftpLocalDirectory $send
         Click-VisibleButton 'before.txt'
         Wait-FileRow 'before.txt'
-        Invoke-FileSort '本机' '大小'
+        Invoke-Button '本机按大小排序'
         Wait-SftpRowOrder $name 'before.txt'
         Wait-FileRow 'before.txt'
         [TerminalWindowInput]::PressKeys($handle, 117)
@@ -209,20 +201,23 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         $null = Wait-For {
             $window.FindAll($tree::Descendants, (Button-Condition $name)).Count -eq 2 -and (Find-Button '上传').Current.IsEnabled
         } 'uploaded file in both panes and the same local selection'
-        Invoke-FileSort '远端' '修改时间'
+        $dpi = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
+        [TerminalWindowInput]::Resize($handle, [int](1080 * $dpi), $window.Current.BoundingRectangle.Height)
+        Invoke-Button '远端按修改时间排序'
         [IO.File]::WriteAllText($source, 'keep-local')
         Invoke-Button '上传'
-        Wait-SftpConflict '远端'
+        Resolve-SftpConflict '远端'
         $rows = $window.FindAll($tree::Descendants, (Button-Condition $name)) | Sort-Object { $_.Current.BoundingRectangle.Left }
         $rows[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Wait-SftpConflict '本机'
+        Resolve-SftpConflict '本机'
+        if ([IO.File]::Exists((Join-Path $send 'anchor.txt'))) { throw 'Downloaded the previously selected file' }
         if ([IO.File]::ReadAllText($source) -cne 'keep-local') { throw 'Download replaced the local file' }
 
         Set-SftpLocalDirectory $receive
         Click-VisibleButton 'anchor.txt'
         Wait-FileRow 'anchor.txt'
         Wait-SftpRowOrder $name 'anchor.txt'
-        Invoke-FileSort '远端' '修改时间'
+        Invoke-Button '远端按修改时间排序'
         Wait-SftpRowOrder 'anchor.txt' $name
         Wait-FileRow 'anchor.txt'
         [TerminalWindowInput]::PressKeys($handle, @(40,13))
@@ -318,6 +313,7 @@ function Test-SftpWorkspace {
         Confirm-RemoteDirectory "$keyHome/$remote"
         $terminalWindow = $handle
         Test-RemoteEditor $remote
+        Test-SftpConflictChoices
         Test-ExternalSftp
         Test-SftpSelection
         Test-SftpDrop

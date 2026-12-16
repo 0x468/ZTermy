@@ -115,7 +115,7 @@ impl ActiveTransfer {
                             .id("file-transfer-name")
                             .min_w_0()
                             .flex_1()
-                            .truncate()
+                            .whitespace_nowrap()
                             .text_ellipsis_middle()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)

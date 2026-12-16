@@ -79,9 +79,9 @@ async fn interrupt(
         arm.send(())
             .map_err(|_| anyhow::anyhow!("test link closed before transfer"))?;
         let copied = if upload {
-            transfer::upload(&sftp, local, remote, &mut cancel, |_| {}).await
+            transfer::replace_remote(&sftp, local, remote, &mut cancel, |_| {}).await
         } else {
-            transfer::download(&sftp, remote, local, &mut cancel, |_| {}).await
+            transfer::replace_local(&sftp, remote, local, &mut cancel, |_| {}).await
         };
         copied
             .err()
@@ -118,7 +118,7 @@ pub(super) async fn files(
     check.context("interrupted transfer did not finish in 90 s")?
 }
 
-fn signal_after(bytes: u64) -> (oneshot::Receiver<()>, impl FnMut(u64)) {
+pub(super) fn signal_after(bytes: u64) -> (oneshot::Receiver<()>, impl FnMut(u64)) {
     let (send, receive) = oneshot::channel();
     let mut send = Some(send);
     (receive, move |copied| {

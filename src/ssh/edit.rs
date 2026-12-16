@@ -11,11 +11,11 @@ use russh_sftp::{
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::{Connection, transfer};
+use transfer::replace::{Access, private_file};
 
 pub const LIMIT: usize = 1024 * 1024;
 const TOO_LARGE: &str = "编辑文件不能超过 1 MiB";
 const CHANGED: &str = "远端文件已变化，请重新打开";
-const PRESERVE: &str = "无法保留原文件的权限和归属";
 
 #[derive(Clone)]
 pub struct Snapshot {
@@ -38,13 +38,6 @@ fn empty_snapshot(attrs: &FileAttributes) -> Option<Snapshot> {
     })
 }
 
-fn private_file() -> FileAttributes {
-    FileAttributes {
-        permissions: Some(0o600),
-        ..FileAttributes::empty()
-    }
-}
-
 pub async fn create(sftp: &SftpSession, path: &SftpString) -> Result<Created, SftpError> {
     let file = sftp
         .open_with_flags_and_attributes(
@@ -63,35 +56,6 @@ pub async fn create(sftp: &SftpSession, path: &SftpString) -> Result<Created, Sf
         modified: attrs.and_then(|a| a.mtime),
         snapshot,
     })
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct Access {
-    mode: u32,
-    owner: Option<(u32, u32)>,
-}
-
-impl Access {
-    fn from_file(attrs: &FileAttributes) -> Result<Self> {
-        ensure!(attrs.is_regular(), "只能编辑普通文件");
-        Ok(Self {
-            mode: attrs.permissions.unwrap() & 0o7777,
-            owner: attrs.uid.zip(attrs.gid),
-        })
-    }
-
-    fn replacement(self, staged: Self) -> Result<FileAttributes> {
-        let owner = self.owner.context(PRESERVE)?;
-        let mut attrs = FileAttributes {
-            permissions: Some(self.mode),
-            ..FileAttributes::empty()
-        };
-        if self.owner != staged.owner {
-            attrs.uid = Some(owner.0);
-            attrs.gid = Some(owner.1);
-        }
-        Ok(attrs)
-    }
 }
 
 async fn bounded(file: impl AsyncRead + Unpin, size: Option<u64>) -> Result<Vec<u8>> {
@@ -140,20 +104,14 @@ async fn prepare(
     bytes: &[u8],
     mut file: File,
 ) -> Result<()> {
-    let initial = Access::from_file(&file.metadata().await.context(PRESERVE)?)?;
-    ensure!(initial.mode & !0o600 == 0, "服务器未限制暂存文件权限");
-    let attrs = base.access.replacement(initial)?;
+    let initial = Access::staged(&file).await?;
     file.write_all(bytes).await.context("写入暂存文件失败")?;
     file.flush().await.context("无法同步暂存文件")?;
 
     // Compare content even when size and SFTP's second-resolution timestamps match.
     // Keep the staged copy private until this check succeeds.
     check_current(sftp, path, base).await?;
-    if initial != base.access {
-        file.set_metadata(attrs).await.context(PRESERVE)?;
-        let actual = Access::from_file(&file.metadata().await.context(PRESERVE)?)?;
-        ensure!(actual == base.access, PRESERVE);
-    }
+    base.access.apply(&file, initial).await?;
     file.close().await.context("无法关闭暂存文件")
 }
 
@@ -211,18 +169,13 @@ pub async fn save(
     bytes: Vec<u8>,
 ) -> Result<Snapshot> {
     ensure!(bytes.len() <= LIMIT, TOO_LARGE);
-    ensure!(base.access.mode & 0o7000 == 0, "无法替换带特殊权限的文件");
+    base.access.check()?;
     let writer = Writer::for_file(connection.peer, path).await;
     let _write = writer.lock.lock().await;
     let (stage, file) = transfer::stage(sftp, path, private_file()).await?;
     let result = async {
         prepare(sftp, path, base, &bytes, file).await?;
-        match sftp.posix_rename(&stage, path).await {
-            Ok(true) => Ok(()),
-            Ok(false) => bail!("服务器不支持原子替换"),
-            Err(SftpError::Status(_)) => bail!("远端拒绝替换文件，请检查目录权限"),
-            Err(error) => Err(error).context("未确认保存结果，请核对远端文件"),
-        }
+        transfer::replace::commit(sftp, &stage, path).await
     }
     .await;
     if let Err(error) = result {

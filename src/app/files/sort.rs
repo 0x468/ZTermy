@@ -22,6 +22,28 @@ pub(super) struct Key<'a> {
     pub modified: Option<u64>,
 }
 
+pub(super) fn compare_names(left: &[u8], right: &[u8]) -> Ordering {
+    fn lower(name: &[u8]) -> impl Iterator<Item = char> {
+        name.utf8_chunks().flat_map(|chunk| {
+            chunk
+                .valid()
+                .chars()
+                .flat_map(char::to_lowercase)
+                .chain((!chunk.invalid().is_empty()).then_some(char::REPLACEMENT_CHARACTER))
+        })
+    }
+
+    let order = if left.is_ascii() && right.is_ascii() {
+        left.iter()
+            .map(u8::to_ascii_lowercase)
+            .cmp(right.iter().map(u8::to_ascii_lowercase))
+    } else {
+        lower(left).cmp(lower(right))
+    };
+    // Distinct server names may share the same lowercase or lossy display text.
+    order.then_with(|| left.cmp(right))
+}
+
 impl Order {
     fn toggle(&mut self, column: Column) {
         self.descending = if self.column == column {
@@ -44,14 +66,14 @@ impl Order {
             (Some(x), Some(y)) => directed(x.cmp(&y)),
             _ => right.cmp(&left),
         };
+        let names = || compare_names(a.name, b.name);
         b.directory
             .cmp(&a.directory)
             .then_with(|| match self.column {
-                Column::Name => directed(a.name.cmp(b.name)),
-                Column::Modified => known_first(a.modified, b.modified),
-                Column::Size => known_first(a.size, b.size),
+                Column::Name => directed(names()),
+                Column::Modified => known_first(a.modified, b.modified).then_with(names),
+                Column::Size => known_first(a.size, b.size).then_with(names),
             })
-            .then_with(|| a.name.cmp(b.name))
     }
 
     pub fn apply<T>(self, entries: &mut [T], key: fn(&T) -> Key<'_>) {
@@ -69,5 +91,36 @@ impl Order {
         self.toggle(column);
         self.apply(entries, key);
         name.and_then(|name| entries.iter().position(|e| key(e).name == name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compare_names;
+
+    #[test]
+    fn case_variants_sort_together_without_merging_distinct_remote_names() {
+        let mut names = [
+            b"Build".as_slice(),
+            b"alpha",
+            b"ALPHA",
+            b"beta-\xff",
+            b"beta-\xfe",
+            "Été".as_bytes(),
+            "école".as_bytes(),
+        ];
+        names.sort_unstable_by(|a, b| compare_names(a, b));
+        assert_eq!(
+            names,
+            [
+                b"ALPHA".as_slice(),
+                b"alpha",
+                b"beta-\xfe",
+                b"beta-\xff",
+                b"Build",
+                "école".as_bytes(),
+                "Été".as_bytes(),
+            ]
+        );
     }
 }

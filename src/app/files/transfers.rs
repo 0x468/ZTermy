@@ -4,16 +4,16 @@ use std::{
     sync::Arc,
 };
 
-use gpui_kit::*;
+use gpui_kit::{component::WindowExt, *};
 use russh_sftp::{client::SftpSession, protocol::SftpString};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use ztermy::ssh::transfer;
 
 use super::{
     Files, TransferNotice, byte_size,
     center::{DownloadLocation, TransferEvent, TransferResult},
     directory::{RemoteItem, Target, display_path},
-    job::{Destination, Job, Outcome, windows_file_name},
+    job::{Destination, Direction, Job, Outcome, windows_file_name},
     progress::{ActiveTransfer, Transferred},
 };
 
@@ -135,9 +135,19 @@ impl Files {
         }
     }
 
-    pub(super) fn start_transfer(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_transfer(
+        &mut self,
+        mut job: Job,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(sftp) = self.sftp.clone().filter(|_| !self.busy()) else {
             return;
+        };
+        let preferences = crate::app::settings::preferences(cx);
+        job.policy = match job.direction() {
+            Direction::Upload => preferences.upload_conflict,
+            Direction::Download => preferences.download_conflict,
         };
         self.run_item(job, sftp, window, cx);
     }
@@ -172,15 +182,22 @@ impl Files {
         self.transfer_message = None;
         cx.emit(TransferEvent::Started(active.clone()));
         self.transfer = Some(active);
+        let (conflicts, mut requests) = mpsc::unbounded_channel();
         let mut worker = self.runtime.spawn(async move {
-            let result = job.run(&sftp, item, cancel, report).await;
+            let result = job.run(&sftp, item, cancel, report, conflicts).await;
             ((job, sftp), result)
         });
         let owner = self.owner.clone();
         cx.spawn_in(window, async move |view, cx| {
+            let mut prompt = None;
             let result = loop {
                 tokio::select! {
                     result = &mut worker => break result,
+                    Some(request) = requests.recv() => {
+                        owner.update(view.clone(), cx, |files, window, cx| {
+                            prompt = Some(super::conflict::show(request, files.host.clone(), window, cx));
+                        });
+                    }
                     Ok(()) = progress.changed() => {
                         let bytes = *progress.borrow_and_update();
                         if active_view.update(cx, |active, cx| {
@@ -191,6 +208,9 @@ impl Files {
                 }
             };
             owner.update(view, cx, |files, window, cx| {
+                if let Some(id) = prompt {
+                    window.close_dialog_by_id(id, cx);
+                }
                 let cancelled = files.transfer.take().unwrap().read(cx).cancelled();
                 let (job, result) = match result {
                     Ok((job, outcome)) => (Some(job), outcome),

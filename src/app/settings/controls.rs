@@ -16,7 +16,8 @@ use gpui_kit::{
 };
 
 use super::{
-    APPEARANCES, Motion, Preferences, RightClick, SavedConnections, Startup, change, family, font,
+    APPEARANCES, ConflictPolicy, Motion, Preferences, RightClick, SavedConnections, Startup,
+    change, family, font,
 };
 use crate::app::files::{Program, available_editors};
 use segments::choices;
@@ -37,6 +38,8 @@ pub(super) enum Item {
     Editor,
     // Append new settings to preserve reset button IDs. The panel owns the display order.
     Motion,
+    UploadConflict,
+    DownloadConflict,
 }
 
 impl Item {
@@ -55,6 +58,8 @@ impl Item {
             Self::Keep => "保留终端内容",
             Self::Open => "打开方式",
             Self::Editor => "默认编辑器",
+            Self::UploadConflict => "上传时",
+            Self::DownloadConflict => "下载时",
         }
     }
 
@@ -77,6 +82,8 @@ impl Item {
             Self::Keep => "会话 退出 断开 输出 历史 缓冲区 keep output history exit scrollback",
             Self::Open => "单击 双击 鼠标 目录 点击 click single double open mouse",
             Self::Editor => "编辑 外部 内置 记事本 f4 vs code vscode notepad editor",
+            Self::UploadConflict => "上传同名 远端 upload remote",
+            Self::DownloadConflict => "下载同名 本机 download local",
         };
         query.split_whitespace().all(|word| {
             self.title().contains(word) || section.contains(word) || aliases.contains(word)
@@ -99,6 +106,8 @@ impl Item {
             Self::Keep => prefs.keep_output = defaults.keep_output,
             Self::Open => prefs.single_click = defaults.single_click,
             Self::Editor => prefs.editor = defaults.editor,
+            Self::UploadConflict => prefs.upload_conflict = defaults.upload_conflict,
+            Self::DownloadConflict => prefs.download_conflict = defaults.download_conflict,
         }
     }
 
@@ -210,6 +219,34 @@ impl Item {
                 prefs.single_click,
                 |prefs, value| prefs.single_click = value,
             ),
+            Self::UploadConflict | Self::DownloadConflict => {
+                let upload = self == Self::UploadConflict;
+                let (id, selected) = if upload {
+                    ("upload-conflict", prefs.upload_conflict)
+                } else {
+                    ("download-conflict", prefs.download_conflict)
+                };
+                let options = [
+                    ("询问", ConflictPolicy::Ask),
+                    ("覆盖", ConflictPolicy::Overwrite),
+                    ("跳过", ConflictPolicy::Skip),
+                ]
+                .map(|(label, policy)| {
+                    let name: SharedString = format!("{}{label}", self.title()).into();
+                    let button = Button::new(name.clone())
+                        .label(label)
+                        .accessibility_label(name);
+                    (button, policy)
+                });
+                segments::button_choices(
+                    id,
+                    width,
+                    saved,
+                    options,
+                    selected,
+                    move |prefs, value| prefs.set_conflict(upload, value),
+                )
+            }
             Self::Editor => {
                 let programs = available_editors(cx);
                 let selected = prefs.editor.filter(|p| programs.contains(p));
@@ -257,6 +294,8 @@ impl Item {
                 let saved = saved.clone();
                 let name = match self {
                     Self::Font | Self::Editor => format!("恢复{}", self.title()),
+                    Self::UploadConflict => "重置上传同名处理".to_owned(),
+                    Self::DownloadConflict => "重置下载同名处理".to_owned(),
                     _ => format!("重置{}", self.title()),
                 };
                 row.child(

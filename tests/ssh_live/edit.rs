@@ -5,7 +5,7 @@ use russh_sftp::{
 };
 use ztermy::ssh::{Connection, edit};
 
-async fn chmod(sftp: &SftpSession, path: &SftpString, mode: u32) -> Result<()> {
+pub(super) async fn chmod(sftp: &SftpSession, path: &SftpString, mode: u32) -> Result<()> {
     sftp.set_metadata(
         path,
         FileAttributes {

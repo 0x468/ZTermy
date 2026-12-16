@@ -5,6 +5,7 @@ use super::{Bar, Browser, Location};
 use crate::app::files::{
     Files,
     directory::{Target, child_toward, display_bytes, display_path},
+    sort,
 };
 
 // Each destination is a prefix of the server's canonical path. Display text may be lossy.
@@ -23,6 +24,10 @@ fn folder_name(path: &[u8]) -> SharedString {
 
 impl Location for SftpString {
     type Name = Self;
+
+    fn compare_names(a: &Self, b: &Self) -> std::cmp::Ordering {
+        sort::compare_names(a.as_bytes(), b.as_bytes())
+    }
 
     fn parents(&self) -> impl Iterator<Item = Self> {
         ancestors(self.as_bytes()).map(Self::from)
@@ -83,7 +88,7 @@ impl Browser for Files {
                 .filter(|entry| entry.file_type().is_dir())
                 .map(|entry| entry.file_name())
                 .collect();
-            names.sort_unstable();
+            names.sort_unstable_by(SftpString::compare_names);
             Ok::<_, anyhow::Error>(names)
         });
         let read = job.abort_handle();

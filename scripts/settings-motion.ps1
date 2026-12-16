@@ -226,7 +226,7 @@ try {
     } 'checked copy-on-select switch'
     if ($ScreenshotDirectory) {
         Save-SettingsView 'terminal'
-        Select-SettingsCategory '文件'
+        Select-SettingsCategory '文件管理'
         Save-SettingsView 'files'
         Click-VisibleButton '全部'
         $null = Wait-For { Find-Button '不恢复' } 'all settings'

@@ -3,9 +3,10 @@ use std::{
     sync::Arc,
 };
 
+use crate::app::settings::ConflictPolicy;
 use anyhow::{Result, bail};
 use russh_sftp::{client::SftpSession, protocol::SftpString};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use ztermy::ssh::transfer;
 
 use super::{
@@ -14,16 +15,20 @@ use super::{
 };
 
 mod download;
+mod file;
 mod tree;
 mod upload;
 
 use download::Download;
 pub(super) use download::windows_file_name;
-use tree::{Counts, Direction};
+pub(super) use file::{Conflict, Decision, Direction};
+use file::{Paths, Transfer};
+use tree::Counts;
 use upload::{Upload, Uploads};
 
 pub(super) struct Job {
     plan: Plan,
+    pub policy: ConflictPolicy,
     processed: usize,
     counts: Counts,
 }
@@ -60,6 +65,7 @@ impl Job {
     fn new(plan: Plan) -> Self {
         Self {
             plan,
+            policy: ConflictPolicy::Ask,
             processed: 0,
             counts: Counts::default(),
         }
@@ -96,6 +102,13 @@ impl Job {
         match &self.plan {
             Plan::Upload(batch) => batch.len(),
             Plan::Download(files) => files.len(),
+        }
+    }
+
+    pub fn direction(&self) -> Direction {
+        match self.plan {
+            Plan::Upload(_) => Direction::Upload,
+            Plan::Download(_) => Direction::Download,
         }
     }
 
@@ -171,6 +184,7 @@ impl Job {
         item: Item,
         mut cancel: oneshot::Receiver<()>,
         report: watch::Sender<Transferred>,
+        conflicts: mpsc::UnboundedSender<Conflict>,
     ) -> Result<Outcome> {
         let Item {
             local,
@@ -179,75 +193,48 @@ impl Job {
             is_dir,
             ..
         } = item;
-        let update = |copied, size| {
-            report.send_replace(Transferred::new(copied, size));
-        };
-        let i = self.processed;
-        let result = match &mut self.plan {
+        let paths = Paths { local, remote };
+        let (folder, size, check) = match &mut self.plan {
             Plan::Upload(batch) => {
                 let kind = tokio::select! {
                     biased;
                     _ = &mut cancel => bail!("传输已取消"),
-                    size = batch.prepare(i, sftp, &remote) => size?,
+                    kind = batch.prepare(self.processed) => kind?,
                 };
-                let size = match kind {
-                    Upload::File(size) => size,
-                    Upload::Skip => return Ok(Outcome::Skipped),
+                match kind {
+                    Upload::File { size, check_name } => (false, Some(size), check_name),
                     Upload::Ignore => return Ok(Outcome::Ignored),
-                    Upload::Folder => {
-                        return self
-                            .folder(Direction::Upload, sftp, local, remote, cancel, report)
-                            .await;
-                    }
-                };
-                update(0, Some(size));
-                transfer::upload(sftp, &local, remote, &mut cancel, |n| update(n, Some(size))).await
-            }
-            Plan::Download(_) if is_dir => {
-                return self
-                    .folder(Direction::Download, sftp, local, remote, cancel, report)
-                    .await;
-            }
-            Plan::Download(files) => {
-                tokio::select! {
-                    biased;
-                    _ = &mut cancel => bail!("传输已取消"),
-                    check = download::exists(&local) => {
-                        if check? {
-                            if files.len() > 1 {
-                                return Ok(Outcome::Skipped);
-                            }
-                            bail!("本机已有同名文件，请另存为");
-                        }
-                    }
+                    Upload::Folder => (true, None, false),
                 }
-                transfer::download(sftp, remote, &local, &mut cancel, |n| update(n, size)).await
             }
+            Plan::Download(_) => (is_dir, size, true),
         };
-        match result {
-            Ok(bytes) => Ok(Outcome::Copied {
-                bytes,
-                download: matches!(self.plan, Plan::Download(_)).then(|| local.into()),
-            }),
-            Err(error) if self.multiple() && name_taken(&error) => Ok(Outcome::Skipped),
-            Err(error) => Err(error),
+        let mut transfer = Transfer {
+            direction: self.direction(),
+            sftp,
+            cancel,
+            conflicts,
+            batch: self.multiple() || folder,
+            policy: &mut self.policy,
+        };
+        if folder {
+            let mut counts = Counts::folder();
+            let result = tree::copy(&mut transfer, paths, report, &mut counts).await;
+            self.counts.merge(&counts);
+            result?;
+            return Ok(Outcome::Folder(counts.summary(self.action(), true)));
         }
-    }
-
-    async fn folder(
-        &mut self,
-        direction: Direction,
-        sftp: &Arc<SftpSession>,
-        local: PathBuf,
-        remote: SftpString,
-        cancel: oneshot::Receiver<()>,
-        report: watch::Sender<Transferred>,
-    ) -> Result<Outcome> {
-        let mut counts = Counts::folder();
-        let result = tree::copy(direction, sftp, local, remote, cancel, report, &mut counts).await;
-        self.counts.merge(&counts);
-        result?;
-        Ok(Outcome::Folder(counts.summary(self.action(), true)))
+        let update = |copied| {
+            report.send_replace(Transferred::new(copied, size));
+        };
+        update(0);
+        match transfer.file(&paths, check, update).await? {
+            Some(bytes) => Ok(Outcome::Copied {
+                bytes,
+                download: matches!(self.plan, Plan::Download(_)).then(|| paths.local.into()),
+            }),
+            None => Ok(Outcome::Skipped),
+        }
     }
 }
 

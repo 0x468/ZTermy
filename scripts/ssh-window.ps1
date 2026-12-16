@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(Mandatory)][string]$Lab,
     [switch]$NavigationOnly,
+    [switch]$SftpOnly,
     [switch]$DirectoryLoad,
     [ValidateRange(2, 1024)][int]$SixelFrames,
     [switch]$SilentLink,
@@ -55,8 +56,8 @@ try {
     $start.WorkingDirectory = $stage
     $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $stage
     $start.EnvironmentVariables['ZTERMY_TEST_ISOLATED_SHELLS'] = '1'
-    $focusedRun = $NavigationOnly -or $DirectoryLoad -or $SixelFrames
-    if (!$focusedRun) { New-EditorFixture $start $stage }
+    $focusedRun = $NavigationOnly -or $DirectoryLoad -or $SixelFrames -or $SftpOnly
+    if (!$focusedRun -or $SftpOnly) { New-EditorFixture $start $stage }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-ForSshWindow
@@ -78,7 +79,10 @@ try {
         . (Join-Path $PSScriptRoot 'ssh-selection.ps1')
         if (!$focusedRun) { Test-SshTabCompletion }
         . (Join-Path $PSScriptRoot 'ssh-graphics.ps1')
-        if ($SixelFrames) {
+        if ($SftpOnly) {
+            . (Join-Path $PSScriptRoot 'sftp-window.ps1')
+            Test-SftpWorkspace
+        } elseif ($SixelFrames) {
             Focus-Terminal
             Test-SixelWindow -Frames $SixelFrames
         } elseif ($DirectoryLoad) {

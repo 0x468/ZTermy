@@ -57,6 +57,8 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
         "keep-output",
         "双击",
         "内置",
+        "上传时询问",
+        "下载时询问",
     ];
     for (width, height) in [(940., 640.), (455., 420.), (940., 640.)] {
         ui.simulate_resize(size(px(width), px(height)));
@@ -87,6 +89,8 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
                     for name in match row {
                         "不恢复" => ["不恢复", "询问", "自动恢复"].as_slice(),
                         "始终菜单" => ["复制或菜单", "始终菜单", "复制或粘贴"].as_slice(),
+                        "上传时询问" => ["上传时询问", "上传时覆盖", "上传时跳过"].as_slice(),
+                        "下载时询问" => ["下载时询问", "下载时覆盖", "下载时跳过"].as_slice(),
                         _ => &[],
                     } {
                         let button = window.find(*name);
