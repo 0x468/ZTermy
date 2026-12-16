@@ -1,66 +1,78 @@
 mod children;
+mod remote;
 
 use std::collections::HashSet;
 
+use crate::app::{dialog::dismiss_on_resize, theme::text_tooltip};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, ElementExt, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::{DropdownMenu, PopupMenu, PopupMenuItem},
     },
     prelude::FluentBuilder,
     *,
 };
-use russh_sftp::protocol::SftpString;
 
-use super::{
-    Files,
-    directory::{Target, display_bytes, display_path},
-};
-use crate::app::{dialog::dismiss_on_resize, theme::text_tooltip};
+// Only labels are text. Menu actions retain the server bytes or Windows path.
+pub(super) trait Location: Clone + Eq + 'static {
+    type Name: Clone + Ord + 'static;
 
-// Each destination is a prefix of the server's canonical path. Display text may be lossy.
-fn ancestors(path: &[u8]) -> impl Iterator<Item = &[u8]> {
-    path.iter()
-        .enumerate()
-        .rev()
-        .filter(move |&(i, b)| *b == b'/' && i + 1 < path.len())
-        .map(|(i, _)| &path[..i.max(1)])
+    fn parents(&self) -> impl Iterator<Item = Self>;
+    fn child(&self, name: &Self::Name) -> Self;
+    fn toward(&self, descendant: &Self) -> Option<Self::Name>;
+    fn label(&self) -> SharedString;
+    fn full(&self) -> SharedString;
 }
 
-fn folder_name(path: &[u8]) -> SharedString {
-    let leaf = path.rsplit(|&b| b == b'/').find(|part| !part.is_empty());
-    display_bytes(leaf.unwrap_or(b"/")).into_owned().into()
+pub(super) struct Bar<'a, P> {
+    pub path: &'a P,
+    pub width: Pixels,
+    pub focus: &'a FocusHandle,
+    pub restore: &'a FocusHandle,
+    pub busy: bool,
+    pub editable: bool,
+    pub edit_label: SharedString,
+    pub description: SharedString,
+}
+
+pub(super) trait Browser: Sized + 'static {
+    type Path: Location;
+
+    fn set_width(&mut self, width: Pixels);
+    fn open_ancestor(&mut self, path: Self::Path, window: &mut Window, cx: &mut Context<Self>);
+    fn edit_path(&mut self, window: &mut Window, cx: &mut Context<Self>);
+    fn directories(&self) -> impl Iterator<Item = &<Self::Path as Location>::Name>;
+    fn read_folders(
+        owner: &Entity<Self>,
+        parent: Self::Path,
+        cx: &mut Context<PopupMenu>,
+    ) -> impl Future<Output = anyhow::Result<Vec<<Self::Path as Location>::Name>>> + 'static;
 }
 
 fn path_label(label: SharedString, full: SharedString) -> Stateful<Div> {
     div()
         .id("path-label")
         .min_w_0()
-        .truncate()
+        .whitespace_nowrap()
         .text_ellipsis_middle()
         .child(label)
         .tooltip(text_tooltip(full))
 }
 
-impl Files {
-    fn open_ancestor(&mut self, path: SftpString, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.navigation.panel, cx);
-        self.open_target(Target::Directory(path), window, cx);
-    }
-
-    fn ancestor_menu(&self, cx: &Context<Self>) -> AnyElement {
-        let button = Button::new("remote-ancestors")
+impl<P: Location> Bar<'_, P> {
+    fn ancestor_menu<V: Browser<Path = P>>(&self, cx: &Context<V>) -> AnyElement {
+        let button = Button::new("file-ancestors")
             .ghost()
             .small()
             .icon(IconName::Ellipsis)
             .tooltip("上级目录列表");
-        if self.busy() {
+        if self.busy {
             return button.disabled(true).into_any_element();
         }
         let owner = cx.weak_entity();
         let path = self.path.clone();
-        let restore = self.breadcrumb_focus();
+        let restore = self.restore.clone();
         button
             .dropdown_menu(move |menu, window, cx| {
                 dismiss_on_resize(restore.clone(), window, cx);
@@ -70,13 +82,12 @@ impl Files {
                     .scrollable(true)
                     .min_w(px(168.));
                 let mut seen = HashSet::new();
-                for (index, target) in ancestors(path.as_bytes()).enumerate() {
+                for (index, target) in path.parents().enumerate() {
                     let owner = owner.clone();
-                    let label = folder_name(target);
+                    let label = target.label();
                     let distance = (!seen.insert(label.clone())).then(|| format!("↑{}", index + 1));
-                    let path: SharedString = display_bytes(target).into_owned().into();
+                    let path: SharedString = target.full();
                     let full = path.clone();
-                    let target = SftpString::from(target);
                     menu = menu.item(
                         PopupMenuItem::element(move |_, cx| {
                             div()
@@ -108,37 +119,30 @@ impl Files {
             .into_any_element()
     }
 
-    fn breadcrumb_focus(&self) -> FocusHandle {
-        if self.selected_row().is_some() {
-            self.navigation.row.clone()
-        } else {
-            self.navigation.location.clone()
-        }
-    }
-
-    pub(super) fn breadcrumbs(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let width = self.navigation.address_width;
+    pub(super) fn render<V: Browser<Path = P>>(
+        &self,
+        window: &Window,
+        cx: &mut Context<V>,
+    ) -> Stateful<Div> {
+        let width = self.width;
         let owner = cx.entity();
         let mut row = div()
-            .id("remote-breadcrumbs")
+            .id("file-breadcrumbs")
             .role(Role::Navigation)
-            .aria_label(format!("远端目录 · {}", display_path(&self.path)))
+            .aria_label(self.description.clone())
             .flex()
             .items_center()
             .min_w_0()
             .overflow_hidden()
             .on_prepaint(move |bounds, window, cx| {
                 if bounds.size.width != width {
-                    owner.update(cx, |files, _| {
-                        files.navigation.address_width = bounds.size.width
-                    });
+                    owner.update(cx, |files, _| files.set_width(bounds.size.width));
                     window.on_next_frame(move |_, cx| {
                         owner.update(cx, |_, cx| cx.notify());
                     });
                 }
             });
-        let path = self.path.as_bytes();
-        let current = folder_name(path);
+        let current = self.path.label();
         let rem = window.rem_size();
         let measure = |label: &SharedString| {
             let run = window.text_style().to_run(label.len());
@@ -156,17 +160,22 @@ impl Files {
         let preferred = leaf.min(width * 0.5);
         let mut remaining = width - arrow;
         let mut visible = Vec::new();
-        for target in ancestors(path) {
-            let label = folder_name(target);
+        let mut parents = self.path.parents().peekable();
+        while let Some(target) = parents.next() {
+            let label = target.label();
             let natural = measure(&label).ceil() + padding;
-            let overflow = if target == b"/" { px(0.) } else { ellipsis };
+            let overflow = if parents.peek().is_none() {
+                px(0.)
+            } else {
+                ellipsis
+            };
             let room = remaining - arrow - overflow;
             let slot = if visible.is_empty() {
                 let minimum = natural.min(rem * 2.5 + padding);
                 if room < minimum + leaf.min(rem * 4.) {
                     row = row
                         .child(self.ancestor_menu(cx))
-                        .child(self.child_menu(target, cx));
+                        .child(self.child_menu(&target, 1, cx));
                     remaining -= ellipsis + arrow;
                     break;
                 }
@@ -181,22 +190,18 @@ impl Files {
             remaining -= slot + arrow;
             visible.push((target, label, slot));
         }
-        for (target, label, slot) in visible.into_iter().rev() {
-            let full = display_bytes(target);
-            let button = Button::new(("remote-ancestor", target.len()))
+        for (index, (target, label, slot)) in visible.into_iter().enumerate().rev() {
+            let full = target.full();
+            let button = Button::new(("file-ancestor", index))
                 .small()
                 .ghost()
                 .px_1()
                 .w(slot)
                 .flex_shrink_0()
                 .accessibility_label(format!("转到 {full}"))
-                .disabled(self.busy())
-                .child(
-                    path_label(label, full.into_owned().into())
-                        .text_color(cx.theme().muted_foreground),
-                );
-            let arrow = self.child_menu(target, cx);
-            let target = SftpString::from(target);
+                .disabled(self.busy)
+                .child(path_label(label, full).text_color(cx.theme().muted_foreground));
+            let arrow = self.child_menu(&target, index + 1, cx);
             row = row
                 .child(button.on_click(cx.listener(move |files, _, window, cx| {
                     files.open_ancestor(target.clone(), window, cx);
@@ -204,24 +209,17 @@ impl Files {
                 .child(arrow);
         }
         row.child(
-            Button::new("remote-location")
+            Button::new("file-location")
                 .small()
                 .ghost()
                 .px_1()
                 .flex_1()
                 .min_w_0()
-                .track_focus(&self.navigation.location)
-                .accessibility_label("编辑远端路径")
-                .disabled(!self.can_edit_address())
+                .track_focus(self.focus)
+                .accessibility_label(self.edit_label.clone())
+                .disabled(!self.editable)
                 .child(
-                    path_label(
-                        current,
-                        format!("{} · Ctrl+L", display_path(&self.path)).into(),
-                    )
-                    .when(self.name_edit.is_some(), |label| {
-                        label.text_color(cx.theme().foreground)
-                    })
-                    .flex_1(),
+                    path_label(current, format!("{} · Ctrl+L", self.path.full()).into()).flex_1(),
                 )
                 .when(remaining >= leaf + rem, |button| {
                     button.child(
@@ -230,28 +228,8 @@ impl Files {
                             .text_color(cx.theme().muted_foreground),
                     )
                 })
-                .on_click(cx.listener(|files, _, window, cx| files.edit_address(window, cx))),
+                .on_click(cx.listener(|files, _, window, cx| files.edit_path(window, cx))),
         )
-        .child(self.child_menu(path, cx))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ancestors;
-    use crate::app::files::directory::child_toward;
-
-    #[test]
-    fn jumping_across_repeated_names_preserves_the_original_directory_bytes() {
-        let path = b"/logs/\xff/logs/daily";
-        let targets: Vec<_> = ancestors(path).collect();
-        assert_eq!(
-            targets,
-            [b"/logs/\xff/logs".as_slice(), b"/logs/\xff", b"/logs", b"/"]
-        );
-        assert_eq!(child_toward(targets[2], path), Some(b"\xff".as_slice()));
-        assert_eq!(child_toward(b"/", path), Some(b"logs".as_slice()));
-        assert_eq!(child_toward(b"/log", path), None);
-        assert_eq!(ancestors(b"/").next(), None);
+        .child(self.child_menu(self.path, 0, cx))
     }
 }

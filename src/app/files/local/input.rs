@@ -88,7 +88,7 @@ impl LocalFiles {
         cx.notify();
     }
 
-    fn cancel_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn cancel_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pending = None;
         self.editing = false;
         self.error = None;

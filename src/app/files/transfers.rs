@@ -45,7 +45,7 @@ impl Files {
     }
 
     pub(super) fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.navigation.editing = false;
+        self.navigation.address = None;
         self.navigation.selected = Some(index);
         let entry = &self.entries[index];
         if entry.kind.is_dir() {
@@ -278,7 +278,7 @@ impl Files {
             }
             match job.destination() {
                 Some(Destination::Remote(parent)) if parent == &self.path => {
-                    if self.navigation.editing {
+                    if self.navigation.address.is_some() {
                         self.navigation.refresh_after_edit = true;
                     } else if self.can_write() {
                         self.open_target(Target::Directory(parent.clone()), window, cx);

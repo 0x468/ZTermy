@@ -132,15 +132,12 @@ function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
     Edit-RemoteAddress
     Set-Field '远端路径' 'unfinished/path'
     Send-FollowStep 'cd "build outputs"' 'FIRST'
-    Send-Line 'cd .. && PS1="LATEST>"'
-    $null = Wait-Text '(?m)^LATEST>\s*\z'
-    [TerminalWindowInput]::Chord($handle, @(17,16,69))
-    $field = Wait-RemoteAddress
-    if ($field.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty) -cne 'unfinished/path') {
-        throw 'A directory report replaced the address draft'
-    }
-    [TerminalWindowInput]::PressKeys($handle, 27)
-    Wait-FileRow 'build outputs'
+    $null = Wait-For { (Find-Button '编辑远端路径') -and (Find-Button 'nightly') } 'follow resumed after the address lost focus'
+    Focus-Terminal
+    Invoke-Button '后退'
+    Wait-FileRow $Selected
+    Send-FollowStep 'cd ..' 'LATEST'
+    Return-ToFileRow 'build outputs' $false
     Invoke-Button '后退'
     Wait-FileRow $Selected
 
@@ -204,7 +201,7 @@ function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
     Wait-FileRow $Selected
     Send-FollowStep 'cd ..' 'OFF'
     Return-ToFileRow $Selected $false
-    Write-Output 'PASS follow respected Back, shell focus, address draft, filter, row menu, superseded and cancelled reads'
+    Write-Output 'PASS follow resumed after address blur and respected Back, shell focus, filter, row menu, superseded and cancelled reads'
 }
 
 function Open-FileRowMenu([string]$Name) {

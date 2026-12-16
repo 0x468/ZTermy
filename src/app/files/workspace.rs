@@ -44,6 +44,22 @@ impl FileWorkspace {
 }
 
 impl Files {
+    pub(in crate::app) fn address_return(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        let nav = &self.navigation;
+        if nav.field.focus_handle(cx).is_focused(window) {
+            return Some(if self.selected_row().is_some() {
+                nav.row.clone()
+            } else {
+                nav.panel.clone()
+            });
+        }
+        self.workspace
+            .as_ref()?
+            .local
+            .read(cx)
+            .address_return(window, cx)
+    }
+
     pub(in crate::app) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.owner.0.set(window.window_handle());
         self.navigation.clicks = super::entry::Clicks::new(&self.navigation.panel, window, cx);

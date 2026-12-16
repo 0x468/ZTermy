@@ -58,7 +58,7 @@ pub(super) fn entry_button(
             div()
                 .min_w_0()
                 .flex_1()
-                .truncate()
+                .whitespace_nowrap()
                 .text_ellipsis_middle()
                 .child(name),
         );

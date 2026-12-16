@@ -212,6 +212,7 @@ try {
     Invoke-Button '远端文件'
     $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'initial SFTP directory'
     Edit-RemoteAddress
+    $keyDirectory = Read-Field '远端路径'
     $width = 368
 
     Invoke-Button '新建标签页'
@@ -226,7 +227,7 @@ try {
 
     Select-TabItem $keyTitle
     Wait-SessionStatus $keyTitle
-    Test-FileDraftReturn
+    Test-FileDraftReturn $keyDirectory
     Submit-RemoteAddress '/'
     $null = Wait-For { (Find-Button '后退').Current.IsEnabled } 'key session at the filesystem root'
     $tab = (Find-Tab $passwordTitle).Current.BoundingRectangle

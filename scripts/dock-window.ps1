@@ -145,6 +145,7 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     Click-VisibleButton '远端文件'
     $null = Wait-For { (Find-Button '上传').Current.IsEnabled } 'status button reveals the already open file panel'
     Edit-RemoteAddress
+    $directory = Read-Field '远端路径'
     Set-Field '远端路径' 'unfinished-path'
     [TerminalWindowInput]::Chord($handle, @(17,16,80))
     $search = Wait-TabSwitcher
@@ -152,7 +153,13 @@ function Test-DockResize([string]$Title, [double]$Scale) {
         throw 'The search dialog covers the compact terminal tab during the transition'
     }
     [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-RemoteAddress
+    $fileRow = Wait-For {
+        $focused = $element::FocusedElement.Current
+        if ($focused.ProcessId -eq $process.Id -and $focused.ControlType -eq [System.Windows.Automation.ControlType]::Button) {
+            $focused.Name
+        }
+    } 'file row focused after closing tab search'
+    Wait-PanelButton '编辑远端路径'
     [TerminalWindowInput]::Chord($handle, @(17,16,80))
     $null = Wait-TabSwitcher
     [TerminalWindowInput]::Enter($handle)
@@ -162,11 +169,11 @@ function Test-DockResize([string]$Title, [double]$Scale) {
     [TerminalWindowInput]::Text($handle, 'SWITCH-')
     $null = Wait-Text 'NARROW-SWITCH-\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
-    $edit = Wait-RemoteAddress
-    if ($edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'unfinished-path') {
-        throw 'Switching to the terminal lost the file address draft'
-    }
+    Wait-FileRow $fileRow
+    Edit-RemoteAddress
+    if ((Read-Field '远端路径') -cne $directory) { throw 'The tab search retained an address draft' }
     [TerminalWindowInput]::PressKeys($handle, 27)
+    Wait-FileRow $fileRow
     Click-VisibleTab '终端面板'
     Focus-Terminal
     Invoke-Button '新建标签页'
@@ -294,7 +301,7 @@ function Test-SshDocks([string]$Title) {
     } 'original SSH layout'
     [TerminalWindowInput]::Resize($handle, $startSize.Width, $startSize.Height)
     Wait-SessionStatus $Title
-    Write-Output 'PASS saved hosts open SSH and SFTP, three docks, terminal-only, narrow host and file switches, draft across tabs, double-click reset, group and detach'
+    Write-Output 'PASS saved hosts open SSH and SFTP, three docks, terminal-only, address blur, shell draft across tabs, double-click reset, group and detach'
 }
 
 function Stop-DockedUpload([string]$Title, [string]$Parent, [string]$Source, [SshTestLink]$SidebarLink) {

@@ -78,11 +78,57 @@ function Test-LocalParentPosition {
     try {
         foreach ($i in 0..59) { $null = $root.CreateSubdirectory(('row-{0:D2}' -f $i)) }
         [IO.File]::WriteAllText((Join-Path $root.FullName 'row-54/inside.log'), 'test')
+        [IO.File]::WriteAllText((Join-Path $root.FullName 'row-00/________'), 'test')
         Set-SftpLocalDirectory $root.FullName
         Test-ParentPosition '本机上级目录'
+        Test-LocalBreadcrumbs $root.FullName
     } finally {
         if ($root.Parent.FullName -eq $stage -and $root.Name -eq 'local-rows') { $root.Delete($true) }
     }
+}
+
+function Test-LocalBreadcrumbs([string]$Root) {
+    $item = [System.Windows.Automation.ControlType]::MenuItem
+    $child = Join-Path $Root 'row-00'
+    $peer = Join-Path $Root 'row-01'
+    Click-VisibleButton "子目录 · $Root"
+    Click-VisibleControl (Wait-For { Find-Control $child $item } 'cached local folder menu')
+    $null = Wait-For { Find-Button "本机目录 · $child" } 'local subdirectory'
+    # Sample only the name, between the file icon and metadata.
+    $row = (Wait-For { Find-Button '________' } 'underscore-only filename').Current.BoundingRectangle
+    Assert-FileInk 'underscores' ($row.Left + 1.4 * $row.Height) ($row.Top + 0.2 * $row.Height) (0.7 * $row.Height)
+    Click-VisibleButton "子目录 · $Root"
+    Click-VisibleControl (Wait-For { Find-Control $peer $item } 'local siblings read from the parent')
+    $null = Wait-For { Find-Button "本机目录 · $peer" } 'local sibling selected'
+    Click-VisibleButton "转到 $Root"
+    Wait-FileRow 'row-01'
+
+    [TerminalWindowInput]::Chord($handle, @(17,76))
+    $edit = [System.Windows.Automation.ControlType]::Edit
+    $null = Wait-For { (Find-Control '本机路径' $edit).Current.HasKeyboardFocus } 'local address'
+    Set-Field '本机路径' 'not_submitted'
+    Click-VisibleButton '编辑远端路径'
+    $null = Wait-For {
+        !(Find-Control '本机路径' $edit) -and (Find-Control '远端路径' $edit).Current.HasKeyboardFocus
+    } 'focus moved to the remote address'
+    Click-VisibleButton "本机目录 · $Root"
+    $null = Wait-For {
+        !(Find-Control '远端路径' $edit) -and (Read-Field '本机路径') -ceq $Root
+    } 'original local path after blur in both directions'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+
+    $current = [IO.Path]::GetPathRoot($Root)
+    $drive = [IO.DriveInfo]::GetDrives() | Where-Object {
+        $_.Name -ne $current -and $_.DriveType -eq 'Fixed' -and $_.IsReady
+    } | Select-Object -First 1 -ExpandProperty Name
+    if (!$drive) { $drive = $current }
+    Click-VisibleButton '切换驱动器'
+    Click-VisibleControl (Wait-For { Find-Control $drive $item } 'assigned drive')
+    $null = Wait-For {
+        (Find-Button "本机目录 · $drive") -and !(Find-Button '本机上级目录') -and
+            !(Find-Button '本机上一级').Current.IsEnabled
+    } 'no parent above a Windows volume'
+    Write-Output "PASS local breadcrumbs, siblings, address blur in both panes and drive $current to $drive"
 }
 
 function Wait-SftpConflict([string]$Side) {

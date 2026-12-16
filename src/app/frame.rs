@@ -57,6 +57,13 @@ impl Workspace {
             cx.notify();
         }
         self.finish_rename(window, cx);
+        // Kit remembers the current focus. Address inputs disappear on blur.
+        if let Some(pane) = self.tabs[self.active].current().ssh()
+            && let Some(files) = pane.read(cx).file_view()
+            && let Some(target) = files.read(cx).address_return(window, cx)
+        {
+            window.focus(&target, cx);
+        }
     }
 
     fn menu_trigger(
@@ -135,7 +142,7 @@ impl Workspace {
             }
             menu.previous
         } else {
-            self.finish_rename(window, cx);
+            self.prepare_overlay(window, cx);
             window.focused(cx).unwrap_or_else(|| self.focus.clone())
         };
         let task = &self.tabs[self.active];

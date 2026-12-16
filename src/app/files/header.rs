@@ -91,7 +91,7 @@ impl Files {
                     .tooltip("刷新")
                     .disabled(busy)
                     .on_click(cx.listener(|files, _, window, cx| {
-                        files.navigation.editing = false;
+                        files.navigation.address = None;
                         files.open_target(Target::Directory(files.path.clone()), window, cx);
                     })),
             )
@@ -167,7 +167,7 @@ impl Files {
 
     fn address(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let nav = &self.navigation;
-        if nav.editing {
+        if nav.address.is_some() {
             Input::new(&nav.field)
                 .small()
                 .aria_label("远端路径")

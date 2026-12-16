@@ -159,7 +159,7 @@ impl Files {
         self.terminal = None;
         self.listing = None;
         self.name_edit = None;
-        self.navigation.editing = false;
+        self.navigation.address = None;
         self.navigation.filter = None;
         self.navigation.marks.clear();
         self.sftp = None;
@@ -167,7 +167,7 @@ impl Files {
     }
 
     pub fn reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sftp.is_none() && !self.navigation.editing && !self.busy() {
+        if self.sftp.is_none() && self.navigation.address.is_none() && !self.busy() {
             self.open_target(Target::Directory(self.path.clone()), window, cx);
         }
     }
@@ -190,7 +190,7 @@ impl Files {
     }
 
     fn can_write(&self) -> bool {
-        self.sftp.is_some() && !self.busy() && !self.navigation.editing
+        self.sftp.is_some() && !self.busy() && self.navigation.address.is_none()
     }
 
     fn parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -203,7 +203,7 @@ impl Files {
             self.navigation.selected = None;
             self.navigation.marks.clear();
         }
-        self.navigation.editing = false;
+        self.navigation.address = None;
         self.open_target(Target::Directory(parent), window, cx);
     }
 

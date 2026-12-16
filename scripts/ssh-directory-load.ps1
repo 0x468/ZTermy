@@ -16,16 +16,16 @@ function Test-DirectoryLoad([string]$Directory, [SshTestLink]$Link) {
             $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '读取中…')) } 'Escape resumed the initial read'
             Invoke-Button '编辑远端路径'
             $null = Wait-RemoteAddress
+            $initial = Read-Field '远端路径'
             Set-Field '远端路径' "~/$Directory"
             [TerminalWindowInput]::Chord($handle, @(17,16,69))
             Focus-Terminal
             [TerminalWindowInput]::Chord($handle, @(17,16,69))
-            $null = Wait-RemoteAddress
-            if ((Read-Field '远端路径') -cne "~/$Directory") { throw 'Lost the address draft during initial load' }
-            [TerminalWindowInput]::Enter($handle)
+            Open-RemoteAddress $initial
+            Submit-RemoteAddress "~/$Directory"
         } finally { $Link.ResumeReplies() }
         Wait-FileRow 'data'
-        Write-Output 'PASS edited a pending SFTP address, cancelled, switched to the terminal and opened the draft path'
+        Write-Output 'PASS Escape and terminal focus cancelled the pending address before explicit navigation'
 
         # Measure from Enter to a usable row. The relay delays each TCP read.
         foreach ($ms in @(0,12)) {
@@ -62,7 +62,14 @@ function Test-DirectoryLoad([string]$Directory, [SshTestLink]$Link) {
                 if ([int](Invoke-FixtureCommand $probe) -ne $baseline + 1) {
                     throw "Expected an open directory after $pass relay reads"
                 }
-                [TerminalWindowInput]::PressKeys($handle, 27)
+                if ($stop -eq 5) {
+                    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+                    Focus-Terminal
+                    $null = Wait-For { Find-Button '编辑远端路径' } 'blur cancelled a manual directory request'
+                    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+                } else {
+                    [TerminalWindowInput]::PressKeys($handle, 27)
+                }
                 Wait-FileRow 'data'
                 if ($stop -eq 'timeout') {
                     # The client times out requests at ten seconds.

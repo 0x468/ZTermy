@@ -6,6 +6,27 @@
     if ($LASTEXITCODE -ne 0) { throw "Preparing or cleaning the isolated SFTP fixture failed ($LASTEXITCODE)" }
 }
 
+function Assert-FileInk([string]$Name, [int]$Left, [int]$Top, [int]$Side) {
+    # An accessible name alone cannot detect clipped text or a missing SVG.
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = [Drawing.Bitmap]::new($Side, $Side)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $null = Wait-For {
+            $graphics.CopyFromScreen($Left, $Top, 0, 0, $bitmap.Size)
+            $background = $bitmap.GetPixel(0, 0).GetBrightness()
+            for ($y = 0; $y -lt $Side; $y++) {
+                for ($x = 0; $x -lt $Side; $x++) {
+                    if ([Math]::Abs($bitmap.GetPixel($x, $y).GetBrightness() - $background) -gt 0.2) { return $true }
+                }
+            }
+        } "visible pixels inside $Name"
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
 function Select-Upload([string]$LocalPath) {
     Invoke-Button '上传'
     Complete-FilePicker $LocalPath

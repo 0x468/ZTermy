@@ -1,3 +1,5 @@
+use super::{Bar, Browser, Location, dismiss_on_resize, path_label};
+use crate::app::files::directory::read_error;
 use gpui_kit::{
     component::{
         Disableable, IconName, Side, Sizable,
@@ -6,90 +8,66 @@ use gpui_kit::{
     },
     *,
 };
-use russh_sftp::protocol::SftpString;
-
-use super::{Files, dismiss_on_resize, display_bytes, display_path, path_label};
-use crate::app::files::directory::{child_toward, read_error};
 
 pub(super) const ARROW: Pixels = px(20.);
 
-impl Files {
-    pub(super) fn child_menu(&self, parent: &[u8], cx: &Context<Self>) -> AnyElement {
-        let caption: SharedString = format!("子目录 · {}", display_bytes(parent)).into();
-        let arrow = Button::new(("remote-children", parent.len()))
+impl<P: Location> Bar<'_, P> {
+    pub(super) fn child_menu<V: Browser<Path = P>>(
+        &self,
+        parent: &P,
+        index: usize,
+        cx: &Context<V>,
+    ) -> AnyElement {
+        let caption: SharedString = format!("子目录 · {}", parent.full()).into();
+        let arrow = Button::new(("file-children", index))
             .ghost()
             .xsmall()
             .w(ARROW)
             .icon(IconName::ChevronRight)
             .accessibility_label(caption.clone())
             .tooltip(caption.clone());
-        if self.busy() || self.sftp.is_none() {
+        if self.busy {
             return arrow.disabled(true).into_any_element();
         }
         let owner = cx.entity();
-        let parent = SftpString::from(parent);
+        let restore = self.restore.clone();
+        let parent = parent.clone();
+        let current = parent.toward(self.path);
+        let cached = self.path == &parent;
         arrow
             .dropdown_menu(move |menu, window, cx| {
-                dismiss_on_resize(owner.read(cx).breadcrumb_focus(), window, cx);
-                let files = owner.read(cx);
+                dismiss_on_resize(restore.clone(), window, cx);
                 let menu = menu
                     .accessibility_label(caption.clone())
                     .scrollable(true)
                     .check_side(Side::Right)
                     .min_w(px(168.));
                 let target = owner.downgrade();
-                let choose = move |path: SftpString, window: &mut Window, cx: &mut App| {
+                let choose = move |path, window: &mut Window, cx: &mut App| {
                     let _ = target.update(cx, |files, cx| files.open_ancestor(path, window, cx));
                 };
-                if files.path == parent {
+                if cached {
                     return owner.update(cx, |files, cx| {
-                        // All sort orders keep directories first, independent of the filter.
-                        let names = files
-                            .entries
-                            .iter()
-                            .take_while(|entry| entry.kind.is_dir())
-                            .map(|entry| &entry.name);
-                        folders(menu, &parent, names, None, window, cx, choose)
+                        folders(menu, &parent, files.directories(), None, window, cx, choose)
                     });
                 }
-
-                let current =
-                    child_toward(parent.as_bytes(), files.path.as_bytes()).map(SftpString::from);
-                let session = files.sftp.clone().unwrap();
-                let path = parent.clone();
-                let job = files.runtime.spawn(async move {
-                    let mut names: Vec<_> = session
-                        .read_dir(path)
-                        .await?
-                        .filter(|entry| entry.file_type().is_dir())
-                        .map(|entry| entry.file_name())
-                        .collect();
-                    names.sort_unstable();
-                    Ok::<_, anyhow::Error>(names)
-                });
-                let read = job.abort_handle();
-                cx.on_release(move |_, _| read.abort()).detach();
+                let read = V::read_folders(&owner, parent.clone(), cx);
                 let parent = parent.clone();
-                load(
-                    menu,
-                    window,
-                    cx,
-                    async { job.await? },
-                    move |menu, names, window, cx| {
-                        folders(menu, &parent, names, current.as_ref(), window, cx, choose)
-                    },
-                )
+                let current = current.clone();
+                load(menu, window, cx, read, move |menu, names, window, cx| {
+                    folders(menu, &parent, names, current.as_ref(), window, cx, choose)
+                })
             })
             .into_any_element()
     }
 }
 
-fn load(
+fn load<N: 'static>(
     menu: PopupMenu,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
-    read: impl Future<Output = anyhow::Result<Vec<SftpString>>> + 'static,
-    fill: impl FnOnce(PopupMenu, &[SftpString], &mut Window, &mut App) -> PopupMenu + 'static,
+    read: impl Future<Output = anyhow::Result<Vec<N>>> + 'static,
+    fill: impl FnOnce(PopupMenu, &[N], &mut Window, &mut App) -> PopupMenu + 'static,
 ) -> PopupMenu {
     let wait = cx.spawn_in(window, async move |menu, cx| {
         let result = read.await;
@@ -106,24 +84,24 @@ fn load(
     menu.item(PopupMenuItem::new("正在读取…").disabled(true))
 }
 
-fn folders<'a>(
+fn folders<'a, P: Location>(
     mut menu: PopupMenu,
-    parent: &SftpString,
-    names: impl IntoIterator<Item = &'a SftpString>,
-    current: Option<&SftpString>,
+    parent: &P,
+    names: impl IntoIterator<Item = &'a P::Name>,
+    current: Option<&P::Name>,
     window: &mut Window,
     cx: &mut App,
-    choose: impl Fn(SftpString, &mut Window, &mut App) + Clone + 'static,
+    choose: impl Fn(P, &mut Window, &mut App) + Clone + 'static,
 ) -> PopupMenu {
     let width = (window.viewport_size().width * 0.6).min(px(280.));
     let mut names: Vec<_> = names.into_iter().collect();
     if names.is_empty() {
         return menu.item(PopupMenuItem::new("没有子目录").disabled(true));
     }
-    let item = |name: &SftpString| {
-        let target = parent.join(name);
-        let label: SharedString = display_path(name).into_owned().into();
-        let full: SharedString = display_path(&target).into_owned().into();
+    let item = |name: &P::Name| {
+        let target = parent.child(name);
+        let label: SharedString = target.label();
+        let full: SharedString = target.full();
         let path = full.clone();
         let choose = choose.clone();
         PopupMenuItem::element(move |_, _| path_label(label.clone(), path.clone()).max_w(width))
@@ -143,11 +121,11 @@ fn folders<'a>(
     names.sort_unstable();
     menu = menu.max_w(width);
     for group in names.chunks(GROUP) {
-        let first = display_path(group[0]);
+        let first = parent.child(group[0]).label();
         let label = if group.len() == 1 {
-            first.into_owned()
+            first.to_string()
         } else {
-            format!("{first} … {}", display_path(group[group.len() - 1]))
+            format!("{first} … {}", parent.child(group[group.len() - 1]).label())
         };
         let child = PopupMenu::build(window, cx, |child, _, _| {
             let child = child
@@ -193,7 +171,7 @@ mod tests {
                     move |menu, names, window, cx| {
                         folders(
                             menu,
-                            &"/".into(),
+                            &russh_sftp::protocol::SftpString::from("/"),
                             names,
                             Some(&names[0]),
                             window,
@@ -227,7 +205,7 @@ mod tests {
         let ui = cx.add_empty_window();
         let menu = ui.update(|window, cx| {
             PopupMenu::build(window, cx, |menu, window, cx| {
-                load(
+                load::<()>(
                     menu,
                     window,
                     cx,

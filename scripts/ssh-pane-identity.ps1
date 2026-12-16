@@ -13,13 +13,12 @@ function Invoke-TemporaryTab {
     [TerminalWindowInput]::Chord($handle, @(17,16,87))
 }
 
-function Test-FileDraftReturn {
-    $null = Wait-RemoteAddress
+function Test-FileDraftReturn([string]$Directory) {
+    Open-RemoteAddress $Directory
     Set-Field '远端路径' 'unfinished-path'
     Invoke-TemporaryTab
     Wait-SessionStatus $keyTitle
-    $null = Wait-RemoteAddress
-    [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    Wait-PanelButton '编辑远端路径'
     Focus-Terminal
     [TerminalWindowInput]::Text($handle, 'echo DRAFT-')
     $null = Wait-Text 'echo DRAFT-\s*$'
@@ -40,11 +39,8 @@ function Test-FileDraftReturn {
     Send-Line 'RESUMED'
     $null = Wait-Text '(?m)^DRAFT-RESUMED\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
-    $field = Wait-RemoteAddress
-    if ($field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -cne 'unfinished-path') {
-        throw 'Returning to the SSH terminal changed the remote path draft'
-    }
-    Write-Output 'PASS returning from a temporary tab and another SSH account kept the input target and both drafts'
+    Open-RemoteAddress $Directory
+    Write-Output 'PASS switching tabs discarded the address draft and kept the remote directory and shell input'
 }
 
 function Confirm-FileOwner([string]$Title) {

@@ -242,7 +242,7 @@ impl Files {
     }
 
     pub(super) fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.navigation.editing {
+        if self.navigation.address.is_some() {
             self.cancel_address(window, cx);
         }
         let filter = self

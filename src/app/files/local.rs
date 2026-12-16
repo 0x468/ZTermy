@@ -1,3 +1,4 @@
+mod breadcrumbs;
 mod input;
 mod selection;
 mod view;
@@ -77,6 +78,8 @@ pub(super) struct LocalFiles {
     pub(super) panel: FocusHandle,
     up: FocusHandle,
     row: FocusHandle,
+    location: FocusHandle,
+    address_width: Pixels,
     field: Entity<InputState>,
     filter: Option<NameFilter>,
     editing: bool,
@@ -94,6 +97,10 @@ impl LocalFiles {
                 return;
             }
             match event {
+                InputEvent::Blur => {
+                    files.cancel_address(window, cx);
+                    cx.notify();
+                }
                 InputEvent::PressEnter { .. } if files.pending.is_none() => {
                     let path = PathBuf::from(field.read(cx).value().as_ref());
                     if path.is_absolute() {
@@ -126,6 +133,8 @@ impl LocalFiles {
             panel,
             up: cx.focus_handle(),
             row: cx.focus_handle(),
+            location: cx.focus_handle(),
+            address_width: px(0.),
             field,
             filter: None,
             editing: false,
@@ -218,6 +227,16 @@ impl LocalFiles {
             });
         }));
         cx.notify();
+    }
+
+    pub(super) fn address_return(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        self.field.focus_handle(cx).is_focused(window).then(|| {
+            if self.selected_row().is_some() {
+                self.row.clone()
+            } else {
+                self.list.focus.clone()
+            }
+        })
     }
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {

@@ -103,29 +103,12 @@
 }
 
 function Test-FileIcons {
-    # UI Automation exposes the button even if its SVG is missing from the executable.
-    Add-Type -AssemblyName System.Drawing
     foreach ($name in '新建文件', '新建文件夹', '上传文件夹', '上传', '定位终端目录') {
         $bounds = (Find-Button $name).Current.BoundingRectangle
         $side = [int]($bounds.Height * 0.6)
         $left = [int]($bounds.Left + ($bounds.Width - $side) / 2)
         $top = [int]($bounds.Top + ($bounds.Height - $side) / 2)
-        $bitmap = [Drawing.Bitmap]::new($side, $side)
-        $graphics = [Drawing.Graphics]::FromImage($bitmap)
-        try {
-            $null = Wait-For {
-                $graphics.CopyFromScreen($left, $top, 0, 0, $bitmap.Size)
-                $background = $bitmap.GetPixel(0, 0).GetBrightness()
-                for ($y = 0; $y -lt $side; $y++) {
-                    for ($x = 0; $x -lt $side; $x++) {
-                        if ([Math]::Abs($bitmap.GetPixel($x, $y).GetBrightness() - $background) -gt 0.2) { return $true }
-                    }
-                }
-            } "visible icon inside $name"
-        } finally {
-            $graphics.Dispose()
-            $bitmap.Dispose()
-        }
+        Assert-FileInk $name $left $top $side
     }
     Write-Output 'PASS file actions and shell location rendered visible icons'
 }

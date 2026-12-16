@@ -2,7 +2,7 @@ use std::{ffi::OsStr, path::Path};
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
+        ActiveTheme, Disableable, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
         input::Input,
         label::Label,
@@ -112,37 +112,8 @@ impl LocalFiles {
         if self.editing {
             return header.child(Input::new(&self.field).small().aria_label("本机路径"));
         }
-        let path = self
-            .path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
         header
-            .child(
-                Button::new("local-location")
-                    .small()
-                    .ghost()
-                    .px_1()
-                    .w_full()
-                    .min_w_0()
-                    .accessibility_label(format!("本机目录 · {path}"))
-                    .tooltip(format!("{path} · Ctrl+L"))
-                    .disabled(self.pending.is_some())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_ellipsis_middle()
-                            .child(path),
-                    )
-                    .child(
-                        Icon::new(gpui_kit::assets::IconName::Pencil)
-                            .xsmall()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .on_click(cx.listener(|files, _, window, cx| files.edit(window, cx))),
-            )
+            .child(self.breadcrumbs(window, cx))
             .when_some(self.filter.as_ref(), |header, filter| {
                 header.child(filter.input("筛选本机文件名", self.entries.len(), cx))
             })

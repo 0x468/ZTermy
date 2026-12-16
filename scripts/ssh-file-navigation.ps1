@@ -181,12 +181,16 @@ function Test-FileFilter([string]$LocalPath, [string]$ReportPath, [string]$Sampl
     'PASS empty result, filter reset, keyboard row mapping, exact filtered download and focus after clearing'
 }
 
-function Confirm-RemoteDirectory([string]$Path) {
+function Open-RemoteAddress([string]$Path) {
     Wait-PanelButton '编辑远端路径'
     Invoke-Button '编辑远端路径'
     $address = Wait-RemoteAddress
     $value = $address.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
     if ($value -cne $Path) { throw "Expected remote directory '$Path', got '$value'" }
+}
+
+function Confirm-RemoteDirectory([string]$Path) {
+    Open-RemoteAddress $Path
     [TerminalWindowInput]::PressKeys($handle, 27)
     $null = Wait-For { Find-Button '编辑远端路径' } 'return to remote breadcrumbs'
 }
@@ -434,16 +438,15 @@ umask 077 && mkdir -p '{0}' && for n in $(seq -w 0 35); do touch '{0}'/part-$n.l
         $null = Wait-For { (Read-Field '远端路径') -ceq $draft } 'draft before opening a new tab'
         [TerminalWindowInput]::PressKeys($handle, 35)
         [TerminalWindowInput]::Chord($handle, @(16,37))
-        # UIA Invoke can overtake the injected Shift+Left. Observe the selection first.
         Wait-AddressSelection '-'
+        [TerminalWindowInput]::PressKeys($handle, 46)
+        $null = Wait-For { (Read-Field '远端路径') -ceq "nightly/$report" } 'Delete removed only the selected suffix'
         Invoke-Button '新建标签页'
         Wait-Tab '新建连接'
         $null = Wait-For { Find-Button '连接' } 'SSH form on the new tab'
         Invoke-Button '关闭标签页'
-        Wait-AddressSelection '-'
-        [TerminalWindowInput]::PressKeys($handle, 46)
-        $null = Wait-For { (Read-Field '远端路径') -ceq "nightly/$report" } 'Delete removed only the selected suffix after switching tabs'
-        [TerminalWindowInput]::Enter($handle)
+        Open-RemoteAddress "$RemoteHome/$root"
+        Submit-RemoteAddress "nightly/$report"
         Wait-FileRow $report
         Edit-RemoteAddress
         Submit-RemoteAddress '/'
