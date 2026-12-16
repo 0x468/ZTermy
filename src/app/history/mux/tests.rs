@@ -10,9 +10,9 @@ use gpui_kit::{TestAppContext, base::Root, test::TestWindowExt};
 
 #[test]
 fn restore_follows_renames_but_rejects_recycled_session_ids() {
-    let old: SessionInfo = "7 $2 110 0 @3%8%15/ logs".parse().unwrap();
-    let renamed: SessionInfo = "7 $2 110 0 @4%15/@5%16/ deploy".parse().unwrap();
-    let new: SessionInfo = "9 $2 110 0 @3%8%15/ logs".parse().unwrap();
+    let old: SessionInfo = "tmux 3.3a\t7 $2 110 0 @3%8%15/ logs".parse().unwrap();
+    let renamed: SessionInfo = "tmux 3.3a\t7 $2 110 0 @4%15/@5%16/ deploy".parse().unwrap();
+    let new: SessionInfo = "tmux 3.3a\t9 $2 110 0 @3%8%15/ logs".parse().unwrap();
     let mut target = SavedPane::new(old.identity(), 15, None);
     target.peers = vec![8, 15];
     assert!(target.clone().request(vec![new.clone()]).is_err());

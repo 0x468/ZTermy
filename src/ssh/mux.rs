@@ -5,7 +5,7 @@ mod recovery;
 mod snapshot;
 mod stream;
 pub use catalog::{
-    Catalog, Change, PaneInfo, Request, Selection, SessionInfo, WindowInfo, validate_window_name,
+    Change, PaneInfo, Request, Selection, SessionInfo, WindowInfo, validate_window_name,
 };
 use layout::Layout;
 use snapshot::handshake;

@@ -45,15 +45,10 @@ impl Request {
     }
 }
 
-#[derive(Debug)]
-pub struct Catalog {
-    pub version: String,
-    pub sessions: Vec<SessionInfo>,
-}
-
 #[derive(Clone, Debug)]
 pub struct SessionInfo {
     pub name: SessionName,
+    pub multiplexer: Arc<str>,
     pub windows: usize,
     pub panes: usize,
     pub attached: usize,
@@ -85,6 +80,7 @@ impl FromStr for SessionInfo {
     type Err = anyhow::Error;
 
     fn from_str(row: &str) -> Result<Self> {
+        let (multiplexer, row) = row.split_once('\t').context(INVALID)?;
         let mut fields = row.splitn(6, ' ');
         let mut next = || fields.next().context(INVALID);
         let server_pid = next()?.parse().context(INVALID)?;
@@ -100,6 +96,7 @@ impl FromStr for SessionInfo {
         let name = next()?.parse()?;
         Ok(Self {
             name,
+            multiplexer: multiplexer.into(),
             windows,
             panes,
             attached,
@@ -174,15 +171,15 @@ fn end_command(info: &SessionInfo) -> Result<String> {
 }
 
 impl Connection {
-    pub async fn mux_catalog(&self) -> Result<Catalog> {
-        // Write the version last so an empty or stopped server can supply the
-        // binary version instead, without an extra process on normal refresh.
+    pub async fn mux_sessions(&self) -> Result<Vec<SessionInfo>> {
+        // Only the discovery query includes the display label. It never
+        // enters the identity or the snapshot used by guarded commands.
         self.mux_exec(&format!(
-            r#"list-sessions -F '{FORMAT}' {} \; display-message -p 'tmux #{{version}}' || {{ status=$?; tmux -V; exit "$status"; }}"#,
+            "list-sessions -F 'tmux #{{version}}\t{FORMAT}' {}",
             views::DETAILS
         ))
-            .await?
-            .catalog()
+        .await?
+        .sessions()
     }
 
     pub async fn end_mux_session(&self, info: &SessionInfo) -> Result<()> {
@@ -192,7 +189,7 @@ impl Connection {
     async fn mux_exec(&self, operation: &str) -> Result<Output> {
         let command = format!(
             "export PATH=\"$PATH:$HOME/.local/bin\" LC_ALL=C; \
-             tmux -L ztermy -f /dev/null -u {operation}"
+             exec tmux -L ztermy -f /dev/null -u {operation}"
         );
         let mut output = Output::default();
         // Keep the entire exchange under session's channel guard so cancelling
@@ -245,11 +242,8 @@ impl Output {
         Ok(())
     }
 
-    fn catalog(&self) -> Result<Catalog> {
+    fn sessions(&self) -> Result<Vec<SessionInfo>> {
         let status = self.exit_status()?;
-        let mut rows = std::str::from_utf8(&self.stdout).context(INVALID)?.lines();
-        let version = rows.next_back().context(INVALID)?;
-        ensure!(version.starts_with("tmux "), INVALID);
         if status != 0 {
             // A live server without sessions can list sessions but has no
             // current target for list-clients. Never accept a partial catalog.
@@ -261,13 +255,10 @@ impl Output {
                 || (error.starts_with("error connecting to ")
                     && error.ends_with("(No such file or directory)"));
             ensure!(
-                status == 1 && empty && rows.next().is_none(),
+                status == 1 && empty && self.stdout.is_empty(),
                 "无法读取 tmux 会话，请检查版本和权限"
             );
         }
-        Ok(Catalog {
-            version: version.to_owned(),
-            sessions: views::parse(rows)?,
-        })
+        views::parse(std::str::from_utf8(&self.stdout).context(INVALID)?.lines())
     }
 }

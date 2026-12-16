@@ -103,7 +103,19 @@ pub(super) fn parse<'a>(rows: impl Iterator<Item = &'a str>) -> Result<Vec<Sessi
 
 #[test]
 fn window_names_and_processes_stay_with_their_own_session() {
-    let list=parse("300 $0 123 1 @0%0%1/ build\n300 $1 124 1 @2%2/ dev\nW $1 @2 3 %2 b25f,80x24,0,0,2 1 shell\nW $0 @0 1 %1 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} 0 work tree\nP $0 @0 %0 0 bash\nP $1 @2 %2 0 nvim\nP $0 @0 %1 1 tail\n".lines()).unwrap();
+    let list = parse(
+        [
+            "tmux 3.3a\t300 $0 123 1 @0%0%1/ build",
+            "tmux 3.3a\t300 $1 124 1 @2%2/ dev",
+            "W $1 @2 3 %2 b25f,80x24,0,0,2 1 shell",
+            "W $0 @0 1 %1 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} 0 work tree",
+            "P $0 @0 %0 0 bash",
+            "P $1 @2 %2 0 nvim",
+            "P $0 @0 %1 1 tail",
+        ]
+        .into_iter(),
+    )
+    .unwrap();
     assert!(!list[0].views[0].automatic);
     assert!(list[1].views[0].automatic);
     assert_eq!(list[0].views[0].name, "work tree");

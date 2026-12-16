@@ -9,7 +9,7 @@ use super::{Local, Manager, Operation, Request, Selection, SessionInfo, State, W
 use crate::app::tests::workspace;
 
 pub(super) fn session(id: usize, attached: usize, name: &str) -> SessionInfo {
-    format!("300 ${id} 1700000000 {attached} @0%0%1/@1%2/ {name}")
+    format!("tmux 3.3a\t300 ${id} 1700000000 {attached} @0%0%1/@1%2/ {name}")
         .parse()
         .unwrap()
 }

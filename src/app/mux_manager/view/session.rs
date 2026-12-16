@@ -77,12 +77,25 @@ impl Manager {
             .flex_1()
             .min_w_0()
             .child(
-                Label::new(name.to_string())
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .truncate()
-                    .text_ellipsis_middle()
-                    .when(current, |text| text.text_color(cx.theme().primary)),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Label::new(name.to_string())
+                            .min_w_0()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .when(current, |text| text.text_color(cx.theme().primary)),
+                    )
+                    .child(
+                        Label::new(info.multiplexer.clone())
+                            .flex_none()
+                            .text_xs()
+                            .text_color(muted),
+                    ),
             )
             .child(Label::new(details).text_xs().text_color(muted).truncate());
         let header = div().flex_1().min_w_0().flex().items_center();

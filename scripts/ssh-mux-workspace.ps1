@@ -269,7 +269,13 @@ try {
     $null = Wait-For { Find-Button '取消保存连接' } 'saved key account for offline history'
     foreach ($resume in $false,$true) {
         Open-WorkspaceManager
-        $null = Wait-For { $window.FindFirst($tree::Descendants, (Named $version)) } 'running tmux server version'
+        foreach ($toggle in '折叠', '展开') {
+            $null = Wait-For {
+                $row = Find-Button "$toggle $session"
+                $row -and $row.FindFirst($tree::Descendants, (Named $version))
+            } "server version inside $toggle $session"
+            if ($toggle -eq '折叠') { Click-VisibleButton "$toggle $session" }
+        }
         Invoke-Button "接回 $session"
         Test-WorkspacePanes -Resume:$resume
         Test-WorkspaceEditor -Resume:$resume

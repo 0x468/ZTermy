@@ -155,7 +155,7 @@ fn partial_attach_keeps_the_remote_tree_but_only_captures_requested_panes() {
         RemoteWindow::parse(b"@2 0 %0 8205,80x24,0,0{40x24,0,0,0,39x24,41,0,1} edit").unwrap(),
         RemoteWindow::parse(b"@3 1 %2 b25f,80x24,0,0,2 logs").unwrap(),
     ];
-    let info: super::SessionInfo = "300 $4 123 0 @2%0%1/@3%2/ test".parse().unwrap();
+    let info: super::SessionInfo = "tmux 3.3a\t300 $4 123 0 @2%0%1/@3%2/ test".parse().unwrap();
     let ids = HashSet::from([0, 1, 2]);
     for (request, expected) in [
         (

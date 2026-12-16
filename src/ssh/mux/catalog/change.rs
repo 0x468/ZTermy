@@ -94,7 +94,9 @@ mod tests {
 
     #[test]
     fn edits_only_target_snapshot_members_and_check_clients_and_links() {
-        let mut info: SessionInfo = "300 $4 123 1 @13%17%2/@2%0/ test".parse().unwrap();
+        let mut info: SessionInfo = "tmux 3.3a\t300 $4 123 1 @13%17%2/@2%0/ test"
+            .parse()
+            .unwrap();
         assert!(Change::KillPane(7).command(&info).is_err());
         assert!(Change::KillWindow(1).command(&info).is_err());
         let cmd = Change::KillPane(17).command(&info).unwrap();
@@ -106,7 +108,7 @@ mod tests {
 
     #[test]
     fn window_names_are_literal_through_both_command_parsers() {
-        let info: SessionInfo = "300 $4 123 0 @13%17%2/ test".parse().unwrap();
+        let info: SessionInfo = "tmux 3.3a\t300 $4 123 0 @13%17%2/ test".parse().unwrap();
         for bad in [
             "",
             "   ",

@@ -10,21 +10,22 @@ fn output(status: u32, stdout: &str, stderr: &str) -> Output {
 
 #[test]
 fn discovery_counts_all_windows_and_panes_and_distinguishes_matching_prefixes() {
-    let catalog = output(
+    let sessions = output(
         0,
-        "300 $0 1700000000 0 @0%0%3/@2%2/ build\n300 $1 1700000000 0 @1%1/ build-2\nC $1\ntmux 3.0a\n",
+        "tmux 3.0a\t300 $0 1700000000 0 @0%0%3/@2%2/ build\ntmux 3.3a\t300 $1 1700000000 0 @1%1/ build-2\nC $1\n",
         "",
     )
-    .catalog()
+    .sessions()
     .unwrap();
-    assert_eq!(catalog.version, "tmux 3.0a");
-    let [build, second] = catalog.sessions.as_slice() else {
+    let [build, second] = sessions.as_slice() else {
         panic!("expected two sessions");
     };
     assert_eq!(
         (build.id, build.windows, build.panes, build.attached),
         (0, 2, 3, 0)
     );
+    assert_eq!(&*build.multiplexer, "tmux 3.0a");
+    assert_eq!(&*second.multiplexer, "tmux 3.3a");
     assert_eq!(build.created, 1700000000);
     assert_eq!(Request::Attach(build.clone()).name().as_str(), "build");
     assert_eq!(
@@ -38,7 +39,7 @@ fn discovery_counts_all_windows_and_panes_and_distinguishes_matching_prefixes() 
 #[test]
 fn both_actions_recheck_the_detached_snapshot_and_exact_id_on_the_server() {
     let row = "300 $4 1700000000 0 @0%0%3/@2%2/ build";
-    let info = row.parse().unwrap();
+    let info = format!("tmux 3.0a\t{row}").parse().unwrap();
     let attach = attach_command(&info);
     let end = end_command(&info).unwrap();
     for command in [&attach, &end] {
@@ -64,7 +65,7 @@ fn invalid_targets_and_layouts_cannot_reach_the_shell() {
         "300 $4 1700000000 0 @0%0/@1%4 build",
         "300 $4 1700000000 0 @0%0/",
     ] {
-        assert!(row.parse::<SessionInfo>().is_err());
+        assert!(format!("tmux 3.3a\t{row}").parse::<SessionInfo>().is_err());
     }
 }
 
@@ -75,27 +76,26 @@ fn absent_server_is_empty_but_missing_tool_and_denied_socket_are_errors() {
         "no server running on /tmp/tmux-1001/ztermy\n",
         "no current target\n",
     ] {
-        let empty = output(1, "tmux 3.3a\n", message).catalog().unwrap();
-        assert!(empty.sessions.is_empty());
-        assert_eq!(empty.version, "tmux 3.3a");
+        let empty = output(1, "", message).sessions().unwrap();
+        assert!(empty.is_empty());
     }
     let partial = output(
         1,
-        "300 $0 123 0 @0%0/ build\ntmux 3.3a\n",
+        "tmux 3.3a\t300 $0 123 0 @0%0/ build\n",
         "no current target\n",
     );
-    assert!(partial.catalog().is_err());
+    assert!(partial.sessions().is_err());
     let denied = "error connecting to /tmp/tmux-1001/ztermy (Permission denied)";
-    assert!(output(1, "tmux 3.3a\n", denied).catalog().is_err());
+    assert!(output(1, "", denied).sessions().is_err());
     let missing = output(127, "", "sh: tmux: not found");
     assert!(
         missing
-            .catalog()
+            .sessions()
             .unwrap_err()
             .to_string()
             .contains("未找到 tmux")
     );
-    assert!(Output::default().catalog().is_err());
+    assert!(Output::default().sessions().is_err());
 }
 
 #[test]
