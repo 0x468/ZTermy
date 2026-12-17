@@ -28,6 +28,7 @@ pub(super) use directory::ShellDirectory;
 pub(super) use image_paste::{ImagePasteChanged, PasteProgress};
 pub(super) use local::Shell;
 pub(super) use paint::{ink, palette};
+pub(super) use prompt::DIRECTORY_DEBOUNCE;
 pub(super) use transport::mux;
 use transport::{Command, Output};
 
@@ -73,6 +74,7 @@ enum State {
 
 pub(super) enum ShellActivity {
     Submitted,
+    Response,
     Prompt,
     Closed,
 }

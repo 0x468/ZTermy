@@ -27,6 +27,7 @@ pub(super) struct Follow {
 enum Phase {
     Settled,
     Pending,
+    Tentative,
     Probing { _request: Listing },
     Unavailable,
     Reading { _request: Listing },
@@ -159,6 +160,7 @@ impl Files {
             {
                 follow.interrupt(match event {
                     ShellActivity::Prompt => Phase::Pending,
+                    ShellActivity::Response => Phase::Tentative,
                     _ => Phase::Settled,
                 });
             } else {
@@ -220,14 +222,19 @@ impl Files {
         let Some(follow) = &self.follow else { return };
         if self.busy() || self.editing_field() || cx.has_active_drag() {
             self.pause_follow();
-        } else if matches!(follow.phase, Phase::Pending) {
+        } else if matches!(follow.phase, Phase::Pending | Phase::Tentative) {
             cx.defer_in(window, Self::start_follow);
         }
     }
 
     fn start_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(follow) = &self.follow else { return };
-        if !matches!(follow.phase, Phase::Pending) || !self.ready_to_follow(window, cx) {
+        let tentative = match follow.phase {
+            Phase::Tentative => true,
+            Phase::Pending => false,
+            _ => return,
+        };
+        if !self.ready_to_follow(window, cx) {
             return;
         }
         if let Some(path) = self.terminal_directory(cx).cloned() {
@@ -245,7 +252,7 @@ impl Files {
         let connection = self.connection.clone();
         let job = self.runtime.spawn(async move {
             // Collapse rapid prompts and let a late OSC 7 supersede this lookup.
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            tokio::time::sleep(crate::app::terminal::DIRECTORY_DEBOUNCE).await;
             connection.shell_directory(pane).await
         });
         let worker = job.abort_handle();
@@ -260,6 +267,9 @@ impl Files {
                     files.pause_follow();
                 } else if let Some(follow) = &mut files.follow {
                     match result {
+                        // A command may still own the foreground. Only report
+                        // failure on an explicit lookup or a real prompt.
+                        None if tentative => follow.phase = Phase::Settled,
                         None => follow.phase = Phase::Unavailable,
                         Some(path) if Some(&path) == follow.last_probe.as_ref() => {
                             follow.phase = Phase::Settled;

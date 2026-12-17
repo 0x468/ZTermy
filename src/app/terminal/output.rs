@@ -158,9 +158,9 @@ impl Terminal {
                         term.screen.palette = super::paint::palette(cx);
                         term.find_output_changed();
                         if let Some(remote) = &mut term.remote
-                            && remote.prompt.output(&data.chunks)
+                            && let Some(event) = remote.prompt.output(&data.chunks)
                         {
-                            cx.emit(super::ShellActivity::Prompt);
+                            cx.emit(event);
                         }
                     }
                     // Keep key echoes and in-progress synchronized frames on the UI thread.

@@ -1,5 +1,11 @@
 # 阶段记录
 
+## 2026-12-17 · 修复开启跟随后只有首次定位生效
+
+`4ddd8121` 首次定位主动查询，后续无 OSC 7 时却只等待括号粘贴开启序列。Windows 11 x64 Release 连 Linux Bash 5.2.15，在当前会话用 `bind 'set enable-bracketed-paste off'` 复现：终端已到 `/tmp`，文件栏仍在 `/etc`。现复用查询的合并、取消和归属校验，收到命令提交后的首批输出时尝试查询，输出停顿后恢复最多再查一次。只使用输出时机，不解析命令或提示符文字，也不放宽反向输入的就绪条件。
+
+回归：`scripts/check.ps1 -Native` 通过，274 项通过、1 项忽略。`ssh-follow-window.ps1` 的普通、`-DefaultOn`、`-Delayed`、`-Mux -DefaultOn`、`-Mux -Delayed` 五组和 `ssh-window.ps1 -NavigationOnly` 通过。普通 SSH 和 tmux 3.3a 均覆盖焦点留在终端连续 `cd`、关闭括号粘贴、`sleep 1; cd /etc`，延迟组对双向数据各增加 95 ms 延迟。
+
 ## 2026-12-17 · SSH 文件栏跟随未配置的 Shell
 
 目标：在默认 Bash 上不加载脚本就能从附属文件栏开启跟随。保留已验证的 OSC 7 入口；无报告时优先验证不写入交互终端的 Linux 单一前台 Shell 查询、tmux 按窗格查询。设置决定新文件栏的默认值，当前窗格可独立开关。独立 SFTP、反向切目录、永久修改 Shell 和设备控制台不在本轮范围。

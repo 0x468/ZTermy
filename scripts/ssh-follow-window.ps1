@@ -118,6 +118,31 @@ try {
         if ($window.FindFirst($tree::Descendants, (Named '无法确认终端目录，已保留当前位置'))) { throw 'Initial lookup failed' }
         Find-Button '子目录 · /etc'
     } 'first directory without OSC 7'
+    # Do not open the address field or refocus the panel between commands.
+    Enter-Terminal
+    foreach ($path in '/tmp','/usr','/etc') {
+        Send-Line "cd $path"
+        Wait-PanelButton "子目录 · $path"
+        Focus-Terminal
+    }
+    Write-Output 'PASS consecutive plain cd commands without leaving the terminal'
+    if ($Delayed) { $link.PacketDelayMs = 95 }
+    try {
+        # Queue the next command before the preceding prompt has necessarily arrived.
+        Send-Line "bind 'set enable-bracketed-paste off'"
+        Send-Line 'cd /tmp && printf "ZF-PLAIN-%s\n" "$PWD"'
+        $null = Wait-Text '(?m)^ZF-PLAIN-/tmp\s*$'
+        Wait-PanelButton '子目录 · /tmp'
+        Send-Line 'cd /var'
+        Wait-PanelButton '子目录 · /var'
+        Send-Line 'sleep 1; cd /etc'
+        Wait-PanelButton '子目录 · /etc'
+        Focus-Terminal
+        Send-Line "bind 'set enable-bracketed-paste on'"
+        Write-Output 'PASS immediate and delayed cd without bracketed paste'
+    } finally {
+        if ($Delayed) { $link.PacketDelayMs = 0 }
+    }
     Assert-Folder '/etc'
     Write-Output 'PASS first directory without shell setup'
     Move-Shell 'cd /tmp' 'TMP' '/tmp' '/tmp'
