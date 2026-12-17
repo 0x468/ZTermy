@@ -103,7 +103,7 @@
 }
 
 function Test-FileIcons {
-    foreach ($name in '新建文件', '新建文件夹', '上传文件夹', '上传', '定位终端目录') {
+    foreach ($name in '新建文件', '新建文件夹', '上传文件夹', '上传', '跟随终端目录') {
         $bounds = (Find-Button $name).Current.BoundingRectangle
         $side = [int]($bounds.Height * 0.6)
         $left = [int]($bounds.Left + ($bounds.Width - $side) / 2)

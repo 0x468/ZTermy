@@ -38,12 +38,13 @@ function Test-EnterDirectory([string]$Directory, [string]$Selected) {
 }
 
 function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$Selected, [SshTestLink]$Link) {
-    $jump = '定位终端目录'
+    $toggle = '跟随终端目录'
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
     Focus-Terminal
     # Report a stale directory first. Pass the encoded path as data, not the printf format.
-    Send-Line ('cd -- "$HOME/{0}" && printf "\033]7;file://%s/gone\007" "${{PWD// /%20}}"' -f $Parent)
-    $null = Wait-For { Find-Button $jump } 'OSC 7 enabled directory navigation'
+    Send-Line ('cd -- "$HOME/{0}" && printf "\033]7;file://%s/gone\007OSC-%s\n" "${{PWD// /%20}}" READY' -f $Parent)
+    $null = Wait-Text '(?m)^OSC-READY\s*$'
+    Wait-DirectoryFollow $false
     Return-ToFileRow $Selected $false
     $width = Get-DockRange '远端文件面板宽度'
     $original = $width.Current.Value
@@ -51,13 +52,16 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
         $width.SetValue($size)
         $null = Wait-For { $width.Current.Value -eq $size } 'file panel at requested width'
         $right = 0
-        foreach ($action in '编辑远端路径',$jump,'终端目录选项','终端进入此目录','在独立 SFTP 中打开') {
+        foreach ($action in '编辑远端路径',$toggle,'终端进入此目录','在独立 SFTP 中打开') {
             $rect = (Find-Button $action).Current.BoundingRectangle
             if ($rect.Width -le 0 -or $rect.Left -lt $right) { throw "Overlapping or missing file action '$action' at $size" }
             $right = $rect.Right
         }
     }
-    Invoke-Button $jump
+    # Resizing through the range control leaves focus on the divider.
+    Click-VisibleButton $Selected
+    Wait-FileRow $Selected
+    [TerminalWindowInput]::Chord($handle, @(17,16,76))
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '路径不存在')) } 'stale shell directory reported'
     Wait-FileRow $Selected
 
@@ -90,17 +94,27 @@ function Test-ReportedDirectory([string]$RemoteHome, [string]$Parent, [string]$S
     Focus-Terminal
     Send-Line 'exit'
     $null = Wait-Text '(?m)^DIR-DONE\r?$'
-    Send-Line 'cd ~ && printf "\033]7;file://other.invalid/tmp\007"'
-    $null = Wait-For { !(Find-Button $jump) } 'another host invalidated the prior directory'
+    Send-Line 'cd ~ && printf "\033]7;file://other.invalid/tmp\007OSC-%s\n" FOREIGN'
+    $null = Wait-Text '(?m)^OSC-FOREIGN\s*$'
+    Wait-DirectoryFollow $false
     Return-ToFileRow $Selected $false
     Write-Output 'PASS OSC 7 ignored a foreign host, kept the selected file on failure and restored it after a manual directory jump'
 }
 
-function Switch-DirectoryFollow {
-    Click-VisibleButton '终端目录选项'
-    $role = [System.Windows.Automation.ControlType]::MenuItem
-    Click-VisibleControl (Wait-For { Find-Control '跟随终端目录' $role } 'follow directory menu item')
-    $null = Wait-For { !(Find-Control '跟随终端目录' $role) } 'directory menu closed'
+function Wait-DirectoryFollow([bool]$Enabled) {
+    $null = Wait-For {
+        $button = Find-Button '跟随终端目录'
+        if (!$button -or !$button.Current.IsEnabled) { return $false }
+        $toggle = $button.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        ($toggle.Current.ToggleState -eq 'On') -eq $Enabled
+    } "directory follow toggle set to $Enabled"
+    if (Find-Button '终端目录选项') { throw 'Redundant directory menu is still visible' }
+}
+
+function Switch-DirectoryFollow([bool]$Enable) {
+    Wait-DirectoryFollow (!$Enable)
+    Click-VisibleButton '跟随终端目录'
+    Wait-DirectoryFollow $Enable
 }
 
 function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
@@ -112,7 +126,7 @@ function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
         $null = Wait-Text "(?m)^$Prompt>\s*\z"
     }
 
-    Switch-DirectoryFollow
+    Switch-DirectoryFollow $true
     Wait-FileRow 'nightly'
     Invoke-Button '后退'
     Wait-FileRow $Selected
@@ -160,15 +174,16 @@ function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
     # Leave one directory read outstanding while the next prompt is in transit.
     # Back must return directly to the original list, skipping the late result.
     function Start-SlowFollow([string]$Command) {
-        Send-FollowStep $Command 'SLOW'
-        $null = Wait-For {
-            $locate = Find-Button '定位终端目录'
-            $locate -and !$locate.Current.IsEnabled -and (Find-Button $Selected).Current.IsEnabled
-        } 'directory request in flight with the previous list still usable'
+        # Never match the previous prompt before the new command arrives.
+        Send-FollowStep $Command ('SLOW-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $Link.HoldReplies()
+        $null = Wait-For { $Link.HoldingReply -and (Find-Button $Selected).Current.IsEnabled } 'directory read pending with the previous list still usable'
+        Wait-DirectoryFollow $true
     }
     $Link.PacketDelayMs = 110
     try {
         Start-SlowFollow 'cd ..'
+        $Link.ResumeReplies()
         Send-Line 'cd "build outputs" && PS1="FAST>"'
         $null = Wait-Text '(?m)^FAST>\s*\z'
         $null = Wait-For { (Find-Button 'nightly').Current.IsEnabled } 'latest directory won the delayed read'
@@ -176,11 +191,10 @@ function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
         Invoke-Button '后退'
         Wait-FileRow $Selected
         Start-SlowFollow 'cd ..'
-        $Link.HoldReplies()
-        $null = Wait-For { $Link.HoldingReply } 'directory reply behind the context menu'
+        # The SFTP reply is held until the menu takes focus.
         Open-FileRowMenu $Selected
         $Link.ResumeReplies()
-        $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'deferred follow while the row menu owns focus'
+        Wait-DirectoryFollow $true
         if (!(Find-Control '插入路径' ([System.Windows.Automation.ControlType]::MenuItem)) -or !(Find-Button $Selected)) {
             throw 'A late directory reply replaced the context menu target'
         }
@@ -189,11 +203,9 @@ function Test-FollowDirectory([string]$Selected, [SshTestLink]$Link) {
         Invoke-Button '后退'
         Wait-FileRow $Selected
         Start-SlowFollow 'cd "build outputs"'
-        $Link.HoldReplies()
-        $null = Wait-For { $Link.HoldingReply } 'delayed directory reply before turning follow off'
         Return-ToFileRow $Selected $false
         [TerminalWindowInput]::Chord($handle, @(17,16,76))
-        Switch-DirectoryFollow
+        Switch-DirectoryFollow $false
     } finally {
         $Link.PacketDelayMs = 0
         $Link.ResumeReplies()

@@ -197,9 +197,9 @@ try {
         if ((Read-Terminal) -match '(?m)^(BEFORE-42|STALE-99)\s*$') { throw 'Old input or output leaked into the replacement shell' }
         Invoke-Button '远端文件'
         $null = Wait-For { $upload = Find-Button '上传'; $upload -and $upload.Current.IsEnabled } 'SFTP after reconnect'
-        $null = Wait-For { Find-Button '定位终端目录' } 'directory reported before opening the panel'
+        Wait-DirectoryFollow $false
         Test-FileIcons
-        Switch-DirectoryFollow
+        Switch-DirectoryFollow $true
         $null = Wait-For { !(Find-Button '上一级').Current.IsEnabled -and (Find-Button '上传').Current.IsEnabled } 'followed the shell to root'
         Invoke-Button '后退'
         $null = Wait-For { (Find-Button $directory).Current.IsEnabled } 'manual navigation before a disconnect'
@@ -212,7 +212,7 @@ try {
             $partial = Find-Button $part
             $partial -and $partial.Current.IsEnabled -and (Find-StagingNotice $directory) -eq $part
         } 'same directory, same error and the actual partial file after reauthentication'
-        if (Find-Button '定位终端目录') { throw 'New PTY inherited the interrupted shell directory' }
+        Wait-DirectoryFollow $false
         if (Find-Button 'payload.bin') { throw 'Interrupted upload unexpectedly occupied its final name' }
         if ($SilentLink) {
             Invoke-Button '收起文件'

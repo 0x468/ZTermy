@@ -54,12 +54,7 @@ function Test-ChildDirectories([string]$Parent, [string]$Report, [SshTestLink]$L
 }
 
 function Open-CompactSibling([string]$Parent, [string]$Peer, [string]$Report) {
-    # The earlier OSC 7 test deliberately discarded the last reported directory.
-    [TerminalWindowInput]::Chord($handle, @(17,16,69))
-    Focus-Terminal
-    Send-Line 'printf "\033]7;file://%s\007" "$PWD"'
-    $null = Wait-For { Find-Button '定位终端目录' } 'terminal directory actions alongside the breadcrumbs'
-    Return-ToFileRow $Report $false
+    Wait-DirectoryFollow $false
 
     $width = Get-DockRange '远端文件面板宽度'
     $original = $width.Current.Value
@@ -73,7 +68,7 @@ function Open-CompactSibling([string]$Parent, [string]$Peer, [string]$Report) {
         Click-VisibleButton $Report
         Wait-FileRow $Report
         $right = 0
-        foreach ($name in '上级目录列表',"子目录 · $Parent",'编辑远端路径',"子目录 · $Parent/nightly",'定位终端目录') {
+        foreach ($name in '上级目录列表',"子目录 · $Parent",'编辑远端路径',"子目录 · $Parent/nightly",'跟随终端目录') {
             $button = Find-Button $name
             Assert-VisibleControl $button
             $rect = $button.Current.BoundingRectangle
@@ -91,11 +86,7 @@ function Open-CompactSibling([string]$Parent, [string]$Peer, [string]$Report) {
     $null = Wait-For { $width.Current.Value -eq $original } 'original file panel width'
     Click-VisibleButton 'marker.log'
     Wait-FileRow 'marker.log'
-    [TerminalWindowInput]::Chord($handle, @(17,16,69))
-    Focus-Terminal
-    Send-Line 'printf "\033]7;file://other.invalid/tmp\007"'
-    $null = Wait-For { !(Find-Button '定位终端目录') } 'cleared temporary terminal directory report'
-    Return-ToFileRow 'marker.log' $false
+    Wait-DirectoryFollow $false
     Click-VisibleButton "转到 $Parent"
     Wait-FileRow 'other builds'
     [TerminalWindowInput]::Chord($handle, @(18,37))

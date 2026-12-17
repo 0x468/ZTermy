@@ -186,7 +186,7 @@ function Test-PythonTraceback([string]$Logs) {
         Wait-FileRow $file
         Invoke-FixtureCommand "cd '$Logs' && printf '# original\n\n#raise RuntimeError\n' | cmp - '$file' && printf '$source' | cmp - '../$file'"
         # Only the diagnostic should use the old directory. The live jump must use the new one.
-        Invoke-Button '定位终端目录'
+        [TerminalWindowInput]::Chord($handle, @(17,16,76))
         Wait-FileRow 'nightly'
         Write-Output 'PASS Python traceback used the original OSC 7 directory and line after cd, leaving the namesake untouched'
     } finally {

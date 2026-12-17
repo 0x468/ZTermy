@@ -1,21 +1,21 @@
 use gpui_kit::{
     component::{
         Disableable, Selectable, Sizable,
-        button::{Button, ButtonVariants, DropdownButton},
+        button::{Button, ButtonVariants},
     },
     *,
 };
 use russh_sftp::protocol::SftpString;
 
-use super::{
-    Files, Listing, Read,
-    directory::{Target, display_path},
-};
-use crate::app::{dialog::dismiss_on_resize, terminal::ShellActivity};
+use super::{Files, Listing, Read, directory::Target};
+use crate::app::terminal::ShellActivity;
 
-#[derive(Clone, PartialEq, Action)]
-#[action(namespace = ztermy, no_json)]
-pub(super) struct ToggleFollow;
+const UNAVAILABLE: &str = "无法确认终端目录，已保留当前位置";
+
+enum Probe {
+    Locate,
+    Follow { tentative: bool },
+}
 
 pub(super) struct Follow {
     phase: Phase,
@@ -45,7 +45,7 @@ impl Follow {
 }
 
 impl Files {
-    pub(super) fn terminal_directory<'a>(&self, cx: &'a App) -> Option<&'a SftpString> {
+    fn terminal_directory<'a>(&self, cx: &'a App) -> Option<&'a SftpString> {
         self.terminal.as_ref()?.directory.read(cx).0.as_ref()
     }
 
@@ -54,10 +54,45 @@ impl Files {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(path) = self.terminal_directory(cx).cloned() {
-            window.focus(&self.navigation.panel, cx);
-            self.open_target(Target::Directory(path), window, cx);
+        if !self.shell_running(cx) {
+            return;
         }
+        window.focus(&self.navigation.panel, cx);
+        if let Some(path) = self.terminal_directory(cx).cloned() {
+            self.open_target(Target::Directory(path), window, cx);
+        } else {
+            self.keep_location();
+            self.listing_error = None;
+            self.probe_directory(Probe::Locate, window, cx);
+        }
+    }
+
+    fn finish_locate(
+        &mut self,
+        result: Option<SftpString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.listing = None;
+        // Prefer a real report that arrived while the shortcut was querying.
+        if self.shell_running(cx)
+            && let Some(path) = self.terminal_directory(cx).cloned().or(result)
+        {
+            self.open_target(Target::Directory(path), window, cx);
+        } else {
+            self.listing_error = Some(UNAVAILABLE.into());
+            if self.navigation.panel.is_focused(window) {
+                self.focus_content(window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    fn shell_running(&self, cx: &App) -> bool {
+        self.terminal
+            .as_ref()
+            .and_then(|t| t.target.upgrade())
+            .is_some_and(|t| t.read(cx).shell_running())
     }
 
     pub(super) fn reading_follow(&self) -> bool {
@@ -66,74 +101,29 @@ impl Files {
             .is_some_and(|follow| matches!(follow.phase, Phase::Reading { .. }))
     }
 
-    pub(super) fn directory_button(&self, cx: &Context<Self>) -> DropdownButton {
-        let panel = self.navigation.panel.clone();
+    pub(super) fn directory_button(&self, cx: &Context<Self>) -> Button {
         let following = self.follow.is_some();
-        let reading = self.reading_follow();
-        let directory = self.terminal_directory(cx);
-        let locate = directory.is_some();
-        let running = self
-            .terminal
-            .as_ref()
-            .and_then(|t| t.target.upgrade())
-            .is_some_and(|t| t.read(cx).shell_running());
-        let (label, tooltip) = match directory {
-            Some(path) => (
-                "定位终端目录",
-                format!("定位终端目录 · Ctrl+Shift+L\n{}", display_path(path)),
-            ),
-            None if following => ("停止跟随终端目录", "停止跟随终端目录".to_string()),
-            None => (
-                "开启目录跟随",
-                "跟随终端目录 · 通过 SSH 查询工作目录".to_string(),
-            ),
-        };
-        DropdownButton::new("shell-directory")
+        Button::new("shell-directory")
             .small()
             .ghost()
             .flex_shrink_0()
-            .selected(following)
-            .button(
-                Button::new("locate-terminal-directory")
-                    .icon(gpui_kit::assets::IconName::LocateFixed)
-                    .accessibility_label(label)
-                    .tooltip(tooltip)
-                    .loading(reading)
-                    .disabled(
-                        !running
-                            || self.connection.is_closed()
-                            || (locate && (reading || self.busy())),
-                    )
-                    .on_click(cx.listener(move |files, _, window, cx| {
-                        if locate {
-                            files.locate_terminal_directory(window, cx);
-                        } else {
-                            files.toggle_follow(&ToggleFollow, window, cx);
-                        }
-                    })),
-            )
-            .menu_accessibility_label("终端目录选项")
-            .dropdown_menu(move |menu, window, cx| {
-                dismiss_on_resize(panel.clone(), window, cx);
-                menu.action_context(panel.clone()).menu_with_check(
-                    "跟随终端目录",
-                    following,
-                    Box::new(ToggleFollow),
-                )
+            .icon(gpui_kit::assets::IconName::LocateFixed)
+            .accessibility_label("跟随终端目录")
+            .tooltip(if following {
+                "停止跟随终端目录"
+            } else {
+                "跟随终端目录"
             })
-    }
-
-    pub(super) fn toggle_follow(
-        &mut self,
-        _: &ToggleFollow,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.follow.take().is_none() {
-            self.enable_follow(cx);
-        }
-        self.focus_content(window, cx);
-        cx.notify();
+            .selected(following)
+            .toggled(following)
+            .disabled(!self.shell_running(cx) || self.connection.is_closed())
+            .on_click(cx.listener(|files, _, window, cx| {
+                if files.follow.take().is_none() {
+                    files.enable_follow(cx);
+                }
+                files.focus_content(window, cx);
+                cx.notify();
+            }))
     }
 
     pub(super) fn enable_follow(&mut self, cx: &mut Context<Self>) {
@@ -177,8 +167,7 @@ impl Files {
     }
 
     pub(super) fn follow_error(&self) -> Option<String> {
-        matches!(self.follow.as_ref()?.phase, Phase::Unavailable)
-            .then(|| "无法确认终端目录，已保留当前位置".into())
+        matches!(self.follow.as_ref()?.phase, Phase::Unavailable).then(|| UNAVAILABLE.into())
     }
 
     // Manual navigation wins until the Shell reports a different directory.
@@ -241,6 +230,10 @@ impl Files {
             self.follow_path(path, window, cx);
             return;
         }
+        self.probe_directory(Probe::Follow { tentative }, window, cx);
+    }
+
+    fn probe_directory(&mut self, probe: Probe, window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = self.terminal.as_ref().and_then(|t| t.target.upgrade()) else {
             self.follow = None;
             return;
@@ -250,9 +243,12 @@ impl Files {
         }
         let pane = terminal.read(cx).mux.as_ref().map(|e| (e.identity, e.pane));
         let connection = self.connection.clone();
+        let automatic = matches!(probe, Probe::Follow { .. });
         let job = self.runtime.spawn(async move {
-            // Collapse rapid prompts and let a late OSC 7 supersede this lookup.
-            tokio::time::sleep(crate::app::terminal::DIRECTORY_DEBOUNCE).await;
+            if automatic {
+                // Collapse rapid prompts and let a late OSC 7 supersede this lookup.
+                tokio::time::sleep(crate::app::terminal::DIRECTORY_DEBOUNCE).await;
+            }
             connection.shell_directory(pane).await
         });
         let worker = job.abort_handle();
@@ -260,6 +256,10 @@ impl Files {
         let wait = cx.spawn_in(window, async move |view, cx| {
             let result = job.await.ok().flatten();
             owner.update(view, cx, |files, window, cx| {
+                let Probe::Follow { tentative } = probe else {
+                    files.finish_locate(result, window, cx);
+                    return;
+                };
                 if files.terminal_directory(cx).is_some() {
                     return;
                 }
@@ -283,12 +283,17 @@ impl Files {
                 cx.notify();
             });
         });
-        self.follow.as_mut().unwrap().phase = Phase::Probing {
-            _request: Listing {
-                worker,
-                _wait: wait,
-            },
+        let request = Listing {
+            worker,
+            _wait: wait,
         };
+        if automatic {
+            self.follow.as_mut().unwrap().phase = Phase::Probing { _request: request };
+        } else {
+            // A shortcut is a normal navigation, not a subscription.
+            self.listing = Some(request);
+            cx.notify();
+        }
     }
 
     fn follow_path(&mut self, path: SftpString, window: &mut Window, cx: &mut Context<Self>) {

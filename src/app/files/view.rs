@@ -201,7 +201,6 @@ impl Render for Files {
             .flex()
             .flex_col()
             .track_focus(&self.navigation.panel)
-            .on_action(cx.listener(Self::toggle_follow))
             .capture_key_down(cx.listener(Self::panel_key))
             .bg(cx.theme().background);
         for direction in [Back, Forward] {

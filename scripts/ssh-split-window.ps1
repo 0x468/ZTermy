@@ -85,25 +85,26 @@ function Test-SshPaneZoom {
     } 'expanded key session'
     $expanded = Read-RemoteColumns 'FULL'
     if ($expanded -le $before) { throw "Zoom left the remote PTY at $expanded columns" }
-    Send-Line 'printf "\033]7;file:///\007"'
-    $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'key pane reported its shell directory'
-    Switch-DirectoryFollow
+    Send-Line 'printf "\033]7;file:///\007ROOT-%s\n" READY'
+    $null = Wait-Text '(?m)^ROOT-READY\s*$'
+    Switch-DirectoryFollow $true
     (Find-Control '终端' ([System.Windows.Automation.ControlType]::Document)).SetFocus()
     Focus-Terminal
     [TerminalWindowInput]::Chord($handle, @(17,18,39))
     Wait-SessionStatus $passwordTitle
     $null = Wait-For {
-        (Find-Button "还原窗格 $passwordTitle") -and (Get-FileWidthControl).Current.Value -eq $width -and !(Find-Button '定位终端目录')
-    } 'password pane retained the width without inheriting the key pane directory action'
+        (Find-Button "还原窗格 $passwordTitle") -and (Get-FileWidthControl).Current.Value -eq $width
+    } 'password pane retained the width after the switch'
+    Wait-DirectoryFollow $false
     Confirm-RemoteDirectory $passwordHome
     Invoke-LayoutItem '还原窗格'
     $null = Wait-For { Get-SplitPanes } 'split restored from the file list'
     (Get-SplitPanes)[0].SetFocus()
     Confirm-SplitPane 0 $keyTitle '/' -Resume
-    $null = Wait-For { (Find-Button '定位终端目录').Current.IsEnabled } 'returning to the key pane restored its directory action'
+    Wait-DirectoryFollow $true
     Send-Line 'printf "\033]7;file://%s\007" "$PWD"'
     $null = Wait-For { (Find-Button '上一级').Current.IsEnabled } 'only the key pane kept following after switching accounts'
-    Switch-DirectoryFollow
+    Switch-DirectoryFollow $false
     Invoke-Button '后退'
     $null = Wait-For { !(Find-Button '上一级').Current.IsEnabled -and (Find-Button '上传').Current.IsEnabled } 'key pane back at root'
     (Get-SplitPanes)[0].SetFocus()

@@ -112,8 +112,29 @@ try {
     $null = Wait-Text '(?m)^ZF-START-/etc\s*$'
     Invoke-Button '远端文件'
     Wait-PanelButton '编辑远端路径'
-    if (!$DefaultOn) { Invoke-Button '开启目录跟随' }
-    Wait-PanelButton '停止跟随终端目录'
+    if (!$DefaultOn) {
+        Wait-DirectoryFollow $false
+        if ($Delayed) {
+            $link.HoldReplies()
+            try {
+                [TerminalWindowInput]::Chord($handle, @(17,16,76))
+                $null = Wait-For { $link.HoldingReply } 'one-shot lookup stalled'
+                $null = Wait-For {
+                    $window.FindFirst($tree::Descendants, (Named '无法确认终端目录，已保留当前位置'))
+                } 'one-shot timeout'
+            } finally { $link.ResumeReplies() }
+            Wait-DirectoryFollow $false
+            if ((Find-Button '后退').Current.IsEnabled) { throw 'Failed lookup changed history' }
+        }
+        [TerminalWindowInput]::Chord($handle, @(17,16,76))
+        Wait-PanelButton '子目录 · /etc'
+        Wait-DirectoryFollow $false
+        Invoke-Button '后退'
+        $null = Wait-For { !(Find-Button '子目录 · /etc') -and (Find-Button '上传').Current.IsEnabled } 'Back after one-shot lookup'
+        Write-Output 'PASS Ctrl+Shift+L without OSC 7 kept follow disabled and preserved Back'
+        Switch-DirectoryFollow $true
+    }
+    Wait-DirectoryFollow $true
     $null = Wait-For {
         if ($window.FindFirst($tree::Descendants, (Named '无法确认终端目录，已保留当前位置'))) { throw 'Initial lookup failed' }
         Find-Button '子目录 · /etc'
@@ -168,10 +189,10 @@ try {
     } else {
         # Distinguish a real report from the physical cwd, then invalidate it.
         Move-Shell 'printf "\033]7;file:///etc\007"' 'REPORT' '/usr' '/etc'
-        Wait-PanelButton '定位终端目录'
+        Wait-DirectoryFollow $true
         Wait-PanelButton '子目录 · /etc'
         Move-Shell 'printf "\033]7;file://foreign.invalid/tmp\007"' 'INVALID' '/usr' '/usr'
-        Wait-PanelButton '停止跟随终端目录'
+        Wait-DirectoryFollow $true
         Write-Output 'PASS report precedence and fallback after a foreign report'
     }
     if (!$Mux) {
@@ -184,7 +205,7 @@ try {
         $null = Wait-Text '(?m)^ZF-SHARED-/var\s*$'
         if (!(Find-Button '编辑远端路径')) { Invoke-Button '远端文件' }
         Wait-PanelButton '编辑远端路径'
-        if (!$DefaultOn) { Invoke-Button '开启目录跟随' }
+        if (!$DefaultOn) { Switch-DirectoryFollow $true }
         $null = Wait-For {
             $window.FindFirst($tree::Descendants, (Named '无法确认终端目录，已保留当前位置'))
         } 'ambiguous PTYs kept separate'
@@ -193,22 +214,21 @@ try {
         }
         Invoke-Button '关闭标签页'
         $null = Wait-Text '(?m)^ZF-LATE-/usr\s*$'
-        Wait-PanelButton '停止跟随终端目录'
+        Wait-DirectoryFollow $true
         Move-Shell 'cd /var' 'RECOVER' '/var' '/var'
         Move-Shell 'cd /usr' 'BACK' '/usr' '/usr'
         Write-Output 'PASS shared PTY ambiguity and recovery'
     }
-    Invoke-Button '停止跟随终端目录'
-    Wait-PanelButton '开启目录跟随'
+    Switch-DirectoryFollow $false
     Move-Shell 'cd /etc' 'OFF' '/etc' '/usr'
     if ($Delayed) {
         foreach ($cancel in $true,$false) {
             $link.HoldReplies()
             try {
-                Invoke-Button '开启目录跟随'
+                Switch-DirectoryFollow $true
                 $null = Wait-For { $link.HoldingReply } 'directory probe stalled'
                 if ($cancel) {
-                    Invoke-Button '停止跟随终端目录'
+                    Switch-DirectoryFollow $false
                 } else {
                     $null = Wait-For {
                         $window.FindFirst($tree::Descendants, (Named '无法确认终端目录，已保留当前位置'))
@@ -225,7 +245,7 @@ try {
         Enter-Terminal
         Send-Line 'vi -N -u NONE -i NONE -n -c "normal! iZF-EDITOR"; printf "ZF-%s\n" QUIT'
         $null = Wait-Text '(?m)^ZF-EDITOR\s*$'
-        Invoke-Button '开启目录跟随'
+        Switch-DirectoryFollow $true
         $null = Wait-For {
             $window.FindFirst($tree::Descendants, (Named '无法确认终端目录，已保留当前位置'))
         } 'no directory guessed for the foreground editor'
@@ -238,7 +258,7 @@ try {
         Wait-PanelButton '子目录 · /etc'
         Assert-Folder '/etc'
         Write-Output 'PASS Vim kept its input and follow resumed at the shell prompt'
-        Invoke-Button '停止跟随终端目录'
+        Switch-DirectoryFollow $false
         Move-Shell 'cd /usr' 'STOP' '/usr' '/etc'
     }
     if (!$Mux -and !$Delayed) {
@@ -262,7 +282,7 @@ try {
             Wait-PanelButton '子目录 · /var'
             Assert-Folder '/var'
         } else {
-            Wait-PanelButton '开启目录跟随'
+            Wait-DirectoryFollow $false
             Assert-Folder '/usr'
         }
         Write-Output 'PASS reconnect respects the default and does not inherit the previous PTY'
@@ -282,8 +302,7 @@ try {
         Wait-PanelButton '子目录 · /var'
         Assert-Folder '/var'
         (Get-SplitPanes)[0].SetFocus()
-        Wait-PanelButton '开启目录跟随'
-        Invoke-Button '开启目录跟随'
+        Switch-DirectoryFollow $true
         Wait-PanelButton '子目录 · /usr'
         Assert-Folder '/usr'
         (Get-SplitPanes)[1].SetFocus()
@@ -296,11 +315,17 @@ try {
         $start.EnvironmentVariables['ZTERMY_DATA_DIR'] = $fresh
         [IO.File]::WriteAllText((Join-Path $fresh 'settings.json'), '{"follow_directory":true}')
         . $openWindow
-        $null = Wait-For { Get-SplitPanes } 'reattached both panes'
+        $null = Wait-For {
+            $pair = Get-SplitPanes
+            $value = [System.Windows.Automation.ValuePattern]::ValueProperty
+            $pair -and $pair[0].GetCurrentPropertyValue($value) -match 'ZF-STOP-/usr' -and
+                $pair[1].GetCurrentPropertyValue($value) -match 'ZF-R-/var'
+        } 'restored both tmux screens before switching the active pane'
         foreach ($i in 0,1) {
             (Get-SplitPanes)[$i].SetFocus()
             $null = Wait-For { (Get-SplitPanes)[$i].Current.HasKeyboardFocus } 'focus after reattach'
             if (!(Find-Button '编辑远端路径')) { Invoke-Button '远端文件' }
+            Wait-DirectoryFollow $true
             $expected = @('/usr','/var')[$i]
             Wait-PanelButton "子目录 · $expected"
             Assert-Folder $expected
