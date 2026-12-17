@@ -48,6 +48,8 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 单独检查文件管理可用 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-window.ps1 -Executable <exe> -Lab ./.local/ssh-lab -SftpOnly`。将 `-SftpOnly` 换成 `-NavigationOnly` 可验证 SSH 侧栏排序、路径导航与文件定位。
 
+测试机使用未配置 OSC 7 的 Bash 时，用 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-follow-window.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 检查普通 SSH 文件栏跟随。加 `-DefaultOn` 检查新文件栏默认跟随和 Vim，`-Mux` 改测临时 tmux 会话，`-Mux -DefaultOn` 另测双窗格和重新接回。`-Delayed` 模拟查询超时及取消后的迟到回复。
+
 在已装 tmux 的测试主机上，运行 `powershell.exe -NoProfile -STA -File ./scripts/ssh-mux.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证崩溃后接回、同名占用和远端行列数。加 `-Clipboard` 检查 Bash 接回后的首次多行粘贴，要求剪贴板为空或仅有纯文本。
 
 运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证单窗与单窗格接回、远端管理、混排重启、跨窗口导航、实时分屏、历史搜索、Vim 和输出压力。测试机需提供 Bash 和 vi。
@@ -160,7 +162,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 从 SSH 输出定位文件 | 按住 Ctrl，单击带下划线的绝对路径或 `~/` 路径。单引号或双引号内的路径可以含空格。无引号且含空格时，选中完整路径按 Ctrl+Shift+E。目录直接打开，文件定位到所在行，再按 Enter 选择下载位置。 |
 | 从报错打开源码 | Ctrl+单击 `src/main.rs:42:5` 或 Python 回溯中的 `File "app.py", line 42`，在内置编辑器定位到对应行。文件已打开时直接跳转，保留未保存的修改。相对路径使用输出时 Shell 经 OSC 7 上报的目录。 |
 | 文件栏转到 Shell 目录 | 远端 Shell 报告目录后，点击“定位终端目录”，或在附属文件栏按 Ctrl+Shift+L。Alt+← 返回原位置。 |
-| 文件栏跟随 Shell | 点“定位终端目录”旁的箭头，选择“跟随终端目录”。只对当前窗格生效。手动浏览后，下次 Shell 换目录时再跟随。重连后需重新开启。 |
+| 文件栏跟随 Shell | 点文件栏定位图标旁的箭头，选择“跟随终端目录”。没有目录报告时也可直接点图标开关跟随。仅对当前窗格生效。可在“设置 → 文件管理”更改新文件栏及重连后的默认值。手动浏览后，下次 Shell 换目录时再跟随。 |
 | Shell 转到文件栏目录 | 在附属文件栏点“终端进入此目录”，直接切换当前 Bash 或 Zsh 的目录。输入未提交、程序占用终端或提示符未识别时不发送。浏览目录不会执行命令。 |
 | 终端与文件栏往返 | Ctrl+Shift+E 切换焦点，保留筛选、路径、重命名和新建文件夹草稿。窄窗切换到对应页签。终端有选中的路径时优先定位。 |
 | 插入远端路径 | 将文件或目录拖到所属 SSH 终端，或在文件行按 Ctrl+Enter。路径按 POSIX Shell 的独立参数引用，不自动执行。仅适用于开启括号粘贴的主屏。 |
@@ -186,6 +188,10 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。连接名称、分组、标签、主机、账号、私钥来源路径和终端选项可读，密码、私钥内容和口令由 [Windows 当前用户加密保护](https://learn.microsoft.com/en-us/uwp/api/windows.security.cryptography.dataprotection.dataprotectionprovider)。导入后不再依赖原私钥文件。换 Windows 账号需重新填写凭据。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离配置。
 
 如果远端 Shell 编辑中文时丢字，运行 `locale charmap` 查看字符集。若显示 `ANSI_X3.4-1968`，在 SSH 连接表单展开“终端选项”，勾选“请求 UTF-8 字符环境”再连接。服务器接受 `LC_CTYPE` 且支持 `C.UTF-8` 时，`locale charmap` 应返回 `UTF-8`。保存连接后下次会沿用此选项。[OpenSSH 环境变量设置](https://man.openbsd.org/sshd_config#AcceptEnv)
+
+### SSH 文件栏跟随终端
+
+跟随默认关闭。开启后，如果 Shell 没有报告目录，文件栏会在原 SSH 连接上另开命令通道，只读查询目录，不在终端输入命令，也不改启动文件。首次开启及检测到新的行编辑提示时查询，不定时轮询。普通 Linux OpenSSH 需要 `ps`、`readlink` 和可访问的 `/proc`；原生 tmux 按窗格查询。查询结果可能是符号链接指向的实际目录，而非 Shell 显示的路径。连接限制额外通道、多终端共用连接而无法区分、前台不是 Shell 或查询失败时保留原目录。不发送括号粘贴开启信号的 Shell 可能无法触发后续查询。独立 SFTP 不跟随。
 
 ### 让 Bash 报告当前目录
 

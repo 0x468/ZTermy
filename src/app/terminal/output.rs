@@ -157,8 +157,10 @@ impl Terminal {
                         // Hidden tabs can receive OSC colour queries without a layout pass.
                         term.screen.palette = super::paint::palette(cx);
                         term.find_output_changed();
-                        if let Some(remote) = &mut term.remote {
-                            remote.prompt.output(&data.chunks);
+                        if let Some(remote) = &mut term.remote
+                            && remote.prompt.output(&data.chunks)
+                        {
+                            cx.emit(super::ShellActivity::Prompt);
                         }
                     }
                     // Keep key echoes and in-progress synchronized frames on the UI thread.
@@ -229,6 +231,7 @@ impl Terminal {
                 }
                 let opened = matches!(self.state, State::Running);
                 self.state = State::Ended;
+                cx.emit(super::ShellActivity::Closed);
                 self.ime = Default::default();
                 cx.emit(Exited { message, opened });
             }

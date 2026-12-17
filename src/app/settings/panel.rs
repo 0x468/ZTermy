@@ -65,7 +65,12 @@ const SECTIONS: [Section; 6] = [
         title: "文件操作",
         keywords: "文件管理 文件操作 ssh sftp file",
         icon: IconName::Folder,
-        items: &[Item::Open, Item::Editor, Item::CustomEditor],
+        items: &[
+            Item::Open,
+            Item::Editor,
+            Item::CustomEditor,
+            Item::FollowDirectory,
+        ],
     },
     Section {
         scope: Scope::Files,

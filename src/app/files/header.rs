@@ -182,8 +182,8 @@ impl Files {
                 .items_center()
                 .gap_1()
                 .child(path.flex_1())
-                .when_some(self.terminal_directory(cx), |row, directory| {
-                    row.child(self.directory_button(directory, cx))
+                .when(self.terminal.is_some(), |row| {
+                    row.child(self.directory_button(cx))
                 })
                 .child(
                     Button::new("enter-directory")

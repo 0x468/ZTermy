@@ -224,15 +224,18 @@ impl Render for Files {
                     cx,
                 ))
             })
-            .when_some(self.listing_error.clone(), |panel, text| {
-                panel.child(
-                    LiveRegion::new("file-path-error", text)
-                        .px_3()
-                        .py_1()
-                        .text_sm()
-                        .text_color(cx.theme().danger),
-                )
-            })
+            .when_some(
+                self.listing_error.clone().or_else(|| self.follow_error()),
+                |panel, text| {
+                    panel.child(
+                        LiveRegion::new("file-path-error", text)
+                            .px_3()
+                            .py_1()
+                            .text_sm()
+                            .text_color(cx.theme().danger),
+                    )
+                },
+            )
             .when(self.show_parent(), |panel| {
                 panel.child(entry::parent_row(
                     "远端上级目录",

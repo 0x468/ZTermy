@@ -1,14 +1,13 @@
 use std::{str::FromStr, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use russh::ChannelMsg;
 use tokio::time::timeout;
 
 use super::{Identity, SessionName};
 mod change;
 pub use change::{Change, validate_window_name};
 mod views;
-use crate::ssh::{Connection, wait_for_accept};
+use crate::ssh::{Connection, query::Output};
 pub use views::{PaneInfo, WindowInfo};
 
 #[cfg(test)]
@@ -191,40 +190,11 @@ impl Connection {
             "export PATH=\"$PATH:$HOME/.local/bin\" LC_ALL=C; \
              exec tmux -L ztermy -f /dev/null -u {operation}"
         );
-        let mut output = Output::default();
-        // Keep the entire exchange under session's channel guard so cancelling
-        // a query or timing out never leaves an open channel on a shared SSH link.
-        let request = self.session(async |channel| {
-            channel.exec(true, command).await?;
-            wait_for_accept(channel, "服务器拒绝执行 tmux 命令").await?;
-            while let Some(message) = channel.wait().await {
-                match message {
-                    ChannelMsg::Data { data } => output.stdout.extend_from_slice(&data),
-                    ChannelMsg::ExtendedData { data, .. } => output.stderr.extend_from_slice(&data),
-                    ChannelMsg::ExitStatus { exit_status } => output.status = Some(exit_status),
-                    ChannelMsg::Close => break,
-                    _ => {}
-                }
-                ensure!(
-                    output.stdout.len() + output.stderr.len() <= 1024 * 1024,
-                    "tmux 响应过大"
-                );
-            }
-            Ok(())
-        });
-        timeout(Duration::from_secs(15), request)
+        timeout(Duration::from_secs(15), self.query(command, 1024 * 1024))
             .await
             .context("等待 tmux 响应超时，请刷新列表")?
-            .context("无法执行远端 tmux 命令，请检查 SSH 连接和权限")?;
-        Ok(output)
+            .context("无法执行远端 tmux 命令，请检查 SSH 连接和权限")
     }
-}
-
-#[derive(Default)]
-struct Output {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    status: Option<u32>,
 }
 
 impl Output {

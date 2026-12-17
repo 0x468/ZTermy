@@ -17,18 +17,21 @@ pub(super) struct Prompt {
 }
 
 impl Prompt {
-    pub fn input(&mut self, bytes: &[u8], mode: TermMode) {
+    pub fn input(&mut self, bytes: &[u8], mode: TermMode) -> bool {
         self.matched = 0;
         self.reported = false;
         // The parent shell has a fresh prompt when 'q' exits a pager.
+        let submitted = matches!(bytes.last(), Some(b'\r' | b'\n' | 3 | 4));
         self.editing = mode.contains(TermMode::BRACKETED_PASTE)
             && !mode.intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE)
-            && !matches!(bytes.last(), Some(b'\r' | b'\n' | 3 | 4));
+            && !submitted;
+        submitted
     }
 
-    pub fn output(&mut self, chunks: &[Bytes]) {
+    // A fresh line editor is a scheduling hint, never proof of a shell or path.
+    pub fn output(&mut self, chunks: &[Bytes]) -> bool {
         if self.editing || self.matched == BEGIN_EDIT.len() {
-            return;
+            return false;
         }
         for chunk in chunks {
             if self.matched == 0 && !chunk.contains(&0x1b) {
@@ -38,13 +41,14 @@ impl Prompt {
                 if byte == BEGIN_EDIT[self.matched] {
                     self.matched += 1;
                     if self.matched == BEGIN_EDIT.len() {
-                        return;
+                        return true;
                     }
                 } else {
                     self.matched = usize::from(byte == 0x1b);
                 }
             }
         }
+        false
     }
 
     fn ready(&self, screen: &Screen) -> bool {
@@ -90,6 +94,19 @@ impl Terminal {
 mod tests {
     use super::*;
     use ztermy::terminal::GridSize;
+
+    #[test]
+    fn only_a_new_prompt_after_submission_should_trigger_a_lookup() {
+        let mut prompt = Prompt::default();
+        assert!(!prompt.output(&[Bytes::from_static(b"\x1b[?20")]));
+        assert!(prompt.output(&[Bytes::from_static(b"04h$ ")]));
+        assert!(!prompt.output(&[Bytes::from_static(BEGIN_EDIT)]));
+        prompt.input(b"x", TermMode::BRACKETED_PASTE);
+        assert!(!prompt.output(&[Bytes::from_static(BEGIN_EDIT)]));
+        prompt.input(b"\r", TermMode::BRACKETED_PASTE);
+        assert!(!prompt.output(&[Bytes::from_static(b"long-running output")]));
+        assert!(prompt.output(&[Bytes::from_static(BEGIN_EDIT)]));
+    }
 
     #[test]
     fn a_draft_and_a_submitted_command_cannot_reuse_the_previous_prompt() {

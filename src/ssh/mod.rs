@@ -1,8 +1,10 @@
 pub mod clipboard;
+mod cwd;
 pub mod edit;
 pub mod forward;
 pub mod mux;
 pub mod profiles;
+mod query;
 pub mod transfer;
 mod trust;
 

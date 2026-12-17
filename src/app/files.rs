@@ -150,11 +150,21 @@ impl Files {
         }
     }
 
-    pub(super) fn attach(&mut self, terminal: &Entity<super::terminal::Terminal>, cx: &App) {
+    pub(super) fn attach(
+        &mut self,
+        terminal: &Entity<super::terminal::Terminal>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminal.is_some() {
+            return;
+        }
         self.terminal = Some(AttachedTerminal {
             target: terminal.downgrade(),
             directory: terminal.read(cx).shell_directory().clone(),
         });
+        if super::settings::preferences(cx).follow_directory {
+            self.enable_follow(cx);
+        }
     }
 
     pub fn reconnect(&mut self, connection: Arc<Connection>) {

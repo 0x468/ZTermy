@@ -71,6 +71,13 @@ enum State {
     Ended,
 }
 
+pub(super) enum ShellActivity {
+    Submitted,
+    Prompt,
+    Closed,
+}
+impl EventEmitter<ShellActivity> for Terminal {}
+
 pub(super) struct ShellOpened;
 impl EventEmitter<ShellOpened> for Terminal {}
 
@@ -141,6 +148,10 @@ impl Terminal {
             runtime: runtime.clone(),
         });
         term
+    }
+
+    pub(super) fn shell_running(&self) -> bool {
+        matches!(self.state, State::Running) && !self.input.is_closed()
     }
 
     pub(super) fn shell_directory(&self) -> &Entity<ShellDirectory> {
@@ -317,10 +328,12 @@ impl Terminal {
         if matches!(self.state, State::Ended) {
             return false;
         }
-        if let Some(remote) = &mut self.remote {
-            remote
+        if let Some(remote) = &mut self.remote
+            && remote
                 .prompt
-                .input(bytes.as_ref(), *self.screen.term.mode());
+                .input(bytes.as_ref(), *self.screen.term.mode())
+        {
+            cx.emit(ShellActivity::Submitted);
         }
         self.cancel_image_paste(cx);
         if self.screen.term.selection.take().is_some() {

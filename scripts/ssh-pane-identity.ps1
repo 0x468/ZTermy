@@ -39,6 +39,11 @@ function Test-FileDraftReturn([string]$Directory) {
     Send-Line 'RESUMED'
     $null = Wait-Text '(?m)^DRAFT-RESUMED\s*$'
     [TerminalWindowInput]::Chord($handle, @(17,16,69))
+    # The breadcrumb is already visible before the focus transfer runs.
+    $null = Wait-For {
+        $focus = [System.Windows.Automation.AutomationElement]::FocusedElement.Current
+        $focus.ProcessId -eq $process.Id -and $focus.ControlType -eq [System.Windows.Automation.ControlType]::Button
+    } 'focus on the file row or breadcrumb before editing the address'
     Open-RemoteAddress $Directory
     Write-Output 'PASS switching tabs discarded the address draft and kept the remote directory and shell input'
 }

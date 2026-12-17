@@ -58,6 +58,7 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
         "双击",
         "内置",
         "choose-editor",
+        "follow-directory",
         "上传时询问",
         "下载时询问",
     ];
@@ -206,6 +207,26 @@ fn searching_for_retention_also_exposes_the_setting_that_disables_it(cx: &mut Te
         window.click("保留窗格", cx);
         window.render_frame(cx);
         assert_eq!(window.find("keep-output").checked(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
+fn new_panel_follow_is_opt_in_and_can_be_reset_alone(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    ui.simulate_keystrokes("ctrl-, c w d");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("follow-directory").checked(), Some(false));
+        window.click("follow-directory", cx);
+        window.render_frame(cx);
+        let json = serde_json::to_vec(preferences(cx)).unwrap();
+        assert!(
+            serde_json::from_slice::<Preferences>(&json)
+                .unwrap()
+                .follow_directory
+        );
+        window.click(("reset-setting", Item::FollowDirectory as usize), cx);
+        assert!(!preferences(cx).follow_directory);
     });
 }
 

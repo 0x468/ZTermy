@@ -41,6 +41,7 @@ pub(super) enum Item {
     UploadConflict,
     DownloadConflict,
     CustomEditor,
+    FollowDirectory,
 }
 
 impl Item {
@@ -58,6 +59,7 @@ impl Item {
             Self::Exit => "会话结束后",
             Self::Keep => "保留终端内容",
             Self::Open => "打开方式",
+            Self::FollowDirectory => "新文件栏跟随终端目录",
             Self::Editor => "默认编辑器",
             Self::CustomEditor => "自定义编辑器",
             Self::UploadConflict => "上传时",
@@ -83,6 +85,7 @@ impl Item {
             Self::Exit => "终端 退出 断开 关闭窗格 保留窗格 session exit close disconnect",
             Self::Keep => "会话 退出 断开 输出 历史 缓冲区 keep output history exit scrollback",
             Self::Open => "单击 双击 鼠标 目录 点击 click single double open mouse",
+            Self::FollowDirectory => "同步 路径 文件夹 工作目录 follow cwd directory osc 7 tmux",
             Self::Editor => {
                 "编辑 外部 外置 自定义 内置 记事本 f4 vs code vscode notepad editor custom"
             }
@@ -110,6 +113,7 @@ impl Item {
             Self::Exit => prefs.close_on_exit = defaults.close_on_exit,
             Self::Keep => prefs.keep_output = defaults.keep_output,
             Self::Open => prefs.single_click = defaults.single_click,
+            Self::FollowDirectory => prefs.follow_directory = defaults.follow_directory,
             Self::Editor => prefs.editor = defaults.editor,
             Self::CustomEditor => {
                 prefs.custom_editor = None;
@@ -218,6 +222,9 @@ impl Item {
                 prefs.close_on_exit,
                 |prefs, value| prefs.close_on_exit = value,
             ),
+            Self::FollowDirectory => toggle("follow-directory", prefs.follow_directory, |p, v| {
+                p.follow_directory = v
+            }),
             Self::Open => choices(
                 "file-open",
                 width,
