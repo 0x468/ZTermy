@@ -2,7 +2,7 @@ mod session;
 
 use std::{collections::HashSet, rc::Rc};
 
-use crate::app::{CloseTab, SessionTab, TaskTab, Workspace};
+use crate::app::{CloseTab, SessionTab, TaskTab, Workspace, desktop, settings};
 use gpui_kit::{
     component::{
         WindowExt,
@@ -109,6 +109,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if settings::preferences(cx).close_to_tray {
+            desktop::hide(window, cx);
+            return false;
+        }
+        self.confirm_window_exit(window, cx)
+    }
+
+    pub(in crate::app) fn confirm_window_exit(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let mut impact = Impact::default();
         for session in self.tabs.iter().flat_map(|task| &task.sessions) {
             impact.include(session, cx);
@@ -153,7 +165,7 @@ impl Workspace {
             && !tab.current().transferring(cx)
             && tab.current().external_count(cx) == 0
         {
-            self.take_group(index, window, cx);
+            self.close_group(index, window, cx);
             return;
         }
         let anchor = tab.current().id();
@@ -219,7 +231,35 @@ impl Workspace {
             .retain(|tab| tab.sessions.iter().any(|s| !targets.contains(&s.id())));
         self.hold_tab_slots = false;
         self.hovered_tab = None;
+        if self.tabs.is_empty() {
+            self.active = 0;
+            self.finish_last_tab(window, cx);
+            return;
+        }
         self.after_removal(self.task_index(current), next, window, cx);
+    }
+
+    // Moving a group to another window still removes an empty source window.
+    fn close_group(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.len() > 1 {
+            self.take_group(index, window, cx);
+        } else {
+            self.finish_rename(window, cx);
+            self.tabs.clear();
+            self.finish_last_tab(window, cx);
+        }
+    }
+
+    fn finish_last_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prefs = settings::preferences(cx);
+        if !prefs.close_last_tab {
+            self.add(window, cx);
+        } else if prefs.close_to_tray {
+            self.add(window, cx);
+            desktop::hide(window, cx);
+        } else {
+            window.remove_window();
+        }
     }
 
     pub(in crate::app) fn take_group(

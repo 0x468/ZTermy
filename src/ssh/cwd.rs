@@ -11,19 +11,25 @@ use super::{Connection, mux::Identity, query::Output};
 // running an editor. Never pick the first process owned by the login user.
 const SHELL: &str = r#"exec sh -c '
 export LC_ALL=C
-rows=$(ps --ppid "$PPID" -o pid=,tty=,stat=,comm=) || exit 1
+rows=$(ps --ppid "$PPID" -o tty=,sid=,tpgid=) || exit 1
 printf "%s\n" "$rows" | (
     found=
-    while read -r pid tty state name; do
+    while read -r tty sid fg; do
         [ "$tty" != "?" ] || continue
-        [ -z "$found" ] || exit 1
-        case "$state" in *+*) ;; *) exit 1 ;; esac
-        case "$name" in bash|zsh|fish|sh|dash|ksh) ;; *) exit 1 ;; esac
-        found=$pid
+        [ -z "$found" ] && [ "$fg" -gt 0 ] || exit 1
+        found=$fg
+        terminal=$tty
+        session=$sid
     done
     [ -n "$found" ] || exit 1
-    printf "shell "
-    readlink "/proc/$found/cwd"
+    # A nested shell owns the foreground group while the login shell waits.
+    ps -p "$found" -o tty=,sid=,tpgid=,comm= | (
+        read -r tty sid fg name || exit 1
+        [ "$tty:$sid:$fg" = "$terminal:$session:$found" ] || exit 1
+        case "$name" in bash|zsh|fish|sh|dash|ksh) ;; *) exit 1 ;; esac
+        printf "shell "
+        readlink "/proc/$found/cwd"
+    )
 )'"#;
 
 fn command(target: Option<(Identity, u32)>) -> String {

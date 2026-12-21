@@ -3,12 +3,12 @@ use gpui_kit::{
         ActiveTheme, Icon, IconName, Sizable, blue,
         button::{Button, ButtonVariants},
         popover::Popover,
-        teal,
+        violet,
     },
     *,
 };
 
-use super::{ChooseProfile, NewCmd, NewPowerShell, NewSftp, NewTab, OpenMenu, Shell};
+use super::{ChooseProfile, NewCmd, NewPowerShell, NewSftp, NewTab, NewWsl, OpenMenu, Shell};
 
 const CONTEXT: &str = "ProfileMenu";
 
@@ -30,9 +30,10 @@ impl Profile {
         let shade = if dark { 400 } else { 700 };
         let (icon, color) = match self {
             Self::Connect => (IconName::ServerPlus, muted),
-            Self::Sftp => (IconName::Folder, teal(shade)),
-            Self::Ssh => (IconName::Server, teal(shade)),
-            Self::Local(Shell::PowerShell) => (IconName::Terminal, blue(shade)),
+            Self::Sftp => (IconName::Folder, violet(shade)),
+            Self::Ssh => (IconName::Server, violet(shade)),
+            Self::Local(Shell::Pwsh) => (IconName::Terminal, blue(shade)),
+            Self::Local(Shell::Wsl) => (IconName::Terminal, violet(shade)),
             Self::Local(Shell::Cmd) => (IconName::SquareTerminal, muted),
         };
         Icon::new(icon).small().text_color(color)
@@ -43,7 +44,8 @@ impl Profile {
             Self::Sftp => "sftp",
             Self::Connect | Self::Ssh => "ssh",
             Self::Local(Shell::Cmd) => "cmd.exe",
-            Self::Local(Shell::PowerShell) => "pwsh",
+            Self::Local(Shell::Wsl) => "wsl",
+            Self::Local(Shell::Pwsh) => "pwsh",
         }
     }
 }
@@ -56,7 +58,7 @@ struct LeaveProfileMenu {
 
 pub(super) struct ProfileMenu {
     trigger: FocusHandle,
-    items: [FocusHandle; 4],
+    items: [FocusHandle; 5],
 }
 
 impl ProfileMenu {
@@ -151,9 +153,10 @@ impl ProfileMenu {
                         window.prevent_default();
                         cx.stop_propagation();
                     });
-                let choices: [(Profile, Box<dyn Action>); 4] = [
-                    (Profile::Local(Shell::PowerShell), Box::new(NewPowerShell)),
+                let choices: [(Profile, Box<dyn Action>); 5] = [
+                    (Profile::Local(Shell::Pwsh), Box::new(NewPowerShell)),
                     (Profile::Local(Shell::Cmd), Box::new(NewCmd)),
+                    (Profile::Local(Shell::Wsl), Box::new(NewWsl)),
                     (Profile::Connect, Box::new(NewTab)),
                     (Profile::Sftp, Box::new(NewSftp)),
                 ];

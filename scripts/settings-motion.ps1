@@ -158,7 +158,7 @@ function Wait-Preference([string]$Name, $Value) {
 
 function Close-SettingsWindow {
     [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-For { !(Find-Button '全部') } 'settings closed'
+    $null = Wait-For { !(Find-Button '常规') } 'settings closed'
     if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) {
         throw 'Settings motion test window did not close normally'
     }
@@ -228,7 +228,7 @@ try {
         Save-SettingsView 'terminal'
         Select-SettingsCategory '文件管理'
         Save-SettingsView 'files'
-        Click-VisibleButton '全部'
+        Click-VisibleButton '常规'
         $null = Wait-For { Find-Button '不恢复' } 'all settings'
         $scale = [TerminalWindowInput]::GetDpiForWindow($handle) / 96
         [TerminalWindowInput]::Resize($handle, [int](455 * $scale), [int](420 * $scale))

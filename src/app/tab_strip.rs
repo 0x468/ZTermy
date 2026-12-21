@@ -79,6 +79,14 @@ impl Workspace {
                     .flex()
                     .items_end()
                     .child(tabs)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            if event.click_count == 2 && !window.default_prevented() {
+                                this.add(window, cx);
+                            }
+                        }),
+                    )
                     .on_drop(cx.listener(Self::drop_tab))
                     .on_hover(cx.listener(|this, inside: &bool, _, cx| {
                         if !inside && this.hold_tab_slots {
@@ -110,7 +118,7 @@ impl Workspace {
                     .small()
                     .icon(IconName::Plus)
                     .accessibility_label("新建标签页")
-                    .tooltip("新建 SSH 连接 · Ctrl+Shift+T")
+                    .tooltip("打开首页 · Ctrl+Shift+T")
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             )
             .child(self.profile_menu.render(&self.focus))
@@ -172,8 +180,9 @@ impl Workspace {
         let label = match profile {
             Profile::Local(shell) if width < FIT_TAB_WIDTH && session.custom_name.is_none() => {
                 match shell {
-                    Shell::PowerShell => "PS".into(),
+                    Shell::Pwsh => "PS".into(),
                     Shell::Cmd => "CMD".into(),
+                    Shell::Wsl => "WSL".into(),
                 }
             }
             _ => label,

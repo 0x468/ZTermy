@@ -341,6 +341,8 @@ try {
         Invoke-Button '关闭标签页'
         Wait-Tab "$passwordTitle · Shell 已退出 · 23"
         Invoke-Button '关闭标签页'
+        Wait-Tab '新建连接'
+        if (!$process.CloseMainWindow()) { throw 'Unable to close the home window' }
         if (-not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Window did not exit normally' }
         Write-Output "PASS background key tab showed link loss in $dropMs ms while CMD completed pending input; key retry cleared the marker, remote shell exit reported code 23"
         Write-Output 'PASS cancelled edits, cancelled and failed retries, recovered shell and SFTP'

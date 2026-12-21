@@ -104,6 +104,45 @@ fn failed_open_is_retryable_even_with_close_on_exit_enabled(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn reopening_preserves_history_without_inheriting_the_previous_tui(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    let terminal = ui.update(|window, cx| {
+        root(window, cx).update(cx, |view, cx| {
+            view.add_local(Shell::Cmd, window, cx);
+            view.tabs[view.active].current().terminal_view(cx).unwrap()
+        })
+    });
+    finish(
+        &terminal,
+        ui,
+        vec![
+            Output::Opened,
+            Output::Data(
+                b"build result\r\n\x1b[?1049h\x1b[?1000hEDITOR"
+                    .to_vec()
+                    .into(),
+            ),
+            Output::Closed("exit".into()),
+        ],
+    );
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("restart-shell", cx);
+        let root = root(window, cx);
+        let view = root.read(cx);
+        let reopened = view.tabs[view.active].current().terminal_view(cx).unwrap();
+        let screen = &reopened.read(cx).screen;
+        assert!(!screen.term.mode().intersects(
+            alacritty_terminal::term::TermMode::ALT_SCREEN
+                | alacritty_terminal::term::TermMode::MOUSE_REPORT_CLICK
+        ));
+        assert_eq!(screen.term.grid().history_size(), 1);
+        let line = &screen.term.grid()[alacritty_terminal::index::Line(-1)];
+        assert_eq!(line[alacritty_terminal::index::Column(0)].character(), 'b');
+    });
+}
+
+#[gpui_kit::test]
 fn exit_discard_clears_scrollback_and_restores_focus_from_find(cx: &mut TestAppContext) {
     let (_runtime, ui) = workspace(cx);
     let terminal = ui.update(|window, cx| {

@@ -30,9 +30,6 @@ impl Workspace {
             .has_active_dialog(cx)
             .then(|| window.focused(cx))
             .flatten();
-        if self.tabs.len() == 1 && task.sessions.len() == 1 {
-            self.add(window, cx);
-        }
         self.remove_session(index, id, window, cx);
         if let Some(focus) = dialog_focus {
             window.focus(&focus, cx);
@@ -89,7 +86,7 @@ impl Workspace {
         } else {
             self.hold_tab_slots = false;
             self.hovered_tab = None;
-            self.take_group(index, window, cx);
+            self.close_group(index, window, cx);
         }
     }
 

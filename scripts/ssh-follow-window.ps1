@@ -5,6 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Lab,
     [switch]$Mux,
     [switch]$DefaultOn,
+    [ValidatePattern('^/[a-zA-Z0-9_./-]+$')][string]$NestedZsh,
+    [switch]$ProbeTerm,
     [switch]$Delayed
 )
 
@@ -91,6 +93,7 @@ $openWindow = {
         Set-Field '用户名' $fixture.password_user
         $credential = Import-Clixml -LiteralPath (Join-Path $Lab 'password.clixml')
         Enter-Secret ($credential.GetNetworkCredential().Password)
+        if ($ProbeTerm) { Enable-TerminalOption '使用 ztermy-sixel 终端描述' }
     }
     Invoke-Button '连接'
     if ($Delayed) { $link = Accept-TestLink }
@@ -108,6 +111,11 @@ try {
     if ($DefaultOn) { [IO.File]::WriteAllText((Join-Path $stage 'settings.json'), '{"follow_directory":true}') }
     . $openWindow
     Focus-Terminal
+    if ($ProbeTerm) {
+        Send-Line ' unset HISTFILE; if infocmp -x ztermy-sixel >/dev/null 2>&1; then expected=ztermy-sixel; else expected=xterm-256color; fi; [ "$TERM" = "$expected" ] && printf "ZF-TERM-%s\n" "$TERM"'
+        $term = Wait-Text '(?m)^ZF-TERM-(xterm-256color|ztermy-sixel)\s*$'
+        Write-Output "PASS terminal description matched installed entry ($($term.Groups[1].Value))"
+    }
     Send-Line ' unset HISTFILE; cd /etc && printf "ZF-START-%s\n" "$PWD"'
     $null = Wait-Text '(?m)^ZF-START-/etc\s*$'
     Invoke-Button '远端文件'
@@ -147,6 +155,18 @@ try {
         Focus-Terminal
     }
     Write-Output 'PASS consecutive plain cd commands without leaving the terminal'
+    if ($NestedZsh) {
+        Send-Line "PS1='ZF-ZSH> ' '$NestedZsh' -f"
+        $null = Wait-Text '(?m)^ZF-ZSH>\s*$'
+        Send-Line 'cd /var && printf "ZF-NESTED-%s\n" "$ZSH_VERSION"'
+        $null = Wait-Text '(?m)^ZF-NESTED-\d'
+        Wait-PanelButton '子目录 · /var'
+        Send-Line 'cd /tmp'
+        Wait-PanelButton '子目录 · /tmp'
+        Send-Line 'exit'
+        Wait-PanelButton '子目录 · /etc'
+        Write-Output 'PASS nested zsh, consecutive cd, and return to the waiting Bash'
+    }
     if ($Delayed) { $link.PacketDelayMs = 95 }
     try {
         # Queue the next command before the preceding prompt has necessarily arrived.
@@ -205,7 +225,11 @@ try {
         $null = Wait-Text '(?m)^ZF-SHARED-/var\s*$'
         if (!(Find-Button '编辑远端路径')) { Invoke-Button '远端文件' }
         Wait-PanelButton '编辑远端路径'
-        if (!$DefaultOn) { Switch-DirectoryFollow $true }
+        if (!$DefaultOn) {
+            Wait-DirectoryFollow $false
+            (Find-Button '跟随终端目录').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+            Wait-DirectoryFollow $true
+        }
         $null = Wait-For {
             $window.FindFirst($tree::Descendants, (Named '无法确认终端目录，已保留当前位置'))
         } 'ambiguous PTYs kept separate'

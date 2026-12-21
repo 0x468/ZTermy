@@ -22,15 +22,18 @@ use super::transport::{Channels, Command, OUTPUT_CAPACITY, Output};
 #[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(in crate::app) enum Shell {
-    PowerShell,
+    #[serde(rename = "powershell")]
+    Pwsh,
     Cmd,
+    Wsl,
 }
 
 impl Shell {
     pub(in crate::app) fn name(self) -> &'static str {
         match self {
-            Self::PowerShell => "PowerShell",
+            Self::Pwsh => "PowerShell",
             Self::Cmd => "命令提示符",
+            Self::Wsl => "WSL",
         }
     }
 
@@ -38,7 +41,7 @@ impl Shell {
         let system = PathBuf::from(env::var_os("SystemRoot").context("找不到 Windows 系统目录")?)
             .join("System32");
         let executable = match self {
-            Self::PowerShell => env::var_os("PATH")
+            Self::Pwsh => env::var_os("PATH")
                 .and_then(|paths| {
                     env::split_paths(&paths)
                         .filter(|path| path.is_absolute())
@@ -47,13 +50,17 @@ impl Shell {
                 })
                 .unwrap_or_else(|| system.join(r"WindowsPowerShell\v1.0\powershell.exe")),
             Self::Cmd => system.join("cmd.exe"),
+            Self::Wsl => system.join("wsl.exe"),
         };
         let mut command = PtyCommand::new(executable);
         command.env("TERM", ztermy::terminal::TERM_TYPE);
         command.current_dir(env::home_dir().context("找不到 Windows 用户目录")?);
+        if self == Self::Wsl {
+            command.args(["--cd", "~"]);
+        }
         if env::var_os("ZTERMY_TEST_ISOLATED_SHELLS").as_deref() == Some("1".as_ref()) {
             match self {
-                Self::PowerShell => command.args([
+                Self::Pwsh => command.args([
                     "-NoProfile", "-NoExit", "-Command",
                     concat!(
                         "if (Get-Command Set-PSReadLineOption -ErrorAction Ignore) { ",
@@ -62,6 +69,7 @@ impl Shell {
                     ),
                 ]),
                 Self::Cmd => command.arg("/D"),
+                Self::Wsl => command.args(["--exec", "/bin/sh", "-i"]),
             };
         }
         Ok(command)

@@ -1,5 +1,6 @@
 mod about;
 mod assets;
+mod desktop;
 mod dialog;
 mod edge_scroll;
 mod files;
@@ -58,6 +59,7 @@ actions!(
         DuplicateTab,
         NewPowerShell,
         NewCmd,
+        NewWsl,
         CloseTab,
         RenameTab,
         SwitchTab,
@@ -200,6 +202,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &DetachTab, window, cx| {
                 this.detach_tab(this.target_tab(), window, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &NewWsl, window, cx| this.add_local(Shell::Wsl, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.add(window, cx)))
             .on_action(cx.listener(|this, _: &NewSftp, window, cx| this.add_sftp(window, cx)))
             .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
@@ -210,7 +215,7 @@ impl Render for Workspace {
                 this.profile_menu.open(window, cx);
             }))
             .on_action(cx.listener(|this, _: &NewPowerShell, window, cx| {
-                this.add_local(Shell::PowerShell, window, cx)
+                this.add_local(Shell::Pwsh, window, cx)
             }))
             .on_action(
                 cx.listener(|this, _: &NewCmd, window, cx| this.add_local(Shell::Cmd, window, cx)),

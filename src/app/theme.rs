@@ -75,6 +75,8 @@ pub(super) fn init(cx: &mut App) {
     let family = monospace(&cx.text_system().all_font_names());
     let theme = Theme::global_mut(cx);
     theme.mono_font_family = family.into();
+    // Keep Kit’s focused border without its additional outer band.
+    theme.focus_ring = false;
     theme.cursor_blink = theme.cursor_blink.with_idle_timeout(Duration::from_secs(5));
 }
 
@@ -146,30 +148,30 @@ fn workspace_colors(config: &mut ThemeConfig) {
     c.tab_foreground = tone("#526173", "#a9b5c7");
     c.border = tone("#d8e0ea", "#2b3442");
     c.sidebar_border = c.border.clone();
-    c.input = tone("#bcc8d6", "#3a4556");
+    c.input = tone("#cdd1df", "#303848");
     c.muted_foreground = tone("#536579", "#9fadc1");
     c.muted = tone("#eaf0f5", "#212936");
     c.tab_bar_segmented = c.muted.clone();
     c.secondary = c.muted.clone();
     c.secondary_foreground = c.foreground.clone();
-    c.accent = tone("#dce7ef", "#2a3646");
+    c.accent = tone("#edeafa", "#303046");
     c.accent_foreground = c.foreground.clone();
     c.popover = tone("#ffffff", "#1c2330");
     c.popover_foreground = c.foreground.clone();
     c.button = tone("#ffffff", "#212a38");
     c.button_foreground = c.foreground.clone();
     c.button_hover = c.accent.clone();
-    c.button_active = tone("#d4e0eb", "#354457");
-    c.primary = tone("#087461", "#56d9ba");
-    c.primary_foreground = tone("#ffffff", "#09241f");
-    c.primary_hover = tone("#056453", "#74e6cc");
-    c.primary_active = tone("#055647", "#40c3a5");
-    c.ring = tone("#07816b", "#42c9ad");
+    c.button_active = tone("#dfd9f6", "#40375b");
+    c.primary = tone("#6844c5", "#b79aff");
+    c.primary_foreground = tone("#ffffff", "#201339");
+    c.primary_hover = tone("#5937b5", "#c8b1ff");
+    c.primary_active = tone("#482a9b", "#a78aee");
+    c.ring = tone("#7550cd", "#aa8df6");
     c.caret = c.primary.clone();
-    c.list_active = tone("#d4f1ea", "#193a38");
+    c.list_active = tone("#ece6ff", "#342c50");
     c.secondary_active = c.list_active.clone();
     c.list_hover = c.accent.clone();
-    c.selection = tone("#8addcb80", "#36b6a257");
+    c.selection = tone("#ba9dff80", "#9870f85c");
 }
 
 #[cfg(test)]

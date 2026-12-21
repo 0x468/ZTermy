@@ -1,6 +1,6 @@
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
-use winsafe::{self as win, HWND, co};
+use winsafe::{HWND, co};
 
 use crate::app::handoff;
 
@@ -49,18 +49,8 @@ pub(super) struct WindowTracker {
 impl WindowTracker {
     pub fn new(window: &Window) -> Self {
         // Resolve the borrowed GPUI handle once, while its window is alive.
-        let mut hwnd = None;
-        if let Some(id) = handoff::native_id(window) {
-            let _ = win::EnumThreadWindows(win::GetCurrentThreadId(), |candidate| {
-                if candidate.ptr() as isize != id {
-                    return true;
-                }
-                hwnd = Some(candidate);
-                false
-            });
-        }
         Self {
-            hwnd,
+            hwnd: crate::app::desktop::handle(window),
             monitor: None,
         }
     }

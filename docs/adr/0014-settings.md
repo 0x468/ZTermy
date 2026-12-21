@@ -14,7 +14,7 @@
 
 ## 查找和重置
 
-查找与分类直接筛选原控件。搜索范围限于当前分类，按空白分词，同时匹配分类名、设置名和中英文别名。Ctrl+F 聚焦并选中搜索词，Enter 把焦点移到第一个匹配控件，无结果时保留输入。Esc 先交给输入法，再清空查询，最后关闭。参考 [Arke 的分词](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/search.rs#L283-L331)、[Motty 的空结果](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/settings_search.go#L587-L643)和 [Netcatty 的输入法处理](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/SettingsSearchControl.tsx#L90-L125)。
+[后续调整](0020-desktop-workflows.md)将分类改为页内导航。跨分类查找时，按空白分词，同时匹配分类名、设置名和中英文别名。Ctrl+F 聚焦并选中搜索词，Enter 把焦点移到第一个匹配控件，无结果时保留输入。Esc 先交给输入法，再清空查询，最后关闭。参考 [Arke 的分词](https://github.com/Koimsurai/Arke/blob/588f33030525c7ff498f680277058dc86e836eb7/crates/app/src/workspace/settings_panel/search.rs#L283-L331)、[Motty 的空结果](https://github.com/t8y2/motty/blob/07996c418e81f534e6f8cb860aaf398c55242f7e/internal/workbench/settings_search.go#L587-L643)和 [Netcatty 的输入法处理](https://github.com/binaricat/Netcatty/blob/07f721ba2a2b5670f4c631ba5ae0b9db6cef9d76/components/settings/SettingsSearchControl.tsx#L90-L125)。
 
 「已修改」按当前值与默认值的差异筛选。每行的恢复按钮只重置该项，复用与单独修改相同的保存及副作用。选项消失后焦点回到搜索框。查询命中被禁用的「保留终端内容」时同时展示「会话结束后」，允许直接改回保留窗格。筛选条件只在本次设置窗口有效。
 
@@ -44,6 +44,6 @@
 
 ## 会话结束
 
-本地 Shell 退出和已建立的 SSH 终端断开采用同一策略。默认保留窗格和内容，便于复制或重连。关闭保留内容后释放旧输出。自动关闭只移除对应会话，最后一个结束后回首页。连接失败保留重试，传输中保留窗格，独立 SFTP 生命周期不变。
+本地 Shell 退出和已建立的 SSH 终端断开采用同一策略。默认保留窗格和内容，便于复制或重连。关闭保留内容后释放旧输出。自动关闭只移除对应会话，最后一个结束后按末标签偏好处理。连接失败保留重试，传输中保留窗格，独立 SFTP 生命周期不变。
 
 保留的输出只在当前进程中。[重启恢复](0015-workspace-history.md)单独设置。

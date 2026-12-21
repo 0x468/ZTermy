@@ -42,11 +42,17 @@ pub(super) enum Item {
     DownloadConflict,
     CustomEditor,
     FollowDirectory,
+    LastTab,
+    Tray,
+    Topmost,
 }
 
 impl Item {
     fn title(self) -> &'static str {
         match self {
+            Self::LastTab => "关闭最后一个标签页",
+            Self::Tray => "关闭窗口时收至托盘",
+            Self::Topmost => "窗口置顶",
             Self::Appearance => "程序主题",
             Self::Startup => "恢复工作区",
             Self::Motion => "界面动画",
@@ -70,6 +76,9 @@ impl Item {
     pub(super) fn matches(self, section: &str, query: &str) -> bool {
         let aliases = match self {
             Self::Appearance => "外观 深色 浅色 跟随系统 theme appearance dark light system",
+            Self::LastTab => "末尾 首页 退出 last tab close home",
+            Self::Tray => "后台 托盘 最小化 background tray",
+            Self::Topmost => "始终 最前 always on top pin",
             Self::Startup => {
                 "启动 历史 会话 重启 询问 自动恢复 startup restore session history workspace"
             }
@@ -83,7 +92,9 @@ impl Item {
             Self::Theme => "主题 外观 跟随程序 始终深色 theme color dark",
             Self::Copy => "剪贴板 选择 选中复制 自动复制 鼠标 copy on select clipboard mouse",
             Self::Exit => "终端 退出 断开 关闭窗格 保留窗格 session exit close disconnect",
-            Self::Keep => "会话 退出 断开 输出 历史 缓冲区 keep output history exit scrollback",
+            Self::Keep => {
+                "会话 退出 断开 重连 输出 历史 缓冲区 keep output history exit scrollback reconnect"
+            }
             Self::Open => "单击 双击 鼠标 目录 点击 click single double open mouse",
             Self::FollowDirectory => "同步 路径 文件夹 工作目录 follow cwd directory osc 7 tmux",
             Self::Editor => {
@@ -101,6 +112,9 @@ impl Item {
     fn reset(self, prefs: &mut Preferences) {
         let defaults = Preferences::default();
         match self {
+            Self::LastTab => prefs.close_last_tab = defaults.close_last_tab,
+            Self::Tray => prefs.close_to_tray = defaults.close_to_tray,
+            Self::Topmost => prefs.always_on_top = defaults.always_on_top,
             Self::Appearance => prefs.appearance = defaults.appearance,
             Self::Startup => prefs.startup = defaults.startup,
             Self::Motion => prefs.motion = defaults.motion,
@@ -155,6 +169,18 @@ impl Item {
                 .into_any_element()
         };
         let control = match self {
+            Self::LastTab => choices(
+                "last-tab",
+                width,
+                saved,
+                [("返回首页", false), ("关闭窗口", true)],
+                prefs.close_last_tab,
+                |prefs, value| prefs.close_last_tab = value,
+            ),
+            Self::Tray => toggle("tray", prefs.close_to_tray, |p, v| p.close_to_tray = v),
+            Self::Topmost => toggle("always-on-top", prefs.always_on_top, |p, v| {
+                p.always_on_top = v
+            }),
             Self::Appearance => choices(
                 "appearance",
                 width,

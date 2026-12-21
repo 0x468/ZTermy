@@ -63,7 +63,7 @@ fn about(dialog: Dialog, window: &mut Window, cx: &mut App) -> Dialog {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("SSH · SFTP · tmux"),
+                        .child("Z Series"),
                 )
                 .child(
                     div()

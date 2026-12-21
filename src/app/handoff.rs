@@ -25,6 +25,9 @@ pub(super) fn window_options(bounds: WindowBounds) -> WindowOptions {
 
 pub(super) fn prepare_window(window: &mut Window, cx: &mut App) {
     theme::sync_appearance(window, cx);
+    if super::settings::preferences(cx).always_on_top {
+        super::desktop::pin(window, true, cx);
+    }
     window
         .observe_window_appearance(theme::sync_appearance)
         .detach();

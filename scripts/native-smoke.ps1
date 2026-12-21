@@ -110,6 +110,10 @@ try {
                 Invoke-Button '关闭标签页'
                 $null = Wait-For { $window.FindFirst($tree::Descendants, (Named '请输入主机地址')) } 'original tab'
                 Invoke-Button '关闭标签页'
+                $null = Wait-For {
+                    (Find-Button '连接') -and !$window.FindFirst($tree::Descendants, (Named '请输入主机地址'))
+                } 'last tab returned to a clean home'
+                if (!$process.CloseMainWindow()) { throw 'Unable to close the home window' }
             } else {
                 if ($mode -eq 'saved-rows') { Test-ScrolledConnection }
                 $process.Refresh()

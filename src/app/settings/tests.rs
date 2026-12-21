@@ -46,6 +46,9 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
         "跟随系统",
         "不恢复",
         "始终开启",
+        "返回首页",
+        "tray",
+        "always-on-top",
         "terminal-preview",
         "font-family",
         "font-size",
@@ -70,7 +73,7 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
                 window.render_frame(cx);
                 let surface = window.within("dialog").find("surface").bounds();
                 let viewport = window.find("settings-results").bounds();
-                let nav = window.find("全部");
+                let nav = window.find("常规");
                 assert!(nav.visible());
                 if width == 455. {
                     assert!(nav.bounds().bottom() <= viewport.top());
@@ -118,11 +121,20 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
             });
         }
         assert_eq!(next, rows.len(), "unreachable rows: {:?}", &rows[next..]);
+        let position = ui.update(|window, _| window.find("settings-results").bounds().center());
+        ui.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), -px(height))),
+            ..Default::default()
+        });
         ui.update(|window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("文件管理").checked(), Some(true));
             window.click("终端", cx);
             window.render_frame(cx);
             assert!(window.find("terminal-preview").visible());
-            window.click("全部", cx);
+            assert!(window.try_find("双击").is_some());
+            window.click("常规", cx);
             window.render_frame(cx);
             assert!(window.find("跟随系统").visible());
         });
@@ -188,8 +200,8 @@ fn filter_enter_focuses_the_first_result_and_escape_recovers_the_scope(cx: &mut 
     ui.simulate_keystrokes("escape");
     ui.update(|window, cx| {
         window.render_frame(cx);
-        assert!(window.find("copy-on-select").visible());
-        assert!(window.try_find("跟随系统").is_none());
+        assert!(window.find("terminal-preview").visible());
+        assert!(window.try_find("跟随系统").is_some());
     });
     ui.simulate_keystrokes("escape");
     ui.update(|window, cx| assert!(!window.has_active_dialog(cx)));

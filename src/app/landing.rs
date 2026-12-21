@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use super::{
-    FilterConnections, NewCmd, NewPowerShell, Shell,
+    FilterConnections, NewCmd, NewPowerShell, NewWsl, Shell,
     pane::{Pane, Purpose, TabChanged},
     profile_menu::Profile,
     saved::SavedView,
@@ -92,9 +92,10 @@ impl Pane {
     }
 
     fn local_launchers(compact: bool, cx: &App) -> Div {
-        let choices: [(Shell, &str, &dyn Action); 2] = [
-            (Shell::PowerShell, "start-powershell", &NewPowerShell),
+        let choices: [(Shell, &str, &dyn Action); 3] = [
+            (Shell::Pwsh, "start-powershell", &NewPowerShell),
             (Shell::Cmd, "start-cmd", &NewCmd),
+            (Shell::Wsl, "start-wsl", &NewWsl),
         ];
         let buttons =
             div()

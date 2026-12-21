@@ -193,10 +193,17 @@ function Click-VisibleButton([string]$Name) {
 }
 
 function Select-SettingsCategory([ValidateSet('终端', '文件管理')][string]$Name) {
-    # UI Automation can still return the old offscreen rows until the category has rendered.
+    # The full list remains mounted while navigation scrolls the selected section into view.
     Click-VisibleButton $Name
     $row = if ($Name -eq '终端') { '选中即复制' } else { '双击' }
-    $null = Wait-For { (Find-Button $row) -and !(Find-Button '不恢复') } "settings category $Name"
+    $null = Wait-For {
+        $nav = Find-Button $Name
+        if (!$nav -or $nav.GetCurrentPropertyValue([System.Windows.Automation.TogglePattern]::ToggleStateProperty) -ne [System.Windows.Automation.ToggleState]::On) { return $false }
+        $button = Find-Button $row
+        if (!$button -or $button.Current.IsOffscreen) { return $false }
+        $r = $button.Current.BoundingRectangle
+        [TerminalWindowInput]::Contains($handle, $r.X, $r.Y, $r.Width, $r.Height)
+    } "settings category $Name"
 }
 
 function Click-VisibleTab([string]$Name) {
@@ -307,7 +314,8 @@ function Start-MenuShell([string]$Name) {
     if (!(Find-Control 'PowerShell' $type).Current.HasKeyboardFocus) {
         [TerminalWindowInput]::Key($handle, 0x28, 0x50)
     }
-    if ($Name -eq '命令提示符') { [TerminalWindowInput]::Key($handle, 0x28, 0x50) }
+    if ($Name -in '命令提示符','WSL') { [TerminalWindowInput]::Key($handle, 0x28, 0x50) }
+    if ($Name -eq 'WSL') { [TerminalWindowInput]::Key($handle, 0x28, 0x50) }
     [TerminalWindowInput]::Enter($handle)
 }
 

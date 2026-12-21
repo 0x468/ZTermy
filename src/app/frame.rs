@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use super::{
-    CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NextTab,
+    CloseTab, DetachTab, DuplicateTab, NewCmd, NewPowerShell, NewSftp, NewTab, NewWsl, NextTab,
     OpenForwards, OpenMenu, PreviousTab, QuickConnect, RenameTab, SeparatePane, SwitchTab,
     Workspace,
 };
@@ -168,6 +168,7 @@ impl Workspace {
                     .separator()
                     .menu("PowerShell", Box::new(NewPowerShell))
                     .menu("命令提示符", Box::new(NewCmd))
+                    .menu("WSL", Box::new(NewWsl))
                     .when(
                         task.current()
                             .ssh()

@@ -138,7 +138,7 @@ impl LocalFiles {
         range: std::ops::Range<usize>,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
+    ) -> Vec<AnyElement> {
         let parent = self.up.is_focused(window);
         let visible = self.visible_rows();
         let selected = self.selected_row();
@@ -178,7 +178,7 @@ impl LocalFiles {
                         }
                     }),
                 );
-                div()
+                let line = div()
                     .id(("local-row", index))
                     .h(self.list.height)
                     .w_full()
@@ -200,7 +200,8 @@ impl LocalFiles {
                                 local.read(cx).dragged_names(index)
                             })
                         },
-                    )
+                    );
+                self.row_menu(line, index, cx)
             })
             .collect()
     }

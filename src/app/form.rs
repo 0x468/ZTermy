@@ -250,7 +250,7 @@ impl Pane {
                 body.child(self.profile_fields(layout, busy, window, cx))
             })
             .child(self.authentication_fields(layout, busy, window, cx))
-            .child(self.credential_fields(layout, busy, cx))
+            .child(self.credential_fields(layout, busy, window, cx))
             .when(stacked, |body| {
                 body.child(self.profile_fields(layout, busy, window, cx))
             });

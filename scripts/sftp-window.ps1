@@ -97,7 +97,15 @@ function Test-LocalBreadcrumbs([string]$Root) {
     Click-VisibleControl (Wait-For { Find-Control $child $item } 'cached local folder menu')
     $null = Wait-For { Find-Button "本机目录 · $child" } 'local subdirectory'
     # Sample only the name, between the file icon and metadata.
-    $row = (Wait-For { Find-Button '________' } 'underscore-only filename').Current.BoundingRectangle
+    $localFile = Wait-For { Find-Button '________' } 'underscore-only filename'
+    Invoke-ControlRightClick $localFile
+    $null = Wait-For {
+        (Find-Control '在资源管理器中显示' $item) -and (Find-Control '复制路径' $item) -and
+            (Find-Control '复制名称' $item) -and (Find-Control '上传到远端' $item)
+    } 'local file context menu'
+    [TerminalWindowInput]::PressKeys($handle, 27)
+    $null = Wait-For { !(Find-Control '上传到远端' $item) } 'dismiss local file menu without uploading'
+    $row = (Find-Button '________').Current.BoundingRectangle
     Assert-FileInk 'underscores' ($row.Left + 1.4 * $row.Height) ($row.Top + 0.2 * $row.Height) (0.7 * $row.Height)
     Click-VisibleButton "子目录 · $Root"
     Click-VisibleControl (Wait-For { Find-Control $peer $item } 'local siblings read from the parent')
@@ -327,6 +335,8 @@ function Test-SftpWorkspace {
         Confirm-RemoteDirectory "$keyHome/$remote"
         $moved = $handle
         Invoke-Button '关闭标签页'
+        Wait-Tab '新建连接'
+        Close-OriginalWorkspace $moved
         Wait-Workspace $moved
         if ($handle -ne $terminalWindow) { throw 'Closing SFTP did not return to the original SSH window' }
         Wait-Tab $keyTitle

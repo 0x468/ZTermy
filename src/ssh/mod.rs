@@ -207,6 +207,22 @@ impl Connection {
         options: TerminalOptions,
         request: Option<mux::Request>,
     ) -> Result<TerminalChannel> {
+        // An unknown TERM makes zsh fall back to limited line editing. Probe on
+        // a separate channel only when the user requested the custom entry.
+        let sixel = options.sixel_terminfo
+            && options.mux.is_none()
+            && request.is_none()
+            && matches!(
+                timeout(
+                    Duration::from_secs(2),
+                    self.query("infocmp -x ztermy-sixel >/dev/null 2>&1".into(), 1024)
+                )
+                .await,
+                Ok(Ok(query::Output {
+                    status: Some(0),
+                    ..
+                }))
+            );
         let mut control = None;
         let channel = self
             .session(async |channel| {
@@ -222,7 +238,7 @@ impl Connection {
                     return Ok(());
                 }
                 let (width, height) = grid.raster_size();
-                let term_type = if options.sixel_terminfo {
+                let term_type = if sixel {
                     "ztermy-sixel"
                 } else {
                     crate::terminal::TERM_TYPE

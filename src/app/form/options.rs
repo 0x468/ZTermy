@@ -150,14 +150,23 @@ impl Pane {
         &self,
         layout: LoginLayout,
         busy: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let form = &self.form;
-        let mut body = layout.column();
-        if form.key_auth {
+        let progress = base::spring(
+            "key-credential",
+            f32::from(form.key_auth),
+            cx.theme().motion_tokens().spring_control,
+            window,
+            cx,
+        );
+        let mut body = div().flex().flex_col();
+        if form.key_auth || progress != 0. {
+            let busy = busy || !form.key_auth;
             let key = form.key.clone();
-            body = body.child(
-                layout.field(
+            let key_field = layout
+                .field(
                     "私钥文件",
                     div()
                         .flex()
@@ -180,8 +189,17 @@ impl Pane {
                                 .disabled(busy)
                                 .on_click(cx.listener(Self::browse_key)),
                         ),
-                ),
-            );
+                )
+                .when_else(
+                    layout == LoginLayout::Compact,
+                    |el| el.pb_2(),
+                    |el| el.pb_3(),
+                );
+            body = body.child(base::MotionReveal::new(
+                "key-credential-row",
+                progress,
+                key_field.into_any_element(),
+            ));
         }
         let secret = if form.key_auth {
             "私钥口令（可选）"

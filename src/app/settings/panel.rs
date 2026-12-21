@@ -4,7 +4,7 @@ use gpui_kit::{
     assets::IconName,
     base::TestSupportExt as _,
     component::{
-        ActiveTheme, Icon, Sizable,
+        ActiveTheme, ElementExt, Icon, Sizable,
         input::{InputEvent, InputState},
         scroll::ScrollableElement,
     },
@@ -16,7 +16,6 @@ use super::{Preferences, SavedConnections, controls::Item, family, font, prefere
 
 #[derive(Clone, Copy, PartialEq)]
 enum Scope {
-    All,
     General,
     Terminal,
     Files,
@@ -37,7 +36,14 @@ const SECTIONS: [Section; 6] = [
         title: "常规",
         keywords: "常规 general",
         icon: IconName::SlidersHorizontal,
-        items: &[Item::Appearance, Item::Startup, Item::Motion],
+        items: &[
+            Item::Appearance,
+            Item::Startup,
+            Item::Motion,
+            Item::LastTab,
+            Item::Tray,
+            Item::Topmost,
+        ],
     },
     Section {
         scope: Scope::Terminal,
@@ -112,7 +118,11 @@ impl Panel {
         let field = cx.new(|cx| InputState::new(window, cx).placeholder("搜索设置"));
         let input = cx.subscribe(&field, |panel, _, event, cx| {
             if matches!(event, InputEvent::Change) {
-                panel.scroll.set_offset(Point::default());
+                if panel.scope != Scope::Modified && panel.field.read(cx).value().is_empty() {
+                    panel.scroll_to(panel.scope);
+                } else {
+                    panel.scroll.set_offset(Point::default());
+                }
                 cx.notify();
             }
         });
@@ -126,7 +136,7 @@ impl Panel {
             }));
         }
         Self {
-            scope: Scope::All,
+            scope: Scope::General,
             family: family::Picker::new(&saved, window, cx),
             font: font::Control::new(&saved, window, cx),
             saved,
@@ -139,23 +149,39 @@ impl Panel {
         }
     }
 
+    fn visible_scope(&self) -> Scope {
+        let scroll = &self.scroll;
+        let top = -scroll.offset().y;
+        let max = scroll.max_offset().y;
+        // The last group can be shorter than the viewport.
+        if max > px(0.) && top >= max - px(1.) {
+            return Scope::Files;
+        }
+        let edge = scroll.bounds().top() + top + px(1.);
+        let first = (0..SECTIONS.len())
+            .rfind(|&i| scroll.bounds_for_item(i).is_some_and(|b| b.top() <= edge))
+            .unwrap_or(0);
+        SECTIONS[first].scope
+    }
+
+    fn scroll_to(&self, scope: Scope) {
+        let index = SECTIONS.iter().position(|s| s.scope == scope).unwrap();
+        self.scroll.scroll_to_top_of_item(index);
+    }
+
     fn rows(
         &self,
         section: &Section,
         query: &str,
         prefs: &Preferences,
     ) -> impl Iterator<Item = Item> {
-        let in_scope =
-            matches!(self.scope, Scope::All | Scope::Modified) || self.scope == section.scope;
         let visible = move |item: Item| {
             (self.scope != Scope::Modified || item.modified(prefs))
                 && item.matches(section.keywords, query)
         };
         section.items.iter().copied().filter(move |&item| {
             // Show the enabling choice next to a disabled retention switch, even during search.
-            in_scope
-                && (visible(item)
-                    || (item == Item::Exit && prefs.close_on_exit && visible(Item::Keep)))
+            visible(item) || (item == Item::Exit && prefs.close_on_exit && visible(Item::Keep))
         })
     }
 
@@ -216,7 +242,7 @@ impl Panel {
         query: &str,
         compact: bool,
         window: &Window,
-        cx: &App,
+        cx: &Context<Self>,
     ) -> impl IntoElement {
         // Reveal a new keyboard target once. Subsequent wheel scrolling stays under user control.
         let focused = window.focused(cx).map(|handle| handle.downgrade());
@@ -224,6 +250,7 @@ impl Panel {
         self.last_focus = focused;
         let prefs = preferences(cx);
         let theme = cx.theme();
+        let owner = cx.weak_entity();
         let mut body = div()
             .id("settings-results")
             .test_support()
@@ -313,6 +340,22 @@ impl Panel {
             .min_w_0()
             .h_full()
             .child(body)
+            .when(self.scope != Scope::Modified && query.is_empty(), |el| {
+                // Wheel and scroll-to-item offsets are applied during layout.
+                el.on_prepaint(move |_, window, cx| {
+                    let Some(view) = owner.upgrade() else { return };
+                    let panel = view.read(cx);
+                    let scope = panel.visible_scope();
+                    if panel.scope != scope {
+                        window.defer(cx, move |_, cx| {
+                            view.update(cx, |panel, cx| {
+                                panel.scope = scope;
+                                cx.notify();
+                            });
+                        });
+                    }
+                })
+            })
             .vertical_scrollbar(&self.scroll)
     }
 }

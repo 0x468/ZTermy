@@ -15,8 +15,7 @@ use super::{Panel, SECTIONS, Scope, preferences};
 
 const WIDTH: Pixels = px(164.);
 const ROW_HEIGHT: f32 = 40.;
-const SCOPES: [(Scope, &str, IconName); 5] = [
-    (Scope::All, "全部", IconName::LayoutGrid),
+const SCOPES: [(Scope, &str, IconName); 4] = [
     (Scope::General, "常规", IconName::SlidersHorizontal),
     (Scope::Terminal, "终端", IconName::SquareTerminal),
     (Scope::Files, "文件管理", IconName::Folder),
@@ -130,6 +129,7 @@ impl Panel {
                 .ghost()
                 .accessibility_label(label)
                 .selected(selected)
+                .toggled(selected)
                 .tab_index(1)
                 .px_0()
                 .w_full()
@@ -159,12 +159,18 @@ impl Panel {
                             )
                         }),
                 )
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    if scope != panel.scope {
-                        panel.scope = scope;
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    if scope == Scope::Modified {
+                        panel.scope = Scope::Modified;
                         panel.scroll.set_offset(Point::default());
-                        cx.notify();
+                    } else {
+                        panel.scope = scope;
+                        if !panel.field.read(cx).value().is_empty() {
+                            panel.field.update(cx, |field, cx| field.clean(window, cx));
+                        }
+                        panel.scroll_to(scope);
                     }
+                    cx.notify();
                 }));
             menu = menu.child(
                 div()

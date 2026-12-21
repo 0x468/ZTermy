@@ -152,6 +152,34 @@ impl Terminal {
         term
     }
 
+    pub(super) fn inherit_session(
+        &mut self,
+        previous: &Entity<Self>,
+        same_host: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.font_size_override = previous.read(cx).font_size_override;
+        if same_host
+            && preferences(cx).keep_output
+            && self.mux.is_none()
+            && previous.read(cx).mux.is_none()
+        {
+            // Move only the grid. A new transport owns its parser, terminal modes and replies.
+            previous.update(cx, |old, _| {
+                if old.screen.term.mode().contains(TermMode::ALT_SCREEN) {
+                    old.screen.term.swap_alt();
+                }
+                old.screen.term.scroll_display(Scroll::Bottom);
+                old.screen.resize(self.screen.size());
+                let grid = old.screen.term.grid_mut();
+                grid.cursor = Default::default();
+                grid.saved_cursor = Default::default();
+                grid.clear_viewport();
+                std::mem::swap(self.screen.term.grid_mut(), grid);
+            });
+        }
+    }
+
     pub(super) fn shell_running(&self) -> bool {
         matches!(self.state, State::Running) && !self.input.is_closed()
     }

@@ -136,9 +136,7 @@ function Set-RemoteDraft([string]$Line) {
 
 function Set-EditorPreference([string]$Choice) {
     [TerminalWindowInput]::Chord($handle, @(17,188))
-    $dialog = Wait-For { Find-Control '设置' ([System.Windows.Automation.ControlType]::Window) } 'settings dialog'
-    Click-VisibleControl (Wait-For { $dialog.FindFirst($tree::Descendants, (Button-Condition '文件管理')) } 'file settings')
-    $null = Wait-For { (Find-Button '内置') -and !(Find-Button '选中即复制') } 'file settings after category switch'
+    Select-SettingsCategory '文件管理'
     Click-VisibleButton $Choice
     [TerminalWindowInput]::PressKeys($handle, 27)
     Wait-FileRow $doc

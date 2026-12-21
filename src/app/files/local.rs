@@ -1,5 +1,6 @@
 mod breadcrumbs;
 mod input;
+mod menu;
 mod selection;
 mod view;
 

@@ -101,6 +101,9 @@ pub(super) struct Preferences {
     pub(super) clear_after_copy: bool,
     pub(super) copy_on_select: bool,
     pub(super) close_on_exit: bool,
+    pub(super) close_last_tab: bool,
+    pub(super) close_to_tray: bool,
+    pub(super) always_on_top: bool,
     pub(super) keep_output: bool,
     pub(super) single_click: bool,
     pub(super) follow_directory: bool,
@@ -123,6 +126,9 @@ impl Default for Preferences {
             clear_after_copy: true,
             copy_on_select: false,
             close_on_exit: false,
+            close_last_tab: false,
+            close_to_tray: false,
+            always_on_top: false,
             keep_output: true,
             single_click: false,
             follow_directory: false,
@@ -232,8 +238,16 @@ fn change(
     let previous_appearance = preferences(cx).appearance;
     let previous_mode = preferences(cx).startup;
     let previous_motion = preferences(cx).motion;
+    let pinned = preferences(cx).always_on_top;
+    let background = preferences(cx).close_to_tray;
     edit(cx.global_mut::<Preferences>());
     let values = preferences(cx).clone();
+    if pinned != values.always_on_top {
+        super::desktop::pin_all(window, cx);
+    }
+    if background && !values.close_to_tray {
+        super::desktop::restore(false, cx);
+    }
     if values.motion != previous_motion {
         values.motion.apply(cx);
     }

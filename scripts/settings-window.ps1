@@ -118,12 +118,12 @@ try {
     Click-VisibleButton '重置选中即复制'
     $null = Wait-For { $search.Current.HasKeyboardFocus -and !(Find-Button '选中即复制') } 'search regained focus after resetting the last matching row'
     [TerminalWindowInput]::PressKeys($handle, 27)
-    Click-VisibleButton '全部'
     Select-SettingsCategory '文件管理'
     Click-VisibleButton '上传时覆盖'
     Click-VisibleButton '下载时跳过'
     Select-SettingsCategory '终端'
     Click-VisibleButton '选中即复制'
+    $null = Wait-For { Find-Button '重置选中即复制' } 'copy on select enabled in the scrolled section'
     'PASS bilingual settings search, Enter, Ctrl+F, modified-only reset and focus recovery'
     Click-VisibleButton '增加'
     [TerminalWindowInput]::PressKeys($handle, 27)
@@ -138,6 +138,7 @@ try {
         throw "Ctrl+= did not enlarge the text from the configured default ($larger -> $zoomed)"
     }
     Click-VisibleButton '设置'
+    Select-SettingsCategory '终端'
     # The second out-of-range edit clamps to the value already saved. The spinner must repaint too.
     $spinner = [System.Windows.Automation.ControlType]::Spinner
     $value = [System.Windows.Automation.RangeValuePattern]::ValueProperty
@@ -215,6 +216,7 @@ try {
     $null = Wait-Text '(?m)^REOPENED-AMD64\s*$'
     if ((Read-Terminal) -match 'REMOVE-AMD64') { throw 'Reopening restored discarded text' }
     Click-VisibleButton '设置'
+    Select-SettingsCategory '终端'
     $family = Wait-For { Find-Control '终端字体' ([System.Windows.Automation.ControlType]::ComboBox) } 'font family picker'
     Click-VisibleControl $family
     $null = Wait-For { $window.FindFirst($tree::Descendants, (Named 'Courier New')) } 'Windows fixed-width family'

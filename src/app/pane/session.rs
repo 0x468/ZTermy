@@ -112,8 +112,11 @@ impl Pane {
     ) {
         if let Some(previous) = self.session.as_ref().and_then(Session::terminal) {
             self.files_open = false;
-            let font_size = previous.read(cx).font_size_override;
-            terminal.update(cx, |term, _| term.font_size_override = font_size);
+            let same_host = self
+                .session
+                .as_ref()
+                .is_some_and(|old| old.login.endpoint == login.endpoint);
+            terminal.update(cx, |term, cx| term.inherit_session(previous, same_host, cx));
         }
         let files = self.restore_files(&login, &connection, cx);
         cx.subscribe(&terminal, |_, _, _: &ImagePasteChanged, cx| cx.notify())

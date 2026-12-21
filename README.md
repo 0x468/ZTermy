@@ -1,6 +1,6 @@
 # ztermy
 
-Windows 11 x64 原生终端。PowerShell、命令提示符和 SSH 可以分标签使用，也可以在同一标签中并排操作。远端会话支持密码或私钥登录，以及文件浏览、上传和下载。
+Windows 11 x64 原生终端。PowerShell、命令提示符、WSL 和 SSH 可以分标签使用，也可以在同一标签中并排操作。远端会话支持密码或私钥登录，以及文件浏览、上传和下载。
 
 `main` 现为 Rust 版，与旧 Qt 版没有共同提交。旧版源码归档在 `legacy/qt`。如果本地仍是 Qt 版，请保留原工作目录，另行克隆仓库，不要直接拉取合并。
 
@@ -48,7 +48,7 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 单独检查文件管理可用 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-window.ps1 -Executable <exe> -Lab ./.local/ssh-lab -SftpOnly`。将 `-SftpOnly` 换成 `-NavigationOnly` 可验证 SSH 侧栏排序、路径导航与文件定位。
 
-测试机使用未配置 OSC 7 的 Bash 时，用 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-follow-window.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 检查普通 SSH 文件栏跟随。加 `-DefaultOn` 检查新文件栏默认跟随和 Vim，`-Mux` 改测临时 tmux 会话，`-Mux -DefaultOn` 另测双窗格和重新接回。`-Delayed` 模拟查询超时及取消后的迟到回复。
+测试机使用未配置 OSC 7 的 Bash 时，用 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-follow-window.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 检查普通 SSH 文件栏跟随。加 `-DefaultOn` 检查新文件栏默认跟随和 Vim，`-Mux` 改测临时 tmux 会话，`-Mux -DefaultOn` 另测双窗格和重新接回。`-Delayed` 模拟查询超时及取消后的迟到回复。普通 SSH 可加 `-NestedZsh /usr/bin/zsh` 检查从 Bash 进入 zsh 和退出后的连续切换目录，`-ProbeTerm` 检查开启 Sixel 描述时实际协商的 TERM。
 
 在已装 tmux 的测试主机上，运行 `powershell.exe -NoProfile -STA -File ./scripts/ssh-mux.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证崩溃后接回、同名占用和远端行列数。加 `-Clipboard` 检查 Bash 接回后的首次多行粘贴，要求剪贴板为空或仅有纯文本。
 
@@ -63,6 +63,8 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 ```
 
 `scripts/ssh-lab.ps1 -Saved` 验证保存两个账号、离线编辑与移除、重启后分别连接 SSH 和独立 SFTP。已有加密测试私钥时，可运行 `scripts/ssh-saved-window.ps1`，另外传入 `-ProtectedKey` 与 `-PassphraseFile`。后者是当前用户用 `Export-Clixml` 保存的测试用 PSCredential。
+
+已装 WSL 及默认发行版时，可在 Windows PowerShell 5.1 中用 `-NoProfile -MTA -File ./scripts/desktop-window.ps1 -Executable <发行版路径> -Wsl` 检查托盘恢复前后的同一 Linux 终端。
 
 用 Windows PowerShell 5.1 的 `-MTA` 运行 `scripts/native-smoke.ps1 -Executable <发行版路径> -CompareSaved`，交替测量空列表及一千条常用连接下的启动时间和空闲资源。
 
@@ -94,15 +96,17 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | --- | --- |
 | 标题栏 | Ctrl+Shift+M 打开“会话”，用 ← → 在菜单间切换。Esc 返回原处。拖动空白处移动窗口，双击最大化或还原，右键可选择窗口操作。 |
 | 关于 | “关于 → 关于 ztermy”显示应用图标和版本号。点击图标可重播字符显影。“版本信息”在同一弹窗内打开，可复制应用版本、项目提交、构建、目标平台、编译器和 ConPTY 选择策略。 |
-| 设置 | 标题栏齿轮或 Ctrl+, 打开。Ctrl+F 查找，Enter 聚焦结果，Esc 先清空搜索再返回。“已修改”显示数量，可逐项重置。窄窗分类在顶部。所有窗口立即同步。 |
+| 设置 | 标题栏齿轮或 Ctrl+, 打开。Ctrl+F 查找，Enter 聚焦结果，Esc 先清空搜索再返回。“已修改”显示数量，可逐项重置。分类随滚动高亮，点击可跳转。窄窗导航在顶部。所有窗口立即同步。 |
 | 外观与动画 | “常规”可设置程序主题和界面动画，默认采用系统偏好。“终端”可实时预览字体、字号和配色。终端默认跟随程序，也可固定深色。 |
-| 会话结束 | 本地 Shell 退出或 SSH 断开后默认保留窗格和可复制的内容。设置中可关闭内容保留，或改为自动关闭该窗格。最后一个自动关闭时回到连接页。 |
+| 会话结束 | 本地 Shell 退出或 SSH 断开后默认保留窗格和内容。在原窗格重启或重连同一主机后，上滚可复制旧输出。设置中可关闭内容保留，或改为自动关闭该窗格。退出应用后不存储输出。 |
 | 窗口位置 | 正常退出会记住最后关闭的窗口所在的屏幕、位置、大小和最大化状态。原屏幕不可用时回到主屏，尽量保留大小。 |
 | 恢复工作区 | “设置 → 常规 → 恢复工作区”默认关闭，可选询问或自动恢复。下次打开时，窗口、标签和分屏按原布局离线显示。点“启动”或“连接”只打开当前窗格。跳过或切回“不恢复”会清除会话记录。 |
-| 新建和关闭 | Ctrl+Shift+T 在末尾新建，登录前关闭可回到来源标签。Ctrl+Shift+W 关闭当前窗格，重命名时关闭正在编辑的标签。点击标签上的 ×、中键单击或从右键菜单关闭整个标签。多窗格或正在传输文件时先确认。 |
-| 关闭窗口 | Alt+F4 或点击窗口上的 ×。本窗口有多个运行中的终端或正在传输文件时先确认。Escape 取消。 |
+| 新建和关闭 | 双击标签栏空白处、点击加号或 Ctrl+Shift+T 打开首页，登录前关闭可回到来源标签。Ctrl+Shift+W 关闭当前窗格，重命名时关闭正在编辑的标签。点击标签上的 ×、中键单击或从右键菜单关闭整个标签。多窗格或正在传输文件时先确认。 |
+| 最后一个标签页 | 默认返回首页，可在“设置 → 常规”改为关闭窗口。拖出最后一个标签后关闭空源窗口。 |
+| 置顶与后台 | 在“设置 → 常规”打开窗口置顶或关闭时收至托盘。左击托盘图标恢复后台窗口，右键可关闭后台窗口。 |
+| 关闭窗口 | 未启用托盘时，按 Alt+F4 或点击窗口上的 ×。本窗口有多个运行中的终端或正在传输文件时先确认。Escape 取消。 |
 | 再开一个终端 | Ctrl+Shift+D，或右击来源标签选择“再开一个终端”。本机启动同类 Shell，SSH 复用当前连接，免重复登录。新标签有独立的输入和输出，关闭后回到来源标签。 |
-| 打开本机 Shell | 在新建页点击 PowerShell 或命令提示符。会话中也可从标签栏的下拉按钮或 Ctrl+Shift+Space 打开菜单，用上下键选取，Enter 打开，Escape 返回。 |
+| 打开本机 Shell | 从首页选择 PowerShell、命令提示符或 WSL。WSL 从已安装的默认发行版主目录启动。会话中也可从标签栏的下拉按钮或 Ctrl+Shift+Space 打开菜单，用上下键选取，Enter 打开，Escape 返回。 |
 | 切换标签页 | 点击标签或按 Ctrl+Tab、Ctrl+Shift+Tab。滚轮只横向滚动标签栏。 |
 | 批量关闭 | 右击任一标签，关闭它左侧、右侧、其他或全部标签。范围限于当前窗口。 |
 | 排列标签页 | 拖到标签边缘排序，停在栏边可滚动。按 Esc 或点右键取消拖动。Ctrl+Alt+Shift+← / → 移动一位。 |
@@ -111,7 +115,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 放大或还原窗格 | 双击窗格标题、点击标题上的放大按钮或按 Ctrl+Shift+Enter。放大后仍可用 Ctrl+Alt+方向键切换，还原时保留原分屏比例。 |
 | 移动窗格 | 拖动窗格标题调整位置，拖回标签栏空白处或按 Ctrl+Alt+Shift+T 成为独立标签。拖动分隔线调整比例，双击恢复均分。 |
 | 移到别的窗口 | 把标签或窗格标题拖到桌面，按预览框的位置松手新开窗口。拖回原窗、按 Esc 或右击可撤去预览。也可用“移至新窗口”或 Ctrl+Alt+Shift+N 移出整个标签。拖回同一进程的另一窗口时，放在标签边缘插入，放在终端内按预览分屏。 |
-| 工具面板 | 远端文件默认在左，主机目录在右，文件传输在下。从“自定义布局”打开。拖标题到工作区边缘停靠，拖到另一栏的正文合组。拖到标题之间按插入线排序，Esc 或右键取消。 |
+| 工具面板 | 远端文件默认在左，主机目录在右，文件传输在下。已保存的布局优先。从“自定义布局”打开。拖标题到工作区边缘停靠，拖到另一栏的正文合组。拖到标题之间按插入线排序，Esc 或右键取消。 |
 | 窄窗 | 有工具打开时，「终端」和各工具临时合在一排。点击切换。点「终端」保留工具和状态栏，拉宽后恢复原来的停靠布局。 |
 | 区域和状态栏 | 宽屏可用右上角的区域按钮收起整组。双击分隔条只恢复这一栏的默认尺寸。Ctrl+Shift+B 收起辅助区域或恢复。通过“自定义布局”单独控制状态栏、保存或恢复新标签的默认布局。 |
 | 打开主机 | 单击或 Enter 按当前页的协议连接，停靠目录默认 SSH。按 Alt+Enter 在新标签打开另一协议，搜索框中直接使用首个匹配。右键可选 SSH、SFTP 或编辑连接。 |
@@ -149,6 +153,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 打开目录或传输文件 | 默认单击选中，双击或 Enter 执行。终端文件栏下载时选择保存位置，独立 SFTP 在两栏之间传输。可在“设置 → 文件管理”改为单击打开。 |
 | 找最新或最大的文件 | 在文件栏点击“修改时间”或“大小”，再点一次反向排序。只显示可见列的排序入口。目录始终在前，名称排序忽略大小写。悬停查看完整文件名、本机时间和字节数。 |
 | 调整远端文件面板宽度 | 拖动与终端相邻的边缘，双击复位。用 Tab 聚焦分隔线后，← / → 移动，Home / End 调到最窄或最宽，Enter 复位。 |
+| 本地文件菜单 | 在独立 SFTP 左侧右击本地项，可上传、复制名称或路径、在资源管理器中定位或刷新。 |
 | 独立 SFTP | Ctrl+Shift+S 或新建菜单的“SFTP 连接”直接登录。也可点击终端文件栏路径旁的“在独立 SFTP 中打开”，带入当前目录，随后可以关闭原终端。 |
 | 双栏多选 | Ctrl+单击或 Ctrl+空格切换选中，Shift+单击或 Shift+方向键连续选择，Ctrl+A 选中本栏筛选范围内的文件和目录。拖动选中项一起传输，拖动未选中项只传该项。Esc 退出多选。 |
 | 双栏传输 | F6 换栏，Ctrl+L 编辑路径。选中文件按 Enter 或点击“上传”“下载”，复制到对侧当前目录。也可直接拖到对侧文件夹，拖到文件行或空白处则复制到当前目录。Esc 或右键取消拖动。右击远端文件可选“另存为…”。 |
@@ -191,7 +196,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 
 ### SSH 文件栏跟随终端
 
-跟随默认关闭。开启后，如果 Shell 没有报告目录，文件栏会在原 SSH 连接上另开命令通道，只读查询目录，不在终端输入命令，也不改启动文件。开启跟随、新提示符出现，或提交命令后收到终端输出时按需查询，不定时轮询。普通 Linux OpenSSH 需要 `ps`、`readlink` 和可访问的 `/proc`；原生 tmux 按窗格查询。查询结果可能是符号链接指向的实际目录，而非 Shell 显示的路径。连接限制额外通道、多终端共用连接而无法区分、前台不是 Shell 或查询失败时保留原目录。即使 Shell 未开启括号粘贴也可跟随；慢命令的输出停顿后恢复时会再查一次。独立 SFTP 不跟随。
+跟随默认关闭。开启后，如果 Shell 没有报告目录，文件栏会在原 SSH 连接上另开命令通道，只读查询目录，不在终端输入命令，也不改启动文件。开启跟随、新提示符出现，或提交命令后收到终端输出时按需查询，不定时轮询。普通 Linux OpenSSH 按终端前台进程组定位，支持 Bash 中启动的交互式 zsh，需要 `ps`、`readlink` 和可访问的 `/proc`；原生 tmux 按窗格查询。查询结果可能是符号链接指向的实际目录，而非 Shell 显示的路径。连接限制额外通道、多终端共用连接而无法区分、前台不是 Shell 或查询失败时保留原目录。即使 Shell 未开启括号粘贴也可跟随；慢命令的输出停顿后恢复时会再查一次。独立 SFTP 不跟随。
 
 ### 让 Bash 报告当前目录
 
@@ -207,7 +212,7 @@ SSH 会话能直接绘制 Sixel 图片。Codex CLI 0.177.0 根据 `TERM` 选择�
 Get-Content -Raw .\resources\ztermy-sixel.terminfo | ssh user@host 'tic -x -o ~/.terminfo -'
 ```
 
-在连接表单的“终端选项”中勾选“使用 ztermy-sixel 终端描述”，连接后启动 `codex`，输入 `/pets` 即可选择和预览宠物。
+在连接表单的“终端选项”中勾选“使用 ztermy-sixel 终端描述”，如果远端 `infocmp` 无法确认描述可用，普通 SSH 自动使用 `xterm-256color`，避免影响 zsh 行编辑。确认描述可用后启动 `codex`，输入 `/pets` 即可选择和预览宠物。
 
 ## 项目记录
 
