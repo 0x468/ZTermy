@@ -15,7 +15,7 @@ use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
     grid::Dimensions,
     term::{ClipboardType, Config, Osc52, TermMode, cell::Flags},
-    vte::ansi::Processor,
+    vte::ansi::{KeyboardModes, Processor},
 };
 
 pub const TERM_TYPE: &str = "xterm-256color";
@@ -106,6 +106,7 @@ impl Screen {
     pub fn new(grid: GridSize) -> Self {
         let config = Config {
             osc52: Osc52::OnlyCopy,
+            kitty_keyboard: KeyboardModes::DISAMBIGUATE_ESC_CODES,
             ..Config::default()
         };
         let replies = Replies::default();
@@ -232,6 +233,45 @@ mod tests {
         selection::{Selection, SelectionType},
         term::cell::{Cell, Flags},
     };
+
+    #[test]
+    fn keyboard_queries_follow_supported_flags_and_each_screen_stack() {
+        let mut screen = Screen::new(GridSize::new(24, 6));
+        for (request, expected) in [
+            ("", false),
+            ("\x1b[=31u", true),
+            ("\x1b[>2u", false),
+            ("\x1b[<u", true),
+            ("\x1b[?1049h", false),
+            ("\x1b[>31u", true),
+            ("\x1b[=1;3u", false),
+            ("\x1b[?1049l", true),
+            ("\x1b[?1049h", false),
+            ("\x1b[=1;2u", true),
+            ("\x1b[<u", false),
+            ("\x1b[?1049l", true),
+            ("\x1bc", false),
+        ] {
+            let mut response = String::new();
+            screen.feed(request.as_bytes(), |s| response.push_str(&s));
+            screen.feed(b"\x1b[?u", |s| response.push_str(&s));
+            let flags = *screen.term.mode() & TermMode::KITTY_KEYBOARD_PROTOCOL;
+            assert_eq!(
+                flags,
+                if expected {
+                    TermMode::DISAMBIGUATE_ESC_CODES
+                } else {
+                    TermMode::empty()
+                },
+                "{request:?}"
+            );
+            assert_eq!(
+                response,
+                if expected { "\x1b[?1u" } else { "\x1b[?0u" },
+                "{request:?}"
+            );
+        }
+    }
 
     fn copy_to(screen: &mut Screen, ty: SelectionType, end: Point) -> String {
         let mut selection = Selection::new(ty, Point::default(), Side::Left);

@@ -360,8 +360,8 @@ pub struct Config {
     /// The default value is [`SEMANTIC_ESCAPE_CHARS`].
     pub semantic_escape_chars: String,
 
-    /// Whether to enable kitty keyboard protocol.
-    pub kitty_keyboard: bool,
+    /// ztermy: only negotiate flags implemented by the input encoder.
+    pub kitty_keyboard: KeyboardModes,
 
     /// OSC52 support mode.
     pub osc52: Osc52,
@@ -793,9 +793,7 @@ impl<T> Term<T> {
         }
 
         mem::swap(&mut self.keyboard_mode_stack, &mut self.inactive_keyboard_mode_stack);
-        let keyboard_mode =
-            self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE).into();
-        self.set_keyboard_mode(keyboard_mode, KeyboardModesApplyBehavior::Replace);
+        self.apply_keyboard_mode();
 
         mem::swap(&mut self.grid, &mut self.inactive_grid);
         self.mode ^= TermMode::ALT_SCREEN;
@@ -1086,16 +1084,10 @@ impl<T> Term<T> {
     }
 
     #[inline]
-    fn set_keyboard_mode(&mut self, mode: TermMode, apply: KeyboardModesApplyBehavior) {
-        let active_mode = self.mode & TermMode::KITTY_KEYBOARD_PROTOCOL;
-        self.mode &= !TermMode::KITTY_KEYBOARD_PROTOCOL;
-        let new_mode = match apply {
-            KeyboardModesApplyBehavior::Replace => mode,
-            KeyboardModesApplyBehavior::Union => active_mode.union(mode),
-            KeyboardModesApplyBehavior::Difference => active_mode.difference(mode),
-        };
-        trace!("Setting keyboard mode to {new_mode:?}");
-        self.mode |= new_mode;
+    fn apply_keyboard_mode(&mut self) {
+        let active = self.keyboard_mode_stack.last().copied().unwrap_or_default();
+        self.mode.remove(TermMode::KITTY_KEYBOARD_PROTOCOL);
+        self.mode.insert(active.into());
     }
 }
 
@@ -1333,7 +1325,7 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn report_keyboard_mode(&mut self) {
-        if !self.config.kitty_keyboard {
+        if self.config.kitty_keyboard.is_empty() {
             return;
         }
 
@@ -1346,7 +1338,7 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn push_keyboard_mode(&mut self, mode: KeyboardModes) {
-        if !self.config.kitty_keyboard {
+        if self.config.kitty_keyboard.is_empty() {
             return;
         }
 
@@ -1360,13 +1352,13 @@ impl<T: EventListener> Handler for Term<T> {
             );
         }
 
-        self.keyboard_mode_stack.push(mode);
-        self.set_keyboard_mode(mode.into(), KeyboardModesApplyBehavior::Replace);
+        self.keyboard_mode_stack.push(mode & self.config.kitty_keyboard);
+        self.apply_keyboard_mode();
     }
 
     #[inline]
     fn pop_keyboard_modes(&mut self, to_pop: u16) {
-        if !self.config.kitty_keyboard {
+        if self.config.kitty_keyboard.is_empty() {
             return;
         }
 
@@ -1374,18 +1366,28 @@ impl<T: EventListener> Handler for Term<T> {
         let new_len = self.keyboard_mode_stack.len().saturating_sub(to_pop as usize);
         self.keyboard_mode_stack.truncate(new_len);
 
-        // Reload active mode.
-        let mode = self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE);
-        self.set_keyboard_mode(mode.into(), KeyboardModesApplyBehavior::Replace);
+        self.apply_keyboard_mode();
     }
 
     #[inline]
     fn set_keyboard_mode(&mut self, mode: KeyboardModes, apply: KeyboardModesApplyBehavior) {
-        if !self.config.kitty_keyboard {
+        if self.config.kitty_keyboard.is_empty() {
             return;
         }
 
-        self.set_keyboard_mode(mode.into(), apply);
+        // A set changes the current stack entry, including for queries and screen switches.
+        let mode = mode & self.config.kitty_keyboard;
+        let active = self.keyboard_mode_stack.last().copied().unwrap_or_default();
+        let updated = match apply {
+            KeyboardModesApplyBehavior::Replace => mode,
+            KeyboardModesApplyBehavior::Union => active.union(mode),
+            KeyboardModesApplyBehavior::Difference => active.difference(mode),
+        };
+        match self.keyboard_mode_stack.last_mut() {
+            Some(top) => *top = updated,
+            None => self.keyboard_mode_stack.push(updated),
+        }
+        self.apply_keyboard_mode();
     }
 
     #[inline]

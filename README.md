@@ -112,7 +112,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 排列标签页 | 拖到标签边缘排序，停在栏边可滚动。按 Esc 或点右键取消拖动。Ctrl+Alt+Shift+← / → 移动一位。 |
 | 分屏 | Alt+Shift+= 向右、Alt+Shift+- 向下新开同类终端，也可从“自定义布局”选择。拖到另一个终端标签中央松手，直接在右侧并排。停留片刻可展开目标标签，再拖到指定窗格的上、下、左、右侧。 |
 | 切换窗格 | 在终端或查找框按 Ctrl+Alt+方向键，切到相邻窗格。到边界停下，反向可原路返回。单窗格时按键交给终端程序。 |
-| 放大或还原窗格 | 双击窗格标题、点击标题上的放大按钮或按 Ctrl+Shift+Enter。放大后仍可用 Ctrl+Alt+方向键切换，还原时保留原分屏比例。 |
+| 放大或还原窗格 | 双击窗格标题、点击标题上的放大按钮或按 Ctrl+Shift+Enter。放大后仍可用 Ctrl+Alt+方向键切换，还原时保留原分屏比例。单窗格按放大键不会提交命令。 |
 | 移动窗格 | 拖动窗格标题调整位置，拖回标签栏空白处或按 Ctrl+Alt+Shift+T 成为独立标签。拖动分隔线调整比例，双击恢复均分。 |
 | 移到别的窗口 | 把标签或窗格标题拖到桌面，按预览框的位置松手新开窗口。拖回原窗、按 Esc 或右击可撤去预览。也可用“移至新窗口”或 Ctrl+Alt+Shift+N 移出整个标签。拖回同一进程的另一窗口时，放在标签边缘插入，放在终端内按预览分屏。 |
 | 工具面板 | 远端文件默认在左，主机目录在右，文件传输在下。已保存的布局优先。从“自定义布局”打开。拖标题到工作区边缘停靠，拖到另一栏的正文合组。拖到标题之间按插入线排序，Esc 或右键取消。 |
@@ -132,7 +132,10 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
 | Shell 补全 | 终端内按 Tab 或 Shift+Tab，由当前程序处理。Ctrl+Tab、Ctrl+Shift+Tab 切换工作区标签。 |
-| 复制、粘贴 | 终端用 Ctrl+Shift+C 复制，Ctrl+Shift+V 或 Shift+Insert 粘贴。Ctrl+C、Ctrl+V、Insert 和 Ctrl+Insert 交给前台程序。文本框可用 Ctrl+V 或 Shift+Insert 粘贴。 |
+| 终端复制、粘贴 | Ctrl+Shift+C 复制，Ctrl+Shift+V 或 Shift+Insert 粘贴。Ctrl+Insert 有选区时复制，无选区时交给前台程序。Ctrl+C、Ctrl+V 和 Insert 由前台程序处理。 |
+| 文本框编辑 | Ctrl+C 或 Ctrl+Insert 复制，Ctrl+X 或 Shift+Delete 剪切。Ctrl+V、Ctrl+Shift+V 和 Shift+Insert 都可粘贴。Ctrl+Z 撤销，Ctrl+Y 或 Ctrl+Shift+Z 重做。 |
+| 粘贴资源管理器中的文件 | 每条路径作为一个参数插入。PowerShell 和 CMD 使用各自的引号，WSL 按默认的 `/mnt` 挂载点转换盘符。SSH 仅插入本机路径文字，传文件请通过 SFTP。 |
+| [终端按键](docs/adr/0021-keyboard-input.md) | 普通 Shell 可用 Ctrl+/、Ctrl+? 和 Ctrl+2 至 Ctrl+8 发送传统控制字符。前台程序启用 Kitty 键盘消歧后，可区分 Enter、Shift+Enter 和 Ctrl+Enter，具体操作由程序决定。 |
 | 右键 | 默认复制选区，无选区时打开菜单。“设置 → 终端”可改为始终菜单或无选区时粘贴，也可开启选中即复制、关闭手动复制后清除选区。 |
 | 终端菜单 | 按 Shift+F10 可复制、粘贴、全选或查找。全选包含当前缓冲区的历史。程序接管鼠标时按住 Shift 使用本地选择和右击。 |
 | 复制远端程序的文字 | 支持 OSC 52 的程序可以把文字复制到 Windows。若程序接管鼠标，可按住 Shift 拖选，再按 Ctrl+Shift+C。 |
@@ -176,7 +179,7 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 手动输入路径 | 点击当前目录或在文件栏内按 Ctrl+L，输入后按 Enter。远端支持相对路径，本机使用完整路径。按 Esc 或移开焦点取消编辑。 |
 | 返回刚才的远端目录 | 在文件面板内按 Alt+← 后退，Alt+→ 前进，也可以用鼠标侧键。Alt+↑ 打开上一级目录。 |
 | 按名称找文件 | 在本机或远端文件栏按 Ctrl+F，输入部分文件名。↓ 进入结果，Ctrl+A 选中全部匹配项。Enter 进入目录或传输文件。在筛选框按 Escape 清空，再按一次关闭。 |
-| 复制远端路径 | 文件行上按 Ctrl+Shift+C 复制完整路径。右击或按 Shift+F10 还可复制名称。要粘贴到 Bash 命令中作为独立参数，选“复制为 Shell 参数”。 |
+| 复制远端路径 | Ctrl+Shift+C 复制选中项的完整路径，右击或按 Shift+F10 还可复制名称。多选时每项一行。“复制为 Shell 参数”将选中项逐个引用，空格分隔。 |
 | 新建远端文件 | 在 SSH 文件栏或独立 SFTP 的远端面板按 Ctrl+N，输入名称后按 Enter 创建并编辑。Esc 取消。确认后即使直接关闭编辑器，远端也会保留空文件。 |
 | 新建远端文件夹 | 文件面板内按 Ctrl+Shift+N，输入名称后按 Enter 创建并打开。按 Escape 取消。 |
 | 重命名远端条目 | 在 SSH 文件栏或独立 SFTP 选中一项，按 F2 或右击选择“重命名”。普通文件默认保留扩展名。Enter 确认，Escape 取消。同名时保留输入，可直接修改。 |
