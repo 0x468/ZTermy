@@ -70,19 +70,12 @@ impl Files {
         })
     }
 
-    fn edit_target(&self, cursor: usize) -> Option<usize> {
-        let mut selected = self.navigation.marks.selected(Some(cursor));
-        let index = selected.next()?;
-        selected.next().is_none().then_some(index)
-    }
-
     pub(in crate::app::files) fn edit_selection(
         &self,
-        row: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(index) = self.edit_target(self.entry_index(row))
+        if let Some(index) = self.single_selection()
             && let Some(source) = self.editor_source(cx.weak_entity(), &self.entries[index], None)
         {
             let editors = Editors::for_file(&self.entries[index].name, cx);
@@ -117,26 +110,20 @@ impl Files {
 
 pub(in crate::app::files) fn menu(
     menu: PopupMenu,
-    view: WeakEntity<Files>,
+    view: &Entity<Files>,
     index: usize,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let Some(files) = view.upgrade() else {
-        return menu;
-    };
-    let files = files.read(cx);
-    let Some(entry) = files.entries.get(index) else {
-        return menu;
-    };
-    let Some(source) = files.editor_source(view, entry, None) else {
+    let files = view.read(cx);
+    let entry = &files.entries[index];
+    let Some(source) = files.editor_source(view.downgrade(), entry, None) else {
         return menu;
     };
     let editors = Editors::for_file(&entry.name, cx);
     let primary = editors.primary;
     let label = editor_label(primary, cx);
     let accessible = label.clone();
-    let single = files.edit_target(index) == Some(index);
     let target = source.clone();
     let menu = menu.item(
         PopupMenuItem::element(move |_, _| {
@@ -145,7 +132,7 @@ pub(in crate::app::files) fn menu(
                 .justify_between()
                 .gap_3()
                 .child(label.clone())
-                .children(single.then(|| Kbd::label("F4").p_0().bg(transparent_white())))
+                .child(Kbd::label("F4").p_0().bg(transparent_white()))
         })
         .accessibility_label(accessible)
         .on_click(move |_, window, cx| target.edit_with(primary, window, cx)),

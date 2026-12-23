@@ -1,6 +1,31 @@
-use gpui_kit::{TestAppContext, base::Root, test::TestWindowExt};
+use gpui_kit::{KeyDownEvent, Keystroke, TestAppContext, base::Root, test::TestWindowExt};
 
 use super::{Workspace, workspace};
+
+#[gpui_kit::test]
+fn held_close_cannot_target_the_next_tab(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    let view = ui.update(|window, cx| {
+        Root::read(window, cx)
+            .view()
+            .clone()
+            .downcast::<Workspace>()
+            .unwrap()
+    });
+    ui.simulate_keystrokes("ctrl-shift-t ctrl-shift-t ctrl-shift-w");
+    let remaining = view.read_with(ui, |view, _| view.tabs[view.active].current().id());
+    ui.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("ctrl-shift-w").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    view.read_with(ui, |view, _| {
+        assert_eq!(view.tabs.len(), 2);
+        assert_eq!(view.tabs[view.active].current().id(), remaining);
+    });
+    ui.simulate_keystrokes("ctrl-shift-w");
+    assert_eq!(view.read_with(ui, |view, _| view.tabs.len()), 1);
+}
 
 #[gpui_kit::test]
 fn closing_to_the_right_uses_the_clicked_tab_and_only_the_confirmed_sessions(

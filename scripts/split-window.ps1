@@ -120,7 +120,9 @@ function Test-KeyboardSplits([int]$ExpectedPid) {
     Wait-SplitFocus 1 'PowerShell · 2'
     [TerminalWindowInput]::Chord($handle, @(17,16,87))
     Wait-Tab 'PowerShell'
-    Send-Line '$task-$PID"'
+    # With the final sibling gone, zoom must still leave the draft untouched.
+    [TerminalWindowInput]::Chord($handle, @(17,16,13))
+    [TerminalWindowInput]::TypeAndConfirm($handle, '$task-$PID"')
     $null = Wait-Text "(?m)^KEY-A-$ExpectedPid\s*$"
     Write-Output 'PASS keyboard splits, four directions, edge input and original shell draft'
 }

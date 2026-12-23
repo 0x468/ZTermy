@@ -7176,6 +7176,11 @@ impl Window {
         let input_preference = self.input_preference(event, cx);
         if input_preference == InputPreference::KeyBindings {
             for binding in match_result.bindings {
+                if !binding.repeat && event.downcast_ref::<KeyDownEvent>().is_some_and(|e| e.is_held) {
+                    cx.propagate_event = false;
+                    self.pending_input_changed(cx);
+                    return;
+                }
                 self.dispatch_action_on_node(node_id, binding.action.as_ref(), cx);
                 if !cx.propagate_event {
                     self.dispatch_keystroke_observers(

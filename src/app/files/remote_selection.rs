@@ -51,12 +51,20 @@ impl Files {
         }
     }
 
-    fn selected_items(&self) -> Vec<RemoteItem> {
+    pub(super) fn selected_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.navigation
             .marks
             .selected(self.selected_row().map(|row| self.entry_index(row)))
-            .map(|i| self.file_info(i))
-            .collect()
+    }
+
+    pub(super) fn single_selection(&self) -> Option<usize> {
+        let mut selected = self.selected_indices();
+        let index = selected.next()?;
+        selected.next().is_none().then_some(index)
+    }
+
+    fn selected_items(&self) -> Vec<RemoteItem> {
+        self.selected_indices().map(|i| self.file_info(i)).collect()
     }
 
     pub(super) fn dragged_files(&self, index: usize) -> Vec<RemoteItem> {
@@ -151,7 +159,7 @@ impl Files {
             {
                 if !event.is_held {
                     if key.key == "f4" {
-                        self.edit_selection(row, window, cx);
+                        self.edit_selection(window, cx);
                     } else if self.navigation.marks.active() {
                         self.activate_selection(window, cx);
                     } else {

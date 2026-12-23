@@ -41,6 +41,25 @@ pub(super) fn workspace(cx: &mut TestAppContext) -> (Runtime, &mut VisualTestCon
 }
 
 #[gpui_kit::test]
+fn host_editing_shortcuts_cut_paste_and_redo_only_the_selection(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    ui.simulate_input("node");
+    ui.simulate_keystrokes("ctrl-a shift-delete");
+    assert_eq!(
+        ui.read_from_clipboard().unwrap().text().as_deref(),
+        Some("node")
+    );
+    ui.simulate_input("a");
+    ui.simulate_keystrokes(
+        "home shift-delete end ctrl-shift-v ctrl-z ctrl-shift-z ctrl-a ctrl-insert",
+    );
+    assert_eq!(
+        ui.read_from_clipboard().unwrap().text().as_deref(),
+        Some("anode")
+    );
+}
+
+#[gpui_kit::test]
 fn idle_host_caret_stays_visible_and_resumes_blinking_after_edit(cx: &mut TestAppContext) {
     fn caret_after(ui: &mut VisualTestContext, ms: u64) -> Option<f32> {
         ui.background_executor

@@ -98,14 +98,16 @@ impl NameEdit {
 
 impl Files {
     pub(super) fn begin_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.selected_row() else {
+        let Some(index) = self.single_selection() else {
             return;
         };
-        let index = self.entry_index(row);
-        let marks = &self.navigation.marks;
-        if !self.can_write() || marks.active() && (marks.len() != 1 || !marks.contains(index)) {
+        if !self.can_write() {
             return;
         }
+        // The next Shift selection starts from the rename target, even after Esc.
+        self.navigation.marks.clear();
+        self.navigation.selected = Some(index);
+        self.reveal_selection();
         let entry = &self.entries[index];
         let name = display_path(&entry.name).into_owned();
         let len = selected_len(&name, entry.kind.is_file());

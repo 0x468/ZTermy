@@ -153,6 +153,7 @@ impl Workspace {
                 cx,
             )
             .unwrap()
+            .without_repeat()
         };
         let panes = Some("SplitPanes > (Terminal || TerminalFind || OfflinePane)");
         cx.bind_keys([
@@ -161,8 +162,9 @@ impl Workspace {
             KeyBinding::new(
                 "ctrl-shift-enter",
                 TogglePaneZoom,
-                Some("(SplitPanes > (Terminal || TerminalFind || OfflinePane)) || LayoutControls"),
-            ),
+                Some("Terminal || TerminalFind || OfflinePane || LayoutControls"),
+            )
+            .without_repeat(),
             KeyBinding::new("ctrl-alt-left", FocusPane(Edge::Left), panes),
             KeyBinding::new("ctrl-alt-right", FocusPane(Edge::Right), panes),
             KeyBinding::new("ctrl-alt-up", FocusPane(Edge::Top), panes),

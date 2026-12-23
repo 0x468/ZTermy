@@ -230,6 +230,22 @@ function Test-SftpSelection {
         Wait-FileRow 'into'
         [TerminalWindowInput]::PressKeys($handle, 117)
         Wait-FileRow $a
+        [TerminalWindowInput]::Chord($handle, @(16,40))
+        Wait-FileRow $c
+        $null = Wait-For { Find-Button '下载 (2)' } 'selected two filtered files'
+        [TerminalWindowInput]::Chord($handle, @(17,32))
+        $null = Wait-For {
+            (Find-Button '下载').Current.IsEnabled -and (Find-Button $c).Current.HasKeyboardFocus
+        } 'removed the focused file from the selection'
+        [TerminalWindowInput]::PressKeys($handle, 113)
+        $null = Wait-For { (Read-Field '新名称') -ceq $a } 'F2 targets the only remaining selection'
+        [TerminalWindowInput]::PressKeys($handle, 27)
+        Wait-FileRow $a
+        [TerminalWindowInput]::Chord($handle, @(16,40))
+        Wait-FileRow $c
+        $null = Wait-For { Find-Button '下载 (2)' } 'range starts at the cancelled rename target'
+        [TerminalWindowInput]::PressKeys($handle, 38)
+        Wait-FileRow $a
         [TerminalWindowInput]::Chord($handle, @(17,65))
         $null = Wait-For {
             (Find-Button '下载 (4)').Current.IsEnabled -and (Find-Button $a).Current.HasKeyboardFocus

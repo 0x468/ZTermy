@@ -12,6 +12,7 @@ pub struct KeyBinding {
     pub(crate) keystrokes: SmallVec<[KeybindingKeystroke; 2]>,
     pub(crate) context_predicate: Option<Rc<KeyBindingContextPredicate>>,
     pub(crate) meta: Option<KeyBindingMetaIndex>,
+    pub(crate) repeat: bool,
     /// The json input string used when building the keybinding, if any
     pub(crate) action_input: Option<SharedString>,
 }
@@ -23,6 +24,7 @@ impl Clone for KeyBinding {
             keystrokes: self.keystrokes.clone(),
             context_predicate: self.context_predicate.clone(),
             meta: self.meta,
+            repeat: self.repeat,
             action_input: self.action_input.clone(),
         }
     }
@@ -93,8 +95,15 @@ impl KeyBinding {
             action,
             context_predicate,
             meta: None,
+            repeat: true,
             action_input,
         })
+    }
+
+    /// Consume auto-repeated key presses without dispatching another action.
+    pub fn without_repeat(mut self) -> Self {
+        self.repeat = false;
+        self
     }
 
     /// Set the metadata for this binding.
