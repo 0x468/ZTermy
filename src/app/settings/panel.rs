@@ -42,7 +42,6 @@ const SECTIONS: [Section; 6] = [
             Item::Motion,
             Item::LastTab,
             Item::Tray,
-            Item::Topmost,
         ],
     },
     Section {

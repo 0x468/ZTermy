@@ -102,6 +102,7 @@ impl ProfileMenu {
                     .accessibility_label("选择终端类型")
                     .tooltip("选择终端类型 · Ctrl+Shift+Space")
                     .track_focus(&self.trigger)
+                    .capture_any_mouse_down(|_, window, _| window.prevent_default())
                     .on_click(move |event, window, cx| {
                         // The popover already opens on mouse-down.
                         if !matches!(event, ClickEvent::Mouse(_)) {

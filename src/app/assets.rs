@@ -45,8 +45,15 @@ gpui_kit::assets::icon_assets!(
 
 pub(super) struct AppAssets;
 
+pub(super) const PIN_FILLED: &str = "icons/pin-filled.svg";
+
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> anyhow::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if path == PIN_FILLED {
+            return Ok(Some(std::borrow::Cow::Borrowed(include_bytes!(
+                "../../resources/icons/pin-filled.svg"
+            ))));
+        }
         if let Some(bytes) = AppIcons.load(path)? {
             return Ok(Some(bytes));
         }
@@ -56,6 +63,9 @@ impl AssetSource for AppAssets {
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(AppIcons.list(path)?);
+        if PIN_FILLED.starts_with(path) {
+            paths.push(PIN_FILLED.into());
+        }
         paths.sort_unstable();
         Ok(paths)
     }

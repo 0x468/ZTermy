@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui_kit::{
     base::actions::{SelectLeft, SelectRight},
     component::{
-        ActiveTheme, Sizable, TitleBar, WindowExt,
+        ActiveTheme, Icon, Selectable, Sizable, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
         kbd::Kbd,
         menu::{ContextMenuExt, PopupMenuItem},
@@ -100,7 +100,7 @@ impl Workspace {
                             .flex_none(),
                     )
                     .child(menus)
-                    .child(Self::caption_area(cx))
+                    .child(self.caption_area(cx))
                     .child(
                         div()
                             .absolute()
@@ -115,7 +115,10 @@ impl Workspace {
                             .items_center()
                             .gap_0p5()
                             .mr_2()
+                            // Keep terminal focus even while a closing dialog still intercepts bubbling.
+                            .capture_any_mouse_down(|_, window, _| window.prevent_default())
                             .when(ready, |row| row.child(self.layout_controls(wide, cx)))
+                            .child(self.pin_button(cx))
                             .child(
                                 Button::new("settings")
                                     .small()
@@ -138,8 +141,32 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
     }
 
-    fn caption_area(cx: &Context<Self>) -> impl IntoElement {
+    fn pin_button(&self, cx: &Context<Self>) -> Button {
+        let (label, icon) = if self.window_pinned {
+            (
+                "取消置顶",
+                Icon::default()
+                    .path(crate::app::assets::PIN_FILLED)
+                    .text_color(cx.theme().primary),
+            )
+        } else {
+            ("置顶当前窗口", Icon::new(gpui_kit::assets::IconName::Pin))
+        };
+        Button::new("window-pin")
+            .small()
+            .ghost()
+            .tab_stop(false)
+            .icon(icon)
+            .selected(self.window_pinned)
+            .toggled(self.window_pinned)
+            .accessibility_label(label)
+            .tooltip(label)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_window_pin(window, cx)))
+    }
+
+    fn caption_area(&self, cx: &Context<Self>) -> impl IntoElement {
         let owner = cx.weak_entity();
+        let pinned = self.window_pinned;
         div()
             .flex_1()
             .h_full()
@@ -158,10 +185,17 @@ impl Workspace {
                     PopupMenuItem::new("最大化").on_click(|_, window, _| window.zoom_window())
                 };
                 let owner = owner.clone();
+                let pin_owner = owner.clone();
                 menu.item(
                     PopupMenuItem::new("最小化").on_click(|_, window, _| window.minimize_window()),
                 )
                 .item(zoom)
+                .separator()
+                .item(PopupMenuItem::new("窗口置顶").checked(pinned).on_click(
+                    move |_, window, cx| {
+                        let _ = pin_owner.update(cx, |this, cx| this.toggle_window_pin(window, cx));
+                    },
+                ))
                 .separator()
                 .item(
                     PopupMenuItem::new("关闭窗口").on_click(move |_, window, cx| {

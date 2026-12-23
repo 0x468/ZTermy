@@ -8,7 +8,7 @@ use tray_icon::{
 };
 use winsafe::{self as win, HWND, HwndPlace, co};
 
-use super::{Workspace, handoff, settings, theme};
+use super::{Workspace, handoff, theme};
 
 pub(super) fn handle(window: &Window) -> Option<HWND> {
     let id = handoff::native_id(window)?;
@@ -23,32 +23,27 @@ pub(super) fn handle(window: &Window) -> Option<HWND> {
     hwnd
 }
 
-pub(super) fn pin(window: &mut Window, enabled: bool, cx: &mut App) {
-    let place = if enabled {
-        co::HWND_PLACE::TOPMOST
-    } else {
-        co::HWND_PLACE::NOTOPMOST
-    };
-    if let Some(hwnd) = handle(window)
-        && hwnd
-            .SetWindowPos(
-                HwndPlace::Place(place),
-                Default::default(),
-                Default::default(),
-                co::SWP::NOSIZE | co::SWP::NOMOVE | co::SWP::NOACTIVATE,
-            )
-            .is_err()
-    {
-        theme::warn::<Tray>("无法更改窗口置顶状态", window, cx);
-    }
-}
-
-pub(super) fn pin_all(window: &mut Window, cx: &mut App) {
-    let enabled = settings::preferences(cx).always_on_top;
-    pin(window, enabled, cx);
-    for other in cx.windows() {
-        if other != window.window_handle() {
-            let _ = other.update(cx, |_, window, cx| pin(window, enabled, cx));
+impl Workspace {
+    pub(super) fn toggle_window_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let place = if self.window_pinned {
+            co::HWND_PLACE::NOTOPMOST
+        } else {
+            co::HWND_PLACE::TOPMOST
+        };
+        if let Some(hwnd) = handle(window)
+            && hwnd
+                .SetWindowPos(
+                    HwndPlace::Place(place),
+                    Default::default(),
+                    Default::default(),
+                    co::SWP::NOSIZE | co::SWP::NOMOVE | co::SWP::NOACTIVATE,
+                )
+                .is_ok()
+        {
+            self.window_pinned = !self.window_pinned;
+            cx.notify();
+        } else {
+            theme::warn::<Self>("无法更改窗口置顶状态", window, cx);
         }
     }
 }

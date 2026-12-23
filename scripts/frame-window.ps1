@@ -112,7 +112,7 @@ function Move-ToFrameArea([int]$FromRight, [int]$Expected, [string]$Name) {
 
 function Test-FrameHitTargets($Caption) {
     # Keep the pointer stationary. Windows may ask about any point before delivering a mouse move.
-    foreach ($name in '外观菜单', '关于菜单', '切换标签页', '自定义布局', '设置') {
+    foreach ($name in '外观菜单', '关于菜单', '切换标签页', '自定义布局', '置顶当前窗口', '设置') {
         $bounds = (Find-Button $name).Current.BoundingRectangle
         $x = [int]($bounds.Left + $bounds.Width / 2)
         $y = [int]($bounds.Top + $bounds.Height / 2)
@@ -232,6 +232,16 @@ function Test-FrameSwitcher {
     if ($switcher.Width -lt (Find-Button '标签页菜单').Current.BoundingRectangle.Width -or $switcher.Right -gt $layout.Left) {
         throw "Narrow switcher lost title space or overlapped layout controls ($switcher, $layout)"
     }
+    Click-VisibleButton '置顶当前窗口'
+    $null = Wait-For { Find-Button '取消置顶' } 'pin from narrow caption'
+    $null = Move-ToFrameArea 0 2 'narrow HTCAPTION'
+    [TerminalWindowInput]::RightClick()
+    $pin = Get-FrameMenuItem '窗口置顶'
+    if ($pin.GetCurrentPropertyValue([System.Windows.Automation.TogglePattern]::ToggleStateProperty) -ne [System.Windows.Automation.ToggleState]::On) {
+        throw 'Caption menu did not reflect the title bar pin'
+    }
+    Click-FrameMenuItem '窗口置顶'
+    $null = Wait-For { Find-Button '置顶当前窗口' } 'unpin from narrow caption'
     Click-VisibleButton '关于菜单'
     Click-FrameMenuItem '关于 ztermy'
     Click-VisibleButton '版本信息'
@@ -250,8 +260,8 @@ function Test-FrameMenu {
     # Check that caption commands return to the same PowerShell process.
     Send-Line '"FRAME-PID=$PID"'
     $script:shell = Get-Process -Id (Wait-Text '(?m)^FRAME-PID=(\d+)\s*$').Groups[1].Value
-    [TerminalWindowInput]::Text($handle, '"FRAME-SHELL=')
-    $null = Wait-Text 'FRAME-SHELL='
+    [TerminalWindowInput]::Text($handle, '"FRAME-SHELL')
+    $null = Wait-Text 'FRAME-SHELL'
     Test-SystemMenu
     Focus-Terminal
     $null = Edit-SessionName
@@ -269,8 +279,15 @@ function Test-FrameMenu {
     Assert-VisibleControl (Wait-For { Find-Button '复制版本信息' } 'version details opened directly')
     [TerminalWindowInput]::PressKeys($handle, 27)
     Focus-Terminal
+    # Pin while the dialog is fading out, then finish the draft without refocusing.
+    Click-VisibleButton '置顶当前窗口'
+    $null = Wait-For { Find-Button '取消置顶' } 'pin after closing version details'
+    [TerminalWindowInput]::Text($handle, '=')
+    $null = Wait-Text 'FRAME-SHELL='
+    Click-VisibleButton '取消置顶'
 
-    [TerminalWindowInput]::Chord($handle, @(17,16,32))
+    # Test menu handoff without sending Ctrl+Shift+Space to a system-wide hotkey owner.
+    Click-VisibleButton '选择终端类型'
     $null = Get-FrameMenuItem 'SSH 连接'
     [TerminalWindowInput]::Chord($handle, @(17,16,77))
     $null = Get-FrameMenuItem '新建 SSH 连接'

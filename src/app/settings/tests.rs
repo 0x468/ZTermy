@@ -48,7 +48,6 @@ fn settings_stay_reachable_after_resizing_and_scrolling_the_dialog(cx: &mut Test
         "始终开启",
         "返回首页",
         "tray",
-        "always-on-top",
         "terminal-preview",
         "font-family",
         "font-size",

@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$Executable, [switch]$Wsl)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui-automation.ps1')
 . (Join-Path $PSScriptRoot 'terminal-input.ps1')
+. (Join-Path $PSScriptRoot 'workspace-window.ps1')
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -39,6 +40,8 @@ try {
     $process = [Diagnostics.Process]::Start($start)
     $window = Wait-ForSshWindow
     $handle = [IntPtr]$window.Current.NativeWindowHandle
+    Click-VisibleButton '置顶当前窗口'
+    $null = Wait-For { [DesktopWindow]::Pinned($handle) -and (Find-Button '取消置顶') } 'pin original window'
     $tab = (Find-Tab '新建连接').Current.BoundingRectangle
     $plus = (Find-Button '新建标签页').Current.BoundingRectangle
     [TerminalWindowInput]::MovePointer($handle, [int](($tab.Right + $plus.Left) / 2), [int]($tab.Top + $tab.Height / 2))
@@ -47,7 +50,19 @@ try {
         [TerminalWindowInput]::LeftButton($false)
     }
     Wait-Tab '新建连接 · 2'
-    Invoke-Button '关闭标签页'
+    $original = $handle
+    [TerminalWindowInput]::Chord($handle, @(17,18,16,78))
+    Wait-Workspace $original
+    if ([DesktopWindow]::Pinned($handle)) { throw 'Detached window inherited pin' }
+    # The pinned original can cover the detached window. Toggle its pin through UI Automation.
+    foreach ($label in '置顶当前窗口', '取消置顶') {
+        $button = Wait-For { Find-Button $label } "detached window $label"
+        $button.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        $null = Wait-For { [DesktopWindow]::Pinned($handle) -eq ($label -eq '置顶当前窗口') } $label
+    }
+    if (![DesktopWindow]::Pinned($original)) { throw 'Unpinning detached window affected original' }
+    [WorkspaceWindows]::Close($handle, $process.Id)
+    Wait-Workspace $handle
     Wait-Tab '新建连接'
     Invoke-Button '关闭标签页'
     $null = Wait-For { Find-Button '连接' } 'home after last close'
@@ -60,15 +75,14 @@ try {
         'PASS default WSL distribution under ConPTY'
     }
     Click-VisibleButton '设置'
-    Click-VisibleButton '窗口置顶'
-    $null = Wait-For { [DesktopWindow]::Pinned($handle) } 'topmost window'
     Click-VisibleButton '关闭窗口时收至托盘'
     [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-For { !(Find-Button '窗口置顶') } 'dismiss settings before hiding'
+    $null = Wait-For { !(Find-Button '关闭窗口时收至托盘') } 'dismiss settings before hiding'
     if (!$process.CloseMainWindow()) { throw 'Window close failed' }
     $null = Wait-For { ![DesktopWindow]::IsWindowVisible($handle) } 'window hidden in tray'
     if (![DesktopWindow]::TrayClick($process.Id)) { throw 'Missing tray callback window' }
     $null = Wait-For { [DesktopWindow]::IsWindowVisible($handle) } 'restored from tray'
+    if (![DesktopWindow]::Pinned($handle) -or !(Find-Button '取消置顶')) { throw 'Tray restore lost pin' }
     if ($Wsl) {
         Focus-Terminal
         Send-Line 'printf "ZT-RETURN-%s\n" "$(uname -s)"'
@@ -77,15 +91,18 @@ try {
         Wait-Tab '新建连接'
     }
     Click-VisibleButton '设置'
-    Click-VisibleButton '窗口置顶'
-    $null = Wait-For { ![DesktopWindow]::Pinned($handle) } 'unpin'
     Click-VisibleButton '关闭窗口时收至托盘'
     Click-VisibleButton '关闭窗口'
     [TerminalWindowInput]::PressKeys($handle, 27)
-    $null = Wait-For { !(Find-Button '窗口置顶') } 'dismiss settings before closing'
+    $null = Wait-For { !(Find-Button '关闭窗口时收至托盘') } 'dismiss settings before closing'
     Invoke-Button '关闭标签页'
     if (!$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Last tab did not close window' }
-    'PASS double-click blank tab space, last-tab choices, topmost and tray restore'
+    $process = [Diagnostics.Process]::Start($start)
+    $window = Wait-ForSshWindow
+    $handle = [IntPtr]$window.Current.NativeWindowHandle
+    if ([DesktopWindow]::Pinned($handle) -or !(Find-Button '置顶当前窗口')) { throw 'Pin survived restart' }
+    if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Restarted window did not exit cleanly' }
+    'PASS double-click blank tab space, last-tab choices, independent window pins, tray restore and unpinned restart'
 } finally {
     if ($process -and !$process.HasExited) { $process.Kill(); $process.WaitForExit() }
     [IO.Directory]::Delete($stage, $true)
