@@ -132,16 +132,18 @@ try {
     if ((Read-Field '用户名') -cne 'ops' -or (Read-Field '端口') -cne '2203') { throw 'Invalid address overwrote the account' }
     Write-Output 'PASS Enter advances to missing credentials, splits an IPv6 destination and keeps the account after a bad port'
     if ($Clipboard) {
-        Set-Field '主机' 'ssh://build@[2001:db8::25]:2203'
-        (Find-Control '主机' $editRole).SetFocus()
-        Wait-Focused '主机'
-        [TerminalWindowInput]::Chord($handle, @(17,65))
-        [TerminalWindowInput]::Chord($handle, @(17,67))
-        [TerminalWindowInput]::Chord($handle, @(17,86))
-        Wait-Focused '密码'
-        if ((Read-Field '主机') -cne '2001:db8::25' -or (Read-Field '端口') -cne '2203' -or
-            (Read-Field '用户名') -cne 'build') { throw 'Pasted SSH target split incorrectly' }
-        Write-Output 'PASS paste splits an IPv6 SSH URI and waits for credentials'
+        foreach ($paste in @(@(17,86), @(16,45))) {
+            Set-Field '主机' 'ssh://build@[2001:db8::25]:2203'
+            (Find-Control '主机' $editRole).SetFocus()
+            Wait-Focused '主机'
+            [TerminalWindowInput]::Chord($handle, @(17,65))
+            [TerminalWindowInput]::Chord($handle, @(17,67))
+            [TerminalWindowInput]::Chord($handle, $paste)
+            Wait-Focused '密码'
+            if ((Read-Field '主机') -cne '2001:db8::25' -or (Read-Field '端口') -cne '2203' -or
+                (Read-Field '用户名') -cne 'build') { throw 'Pasted SSH target split incorrectly' }
+        }
+        Write-Output 'PASS Ctrl+V and Shift+Insert split an IPv6 SSH URI and wait for credentials'
     }
     Set-Field '主机' 'unfinished.example.invalid'
     Set-Field '端口' '2209'

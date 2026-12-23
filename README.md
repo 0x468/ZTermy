@@ -132,10 +132,11 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 | 选取文字 | 拖过终端的上下边缘可跨屏选取，松开即停。Shift+单击延长选区，Alt+拖动可只选表格中的一列。 |
 | 回看长日志 | 点击或拖动终端右侧的滚动条。Ctrl+Shift+Page Up / Page Down 翻页，Ctrl+Shift+Home / End 到达首尾，继续输入即回到提示符。备用屏幕或接管鼠标的程序自行处理这些按键。 |
 | Shell 补全 | 终端内按 Tab 或 Shift+Tab，由当前程序处理。Ctrl+Tab、Ctrl+Shift+Tab 切换工作区标签。 |
-| 复制、粘贴 | 默认右击复制选区，无选区时打开菜单。Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴，Ctrl+C 交给前台程序。“设置 → 终端”可改为始终菜单或无选区时粘贴，也可开启选中即复制、关闭手动复制后清除选区。 |
+| 复制、粘贴 | 终端用 Ctrl+Shift+C 复制，Ctrl+Shift+V 或 Shift+Insert 粘贴。Ctrl+C、Ctrl+V、Insert 和 Ctrl+Insert 交给前台程序。文本框可用 Ctrl+V 或 Shift+Insert 粘贴。 |
+| 右键 | 默认复制选区，无选区时打开菜单。“设置 → 终端”可改为始终菜单或无选区时粘贴，也可开启选中即复制、关闭手动复制后清除选区。 |
 | 终端菜单 | 按 Shift+F10 可复制、粘贴、全选或查找。全选包含当前缓冲区的历史。程序接管鼠标时按住 Shift 使用本地选择和右击。 |
 | 复制远端程序的文字 | 支持 OSC 52 的程序可以把文字复制到 Windows。若程序接管鼠标，可按住 Shift 拖选，再按 Ctrl+Shift+C。 |
-| 粘贴截图到远端 | 在 SSH 标签按 Ctrl+Shift+V 或 Alt+V。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。剪贴板里没有图片时，Alt+V 交给前台程序。 |
+| 粘贴截图到远端 | 在 SSH 标签按 Ctrl+Shift+V 或 Shift+Insert，剪贴板有文字时优先粘贴文字。Alt+V 优先取图片，没有图片时交给前台程序。ztermy 上传图片并粘贴远端路径，Codex 等支持图片路径的输入框会显示附件。 |
 | 查找终端内容 | Ctrl+Shift+F、Ctrl+Shift+F3 或点击放大镜。可区分大小写、匹配全字。Enter 或 F3 下一项，加 Shift 上一项。Ctrl+Shift+C 复制匹配原文。点击终端继续输入，查找栏保留。拖动手柄调整位置，更多菜单可开启闲置淡化。查找框内按 Esc 关闭。 |
 | 全屏程序里的鼠标 | Vim 启用鼠标后可以点击、拖选和滚动。按住 Shift 拖动可选取终端文字。 |
 | 字体与字号 | 在“设置 → 终端”中搜索本机等宽字体，调整默认字号（8 至 48，初始为 15）。外观菜单和终端右键菜单可连续调节，点击中间的数字重置。Ctrl+= 或 Ctrl+滚轮向上放大，Ctrl+- 或 Ctrl+滚轮向下缩小，Ctrl+0 重新跟随默认字号。同一标签重开 Shell 或重连 SSH 时沿用字号。 |

@@ -1,5 +1,13 @@
 # 阶段记录
 
+## 2026-12-23 · Windows 插入键粘贴
+
+目标是让 Shift+Insert 在终端和文本框分别调用原有的粘贴动作。保留前台程序对 Insert、Ctrl+Insert、Ctrl+V 的处理。验证 Windows 实际按键、普通和括号粘贴、主机地址解析、SSH 与原生 tmux。修改范围限于焦点快捷键，剪贴板内容不写入日志。
+
+旧版 Windows 11 x64 Release 联机复现两种粘贴模式下 Shift+Insert 均发出 `ESC[2;2~`。修复后，普通 SSH 与原生 tmux 分别核对 Shift+Insert、Ctrl+Shift+V、Insert、Ctrl+Insert、Ctrl+V、纯文本 Alt+V 和两种快捷键的括号粘贴字节，均符合预期。另用系统图标位图验证普通 SSH 上传、路径和 PNG 签名，清理测试图片并恢复剪贴板。
+
+本机 PowerShell、CMD、WSL 粘贴一次，查找框粘贴后底层命令草稿不变。`saved-list-window.ps1 -Clipboard` 用两种快捷键粘贴带端口的 IPv6 SSH URI，均正确拆分并聚焦密码框。`scripts/check.ps1 -Native` 通过，含 276 项常规测试和 Windows 窗口回归。详见 [剪贴板约定](adr/0006-ssh-clipboard-images.md)。
+
 ## 2026-12-22 · Z Series 日用工作区与嵌套 Shell
 
 目标：先解决 Bash 启动 zsh 后文件栏无法定位、远端缺少终端描述时行编辑异常。使用独立 SSH 只读通道，验证前台进程归属和终端能力，不写远端配置。仅在指定测试机复现，覆盖嵌套与退出、切回父目录、非 Shell 和多 PTY。

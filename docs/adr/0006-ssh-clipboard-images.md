@@ -1,5 +1,7 @@
 # ADR 0006 · SSH 终端与 Windows 剪贴板
 
+2026-12-23。按 [Windows Terminal 的粘贴快捷键](https://learn.microsoft.com/windows/terminal/customize-settings/actions#paste)补齐 Shift+Insert。终端复用 Ctrl+Shift+V 的动作，表单、查找与编辑器复用控件的 Ctrl+V 动作。按焦点上下文绑定，保留控件自定义粘贴处理、输入法组合和前台程序对 Ctrl+V、Insert、Ctrl+Insert 的处理。
+
 2026-12-14。本机和 SSH 终端共用选区、剪贴板与右键菜单。保留右击复制。无选区时右击打开菜单，Shift+F10 始终打开菜单，该组合键由客户端处理。全选涵盖当前缓冲区含历史，Ctrl+A 仍交给前台程序。菜单与快捷键共用同一组操作，执行粘贴时才读取剪贴板。
 
 用户可开启「选中即复制」。仅终端接管的鼠标选择在有焦点时松开才复制，包含按词、按行和矩形选区。空点击、失焦取消、搜索、全选、重排和程序接管的拖动均不写入。保留已退出会话的内容时仍可复制。

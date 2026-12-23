@@ -285,6 +285,7 @@ fn bind_keys(cx: &mut App) {
     files::Files::bind_keys(cx);
     terminal::Terminal::bind_keys(cx);
     cx.bind_keys([
+        KeyBinding::new("shift-insert", component::input::Paste, Some("Input")),
         KeyBinding::new("ctrl-alt-shift-n", DetachTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-u", OpenMux, Some("RemoteShell")),
         KeyBinding::new("ctrl-shift-m", OpenMenu, Some("Workspace")),

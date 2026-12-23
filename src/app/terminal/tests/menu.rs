@@ -34,6 +34,27 @@ fn focused_terminal_receives_keys_before_kit_navigation(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn shift_insert_pastes_once_without_stealing_shell_keys(cx: &mut TestAppContext) {
+    let (terminal, mut commands, output, ui) = rooted_terminal(cx);
+    focus_terminal(&terminal, ui);
+    ui.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("甲\n乙".into())));
+    ui.simulate_keystrokes("insert ctrl-insert ctrl-v");
+    assert_eq!(input_bytes(&mut commands), b"\x1b[2~\x1b[2;5~\x16");
+
+    ui.simulate_keystrokes("shift-insert");
+    assert!(matches!(commands.try_recv(), Ok(Command::Paste(text)) if text == "甲\r乙"));
+    assert!(commands.is_empty());
+
+    output.try_send(Output::Data("\x1b[?2004h".into())).unwrap();
+    ui.run_until_parked();
+    ui.simulate_keystrokes("shift-insert");
+    assert_eq!(
+        input_bytes(&mut commands),
+        "\x1b[200~甲\n乙\x1b[201~".as_bytes()
+    );
+}
+
+#[gpui_kit::test]
 fn terminal_menu_pastes_to_the_owner_and_returns_its_focus(cx: &mut TestAppContext) {
     let (terminal, mut commands, output, ui) = rooted_terminal(cx);
     ui.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("foo".into())));

@@ -26,6 +26,7 @@ impl Terminal {
             KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
             KeyBinding::new("ctrl-c", NoAction, Some("Terminal")),
             KeyBinding::new("ctrl-shift-c", CopySelection, Some("Terminal")),
+            KeyBinding::new("shift-insert", Paste, Some("Terminal")),
             KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")),
             KeyBinding::new("ctrl-shift-f", Find, Some("Terminal")),
         ]);
