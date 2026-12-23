@@ -1,6 +1,10 @@
 # ADR 0006 · SSH 终端与 Windows 剪贴板
 
-2026-12-23。按 [Windows Terminal 的粘贴快捷键](https://learn.microsoft.com/windows/terminal/customize-settings/actions#paste)补齐 Shift+Insert。终端复用 Ctrl+Shift+V 的动作，表单、查找与编辑器复用控件的 Ctrl+V 动作。按焦点上下文绑定，保留控件自定义粘贴处理、输入法组合和前台程序对 Ctrl+V、Insert、Ctrl+Insert 的处理。
+2026-12-23。按 [Windows Terminal 快捷键](https://learn.microsoft.com/windows/terminal/customize-settings/actions#paste)补齐 Shift+Insert。终端复用 Ctrl+Shift+V，表单、查找与编辑器复用控件的 Ctrl+V 动作。Ctrl+Insert 有终端选区时复制，无选区时透传。终端的 Ctrl+V、Insert 继续透传。终端清除选区前检查 Windows 写入结果，剪贴板被占用时允许直接重试。GPUI 补丁把后端写入结果交给调用者，无需再次读取剪贴板。
+
+按内容优先处理非空文字、资源管理器文件列表、位图。文件列表按启动 Shell 逐项引用，用空格分隔。PowerShell 保留并成对转义[弯引号](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_quoting_rules)，CMD 使用双引号。WSL 按[默认挂载目录](https://learn.microsoft.com/windows/wsl/wsl-config#automount-settings)映射盘符。SSH 插入本机路径文字，不隐式传输文件。SFTP 复制名称和路径使用明确选区，每项一行。复制为 Shell 参数则逐项引用。取消全部选择后保留剪贴板原文。
+
+tmux 接回时屏幕快照不包含括号粘贴模式。图片上传后的路径和文字共用发送入口。未观察到模式时，按块写入同一条控制命令，最后一块才结束命令。确认目标窗格仍存活后使用独立缓冲和一次 [paste-buffer -p -d](https://github.com/tmux/tmux/blob/3.0a/cmd-paste-buffer.c#L64-L97)。已退出的窗格即使共享连接仍在也不能发起图片上传。
 
 2026-12-14。本机和 SSH 终端共用选区、剪贴板与右键菜单。保留右击复制。无选区时右击打开菜单，Shift+F10 始终打开菜单，该组合键由客户端处理。全选涵盖当前缓冲区含历史，Ctrl+A 仍交给前台程序。菜单与快捷键共用同一组操作，执行粘贴时才读取剪贴板。
 

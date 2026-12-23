@@ -55,6 +55,57 @@ fn shift_insert_pastes_once_without_stealing_shell_keys(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn ctrl_insert_copies_a_selection_then_returns_to_the_shell(cx: &mut TestAppContext) {
+    let (terminal, mut commands, output, ui) = rooted_terminal(cx);
+    output.try_send(Output::Data("abc".into())).unwrap();
+    focus_terminal(&terminal, ui);
+    let geometry = terminal.read_with(ui, |view, _| view.geometry);
+    let at = |x| geometry.area.origin + point(geometry.width * x, geometry.height * 0.5);
+    ui.simulate_mouse_down(at(0.1), MouseButton::Left, Modifiers::default());
+    ui.simulate_mouse_up(at(2.9), MouseButton::Left, Modifiers::default());
+    ui.simulate_keystrokes("ctrl-insert");
+    assert_eq!(
+        ui.read_from_clipboard().unwrap().text().as_deref(),
+        Some("abc")
+    );
+    assert!(input_bytes(&mut commands).is_empty());
+    ui.simulate_keystrokes("ctrl-insert");
+    assert_eq!(input_bytes(&mut commands), b"\x1b[2;5~");
+}
+
+#[gpui_kit::test]
+fn explorer_files_arrive_in_one_paste_unless_the_clipboard_includes_text(cx: &mut TestAppContext) {
+    use gpui_kit::{ClipboardEntry, ExternalPaths};
+    let (terminal, mut commands, output, ui) = rooted_terminal(cx);
+    output.try_send(Output::Data("\x1b[?2004h".into())).unwrap();
+    focus_terminal(&terminal, ui);
+    terminal.update(ui, |term, _| {
+        term.local_shell = Some(super::super::Shell::Cmd)
+    });
+    let paths = ClipboardEntry::ExternalPaths(ExternalPaths(
+        [r"C:\a b.txt", r"D:\c.txt"]
+            .into_iter()
+            .map(Into::into)
+            .collect(),
+    ));
+    ui.update(|_, cx| {
+        cx.write_to_clipboard(ClipboardItem {
+            entries: vec![paths.clone()],
+        })
+    });
+    ui.simulate_keystrokes("shift-insert");
+    assert_eq!(
+        input_bytes(&mut commands),
+        b"\x1b[200~\"C:\\a b.txt\" \"D:\\c.txt\"\x1b[201~"
+    );
+    let mut item = ClipboardItem::new_string("caption".into());
+    item.entries.insert(0, paths);
+    ui.update(|_, cx| cx.write_to_clipboard(item));
+    ui.simulate_keystrokes("ctrl-shift-v");
+    assert_eq!(input_bytes(&mut commands), b"\x1b[200~caption\x1b[201~");
+}
+
+#[gpui_kit::test]
 fn terminal_menu_pastes_to_the_owner_and_returns_its_focus(cx: &mut TestAppContext) {
     let (terminal, mut commands, output, ui) = rooted_terminal(cx);
     ui.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("foo".into())));

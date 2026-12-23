@@ -82,14 +82,31 @@ fn a_paste_can_never_be_a_second_control_command() {
 }
 
 #[test]
-fn paste_after_attach_uses_the_pty_mode_and_never_splits_a_character() {
-    let text = format!("{}字\r\x1b\x03\0", "x".repeat(4095));
-    let commands = paste(3, &text).collect::<Vec<_>>();
-    assert_eq!(commands.len(), 2);
+fn paste_after_attach_uses_one_private_buffer_and_one_paste_across_ssh_chunks() {
+    let text = format!("{}字\r\";'{{\n\x1b\x03\0", "x".repeat(4095));
+    let chunks = paste(3, &text).collect::<Vec<_>>();
+    assert!(chunks.len() > 1);
+    let line = String::from_utf8(chunks.concat()).unwrap();
+    let (prefix, data) = line.split_once(" -- \"").unwrap();
+    let name = prefix
+        .strip_prefix("if-shell -F -t %3 '#{==:#{pane_id}/#{pane_dead},%3/0}' { set-buffer -b ")
+        .unwrap();
+    let data = data
+        .strip_suffix(&format!("\" ; paste-buffer -p -d -b {name} -t %3 }}\n"))
+        .unwrap();
     assert_eq!(
-        commands[1],
-        b"set-buffer -b zt-3 -- \"\\345\\255\\227\\015\" ; paste-buffer -p -d -b zt-3 -t %3\n"
+        data,
+        format!(
+            "{}\\345\\255\\227\\015\\042\\073\\047\\173\\012",
+            "\\170".repeat(4095)
+        )
     );
+    assert!(
+        !String::from_utf8(paste(3, "next").flatten().collect())
+            .unwrap()
+            .contains(name)
+    );
+    assert!(paste(3, "\x1b\x03\0").next().is_none());
 }
 
 #[test]

@@ -631,6 +631,11 @@ pub trait Platform: 'static {
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
     fn write_to_clipboard(&self, item: ClipboardItem);
+    /// Returns false when the platform reports a synchronous write failure.
+    fn try_write_to_clipboard(&self, item: ClipboardItem) -> bool {
+        self.write_to_clipboard(item);
+        true
+    }
 
     /// Reads the clipboard, resolving once its contents are available.
     ///

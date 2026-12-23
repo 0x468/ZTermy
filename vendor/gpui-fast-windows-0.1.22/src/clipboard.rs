@@ -67,9 +67,9 @@ fn get_clipboard_data(format: u32) -> Option<LockedGlobal> {
     LockedGlobal::lock(global)
 }
 
-pub(crate) fn write_to_clipboard(item: ClipboardItem) {
+pub(crate) fn write_to_clipboard(item: ClipboardItem) -> bool {
     let Some(_clip) = ClipboardGuard::open() else {
-        return;
+        return false;
     };
 
     let result: Result<()> = (|| {
@@ -86,7 +86,9 @@ pub(crate) fn write_to_clipboard(item: ClipboardItem) {
 
     if let Err(e) = result {
         log::error!("Failed to write to clipboard: {e}");
+        return false;
     }
+    true
 }
 
 pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {

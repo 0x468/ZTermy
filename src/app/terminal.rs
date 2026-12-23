@@ -1,3 +1,4 @@
+mod clipboard;
 mod directory;
 mod find;
 mod graphics;
@@ -46,6 +47,7 @@ pub(super) struct Terminal {
     screen: output::SessionScreen,
     graphics: graphics::Graphics,
     input: transport::Input,
+    local_shell: Option<Shell>,
     focus: FocusHandle,
     echo_window: Option<winsafe::HWND>,
     pub(super) font_size_override: Option<FontSize>,
@@ -105,7 +107,9 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> Self {
         let (input, output) = local::start(shell, runtime, initial);
-        Self::new(input, output, initial, window, cx)
+        let mut term = Self::new(input, output, initial, window, cx);
+        term.local_shell = Some(shell);
+        term
     }
 
     pub(super) fn ssh(
@@ -205,6 +209,7 @@ impl Terminal {
             screen: output::SessionScreen::new(Screen::new(initial)),
             graphics: Default::default(),
             input: input.into(),
+            local_shell: None,
             focus,
             echo_window: None,
             font_size_override: None,
@@ -406,13 +411,7 @@ impl Render for Terminal {
             .map(|hit| hit.range);
         let surface = div()
             .id("terminal")
-            .when(!self.ime.active(), |view| {
-                view.key_context(if self.remote.is_some() {
-                    "Terminal RemoteShell"
-                } else {
-                    "Terminal"
-                })
-            })
+            .when(!self.ime.active(), |view| view.key_context("Terminal"))
             .size_full()
             .overflow_hidden()
             .track_focus(&self.focus)

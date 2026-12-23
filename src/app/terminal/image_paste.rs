@@ -30,16 +30,12 @@ impl Terminal {
         }
     }
 
-    pub(super) fn paste_clipboard(&mut self, item: ClipboardItem, cx: &mut Context<Self>) {
-        if let Some(text) = item.text() {
-            let payload = self.screen.paste(&text);
-            if self.screen.term.mode().contains(TermMode::BRACKETED_PASTE) {
-                self.send(payload.into_bytes(), cx);
-            } else {
-                self.send_as(payload, Command::Paste, cx);
-            }
-        } else if let Some(image) = clipboard_image(item) {
-            self.paste_image(image, cx);
+    pub(super) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let payload = self.screen.paste(text);
+        if self.screen.term.mode().contains(TermMode::BRACKETED_PASTE) {
+            self.send(payload.into_bytes(), cx)
+        } else {
+            self.send_as(payload, Command::Paste, cx)
         }
     }
 
@@ -47,7 +43,7 @@ impl Terminal {
         let Some(remote) = &self.remote else {
             return;
         };
-        if self.input.is_closed()
+        if !self.shell_running()
             || matches!(self.paste_progress, Some(PasteProgress::Uploading { .. }))
         {
             return;
@@ -72,7 +68,7 @@ impl Terminal {
             let _ = view.update(cx, |term, cx| match result {
                 Ok(file) => {
                     let path = shell_path(&file.path);
-                    if term.send(term.screen.paste(&path).into_bytes(), cx) {
+                    if term.paste_text(&path, cx) {
                         file.pasted();
                     }
                 }
@@ -98,7 +94,7 @@ pub(super) fn clipboard_image(item: ClipboardItem) -> Option<Image> {
     })
 }
 
-fn shell_path(path: &str) -> String {
+pub(super) fn shell_path(path: &str) -> String {
     if path
         .bytes()
         .all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))

@@ -272,31 +272,34 @@ pub fn input(pane: u32, bytes: &[u8]) -> Vec<u8> {
     command
 }
 
-// capture-pane omits the bracketed-paste state. Until an application reasserts it,
-// have tmux consult the live PTY mode. Each private buffer is consumed immediately.
-pub fn paste(pane: u32, mut text: &str) -> impl Iterator<Item = Vec<u8>> {
+// capture-pane omits bracketed paste. Let tmux consult the live PTY once per paste.
+// Only the final SSH chunk ends the control line. A disconnect before then creates
+// no buffer, and a pane that disappeared in transit must not leave one behind.
+pub fn paste(pane: u32, text: &str) -> impl Iterator<Item = Vec<u8>> {
+    const CHUNK: usize = 4096;
+    let mut bytes = text.bytes().filter(|b| !matches!(b, 0 | 3 | 27)).peekable();
+    let name = uuid::Uuid::new_v4().simple();
+    let mut start = format!(
+        "if-shell -F -t %{pane} '#{{==:#{{pane_id}}/#{{pane_dead}},%{pane}/0}}' \
+         {{ set-buffer -b zt-{name} -- \""
+    )
+    .into_bytes();
+    let end = format!("\" ; paste-buffer -p -d -b zt-{name} -t %{pane} }}\n");
     std::iter::from_fn(move || {
-        while !text.is_empty() {
-            let (piece, rest) = text.split_at(text.floor_char_boundary(4096));
-            text = rest;
-            let mut command = format!("set-buffer -b zt-{pane} -- \"").into_bytes();
-            let prefix = command.len();
-            command.reserve(4 * piece.len());
-            for b in piece.bytes().filter(|b| !matches!(b, 0 | 3 | 27)) {
-                command.extend_from_slice(&[
-                    b'\\',
-                    b'0' + (b >> 6),
-                    b'0' + ((b >> 3) & 7),
-                    b'0' + (b & 7),
-                ]);
-            }
-            if command.len() > prefix {
-                command.extend_from_slice(
-                    format!("\" ; paste-buffer -p -d -b zt-{pane} -t %{pane}\n").as_bytes(),
-                );
-                return Some(command);
-            }
+        bytes.peek()?;
+        let mut chunk = std::mem::take(&mut start);
+        chunk.reserve(4 * text.len().min(CHUNK) + end.len());
+        for b in bytes.by_ref().take(CHUNK) {
+            chunk.extend_from_slice(&[
+                b'\\',
+                b'0' + (b >> 6),
+                b'0' + ((b >> 3) & 7),
+                b'0' + (b & 7),
+            ]);
         }
-        None
+        if bytes.peek().is_none() {
+            chunk.extend_from_slice(end.as_bytes());
+        }
+        Some(chunk)
     })
 }

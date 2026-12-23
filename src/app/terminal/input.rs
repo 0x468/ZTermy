@@ -149,8 +149,7 @@ impl Terminal {
             .selection_to_string()
             .filter(|s| !s.is_empty())
         {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-            return true;
+            return cx.try_write_to_clipboard(ClipboardItem::new_string(text));
         }
         false
     }
@@ -168,13 +167,18 @@ impl Terminal {
         let control = key.modifiers == Modifiers::control();
         let control_shift = key.modifiers == Modifiers::control_shift();
         match key.key.as_str() {
+            "insert" if control && (self.has_selection() || ev.is_held) => {
+                if !ev.is_held {
+                    self.copy_and_finish(cx);
+                }
+            }
             _ if let Some(scroll) = self.history_key(key) => {
                 self.history.read(cx).discard_request();
                 self.jump_history(scroll);
                 cx.notify();
             }
-            "e" if control_shift && self.has_remote_files() => {
-                if !ev.is_held {
+            "e" if control_shift => {
+                if !ev.is_held && self.has_remote_files() {
                     let path = self.screen.selected_path();
                     if path.is_some() {
                         // A later round trip should restore the filter, not locate this file again.

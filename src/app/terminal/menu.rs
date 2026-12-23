@@ -26,13 +26,13 @@ impl Terminal {
             KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
             KeyBinding::new("ctrl-c", NoAction, Some("Terminal")),
             KeyBinding::new("ctrl-shift-c", CopySelection, Some("Terminal")),
-            KeyBinding::new("shift-insert", Paste, Some("Terminal")),
-            KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")),
+            KeyBinding::new("shift-insert", Paste, Some("Terminal")).without_repeat(),
+            KeyBinding::new("ctrl-shift-v", Paste, Some("Terminal")).without_repeat(),
             KeyBinding::new("ctrl-shift-f", Find, Some("Terminal")),
         ]);
     }
 
-    fn has_selection(&self) -> bool {
+    pub(super) fn has_selection(&self) -> bool {
         let term = &self.screen.term;
         term.selection
             .as_ref()
@@ -40,7 +40,7 @@ impl Terminal {
             .is_some()
     }
 
-    fn copy_and_finish(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy_and_finish(&mut self, cx: &mut Context<Self>) {
         if self.copy_selection(cx) && preferences(cx).clear_after_copy {
             self.pointer.cancel_selection_drag();
             self.screen.term.selection = None;
