@@ -4,7 +4,10 @@ use russh::ChannelMsg;
 use tokio::{runtime::Handle, sync::mpsc};
 use ztermy::{ssh::TerminalChannel, terminal::GridSize};
 
-use super::directory::{Change, Reports, ShellDirectory};
+use super::{
+    directory::ShellDirectory,
+    reports::{Change, Reports},
+};
 
 pub(super) enum Command {
     Input(Vec<u8>),
@@ -24,6 +27,18 @@ impl From<mpsc::UnboundedSender<Command>> for Input {
 }
 
 impl Input {
+    pub fn reply(&self, bytes: Vec<u8>) {
+        // tmux replies to DA before publishing %output. A second DA or a
+        // late OSC 7501 reply could then land in the application's next read.
+        if matches!(self, Self::Mux(_))
+            && (matches!(bytes.as_slice(), [0x1b, b'[', b'?' | b'>', .., b'c'])
+                || bytes == super::program::REPLY)
+        {
+            return;
+        }
+        let _ = self.send(Command::Input(bytes));
+    }
+
     pub fn send(&self, command: Command) -> Result<(), ()> {
         match self {
             Self::Direct(sender) => sender.send(command).map_err(|_| ()),
@@ -43,7 +58,8 @@ pub(super) enum Output {
     Resized(GridSize),
     Opened,
     Data(Bytes),
-    Reported(Bytes, Vec<Change>),
+    Reported(Bytes, Vec<Change>, Option<super::program::StatusChange>),
+    ExitStatus(u32),
     Directory(ShellDirectory),
     Closed(String),
 }
@@ -79,24 +95,21 @@ pub(super) fn start(
         let (mut read, write) = channel.split();
         let reader = async {
             let mut reports = Reports::default();
-            let mut reason = "连接已断开".to_owned();
+            let mut reason = Output::Closed("连接已断开".to_owned());
             while let Some(packet) = read.wait().await {
                 match packet {
                     ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                        let changes = reports.read(&host, &data);
-                        let packet = if changes.is_empty() {
-                            Output::Data(data)
-                        } else {
-                            Output::Reported(data, changes)
-                        };
+                        let packet = reports.packet(&host, data);
                         if output.send(packet).await.is_err() {
                             break;
                         }
                     }
                     ChannelMsg::ExitStatus { exit_status } => {
-                        reason = format!("Shell 已退出 · {exit_status}")
+                        reason = Output::ExitStatus(exit_status)
                     }
-                    ChannelMsg::ExitSignal { .. } => reason = "远端 Shell 被终止".to_owned(),
+                    ChannelMsg::ExitSignal { .. } => {
+                        reason = Output::Closed("远端 Shell 被终止".to_owned())
+                    }
                     ChannelMsg::Close => break,
                     _ => {}
                 }
@@ -123,13 +136,13 @@ pub(super) fn start(
         };
         let reason = tokio::select! {
             biased;
-            _ = output.closed() => "会话已关闭".to_owned(),
+            _ = output.closed() => Output::Closed("会话已关闭".to_owned()),
             end = reader => end,
-            end = writer => end,
+            end = writer => Output::Closed(end),
         };
         drop(read);
         let _ = write.close().await;
-        let _ = output.send(Output::Closed(reason)).await;
+        let _ = output.send(reason).await;
     });
     (send.into(), receive)
 }

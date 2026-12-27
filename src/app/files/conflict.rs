@@ -50,12 +50,46 @@ fn destination(label: &'static str, path: SharedString, cx: &App) -> Div {
         )
 }
 
-pub(super) fn show(
+pub(super) enum Prompt {
+    Waiting(Conflict),
+    Open(DialogId),
+}
+
+impl super::Files {
+    pub(in crate::app) fn present_conflict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt = self.prompt.take().map(|prompt| match prompt {
+            Prompt::Waiting(request) => Prompt::Open(show(
+                request,
+                self.host.clone(),
+                self.transfer.as_ref().unwrap().downgrade(),
+                window,
+                cx,
+            )),
+            Prompt::Open(_) => prompt,
+        });
+    }
+
+    pub(in crate::app) fn disconnect(&mut self, cx: &mut Context<Self>) {
+        // The worker may be awaiting an answer instead of network I/O.
+        // Its completion closes the matching dialog, including an already visible one.
+        if self.prompt.is_some() {
+            self.transfer
+                .as_ref()
+                .unwrap()
+                .update(cx, |job, cx| job.cancel(cx));
+        }
+        cx.notify();
+    }
+}
+
+fn show(
     conflict: Conflict,
     host: SharedString,
+    active: WeakEntity<super::progress::ActiveTransfer>,
     window: &mut Window,
-    cx: &mut App,
+    cx: &mut Context<super::Files>,
 ) -> DialogId {
+    let files = cx.weak_entity();
     let upload = matches!(conflict.direction, Direction::Upload);
     let (title, remember) = if upload {
         ("远端已有同名文件", "记住上传时的选择，可在文件管理中更改")
@@ -86,8 +120,13 @@ pub(super) fn show(
         let choose = |overwrite| {
             let answer = answer.clone();
             let scope = scope.clone();
+            let files = files.clone();
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 if let Some(reply) = answer.take() {
+                    let _ = files.update(cx, |files, cx| {
+                        files.prompt = None;
+                        cx.emit(crate::app::activity::Update::Transfer(None))
+                    });
                     let decision = Decision {
                         overwrite,
                         apply_to_rest: scope.get() != Scope::Once,
@@ -104,14 +143,23 @@ pub(super) fn show(
                 window.close_dialog(cx);
             }
         };
-        let dismiss = answer.clone();
-        let cancel = answer.clone();
+        let cancel = || {
+            let answer = answer.clone();
+            let active = active.clone();
+            move |cx: &mut App| {
+                if answer.take().is_some() {
+                    let _ = active.update(cx, |transfer, cx| transfer.cancel(cx));
+                }
+            }
+        };
+        let dismiss = cancel();
+        let cancel = cancel();
         dialog
             .title(title)
             .entrance(DialogEntrance::FadeSlide)
             .w(px(460.))
             .close_button(false)
-            .on_close(move |_, _, _| drop(dismiss.take()))
+            .on_close(move |_, _, cx| dismiss(cx))
             .child(
                 div()
                     .flex()
@@ -141,7 +189,7 @@ pub(super) fn show(
                         Button::new("cancel")
                             .label("取消")
                             .on_click(move |_, window, cx| {
-                                drop(cancel.take());
+                                cancel(cx);
                                 window.close_dialog(cx);
                             }),
                     )

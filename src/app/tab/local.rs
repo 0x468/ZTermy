@@ -18,6 +18,7 @@ impl LocalTab {
     pub fn new(shell: Shell, runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let terminal =
             cx.new(|cx| Terminal::local(shell, &runtime, GridSize::new(80, 24), window, cx));
+        crate::app::activity::forward(&terminal, cx);
         cx.subscribe(&terminal, |tab, terminal, event: &Exited, cx| {
             tab.ended = Some(event.message.clone());
             if event.opened {
@@ -35,6 +36,7 @@ impl LocalTab {
     }
 
     fn reopen(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(crate::app::activity::Update::Reset);
         let previous = self.terminal.clone();
         *self = Self::new(self.shell, self.runtime.clone(), window, cx);
         self.terminal

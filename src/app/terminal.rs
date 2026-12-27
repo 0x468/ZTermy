@@ -11,7 +11,9 @@ mod menu;
 mod output;
 mod paint;
 mod pointer;
+pub(super) mod program;
 mod prompt;
+mod reports;
 mod resize;
 #[cfg(test)]
 mod tests;

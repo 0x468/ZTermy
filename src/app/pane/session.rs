@@ -8,6 +8,7 @@ use ztermy::{
 };
 
 use super::{Files, Pane, RetryView, SavedView, Session, SessionState, TabChanged, Terminal};
+use crate::app::activity::{self, Update};
 use crate::app::terminal::{Exited, ImagePasteChanged, OpenFiles, ShellOpened};
 
 pub(super) enum Content {
@@ -118,6 +119,8 @@ impl Pane {
                 .is_some_and(|old| old.login.endpoint == login.endpoint);
             terminal.update(cx, |term, cx| term.inherit_session(previous, same_host, cx));
         }
+        cx.emit(Update::Reset);
+        activity::forward(&terminal, cx);
         let files = self.restore_files(&login, &connection, cx);
         cx.subscribe(&terminal, |_, _, _: &ImagePasteChanged, cx| cx.notify())
             .detach();
@@ -167,22 +170,28 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        cx.emit(Update::Reset);
         let files = self
             .restore_files(&login, &connection, cx)
             .unwrap_or_else(|| {
-                cx.new(|cx| {
+                let files = cx.new(|cx| {
                     let mut files =
                         Files::new(connection.clone(), self.runtime.clone(), window, cx);
                     files.track_transfers(self.transfers.clone(), login.title().into(), cx);
                     files.standalone(path, window, cx);
                     files
-                })
+                });
+                activity::forward(&files, cx);
+                files
             });
         files.update(cx, |files, cx| files.reveal(window, cx));
         let driver = connection.clone();
         let disconnect = cx.spawn(async move |view, cx| {
             driver.closed().await;
-            let _ = view.update(cx, |pane, cx| pane.ended("连接已断开".into(), cx));
+            let _ = view.update(cx, |pane, cx| {
+                cx.emit(Update::Closed { failed: true });
+                pane.ended("连接已断开".into(), cx)
+            });
         });
         self.restoring = None;
         self.session = Some(Session {
@@ -226,7 +235,7 @@ impl Pane {
                 view: RetryView::Screen,
             };
             if let Some(files) = session.files() {
-                files.update(cx, |_, cx| cx.notify());
+                files.update(cx, |files, cx| files.disconnect(cx));
             }
             cx.emit(TabChanged);
             cx.notify();

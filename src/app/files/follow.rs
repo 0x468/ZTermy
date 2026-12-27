@@ -45,6 +45,23 @@ impl Follow {
 }
 
 impl Files {
+    // A manually browsed sidebar says nothing about the shell's current path.
+    pub(in crate::app) fn navigation_path(&self) -> Option<SharedString> {
+        let path = if self.workspace.is_some()
+            && self.sftp.is_some()
+            && self.path.as_bytes().starts_with(b"/")
+        {
+            &self.path
+        } else {
+            let follow = self.follow.as_ref()?;
+            if !matches!(follow.phase, Phase::Settled | Phase::Reading { .. }) {
+                return None;
+            }
+            follow.last_probe.as_ref()?
+        };
+        Some(super::directory::display_path(path).into_owned().into())
+    }
+
     fn terminal_directory<'a>(&self, cx: &'a App) -> Option<&'a SftpString> {
         self.terminal.as_ref()?.directory.read(cx).0.as_ref()
     }

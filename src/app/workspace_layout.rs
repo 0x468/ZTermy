@@ -109,6 +109,7 @@ impl Workspace {
         tab.panels = prefs;
         tab.sync_panel(window, cx);
         tab.current().activate(window, cx);
+        self.read_current(window, cx);
         cx.notify();
     }
 

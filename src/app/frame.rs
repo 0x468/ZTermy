@@ -52,6 +52,7 @@ pub(super) struct WindowMenu {
 
 impl Workspace {
     pub(super) fn prepare_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_peek(cx);
         if let Some(menu) = self.window_menu.take() {
             window.focus(&menu.previous, cx);
             cx.notify();

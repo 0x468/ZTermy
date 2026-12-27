@@ -1,35 +1,15 @@
 use alacritty_terminal::grid::Dimensions;
 use gpui_kit::{
-    App, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, Window, base::Root,
-    component::WindowExt, point, test::TestWindowExt,
+    Modifiers, MouseButton, TestAppContext, component::WindowExt, point, test::TestWindowExt,
 };
 use tokio::sync::mpsc;
 
-use super::{Output, Terminal, focus_terminal, terminal_window};
-use crate::app::{
-    Workspace, settings::Preferences, splits::Edge, terminal::Shell, tests::workspace,
+use super::{
+    Output, focus_terminal,
+    session::{deliver, root},
+    terminal_window,
 };
-
-fn root(window: &Window, cx: &App) -> Entity<Workspace> {
-    Root::read(window, cx)
-        .view()
-        .clone()
-        .downcast::<Workspace>()
-        .unwrap()
-}
-
-// The workspace's current-thread runtime stays parked. Drive its real output reader
-// without starting a process or relying on the machine's installed shells.
-fn finish(terminal: &Entity<Terminal>, ui: &mut VisualTestContext, events: Vec<Output>) {
-    let (output, packets) = mpsc::channel(events.len());
-    for event in events {
-        output.try_send(event).unwrap();
-    }
-    terminal.update(ui, |term, cx| {
-        term._events = Terminal::read_output(packets, cx)
-    });
-    ui.run_until_parked();
-}
+use crate::app::{settings::Preferences, splits::Edge, terminal::Shell, tests::workspace};
 
 #[gpui_kit::test]
 fn exit_closes_only_the_ended_split_and_returns_the_last_tab_to_login(cx: &mut TestAppContext) {
@@ -51,7 +31,7 @@ fn exit_closes_only_the_ended_split_and_returns_the_last_tab_to_login(cx: &mut T
         (workspace, left, right, front)
     });
     let end = || vec![Output::Opened, Output::Closed("exit".into())];
-    finish(&right, ui, end());
+    deliver(&right, ui, end());
     ui.update(|window, cx| {
         let view = workspace.read(cx);
         assert_eq!(view.tabs[0].sessions.len(), 1);
@@ -59,12 +39,12 @@ fn exit_closes_only_the_ended_split_and_returns_the_last_tab_to_login(cx: &mut T
         assert_eq!(view.active, 1);
         assert!(front.read(cx).owns_focus(window, cx));
     });
-    finish(&front, ui, end());
+    deliver(&front, ui, end());
     ui.update(|window, cx| {
         assert_eq!(workspace.read(cx).tabs.len(), 1);
         assert!(left.read(cx).owns_focus(window, cx));
     });
-    finish(&left, ui, end());
+    deliver(&left, ui, end());
     ui.update(|window, cx| {
         window.render_frame(cx);
         let view = workspace.read(cx);
@@ -92,7 +72,7 @@ fn failed_open_is_retryable_even_with_close_on_exit_enabled(cx: &mut TestAppCont
         });
         (workspace, terminal)
     });
-    finish(&terminal, ui, vec![Output::Closed("failed".into())]);
+    deliver(&terminal, ui, vec![Output::Closed("failed".into())]);
     ui.update(|window, cx| {
         window.render_frame(cx);
         window.click("restart-shell", cx);
@@ -112,7 +92,7 @@ fn reopening_preserves_history_without_inheriting_the_previous_tui(cx: &mut Test
             view.tabs[view.active].current().terminal_view(cx).unwrap()
         })
     });
-    finish(
+    deliver(
         &terminal,
         ui,
         vec![
@@ -155,7 +135,7 @@ fn exit_discard_clears_scrollback_and_restores_focus_from_find(cx: &mut TestAppC
             terminal
         })
     });
-    finish(
+    deliver(
         &terminal,
         ui,
         vec![
@@ -191,7 +171,7 @@ fn exit_removing_the_find_field_under_settings_returns_to_the_terminal(cx: &mut 
         assert!(terminal.read(cx).find.is_some());
         assert!(window.has_active_dialog(cx));
     });
-    finish(
+    deliver(
         &terminal,
         ui,
         vec![Output::Opened, Output::Closed("exit".into())],
@@ -238,7 +218,7 @@ fn exit_replaces_a_pane_under_dialogs_without_stealing_focus(cx: &mut TestAppCon
             assert!(window.has_active_dialog(cx), "{shortcut}");
             window.focused(cx).unwrap()
         });
-        finish(
+        deliver(
             &terminal,
             ui,
             vec![Output::Opened, Output::Closed("exit".into())],

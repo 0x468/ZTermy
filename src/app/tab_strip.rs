@@ -79,6 +79,7 @@ impl Workspace {
                     .flex()
                     .items_end()
                     .child(tabs)
+                    .on_scroll(cx.listener(|this, _, _, cx| this.dismiss_peek(cx)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -99,6 +100,7 @@ impl Workspace {
                         Self::size_tab_strip(&owner, bounds.size.width, window, cx);
                     }),
             )
+            .children(self.attention_button(cx))
             .when_some(terminal, |bar, terminal| {
                 bar.child(
                     Button::new("find-terminal")
@@ -168,14 +170,16 @@ impl Workspace {
         if let Some(reason) = reason {
             title = format!("{title} · {reason}").into();
         }
-        let icon = if reason.is_some() && !session.is_offline() {
+        let icon = if task.sessions.len() > 1 {
+            self.pane_trigger(session.id(), &title, task.sessions.len(), cx)
+                .into_any_element()
+        } else if reason.is_some() && !session.is_offline() {
             Icon::new(IconName::Ban)
                 .small()
                 .text_color(cx.theme().muted_foreground)
-        } else if task.sessions.len() > 1 {
-            Icon::new(IconName::PanelRight).small()
+                .into_any_element()
         } else {
-            profile.icon(cx)
+            profile.icon(cx).into_any_element()
         };
         let label = match profile {
             Profile::Local(shell) if width < FIT_TAB_WIDTH && session.custom_name.is_none() => {
@@ -191,12 +195,21 @@ impl Workspace {
         let hovered = self.hovered_tab == Some(index);
         let caption = div()
             .id(("tab-caption", session.id()))
-            .tooltip(theme::text_tooltip(tooltip))
+            .when(!task.has_peek(), |caption| {
+                caption.tooltip(theme::text_tooltip(tooltip))
+            })
             .flex()
             .flex_auto()
             .min_w_0()
             .items_center()
-            .child(div().flex_shrink_0().mr_1p5().child(icon))
+            .child(
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .mr_1p5()
+                    .child(icon)
+                    .children(self.tab_indicator(index, cx)),
+            )
             .when(!active && !hovered, |row| {
                 row.text_color(cx.theme().tab_foreground)
             })
@@ -290,9 +303,10 @@ impl Workspace {
             };
             bar = bar.child(
                 tab.when_some(slot, |tab, slot| tab.w(slot))
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                         if *hovered || this.hovered_tab == Some(index) {
                             this.hovered_tab = hovered.then_some(index);
+                            this.hover_session(index, *hovered, window, cx);
                             cx.notify();
                         }
                     }))

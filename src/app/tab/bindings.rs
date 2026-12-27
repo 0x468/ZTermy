@@ -18,6 +18,7 @@ impl TabContent {
                 page.entity_id()
             }
             Self::Local(tab) => {
+                bindings.push(cx.subscribe_in(tab, window, Workspace::activity_changed));
                 bindings.push(cx.subscribe_in(tab, window, Workspace::shell_ended));
                 bindings.push(cx.observe(tab, |this, _, cx| {
                     this.tab_scroll.scroll_to_item(this.active);
@@ -26,6 +27,7 @@ impl TabContent {
                 tab.entity_id()
             }
             Self::Ssh(pane) => {
+                bindings.push(cx.subscribe_in(pane, window, Workspace::activity_changed));
                 bindings.push(cx.subscribe_in(
                     pane,
                     window,
@@ -42,6 +44,7 @@ impl TabContent {
                     |this, pane, _: &TabChanged, window, cx| {
                         this.pane_changed(pane, window, cx);
                         if pane.read(cx).active {
+                            this.read_current(window, cx);
                             this.reveal_active_tab(window, cx);
                         }
                         cx.notify();
@@ -88,6 +91,7 @@ impl SessionTab {
         let bindings = content.bind(&focus, window, cx);
         SessionTab {
             content,
+            activity: Default::default(),
             focus,
             _bindings: bindings,
             identity: identity(source),

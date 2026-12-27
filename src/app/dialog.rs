@@ -68,6 +68,7 @@ impl Workspace {
                     {
                         window.focus(&term.focus_handle(cx), cx);
                     }
+                    workspace.read_current(window, cx);
                 });
             });
         }

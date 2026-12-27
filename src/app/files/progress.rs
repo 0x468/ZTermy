@@ -60,7 +60,7 @@ impl ActiveTransfer {
         self.stop.is_none()
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
             cx.notify();

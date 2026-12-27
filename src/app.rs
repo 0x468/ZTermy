@@ -1,4 +1,5 @@
 mod about;
+mod activity;
 mod assets;
 mod desktop;
 mod dialog;
@@ -14,6 +15,8 @@ mod input;
 mod landing;
 mod mux_manager;
 mod pane;
+mod pane_map;
+mod peek;
 mod preferences;
 mod profile_menu;
 mod row_list;
@@ -34,7 +37,7 @@ mod workspace_layout;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::NAME;
-use gpui_kit::*;
+use gpui_kit::{prelude::FluentBuilder, *};
 use pane::Pane;
 use profile_menu::ProfileMenu;
 use saved::SavedConnections;
@@ -103,6 +106,7 @@ struct Workspace {
     tab_sizing: tab_strip::TabSizing,
     hold_tab_slots: bool,
     hovered_tab: Option<usize>,
+    peek: peek::Peek,
     editing_name: Option<EditingName>,
     surface: Bounds<Pixels>,
 }
@@ -136,6 +140,14 @@ impl Workspace {
             },
         )
         .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.read_current(window, cx);
+            } else {
+                this.dismiss_peek(cx);
+            }
+        })
+        .detach();
         Self::watch_window_close(window, cx);
         history::track(window, cx);
         Self {
@@ -158,6 +170,7 @@ impl Workspace {
             tab_sizing: tab_strip::TabSizing::new(window.viewport_size().width),
             hold_tab_slots: false,
             hovered_tab: None,
+            peek: Default::default(),
             editing_name: None,
             surface: Bounds::default(),
         }
@@ -165,6 +178,7 @@ impl Workspace {
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_active_drag(window);
+        self.dismiss_peek(cx);
         self.commit_tab_name(window, cx);
         if self.active != index {
             self.tabs[self.active].current().deactivate(window, cx);
@@ -172,6 +186,7 @@ impl Workspace {
         self.active = index;
         self.tabs[index].sync_panel(window, cx);
         self.tabs[index].current().activate(window, cx);
+        self.read_current(window, cx);
         self.reveal_active_tab(window, cx);
         cx.notify();
     }
@@ -192,6 +207,9 @@ impl Render for Workspace {
             .flex_col()
             .key_context("Workspace")
             .track_focus(&self.focus)
+            .when(self.peek.active(), |root| {
+                root.capture_key_down(cx.listener(Self::peek_key))
+            })
             .child(tab_order::cancel_on_right_press())
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
             .on_drag_move(cx.listener(Self::drag_across))
@@ -278,6 +296,7 @@ impl Render for Workspace {
             .child(self.toolbar(cx))
             .child(div().flex_1().min_h_0().child(self.workbench(window, cx)))
             .children(self.detach_preview(window, cx))
+            .children(self.pane_peek(window, cx))
     }
 }
 

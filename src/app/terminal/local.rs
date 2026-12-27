@@ -101,12 +101,12 @@ pub(super) fn start(shell: Shell, runtime: &Handle, size: GridSize) -> Channels 
         let reason = tokio::select! {
             _ = output.closed() => return,
             result = run => match result {
-                Ok(Some(code)) => format!("Shell 已退出 · {code}"),
+                Ok(Some(code)) => Output::ExitStatus(code),
                 Ok(None) => return,
-                Err(error) => format!("{error:#}"),
+                Err(error) => Output::Closed(format!("{error:#}")),
             },
         };
-        let _ = output.send(Output::Closed(reason)).await;
+        let _ = output.send(reason).await;
     });
     (send.into(), receive)
 }
@@ -191,11 +191,13 @@ impl Burst {
 async fn read_output(pipe: &mut OwnedReadHalf, output: &mpsc::Sender<Output>) -> Result<()> {
     let mut buffer = vec![0; 32 * 1024];
     let mut burst = Burst::new();
+    let mut reports = super::reports::Reports::local();
+    let host = env::var("COMPUTERNAME").unwrap_or_default();
     loop {
         let count = pipe.read(&mut buffer).await.context("无法读取本机终端")?;
         if count == 0
             || output
-                .send(Output::Data(Bytes::copy_from_slice(&buffer[..count])))
+                .send(reports.packet(&host, Bytes::copy_from_slice(&buffer[..count])))
                 .await
                 .is_err()
         {

@@ -11,6 +11,27 @@ fn window() -> RemoteWindow {
 }
 
 #[test]
+fn a_live_status_is_visible_without_sending_late_replies_or_replaying_capture() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut router = Router::default();
+    let packet = Bytes::from_static(b"\x1b]7501;state=blocked\x07");
+    let (input, mut output) = router.port(&window(), 0, &tx, packet.clone()).channels;
+    let sink = router.panes.get_mut(&0).unwrap();
+    sink.data("host", packet);
+    assert!(matches!(output.try_recv(), Ok(Output::Opened)));
+    assert!(matches!(output.try_recv(), Ok(Output::Data(_))));
+    assert!(
+        matches!(output.try_recv(), Ok(Output::Reported(_, _, Some(change))) if change.live.is_some())
+    );
+    input.reply(crate::app::terminal::program::REPLY.to_vec());
+    input.reply(b"\x1b[?62;4;6;22c".to_vec());
+    input.send(Command::Input(b"y".to_vec())).unwrap();
+    assert!(
+        matches!(rx.try_recv(), Ok(Action::Forward(0, Command::Input(bytes))) if bytes == b"y")
+    );
+}
+
+#[test]
 fn detach_cannot_overtake_a_paste_from_the_same_terminal() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut router = Router::default();

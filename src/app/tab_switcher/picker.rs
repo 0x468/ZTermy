@@ -1,5 +1,4 @@
 use std::cell::{Cell, OnceCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -13,7 +12,6 @@ use gpui_kit::{
     *,
 };
 
-use super::PaneMap;
 use crate::app::{QuickConnect, SwitchTab, Workspace, saved::QuickHosts};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -24,8 +22,7 @@ pub(super) enum Mode {
 
 pub(super) struct Picker {
     pub(super) owner: Entity<Workspace>,
-    pub(super) positions: OnceCell<HashMap<EntityId, PaneMap>>,
-    pub(super) filtered: Cell<bool>,
+    pub(super) select_current: Cell<bool>,
     mode: Cell<Mode>,
     pub(super) tabs: Entity<CommandState>,
     hosts: OnceCell<Entity<QuickHosts>>,
@@ -40,8 +37,7 @@ impl Picker {
     ) -> Rc<Self> {
         Rc::new(Self {
             owner,
-            positions: OnceCell::new(),
-            filtered: Cell::new(false),
+            select_current: Cell::new(true),
             mode: Cell::new(mode),
             tabs: cx.new(|cx| CommandState::new(window, cx)),
             hosts: OnceCell::new(),

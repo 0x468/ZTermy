@@ -109,10 +109,9 @@ function Test-ExternalSidebar {
         if ((Get-FileHash -LiteralPath $source).Hash -ne $hash) { throw 'Drag changed the local source' }
         Invoke-FixtureCommand "cd '$remote' && test ! -e payload.bin && test ! -e targets/payload.bin && echo '$hash  targets/$name' | sha256sum --check --status"
         [IO.File]::WriteAllText($source, 'changed')
-        Send-FileToRow $source 'targets'
-        Resolve-SftpConflict '远端' -Action 'Escape'
+        Test-HiddenSidebarConflict $source $origin "$keyTitle · 2"
         Invoke-FixtureCommand "cd '$remote/targets' && echo '$hash  $name' | sha256sum --check --status"
-        Write-Output 'PASS Windows file drop into SSH sidebar, original bytes, cancellation, toolbar ignored and no overwrite'
+        Write-Output 'PASS Windows drop into SSH sidebar, hidden conflict reopened in compact mode, cancellation and original bytes'
     } finally {
         [IO.File]::Delete($source)
     }

@@ -1,91 +1,9 @@
-//! Read OSC 7 from the SSH byte stream. The terminal parser handles the
-//! display independently and doesn't expose this report through its events.
-
-use std::sync::LazyLock;
-
-use regex::bytes::Regex;
 use russh_sftp::protocol::SftpString;
-
-const PREFIX: &[u8] = b"\x1b]7;";
-// A percent-encoded 4 KiB path plus the scheme and hostname.
-const MAX_URI: usize = 3 * 4096 + 512;
 
 #[derive(Default, PartialEq)]
 pub(in crate::app) struct ShellDirectory(pub Option<SftpString>);
 
-pub(super) struct Change {
-    pub end: usize,
-    pub path: Option<SftpString>,
-}
-
-#[derive(Default)]
-pub(super) struct Reports {
-    matched: usize,
-    uri: Vec<u8>,
-    awaiting_st: bool,
-}
-
-impl Reports {
-    // Record where each report ends, even when multiple commands share an SSH packet.
-    pub fn read(&mut self, host: &str, packet: &[u8]) -> Vec<Change> {
-        let mut changes = Vec::new();
-        // Skip ordinary output, including SGR-only color sequences. Keep the
-        // possible introducer if ESC and ']' straddle an SSH packet boundary.
-        static OSC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\]").unwrap());
-        if self.matched == 0 && (!packet.contains(&b']') || !OSC.is_match(packet)) {
-            self.matched = usize::from(packet.last() == Some(&0x1b));
-            return changes;
-        }
-        for (offset, &byte) in packet.iter().enumerate() {
-            if self.matched < PREFIX.len() {
-                self.matched = if byte == PREFIX[self.matched] {
-                    self.matched + 1
-                } else {
-                    usize::from(byte == 0x1b)
-                };
-                continue;
-            }
-            if self.awaiting_st {
-                self.awaiting_st = false;
-                if byte != b'\\' {
-                    changes.push(Change {
-                        end: offset + 1,
-                        path: None,
-                    });
-                    self.matched = match byte {
-                        b']' => 2,
-                        0x1b => 1,
-                        _ => 0,
-                    };
-                    self.uri.clear();
-                    continue;
-                }
-            } else {
-                match byte {
-                    0x1b => {
-                        self.awaiting_st = true;
-                        continue;
-                    }
-                    0x07 => {}
-                    _ if !byte.is_ascii_control() && self.uri.len() < MAX_URI => {
-                        self.uri.push(byte);
-                        continue;
-                    }
-                    _ => self.uri.clear(),
-                }
-            }
-            changes.push(Change {
-                end: offset + 1,
-                path: directory(host, &self.uri),
-            });
-            self.uri.clear();
-            self.matched = 0;
-        }
-        changes
-    }
-}
-
-fn directory(host: &str, uri: &[u8]) -> Option<SftpString> {
+pub(super) fn directory(host: &str, uri: &[u8], local: bool) -> Option<SftpString> {
     let uri = uri.strip_prefix(b"file://")?;
     let slash = uri.iter().position(|b| *b == b'/')?;
     let (authority, path) = uri.split_at(slash);
@@ -113,15 +31,34 @@ fn directory(host: &str, uri: &[u8]) -> Option<SftpString> {
                 }
                 decoded.push(octet[0]);
             }
-            b'#' | b'?' => return None,
+            b'#' | b'?' | b'\t' => return None,
             _ => decoded.push(byte),
         }
+    }
+    // file:///C:/... is a Windows file URI only on the local channel.
+    if local
+        && matches!(decoded.as_slice(), [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic())
+    {
+        return windows_path(&decoded[1..]);
     }
     Some(decoded.into())
 }
 
+pub(super) fn windows_path(bytes: &[u8]) -> Option<SftpString> {
+    let raw = str::from_utf8(bytes).ok()?;
+    let path = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw);
+    if !std::path::Path::new(path).is_absolute() || path.contains(char::is_control) {
+        return None;
+    }
+    Some(path.replace('/', "\\").into())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::reports::{Change, MAX_URI, Reports};
     use super::*;
 
     #[test]
@@ -133,15 +70,25 @@ mod tests {
             let first = reports.read("host", &packet[..split]);
             let second = reports.read("host", &packet[split..]);
             let mut changes = first.into_iter().chain(second);
-            let path = changes.next().unwrap().path.unwrap();
+            let Some(Change::Directory(_, Some(path))) = changes.next() else {
+                panic!()
+            };
             assert!(changes.next().is_none());
             assert_eq!(path.as_bytes(), b"/logs/\xe6\x96\x87 a;b#\xff");
         }
         let mut reports = Reports::default();
         let latest = reports.read("::1", b"\x1b]7;file:///tmp\x07\x1b]7;file://[::1]/\x07");
         assert_eq!(latest.len(), 2);
-        assert_eq!(latest[0].end, b"\x1b]7;file:///tmp\x07".len());
-        assert_eq!(latest[1].path.as_ref().unwrap().as_bytes(), b"/");
+        assert!(
+            matches!(&latest[0], Change::Directory(end, _) if *end == b"\x1b]7;file:///tmp\x07".len())
+        );
+        assert_eq!(
+            latest[1],
+            Change::Directory(
+                b"\x1b]7;file:///tmp\x07\x1b]7;file://[::1]/\x07".len(),
+                Some("/".into())
+            )
+        );
     }
 
     #[test]
@@ -162,12 +109,10 @@ mod tests {
             let mut reports = Reports::default();
             let packet = format!("\x1b]7;file:///good\x07\x1b]7;{uri}\x07");
             assert!(
-                reports
-                    .read("host", packet.as_bytes())
-                    .last()
-                    .unwrap()
-                    .path
-                    .is_none(),
+                matches!(
+                    reports.read("host", packet.as_bytes()).last(),
+                    Some(Change::Directory(_, None))
+                ),
                 "{uri}"
             );
         }
@@ -181,21 +126,38 @@ mod tests {
         }
         let packet = b"]7;file:///ok\x07";
         assert_eq!(
-            reports
-                .read("a", packet)
-                .pop()
-                .unwrap()
-                .path
-                .unwrap()
-                .as_bytes(),
-            b"/ok"
+            reports.read("a", packet).pop(),
+            Some(Change::Directory(packet.len(), Some("/ok".into())))
         );
         for cancel in [0x18, 0x1a] {
             assert!(reports.read("a", b"\x1b]7;file:///cancel").is_empty());
-            assert!(reports.read("a", &[cancel, 7])[0].path.is_none());
+            assert_eq!(
+                reports.read("a", &[cancel, 7])[0],
+                Change::Directory(1, None)
+            );
         }
         let oversized = format!("\x1b]7;file:///{}\x07", "x".repeat(MAX_URI));
-        assert!(reports.read("a", oversized.as_bytes())[0].path.is_none());
+        assert!(matches!(
+            reports.read("a", oversized.as_bytes())[0],
+            Change::Directory(_, None)
+        ));
         assert!(reports.read("a", b"\x1b[32m]7;file:///fake\x07").is_empty());
+    }
+
+    #[test]
+    fn only_local_shells_can_report_windows_paths() {
+        let input = b"\x1b]7;file:///D:/temp/a%20b\x07\x1b]9;9;\"E:\\work\"\x1b\\";
+        let mut local = Reports::local();
+        let paths = local.read("host", input);
+        assert!(
+            matches!(&paths[0], Change::Directory(_, Some(p)) if p.as_bytes() == br"D:\temp\a b")
+        );
+        assert!(matches!(&paths[1], Change::Directory(_, Some(p)) if p.as_bytes() == br"E:\work"));
+        let mut ssh = Reports::default();
+        let paths = ssh.read("host", input);
+        assert!(
+            matches!(paths.as_slice(), [Change::Directory(_, Some(p))] if p.as_bytes() == b"/D:/temp/a b")
+        );
+        assert_eq!(windows_path(b"relative/path"), None);
     }
 }

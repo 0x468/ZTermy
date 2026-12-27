@@ -62,6 +62,7 @@ impl Pane {
                 files.track_transfers(self.transfers.clone(), session.login.title().into(), cx);
                 files
             });
+            crate::app::activity::forward(&files, cx);
             cx.subscribe_in(&files, window, |pane, _, _: &DismissFiles, window, cx| {
                 pane.close_files(window, cx)
             })

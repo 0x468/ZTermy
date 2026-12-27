@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use crate::app::activity::{Transfer, Update};
 use gpui_kit::{component::WindowExt, *};
 use russh_sftp::{client::SftpSession, protocol::SftpString};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -20,6 +21,7 @@ use super::{
 impl Files {
     pub(super) fn transfer_error(&mut self, message: &str, cx: &mut Context<Self>) {
         self.transfer_message = Some(TransferNotice::Error(message.into()));
+        cx.emit(Update::Transfer(Some(Transfer::Failed)));
         cx.notify();
     }
 
@@ -149,6 +151,7 @@ impl Files {
             Direction::Upload => preferences.upload_conflict,
             Direction::Download => preferences.download_conflict,
         };
+        cx.emit(Update::Transfer(None));
         self.run_item(job, sftp, window, cx);
     }
 
@@ -189,13 +192,18 @@ impl Files {
         });
         let owner = self.owner.clone();
         cx.spawn_in(window, async move |view, cx| {
-            let mut prompt = None;
             let result = loop {
                 tokio::select! {
                     result = &mut worker => break result,
                     Some(request) = requests.recv() => {
-                        owner.update(view.clone(), cx, |files, window, cx| {
-                            prompt = Some(super::conflict::show(request, files.host.clone(), window, cx));
+                        owner.update(view.clone(), cx, |files, _, cx| {
+                            files.prompt = Some(super::conflict::Prompt::Waiting(request));
+                            if files.connection.is_closed() {
+                                // Disconnect raced the queued question.
+                                files.disconnect(cx);
+                            } else {
+                                cx.emit(Update::Transfer(Some(Transfer::Conflict)));
+                            }
                         });
                     }
                     Ok(()) = progress.changed() => {
@@ -208,7 +216,7 @@ impl Files {
                 }
             };
             owner.update(view, cx, |files, window, cx| {
-                if let Some(id) = prompt {
+                if let Some(super::conflict::Prompt::Open(id)) = files.prompt.take() {
                     window.close_dialog_by_id(id, cx);
                 }
                 let cancelled = files.transfer.take().unwrap().read(cx).cancelled();
@@ -314,6 +322,11 @@ impl Files {
                 _ => {}
             }
         }
+        cx.emit(Update::Transfer(match &notice {
+            TransferNotice::CheckStaging(_) => Some(Transfer::Check),
+            TransferNotice::Error(_) if !cancelled => Some(Transfer::Failed),
+            _ => None,
+        }));
         self.transfer_message = Some(notice);
         cx.notify();
     }

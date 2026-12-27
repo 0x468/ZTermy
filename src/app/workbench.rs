@@ -204,6 +204,17 @@ impl Workspace {
 
     pub(super) fn focus_pane(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.task_index(id).unwrap();
+        self.tabs[index].compact_tool = None;
+        self.activate_pane(index, id, window, cx);
+    }
+
+    pub(super) fn activate_pane(
+        &mut self,
+        index: usize,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let task = &mut self.tabs[index];
         if task.current().id() != id {
             if index == self.active {
@@ -212,7 +223,6 @@ impl Workspace {
             task.previous = Some(task.current().id());
             task.focused = task.position(id);
         }
-        task.compact_tool = None;
         self.select_pane(index, window, cx);
     }
 

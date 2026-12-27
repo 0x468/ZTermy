@@ -74,6 +74,7 @@ impl Workspace {
             Some(tool) => self.focus_tool(tool, window, cx),
             None => task.current().activate(window, cx),
         }
+        self.read_current(window, cx);
         cx.notify();
     }
 }

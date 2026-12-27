@@ -12,7 +12,7 @@ use tokio::sync::{oneshot, watch};
 use virtual_file_transfer::{TransferEffect, TransferStatus};
 
 use super::{
-    ActiveTransfer, Files, TransferNotice,
+    ActiveTransfer, Files,
     center::{TransferEvent, TransferResult},
     directory::{RemoteItem, display_path},
     progress::Transferred,
@@ -79,6 +79,7 @@ impl Files {
             cx.new(|_| ActiveTransfer::new(&name, &display_path(&remote), "拖出", initial, cancel));
         let progress = active.downgrade();
         self.transfer_message = None;
+        cx.emit(crate::app::activity::Update::Transfer(None));
         self.transfer = Some(active);
         let owner = self.owner.clone();
         cx.notify();
@@ -129,7 +130,7 @@ impl Files {
                 let message = match outcome(status, &activity) {
                     Ok(text) => text,
                     Err(reason) => {
-                        files.transfer_message = Some(TransferNotice::Error(reason.into()));
+                        files.transfer_error(reason, cx);
                         reason
                     }
                 };

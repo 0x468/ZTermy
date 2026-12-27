@@ -235,6 +235,7 @@ function Test-SftpRoundTrip([SshTestLink]$TransferLink, [string]$Title) {
         if ((Get-FileHash -LiteralPath $saved).Hash -ne (Get-FileHash -LiteralPath $payload).Hash) {
             throw 'Remote file changed on collision or downloaded bytes differ'
         }
+        Disconnect-SftpAtConflict $TransferLink $name
     } finally {
         [IO.File]::Delete((Join-Path $send 'anchor.txt'))
         [IO.File]::Delete((Join-Path $receive 'anchor.txt'))
@@ -320,11 +321,17 @@ function Test-SftpWorkspace {
         Confirm-RemoteDirectory "$keyHome/$remote"
         $terminalWindow = $handle
         Test-RemoteEditor $remote
-        Test-SftpConflictChoices
+        Test-SftpConflictChoices $origin $keyTitle
         Test-ExternalSftp
         Test-SftpSelection
         Test-SftpDrop
         Test-SftpRoundTrip $origin $keyTitle
+        Invoke-Button '重新连接'
+        $origin = Accept-TestLink
+        Wait-SftpWorkspace $keyTitle
+        Confirm-RemoteDirectory "$keyHome/$remote"
+        if ((Find-Button '待处理任务') -or (Find-Button '覆盖')) { throw 'Reconnect inherited an obsolete overwrite request' }
+        Write-Output 'PASS disconnect cancelled a pending overwrite, reconnect kept the directory without an obsolete conflict'
 
         $export = @{ '构建 产物.bin' = [IO.File]::ReadAllBytes($payload) }
         Invoke-SftpExport -Row '构建 产物.bin' -Expected $export -Disconnect $origin

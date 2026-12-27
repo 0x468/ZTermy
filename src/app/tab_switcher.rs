@@ -1,6 +1,6 @@
 mod picker;
 
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::cell::Cell;
 
 use gpui_kit::{
     component::{
@@ -14,32 +14,12 @@ use gpui_kit::{
     *,
 };
 
-use super::{Pane, SessionTab, Workspace, tab_strip::TAB_STRIP_HEIGHT};
+use super::{
+    Pane, SessionTab, Workspace,
+    pane_map::{PaneMap, pane_marker},
+    tab_strip::TAB_STRIP_HEIGHT,
+};
 use picker::{Mode, Picker};
-
-const MAP_WIDTH: Pixels = px(24.);
-const MAP_HEIGHT: Pixels = px(14.);
-type PaneMap = Rc<[(EntityId, Bounds<Pixels>)]>;
-
-fn pane_marker(layout: &PaneMap, id: EntityId, cx: &App) -> Div {
-    let active = cx.theme().primary;
-    let other = cx.theme().muted_foreground.opacity(0.35);
-    div()
-        .relative()
-        .flex_shrink_0()
-        .w(MAP_WIDTH)
-        .h(MAP_HEIGHT)
-        .children(layout.iter().map(|&(pane, area)| {
-            div()
-                .absolute()
-                .left(area.left())
-                .top(area.top())
-                .w(area.size.width)
-                .h(area.size.height)
-                .rounded(px(1.))
-                .bg(if pane == id { active } else { other })
-        }))
-}
 
 struct SearchLabel {
     text: SharedString,
@@ -81,7 +61,17 @@ impl SessionTab {
         cx: &App,
     ) -> Option<CommandItem> {
         let title = self.caption(cx);
-        let label = self.details(self.numbered(&title), " · ", cx);
+        let mut label = self.details(self.numbered(&title), " · ", cx).to_string();
+        let path = self.navigation_path(cx);
+        let status = self.activity.summary();
+        let message = self.activity.detail();
+        for extra in [path.as_ref(), status.as_ref(), message.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            label.push_str(" · ");
+            label.push_str(extra);
+        }
         let profile = self.profile(cx);
         if !words.is_empty() {
             let lower = label.to_lowercase();
@@ -92,6 +82,20 @@ impl SessionTab {
             }
         }
         let title = SearchLabel::new(title, words);
+        let matched_message = !words.is_empty()
+            && message.as_ref().is_some_and(|text| {
+                let lower = text.to_lowercase();
+                words.iter().any(|word| lower.contains(word.as_str()))
+            });
+        let hint = if matched_message {
+            message
+        } else {
+            path.or(message)
+        }
+        .map(|text| SearchLabel::new(text, words));
+        let status = status.map(|text| SearchLabel::new(text, words));
+        let unread = self.activity.unread();
+        let waiting = self.activity.waiting();
         let number = self
             .source_number()
             .map(|n| SearchLabel::new(format!("· {n}").into(), words));
@@ -101,10 +105,10 @@ impl SessionTab {
         let reason = self
             .end_reason(cx)
             .map(|text| SearchLabel::new(text.to_owned().into(), words));
-        let detail_width = relative(if source.is_some() && reason.is_some() {
-            0.32
-        } else {
-            0.46
+        let detail_width = relative(match (source.is_some(), reason.is_some(), hint.is_some()) {
+            (true, true, true) => 0.18,
+            (true, true, _) | (_, _, true) => 0.27,
+            _ => 0.46,
         });
         let item = CommandItem::new().label(label).checked(current);
         let id = self.id();
@@ -135,6 +139,16 @@ impl SessionTab {
                             row.child(number.label("number").flex_shrink_0())
                         }),
                 )
+                .when_some(hint.as_ref(), |row, hint| {
+                    row.child(
+                        hint.label("path")
+                            .text_xs()
+                            .text_color(muted)
+                            .max_w(relative(0.27))
+                            .truncate()
+                            .text_ellipsis_middle(),
+                    )
+                })
                 .when_some(source.as_ref(), |row, source| {
                     row.child(
                         source
@@ -157,6 +171,21 @@ impl SessionTab {
                                 .truncate(),
                         )
                 })
+                .when_some(status.as_ref(), |row, status| {
+                    row.child(
+                        status
+                            .label("activity")
+                            .text_xs()
+                            .text_color(if waiting {
+                                cx.theme().warning
+                            } else if unread {
+                                cx.theme().primary
+                            } else {
+                                muted
+                            })
+                            .flex_shrink_0(),
+                    )
+                })
                 .when_some(layout.as_ref(), |row, layout| {
                     row.child(pane_marker(layout, id, cx))
                         // Reserve the Kit checkmark slot so diagrams line up.
@@ -167,33 +196,6 @@ impl SessionTab {
 }
 
 impl Workspace {
-    // Project once per split task. Filtering and zooming must not remove sibling panes.
-    fn pane_positions(&self, viewport: Size<Pixels>) -> HashMap<EntityId, PaneMap> {
-        let mut positions = HashMap::new();
-        let project = |start: Pixels, end: Pixels, span: Pixels, extent: Pixels| {
-            let gap = px(1.);
-            let scale = (extent + gap) / span;
-            let start = (start * scale).round().min(extent - gap);
-            let length = (end * scale).round() - start - gap;
-            (start, length.max(gap))
-        };
-        for task in self.tabs.iter().filter(|task| task.sessions.len() > 1) {
-            let mut panes = task
-                .full_layout(Bounds::new(Point::default(), viewport))
-                .panes;
-            for (_, rect) in &mut panes {
-                let (x, w) = project(rect.left(), rect.right(), viewport.width, MAP_WIDTH);
-                let (y, h) = project(rect.top(), rect.bottom(), viewport.height, MAP_HEIGHT);
-                *rect = Bounds::new(point(x, y), size(w, h));
-            }
-            let layout = PaneMap::from(panes);
-            for session in &task.sessions {
-                positions.insert(session.id(), layout.clone());
-            }
-        }
-        positions
-    }
-
     pub(super) fn switch_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pick_session(Mode::Tabs, window, cx);
     }
@@ -241,10 +243,6 @@ impl Workspace {
 impl Picker {
     fn tab_results(&self, available: Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
         let workspace = self.owner.read(cx);
-        let first = self.positions.get().is_none();
-        let positions = self
-            .positions
-            .get_or_init(|| workspace.pane_positions(window.viewport_size()));
         let state = &self.tabs;
         let current = workspace.tabs[workspace.active].current().id();
         let query = state.read(cx).query(cx).to_lowercase();
@@ -252,18 +250,22 @@ impl Picker {
             .split_whitespace()
             .map(|word| SharedString::from(word.to_owned()))
             .collect::<Vec<_>>();
-        let (indices, items): (Vec<_>, Vec<_>) = workspace
-            .tabs
-            .iter()
-            .flat_map(|task| &task.sessions)
-            .filter_map(|tab| {
+        let mut indices = Vec::new();
+        let mut items = Vec::new();
+        for task in &workspace.tabs {
+            // A pane can exit while the picker is open. Project the current split
+            // once per group, before filtering out any of its siblings.
+            let layout = (task.sessions.len() > 1).then(|| task.pane_map(window.viewport_size()));
+            for tab in &task.sessions {
                 let id = tab.id();
-                tab.switch_item(id == current, positions.get(&id).cloned(), &words, cx)
-                    .map(|item| (id, item))
-            })
-            .unzip();
-        let was_filtered = self.filtered.replace(!words.is_empty());
-        let active_row = if words.is_empty() && (first || was_filtered) {
+                if let Some(item) = tab.switch_item(id == current, layout.clone(), &words, cx) {
+                    indices.push(id);
+                    items.push(item);
+                }
+            }
+        }
+        let select_current = self.select_current.replace(!words.is_empty());
+        let active_row = if words.is_empty() && select_current {
             indices.iter().position(|id| *id == current)
         } else {
             None
@@ -289,7 +291,7 @@ impl Picker {
             .on_confirm(move |path, window, cx| {
                 window.close_dialog(cx);
                 owner.update(cx, |this, cx| {
-                    this.focus_pane(indices[path.row], window, cx)
+                    this.navigate_to(indices[path.row], window, cx)
                 });
             });
         // Install the full list before selecting. The next arrow key may

@@ -120,6 +120,16 @@ impl SessionTab {
         }
     }
 
+    pub fn navigation_path(&self, cx: &App) -> Option<SharedString> {
+        if self.end_reason(cx).is_some() {
+            return None;
+        }
+        if let Some(directory) = &self.activity.directory {
+            return Some(SharedString::from(directory.clone()));
+        }
+        self.ssh()?.read(cx).file_view()?.read(cx).navigation_path()
+    }
+
     pub fn details(&self, mut text: SharedString, separator: &str, cx: &App) -> SharedString {
         if let Some(source) = self.source_detail() {
             let number = self.source_number().filter(|_| self.custom_name.is_some());

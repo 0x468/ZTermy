@@ -2,8 +2,10 @@ mod colors;
 mod exit;
 mod find;
 mod menu;
+mod navigation;
 mod resize;
 mod selection;
+mod session;
 
 use std::time::Duration;
 

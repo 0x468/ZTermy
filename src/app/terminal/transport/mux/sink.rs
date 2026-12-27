@@ -65,7 +65,7 @@ impl Sink {
         if self.queue.is_empty()
             && let Ok(slot) = self.output.try_reserve()
         {
-            slot.send(packet(&mut self.reports, host, data));
+            slot.send(self.reports.packet(host, data));
             return;
         }
         self.pending += data.len();
@@ -103,7 +103,7 @@ impl Sink {
             let message = match self.queue.pop_front().unwrap() {
                 Pending::Data(bytes) => {
                     self.pending -= bytes.len();
-                    packet(&mut self.reports, host, bytes.into())
+                    self.reports.packet(host, bytes.into())
                 }
                 Pending::Resize(size) => Output::Resized(size),
             };
@@ -120,7 +120,7 @@ impl Sink {
         tokio::spawn(async move {
             while let Some(batch) = self.queue.pop_front() {
                 let event = match batch {
-                    Pending::Data(bytes) => packet(&mut self.reports, &host, bytes.into()),
+                    Pending::Data(bytes) => self.reports.packet(&host, bytes.into()),
                     Pending::Resize(size) => Output::Resized(size),
                 };
                 if self.output.send(event).await.is_err() {
@@ -129,14 +129,5 @@ impl Sink {
             }
             let _ = self.output.send(Output::Closed(reason)).await;
         });
-    }
-}
-
-fn packet(reports: &mut Reports, host: &str, data: Bytes) -> Output {
-    let changes = reports.read(host, &data);
-    if changes.is_empty() {
-        Output::Data(data)
-    } else {
-        Output::Reported(data, changes)
     }
 }

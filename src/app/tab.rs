@@ -19,6 +19,7 @@ use super::{
 
 pub(super) struct SessionTab {
     pub content: TabContent,
+    pub activity: super::activity::Activity,
     pub custom_name: Option<SharedString>,
     connection_name: Option<SharedString>,
     opener: Option<Opener>,
@@ -47,6 +48,7 @@ pub(super) enum TabContent {
 
 pub(super) struct ShellEnded(pub Entity<Terminal>);
 impl EventEmitter<ShellEnded> for LocalTab {}
+impl EventEmitter<super::activity::Update> for LocalTab {}
 impl EventEmitter<ShellEnded> for Pane {}
 
 fn independent_terminal_login(source: &Login) -> Login {

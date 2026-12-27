@@ -71,6 +71,7 @@ impl Workspace {
 
     pub(super) fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing_name.is_some() {
+            self.dismiss_peek(cx);
             self.commit_tab_name(window, cx);
             self.tabs[self.active].current().activate(window, cx);
         }

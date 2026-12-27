@@ -5,6 +5,7 @@ use std::{
     time::Instant,
 };
 
+use crate::app::activity::Update;
 use bytes::Bytes;
 use gpui_kit::{App, ClipboardItem, Context, Task, Window};
 use tokio::sync::mpsc;
@@ -14,8 +15,9 @@ use ztermy::terminal::Screen;
 mod tests;
 
 use super::{
-    Command, Exited, FindChanged, Output, ShellOpened, State, Terminal,
-    directory::{Change, ShellDirectory},
+    Exited, FindChanged, Output, ShellOpened, State, Terminal,
+    directory::ShellDirectory,
+    reports::Change,
     transport::{Input, OUTPUT_CAPACITY},
 };
 
@@ -25,15 +27,13 @@ const BATCH_BYTES: usize = 128 * 1024;
 #[derive(Default)]
 struct Frame {
     chunks: Vec<Bytes>,
-    // An OSC 7 packet ends a batch. Offsets are relative to its last chunk.
+    // A packet with reports ends a batch. Offsets are relative to its last chunk.
     changes: Vec<Change>,
 }
 
 impl Frame {
     fn parse(&mut self, screen: &mut Screen, input: &Input) {
-        let reply = |reply: String| {
-            let _ = input.send(Command::Input(reply.into_bytes()));
-        };
+        let reply = |reply: String| input.reply(reply.into_bytes());
         let count = self.chunks.len();
         for (i, chunk) in self.chunks.drain(..).enumerate() {
             if i + 1 != count || self.changes.is_empty() {
@@ -42,17 +42,26 @@ impl Frame {
             }
             let mut start = 0;
             for change in self.changes.drain(..) {
-                let path = change.path.as_ref().and_then(|dir| dir.to_str().ok());
+                let (end, directory) = match change {
+                    Change::Query(end) => {
+                        screen.feed(&chunk[start..end], reply);
+                        input.reply(super::program::REPLY.to_vec());
+                        start = end;
+                        continue;
+                    }
+                    Change::Directory(end, directory) => (end, directory),
+                };
+                let path = directory.as_ref().and_then(|dir| dir.to_str().ok());
                 if screen.term.output_directory.as_deref() == path {
                     continue;
                 }
-                screen.feed(&chunk[start..change.end], reply);
+                screen.feed(&chunk[start..end], reply);
                 // Buffered output preceding the report still belongs to the old directory.
                 if screen.sync_deadline().is_some() {
                     screen.finish_sync(reply);
                 }
                 screen.term.output_directory = path.map(Arc::from);
-                start = change.end;
+                start = end;
             }
             screen.feed(&chunk[start..], reply);
         }
@@ -142,16 +151,23 @@ impl Terminal {
                     };
                 }
 
-                if let Some(Output::Reported(chunk, changes)) = next {
+                let mut program = None;
+                if let Some(Output::Reported(chunk, changes, status)) = next {
+                    program = status;
                     bytes += chunk.len();
                     data.chunks.push(chunk);
                     data.changes = changes;
-                    next = data
-                        .changes
-                        .last()
-                        .map(|change| Output::Directory(ShellDirectory(change.path.clone())));
+                    next = data.changes.iter().rev().find_map(|change| match change {
+                        Change::Directory(_, path) => {
+                            Some(Output::Directory(ShellDirectory(path.clone())))
+                        }
+                        Change::Query(_) => None,
+                    });
                 }
                 let Ok(worker) = view.update(cx, |term, cx| {
+                    if let Some(program) = program {
+                        cx.emit(Update::Program(program));
+                    }
                     // A query can take over a queued batch before the worker returns.
                     if !data.chunks.is_empty() {
                         // Hidden tabs can receive OSC colour queries without a layout pass.
@@ -203,42 +219,51 @@ impl Terminal {
                 cx.emit(ShellOpened);
             }
             Some(Output::Directory(directory)) => {
-                let remote = self.remote.as_mut().unwrap();
-                remote.prompt.reported = directory.0.is_some();
-                let current = &remote.directory;
-                if current.read(cx) != &directory {
-                    current.update(cx, |path, cx| {
-                        *path = directory;
-                        cx.notify();
-                    });
+                if let Some(remote) = &mut self.remote {
+                    remote.prompt.reported = directory.0.is_some();
+                    if remote.directory.read(cx) != &directory {
+                        cx.emit(Update::directory(&directory));
+                        remote.directory.update(cx, |path, cx| {
+                            *path = directory;
+                            cx.notify();
+                        });
+                    }
+                } else {
+                    cx.emit(Update::directory(&directory));
                 }
             }
             Some(Output::Resized(size)) => {
                 let grid = self.mux.as_mut().unwrap().resized(size);
                 self.apply_grid(grid, cx);
             }
-            Some(Output::Closed(message)) => {
-                if let Some(remote) = &self.remote {
-                    remote.directory.update(cx, |path, cx| {
-                        if path.0.take().is_some() {
-                            cx.notify();
-                        }
-                    });
-                }
-                self.cancel_image_paste(cx);
-                if self.screen.sync_deadline().is_some() {
-                    self.finish_sync(cx);
-                }
-                let opened = matches!(self.state, State::Running);
-                self.state = State::Ended;
-                cx.emit(super::ShellActivity::Closed);
-                self.ime = Default::default();
-                cx.emit(Exited { message, opened });
+            Some(Output::ExitStatus(code)) => {
+                self.closed(format!("Shell 已退出 · {code}"), code != 0, cx)
             }
+            Some(Output::Closed(message)) => self.closed(message, true, cx),
             _ => {}
         }
         self.schedule_sync_timeout(cx);
         self.present_output(cx);
+    }
+
+    fn closed(&mut self, message: String, failed: bool, cx: &mut Context<Self>) {
+        if let Some(remote) = &self.remote {
+            remote.directory.update(cx, |path, cx| {
+                if path.0.take().is_some() {
+                    cx.notify();
+                }
+            });
+        }
+        self.cancel_image_paste(cx);
+        if self.screen.sync_deadline().is_some() {
+            self.finish_sync(cx);
+        }
+        let opened = matches!(self.state, State::Running);
+        self.state = State::Ended;
+        cx.emit(super::ShellActivity::Closed);
+        self.ime = Default::default();
+        cx.emit(Update::Closed { failed });
+        cx.emit(Exited { message, opened });
     }
 
     pub(in crate::app) fn discard_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -282,9 +307,8 @@ impl Terminal {
     fn finish_sync(&mut self, cx: &App) {
         self.find_output_changed();
         self.screen.palette = super::paint::palette(cx);
-        self.screen.finish_sync(|reply| {
-            let _ = self.input.send(Command::Input(reply.into_bytes()));
-        });
+        self.screen
+            .finish_sync(|reply| self.input.reply(reply.into_bytes()));
     }
 
     fn present_output(&mut self, cx: &mut Context<Self>) {

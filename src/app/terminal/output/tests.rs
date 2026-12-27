@@ -4,7 +4,30 @@ use alacritty_terminal::{
 };
 use ztermy::terminal::GridSize;
 
-use super::{super::directory::Reports, *};
+use super::{
+    super::{Command, reports::Reports},
+    *,
+};
+
+#[test]
+fn status_detection_precedes_device_attributes_and_preserves_path_offsets() {
+    let mut screen = Screen::new(GridSize::new(40, 7));
+    let (input, mut replies) = mpsc::unbounded_channel();
+    let packet = b"\x1b]7;file:///one\x07main.rs:1\r\n\x1b]7501;?\x1b\\\x1b[c\x1b]7;file:///two\x07main.rs:2";
+    Frame {
+        chunks: vec![Bytes::from_static(packet)],
+        changes: Reports::default().read("host", packet),
+    }
+    .parse(&mut screen, &input.into());
+    assert!(
+        matches!(replies.try_recv(), Ok(Command::Input(bytes)) if bytes == super::super::program::REPLY)
+    );
+    assert!(
+        matches!(replies.try_recv(), Ok(Command::Input(bytes)) if bytes.starts_with(b"\x1b[?"))
+    );
+    assert_eq!(path(&screen, 0, 1).as_deref(), Some("/one/main.rs"));
+    assert_eq!(path(&screen, 1, 1).as_deref(), Some("/two/main.rs"));
+}
 
 fn report(screen: &mut Screen, packet: &'static [u8]) {
     let (input, _) = mpsc::unbounded_channel();
