@@ -1,9 +1,16 @@
 use std::sync::Arc;
 
-use gpui_kit::{component::WindowExt, *};
-use tokio::sync::mpsc;
+use gpui_kit::{
+    component::{WindowExt, dialog::DialogId},
+    *,
+};
+use tokio::sync::{mpsc, oneshot};
 use ztermy::{
-    ssh::{Connection, HostQuestion},
+    ssh::{
+        Connection, HostQuestion,
+        mux::{Occupied, Request, SessionName},
+        profiles::Login,
+    },
     terminal::GridSize,
 };
 
@@ -12,7 +19,48 @@ use super::{
     identity,
 };
 
+pub(super) enum Question {
+    Host(HostQuestion),
+    TakeOver(SessionName, usize, oneshot::Sender<()>),
+}
+
+impl Question {
+    async fn takeover(error: anyhow::Error, prompt: mpsc::Sender<Self>) -> anyhow::Result<Request> {
+        let occupied = error.downcast::<Occupied>()?;
+        let (answer, decision) = oneshot::channel();
+        let info = &occupied.session;
+        let question = Self::TakeOver(info.name.clone(), info.attached, answer);
+        if prompt.send(question).await.is_err() || decision.await.is_err() {
+            return Err(occupied.into());
+        }
+        Ok(Request::TakeOver(occupied))
+    }
+
+    pub(super) fn show(self, window: &mut Window, cx: &mut App) -> DialogId {
+        match self {
+            Self::Host(host) => identity::confirm(host, window, cx),
+            Self::TakeOver(name, clients, answer) => {
+                crate::app::mux_manager::confirm_takeover(name, clients, window, cx, move |_| {
+                    let _ = answer.send(());
+                })
+            }
+        }
+    }
+}
+
 impl Pane {
+    fn retry_mux(&self, login: &Login, cx: &App) -> Option<Request> {
+        let name = login.terminal.mux.as_ref()?;
+        let previous = self.session.as_ref()?;
+        if !previous.login.same_account(login) || previous.login.terminal.mux.as_ref() != Some(name)
+        {
+            return None;
+        }
+        let last = self.mux_endpoint(cx)?;
+        last.is_closed()
+            .then(|| Request::Reconnect(name.clone(), last.identity, last.client))
+    }
+
     pub(in crate::app) fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pending.is_some() {
             return;
@@ -58,10 +106,12 @@ impl Pane {
         self.error = None;
         self.reset_secret(window, cx);
         let (ask, mut questions) = mpsc::channel::<HostQuestion>(1);
+        let (ask_mux, mut mux_questions) = mpsc::channel(1);
         let initial = GridSize::new(80, 24);
         let title = self.purpose.title(&login);
         let connection_name = login.name.clone();
         let purpose = self.purpose;
+        let retry = self.retry_mux(&login, cx);
         let restore = self
             .restoring
             .as_deref()
@@ -95,10 +145,26 @@ impl Pane {
             .await??;
             let connection = Connection::connect(&login.endpoint, credentials, pins, ask).await?;
             let shell = match purpose {
-                Purpose::Terminal => Some(match restore {
-                    Some(target) => target.attach(&connection, &mut login, initial).await?,
-                    None => connection.shell(initial, login.terminal.clone()).await?,
-                }),
+                Purpose::Terminal => {
+                    let result = match (restore, retry) {
+                        (Some(target), _) => target.attach(&connection, &mut login, initial).await,
+                        (_, Some(request)) => {
+                            connection
+                                .open_mux(initial, login.terminal.clone(), request)
+                                .await
+                        }
+                        _ => connection.shell(initial, login.terminal.clone()).await,
+                    };
+                    Some(match result {
+                        Ok(shell) => shell,
+                        Err(error) => {
+                            let request = Question::takeover(error, ask_mux).await?;
+                            connection
+                                .open_mux(initial, login.terminal.clone(), request)
+                                .await?
+                        }
+                    })
+                }
                 Purpose::Sftp => None,
             };
             Ok::<_, anyhow::Error>(Some((login, Arc::new(connection), shell)))
@@ -106,20 +172,25 @@ impl Pane {
         let abort = worker.abort_handle();
         let wait = cx.spawn_in(window, async move |view, cx| {
             let result = loop {
-                tokio::select! {
+                let question = tokio::select! {
                     result = &mut worker => break result,
-                    Some(question) = questions.recv() => {
-                        if view.update_in(cx, |pane, window, cx| {
-                            if let Some(pending) = &mut pane.pending {
-                                if pane.active {
-                                    pending.identity = Some(identity::confirm(question, window, cx));
-                                } else {
-                                    pending.question = Some(question);
-                                    cx.emit(TabChanged);
-                                }
+                    Some(host) = questions.recv() => Question::Host(host),
+                    Some(question) = mux_questions.recv() => question,
+                };
+                if view
+                    .update_in(cx, |pane, window, cx| {
+                        if let Some(pending) = &mut pane.pending {
+                            if pane.active {
+                                pending.dialog = Some(question.show(window, cx));
+                            } else {
+                                pending.question = Some(question);
+                                cx.emit(TabChanged);
                             }
-                        }).is_err() { return; }
-                    }
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
                 }
             };
             let _ = view.update_in(cx, |pane, window, cx| {
@@ -129,20 +200,32 @@ impl Pane {
                         pane.saved.update(cx, |saved, cx| saved.visited(&login, cx));
                         if let Some(shell) = shell {
                             if shell.control.is_some() {
-                                let parts=crate::app::terminal::mux::start(shell,login.endpoint.host.clone(),&pane.runtime);
-                                cx.emit(crate::app::tab::MuxReady::new(login,connection,parts));
+                                let parts = crate::app::terminal::mux::start(
+                                    shell,
+                                    login.endpoint.host.clone(),
+                                    &pane.runtime,
+                                );
+                                cx.emit(crate::app::tab::MuxReady::new(login, connection, parts));
                                 return;
                             }
-                            let terminal = cx.new(|cx| Terminal::ssh(
-                                std::future::ready(Ok(shell)), &login.endpoint.host, connection.clone(),
-                                &pane.runtime, initial, window, cx,
-                            ));
+                            let terminal = cx.new(|cx| {
+                                Terminal::ssh(
+                                    std::future::ready(Ok(shell)),
+                                    &login.endpoint.host,
+                                    connection.clone(),
+                                    &pane.runtime,
+                                    initial,
+                                    window,
+                                    cx,
+                                )
+                            });
                             pane.install_terminal(login, connection, terminal, window, cx);
                         } else {
                             pane.open_sftp(login, connection, ".".into(), window, cx);
                         }
                     }
                     Ok(None) => pane.login_changed(window, cx),
+                    Err(error) if error.is::<Occupied>() => return pane.cancel(window, cx),
                     Err(error) => pane.error = Some(format!("{error:#}")),
                 }
                 if pane.active && !window.has_active_dialog(cx) {
@@ -159,7 +242,7 @@ impl Pane {
             question: None,
             abort,
             _wait: wait,
-            identity: None,
+            dialog: None,
         });
         if self.active {
             self.focus_content(window, cx);

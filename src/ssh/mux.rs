@@ -1,5 +1,6 @@
 //! A private tmux control client for all windows of a named SSH session.
 mod catalog;
+mod clients;
 pub mod layout;
 mod recovery;
 mod snapshot;
@@ -7,6 +8,7 @@ mod stream;
 pub use catalog::{
     Change, PaneInfo, Request, Selection, SessionInfo, WindowInfo, validate_window_name,
 };
+pub use clients::{ClientId, Occupied};
 use layout::Layout;
 use snapshot::handshake;
 #[cfg(test)]
@@ -73,6 +75,7 @@ pub struct Identity {
 
 pub struct Control {
     pub identity: Identity,
+    pub client: ClientId,
     pub windows: Vec<RemoteWindow>,
     lines: Lines,
     recovery: Option<recovery::Batch>,
@@ -130,9 +133,13 @@ pub(super) async fn attach(
 ) -> Result<Control> {
     let mut command = String::from("export PATH=\"$PATH:$HOME/.local/bin\"; ");
     let operation = if let Some(info) = request.and_then(Request::target) {
-        catalog::attach_command(info)
+        catalog::attach_command(info, matches!(request, Some(Request::TakeOver(_))))
     } else {
-        let auto = if request.is_none() { " -A" } else { "" };
+        let auto = if matches!(request, Some(Request::Create(_))) {
+            ""
+        } else {
+            " -A"
+        };
         let locale = if utf8 {
             // 3.0 has no new-session -e. Scope the locale to the new shell,
             // including when the server is already running for another session.

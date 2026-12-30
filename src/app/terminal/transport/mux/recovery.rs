@@ -118,7 +118,14 @@ impl Router {
             && requested.contains(&id)
             && let Some(tx) = tx.upgrade()
         {
-            let endpoint = Endpoint::new(id, self.identity, self.proportions.clone(), size, tx);
+            let endpoint = Endpoint::new(
+                id,
+                self.identity,
+                self.client,
+                self.proportions.clone(),
+                size,
+                tx,
+            );
             let (fresh, port) = Sink::open(window, name, endpoint, screen);
             self.panes.insert(id, fresh);
             ports.insert(id, port);

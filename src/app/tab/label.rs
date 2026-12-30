@@ -100,7 +100,7 @@ impl SessionTab {
         }
         if let TabContent::Ssh(pane) = &self.content {
             let pane = pane.read(cx);
-            if pane.awaiting_identity() {
+            if pane.awaiting_confirmation() {
                 name = format!("待确认 · {name}").into();
             }
         }

@@ -1,5 +1,9 @@
 use gpui_kit::{
-    component::{WindowExt, dialog::Dialog, menu::PopupMenu},
+    component::{
+        WindowExt,
+        dialog::{Dialog, DialogId},
+        menu::PopupMenu,
+    },
     *,
 };
 
@@ -26,12 +30,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
         build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
-    ) {
+    ) -> DialogId {
         self.prepare_overlay(window, cx);
         let restore = self.dialog_return(window, cx);
         window.open_dialog(cx, move |dialog, window, cx| {
             build(dialog, window, cx).on_close(restore.clone())
-        });
+        })
     }
 
     pub(super) fn dialog_return(

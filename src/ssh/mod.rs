@@ -198,7 +198,12 @@ impl Connection {
         options: TerminalOptions,
         request: mux::Request,
     ) -> Result<TerminalChannel> {
-        self.open_shell(grid, options, Some(request)).await
+        match request {
+            mux::Request::Restore(info, focus, peers) if info.attached > 0 => {
+                Err(mux::Occupied::restore(info, focus, peers).into())
+            }
+            request => self.open_shell(grid, options, Some(request)).await,
+        }
     }
 
     async fn open_shell(

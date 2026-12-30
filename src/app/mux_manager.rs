@@ -12,7 +12,7 @@ use std::{cell::Cell, collections::HashMap, sync::Arc};
 use gpui_kit::{
     component::{
         ActiveTheme, WindowExt,
-        dialog::DialogEntrance,
+        dialog::{DialogEntrance, DialogId},
         input::{InputEvent, InputState},
     },
     *,
@@ -26,6 +26,7 @@ use ztermy::ssh::{
 use super::{Workspace, pane::Purpose};
 
 use navigation::Destination;
+pub(super) use prompt::confirm_takeover;
 
 const SEARCH: &str = "搜索或新建会话";
 
@@ -52,6 +53,7 @@ enum State {
     Loading,
     Ready,
     Ending(u32),
+    TakingOver(u32),
     Leaving,
     Failed(SharedString),
 }
@@ -130,6 +132,7 @@ impl Workspace {
         let server = Arc::downgrade(&connection);
         let known = self.mux_views(login, origin, window, cx);
         let panel = cx.new(|cx| Manager::new(known, window, cx));
+        let dialog = self.show_manager(panel.clone(), title, window, cx);
         cx.subscribe_in(
             &panel,
             window,
@@ -177,8 +180,13 @@ impl Workspace {
                         }
                     }
                     Operation::Open(request) => {
-                        window.close_dialog(cx);
-                        workspace.open_mux(&source, request.clone(), window, cx);
+                        let pending = if matches!(request, Request::TakeOver(_)) {
+                            Some((panel.downgrade(), dialog))
+                        } else {
+                            window.close_dialog(cx);
+                            None
+                        };
+                        workspace.launch_mux(&source, request.clone(), false, pending, window, cx);
                     }
                     Operation::Refresh => {
                         let login = source.read(cx).connection_for(Purpose::Terminal).unwrap().0;
@@ -197,7 +205,6 @@ impl Workspace {
         )
         .detach();
         Manager::fetch(&panel, &self.shared.runtime, connection, cx);
-        self.show_manager(panel, title, window, cx);
     }
 }
 
@@ -245,10 +252,7 @@ impl Manager {
     }
 
     fn busy(&self) -> bool {
-        matches!(
-            self.state,
-            State::Loading | State::Ending(_) | State::Leaving
-        )
+        !matches!(self.state, State::Ready | State::Failed(_))
     }
 
     fn send(&mut self, op: Operation, cx: &mut Context<Self>) {
@@ -258,6 +262,7 @@ impl Manager {
         self.state = match &op {
             Operation::Refresh => State::Loading,
             Operation::End(info) => State::Ending(info.id),
+            Operation::Open(Request::TakeOver(busy)) => State::TakingOver(busy.session.id),
             Operation::Change(..) => State::Loading,
             Operation::Visit { .. } | Operation::Open(_) | Operation::Hide { .. } => State::Leaving,
         };

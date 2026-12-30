@@ -50,9 +50,9 @@ powershell.exe -NoProfile -MTA -File ./scripts/host-load.ps1 -Executable ./targe
 
 测试机使用未配置 OSC 7 的 Bash 时，用 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-follow-window.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 检查普通 SSH 文件栏跟随。加 `-DefaultOn` 检查新文件栏默认跟随和 Vim，`-Mux` 改测临时 tmux 会话，`-Mux -DefaultOn` 另测双窗格和重新接回。`-Delayed` 模拟查询超时及取消后的迟到回复。普通 SSH 可加 `-NestedZsh /usr/bin/zsh` 检查从 Bash 进入 zsh 和退出后的连续切换目录，`-ProbeTerm` 检查开启 Sixel 描述时实际协商的 TERM。
 
-在已装 tmux 的测试主机上，运行 `powershell.exe -NoProfile -STA -File ./scripts/ssh-mux.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证崩溃后接回、同名占用和远端行列数。加 `-Clipboard` 检查 Bash 接回后的首次多行粘贴，要求剪贴板为空或仅有纯文本。
+在已装 tmux 的测试主机上，运行 `powershell.exe -NoProfile -STA -File ./scripts/ssh-mux.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证单侧断网后重连、重启后接管、取消和远端行列数。加 `-Clipboard` 检查 Bash 接回后的首次多行粘贴，要求剪贴板为空或仅有纯文本。
 
-运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证单窗与单窗格接回、远端管理、混排重启、跨窗口导航、实时分屏、历史搜索、Vim 和输出压力。测试机需提供 Bash 和 vi。
+运行 `powershell.exe -NoProfile -MTA -File ./scripts/ssh-mux-workspace.ps1 -Executable <exe> -Lab ./.local/ssh-lab` 验证单窗与单窗格接回、接管时占用者变更、远端管理、混排重启、跨窗口导航、实时分屏、历史搜索、Vim 和输出压力。测试机需提供 Bash 和 vi。
 
 `scripts/ssh-lab.ps1 -MeasureTransfer` 使用 Release 构建，在直连和模拟延迟下测量 16 MiB 文件传输、上传期间的终端回显，以及 PNG 路径送达远端的耗时。
 
@@ -196,6 +196,8 @@ powershell.exe -NoProfile -MTA -File scripts/ssh-window.ps1 -Executable (Resolve
 同一 SSH 连接上的终端会一起断网。需要独立连接时，用 Ctrl+Shift+T 另行登录。服务器拒绝打开更多终端时，可在新标签点击“重新连接”单独登录。
 
 命名会话使用远端账号的 `tmux -L ztermy`，可用 `tmux -L ztermy ls` 查看。已验证 Linux tmux 3.0a 和 3.3a。每个会话限一个客户端、最多 32 个窗格。关闭最后一个本地视图会分离。直接接回按远端布局打开选中的内容。开启“恢复工作区”后，重启先显示上次的本地混排，手动连接一个窗格可接回同一 tmux 会话的其他离线窗格。恢复可见文字、光标和最近 500 行历史。暂不恢复图片及服务器重启前的进程。
+
+断网后在原窗格点“重新连接”。如果远端只留着此窗格原来的客户端，ztermy 会直接接回。关闭标签或重启后可重新连接同名会话，或用同一账号登录普通 SSH，按 Ctrl+Shift+U 选择“接管”。确认后会断开该会话的旧客户端，保留窗口和进程。若占用者已变更，按 F5 刷新后再选择。
 
 主机指纹保存在 `%LOCALAPPDATA%\ztermy\hosts`，常用连接保存在同级的 `connections.json`。连接名称、分组、标签、主机、账号、私钥来源路径和终端选项可读，密码、私钥内容和口令由 [Windows 当前用户加密保护](https://learn.microsoft.com/en-us/uwp/api/windows.security.cryptography.dataprotection.dataprotectionprovider)。导入后不再依赖原私钥文件。换 Windows 账号需重新填写凭据。可将 `ZTERMY_DATA_DIR` 设为绝对路径来隔离配置。
 

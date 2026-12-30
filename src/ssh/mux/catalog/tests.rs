@@ -12,7 +12,7 @@ fn output(status: u32, stdout: &str, stderr: &str) -> Output {
 fn discovery_counts_all_windows_and_panes_and_distinguishes_matching_prefixes() {
     let sessions = output(
         0,
-        "tmux 3.0a\t300 $0 1700000000 0 @0%0%3/@2%2/ build\ntmux 3.3a\t300 $1 1700000000 0 @1%1/ build-2\nC $1\n",
+        "tmux 3.0a\t300 $0 1700000000 0 @0%0%3/@2%2/ build\ntmux 3.3a\t300 $1 1700000000 0 @1%1/ build-2\nC $1 410 1700000001 client-410\n",
         "",
     )
     .sessions()
@@ -40,7 +40,7 @@ fn discovery_counts_all_windows_and_panes_and_distinguishes_matching_prefixes() 
 fn both_actions_recheck_the_detached_snapshot_and_exact_id_on_the_server() {
     let row = "300 $4 1700000000 0 @0%0%3/@2%2/ build";
     let info = format!("tmux 3.0a\t{row}").parse().unwrap();
-    let attach = attach_command(&info);
+    let attach = attach_command(&info, false);
     let end = end_command(&info).unwrap();
     for command in [&attach, &end] {
         assert!(command.starts_with("if-shell -t '$4:' -F "));

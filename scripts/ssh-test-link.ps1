@@ -9,7 +9,7 @@ public sealed class SshTestLink : IDisposable {
     readonly TcpClient client, server;
     int disposed, uploadBytesLeft;
     long discardedBytes;
-    volatile bool silent;
+    volatile bool silent, serverHeld;
     TaskCompletionSource<bool> replyGate;
     volatile bool holdingReply;
     int passReplies;
@@ -26,6 +26,12 @@ public sealed class SshTestLink : IDisposable {
     public volatile int PacketDelayMs;
     public void CutUploadAfter(int bytes) { Interlocked.Exchange(ref uploadBytesLeft, bytes); }
     public void StopForwarding() { silent = true; }
+    // Simulate a lost network path: only the local endpoint observes a disconnect.
+    public void DropLocalClient() {
+        serverHeld = true;
+        silent = true;
+        client.Client.Shutdown(SocketShutdown.Both);
+    }
     public bool HoldingReply { get { return holdingReply; } }
     public void HoldReplies() { HoldReplies(0); }
     public void HoldReplies(int pass) {
@@ -62,7 +68,7 @@ public sealed class SshTestLink : IDisposable {
             // The test deliberately resets live streams.
         } catch (ObjectDisposedException) {
             // The pump in the other direction already closed the link.
-        } finally { Dispose(); }
+        } finally { if (!serverHeld) Dispose(); }
     }
 
     public void Dispose() {

@@ -6,7 +6,7 @@ use super::{INVALID, SessionInfo};
 use crate::ssh::mux::{id, layout::Layout};
 
 // Client counts precede the display-only window and pane details.
-pub(super) const DETAILS: &str = r"\; list-clients -F 'C #{session_id}' \; list-windows -a -F 'W #{session_id} #{window_id} #{window_index} #{pane_id} #{window_layout} #{automatic-rename} #{window_name}' \; list-panes -a -F 'P #{session_id} #{window_id} #{pane_id} #{pane_index} #{pane_current_command}'";
+pub(super) const DETAILS: &str = r"\; list-clients -F 'C #{session_id} #{client_pid} #{client_created} #{client_name}' \; list-windows -a -F 'W #{session_id} #{window_id} #{window_index} #{pane_id} #{window_layout} #{automatic-rename} #{window_name}' \; list-panes -a -F 'P #{session_id} #{window_id} #{pane_id} #{pane_index} #{pane_current_command}'";
 
 #[derive(Clone, Debug)]
 pub struct WindowInfo {
@@ -40,8 +40,11 @@ pub(super) fn parse<'a>(rows: impl Iterator<Item = &'a str>) -> Result<Vec<Sessi
     let mut windows = HashMap::new();
     for line in rows {
         if let Some(client) = line.strip_prefix("C ") {
-            let session = id(Some(client), '$')?;
-            sessions[*indices.get(&session).context(INVALID)?].attached += 1;
+            let (session, client) = client.split_once(' ').context(INVALID)?;
+            let session = id(Some(session), '$')?;
+            let info = &mut sessions[*indices.get(&session).context(INVALID)?];
+            info.clients.push(client.parse()?);
+            info.attached = info.clients.len();
             continue;
         }
         if !line.starts_with("W ") && !line.starts_with("P ") {

@@ -267,6 +267,13 @@ try {
     Connect-WorkspaceHost
     Invoke-Button '保存连接'
     $null = Wait-For { Find-Button '取消保存连接' } 'saved key account for offline history'
+    Invoke-OccupiedWorkspace -ReplaceWhileOpen {
+        Open-WorkspaceManager
+        Invoke-Button "接管 $session"
+    }
+    Wait-WorkspaceSplit
+    Disconnect-WorkspaceSession ($shells -join ' ')
+    Write-Output 'PASS explicit takeover from the manager preserved all three PTYs'
     foreach ($resume in $false,$true) {
         Open-WorkspaceManager
         foreach ($toggle in '折叠', '展开') {

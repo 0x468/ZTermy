@@ -2,19 +2,12 @@ mod reopen;
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 use gpui_kit::{component::WindowExt, *};
-use ztermy::{
-    ssh::{
-        Connection,
-        mux::{Create, Request},
-        profiles::Login,
-    },
-    terminal::GridSize,
-};
+use ztermy::ssh::{Connection, mux::Create, profiles::Login};
 
 use super::{Pane, Purpose, TabContent, TaskTab, Terminal, Workspace};
 use crate::app::{
     splits::{Edge, Splits},
-    terminal::mux::{self, Endpoint, Port, WindowParts},
+    terminal::mux::{Endpoint, Port, WindowParts},
 };
 
 // The owning workspace may change while SSH is authenticating. Deliver the
@@ -47,62 +40,20 @@ impl Pane {
 }
 
 impl Workspace {
-    pub(in crate::app) fn open_mux(
+    pub(in crate::app) fn insert_mux_tab(
         &mut self,
-        source: &Entity<Pane>,
-        request: Request,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.launch_mux(source, request, false, window, cx);
-    }
-
-    pub(in crate::app) fn launch_mux(
-        &mut self,
-        source: &Entity<Pane>,
-        request: Request,
+        after: usize,
+        ready: MuxReady,
         separate: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((login, connection)) = source.read(cx).connection_for(Purpose::Terminal) else {
-            return;
-        };
-        let mut login = login.clone();
-        login.terminal.mux = Some(request.name().clone());
-        let connection = connection.clone();
-        let source = source.entity_id();
-        let worker = self.shared.runtime.spawn(async move {
-            let shell = connection
-                .open_mux(GridSize::new(80, 24), login.terminal.clone(), request)
-                .await?;
-            let parts = mux::start(
-                shell,
-                login.endpoint.host.clone(),
-                &tokio::runtime::Handle::current(),
-            );
-            Ok::<_, anyhow::Error>(MuxReady::new(login, connection, parts))
-        });
-        cx.spawn_in(window, async move |workspace, cx| {
-            let result = worker.await.map_err(anyhow::Error::from).and_then(|r| r);
-            let _ = workspace.update_in(cx, |this, window, cx| {
-                let Some(after) = this.task_index(source) else {
-                    return;
-                };
-                match result {
-                    Ok(ready) => {
-                        let target = this.new_pane(Purpose::Terminal, window, cx);
-                        this.insert_tab(TabContent::Ssh(target.clone()), Some(after), window, cx);
-                        this.mux_ready(&target, &ready, window, cx);
-                        if separate {
-                            this.detach_tab(this.active, window, cx);
-                        }
-                    }
-                    Err(error) => window.push_notification(error.to_string(), cx),
-                }
-            });
-        })
-        .detach();
+        let target = self.new_pane(Purpose::Terminal, window, cx);
+        self.insert_tab(TabContent::Ssh(target.clone()), Some(after), window, cx);
+        self.mux_ready(&target, &ready, window, cx);
+        if separate {
+            self.detach_tab(self.active, window, cx);
+        }
     }
 
     pub(in crate::app) fn install_mux_port(

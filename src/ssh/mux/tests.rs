@@ -24,6 +24,7 @@ fn session_names_cannot_select_another_target_or_execute_shell_syntax() {
 fn control_packets_can_split_inside_escapes_and_multibyte_text() {
     let mut control = Control {
         identity: Default::default(),
+        client: Default::default(),
         recovery: None,
         windows: Vec::new(),
         lines: Lines::default(),
@@ -51,6 +52,7 @@ fn control_packets_can_split_inside_escapes_and_multibyte_text() {
 fn hidden_output_is_not_decoded_but_new_and_restored_panes_receive_the_same_packet() {
     let mut control = Control {
         identity: Default::default(),
+        client: Default::default(),
         recovery: None,
         windows: Vec::new(),
         lines: Default::default(),

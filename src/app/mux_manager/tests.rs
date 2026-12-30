@@ -81,6 +81,30 @@ fn enter_cannot_take_over_a_busy_session_or_detach_the_current_one(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn takeover_requires_confirmation_and_cancel_leaves_the_manager_open(cx: &mut TestAppContext) {
+    let (_runtime, ui) = workspace(cx);
+    let (_, events) = open(ui, vec![session(0, 1, "active"), session(1, 2, "busy")]);
+    ui.update(|window, cx| {
+        assert!(window.try_find(("mux-takeover", 0usize)).is_none());
+        window.click(("mux-takeover", 1usize), cx);
+    });
+    ui.simulate_keystrokes("escape");
+    ui.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert!(events.borrow().is_empty());
+        window.click(("mux-takeover", 1usize), cx);
+        window.render_frame(cx);
+        window.click("confirm-takeover", cx);
+    });
+    assert!(matches!(
+        events.borrow().as_slice(),
+        [Operation::Open(Request::TakeOver(occupied))]
+            if occupied.session.id == 1 && occupied.session.attached == 2
+    ));
+}
+
+#[gpui_kit::test]
 fn enter_uses_the_exact_remote_session_and_rejects_invalid_new_names(cx: &mut TestAppContext) {
     let (_runtime, ui) = workspace(cx);
     let (_, events) = open(ui, vec![session(0, 0, "build1"), session(1, 0, "build")]);

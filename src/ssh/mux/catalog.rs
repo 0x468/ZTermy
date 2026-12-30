@@ -3,7 +3,7 @@ use std::{str::FromStr, sync::Arc, time::Duration};
 use anyhow::{Context, Result, bail, ensure};
 use tokio::time::timeout;
 
-use super::{Identity, SessionName};
+use super::{ClientId, Identity, Occupied, SessionName, clients::Client};
 mod change;
 pub use change::{Change, validate_window_name};
 mod views;
@@ -16,9 +16,11 @@ mod tests;
 #[derive(Clone, Debug)]
 pub enum Request {
     Create(SessionName),
+    Reconnect(SessionName, Identity, ClientId),
     Attach(SessionInfo),
     Open(SessionInfo, Selection),
     Restore(SessionInfo, u32, Vec<u32>),
+    TakeOver(Occupied),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,15 +33,17 @@ pub enum Selection {
 impl Request {
     pub fn name(&self) -> &SessionName {
         match self {
-            Self::Create(name) => name,
+            Self::Create(name) | Self::Reconnect(name, ..) => name,
             Self::Attach(info) | Self::Open(info, _) | Self::Restore(info, ..) => &info.name,
+            Self::TakeOver(occupied) => &occupied.session.name,
         }
     }
 
     pub(super) fn target(&self) -> Option<&SessionInfo> {
         match self {
-            Self::Create(_) => None,
+            Self::Create(_) | Self::Reconnect(..) => None,
             Self::Attach(info) | Self::Open(info, _) | Self::Restore(info, ..) => Some(info),
+            Self::TakeOver(occupied) => Some(&occupied.session),
         }
     }
 }
@@ -51,6 +55,7 @@ pub struct SessionInfo {
     pub windows: usize,
     pub panes: usize,
     pub attached: usize,
+    pub(super) clients: Vec<Client>,
     pub created: u64,
     pub id: u32,
     pub views: Vec<WindowInfo>,
@@ -70,7 +75,7 @@ impl SessionInfo {
 }
 
 // One record per session. Include every window's pane IDs even when inactive.
-const FORMAT: &str = "#{pid} #{session_id} #{session_created} #{session_attached} \
+pub(super) const FORMAT: &str = "#{pid} #{session_id} #{session_created} #{session_attached} \
                       #{W:#{window_id}#{P:#{pane_id}}/} #{session_name}";
 const INVALID: &str = "远端 tmux 会话列表格式异常";
 const STALE: &str = "tmux 会话已更改或正被使用，请刷新列表";
@@ -99,6 +104,7 @@ impl FromStr for SessionInfo {
             windows,
             panes,
             attached,
+            clients: Vec::new(),
             created,
             id,
             server_pid,
@@ -131,8 +137,11 @@ fn counts(layout: &str) -> Result<(usize, usize)> {
 // -F inserts the chosen command directly into tmux's command queue. No shell
 // or second SSH round trip can race the snapshot check. The same window may
 // be linked into another session: a kill or split would affect both.
-fn guarded_command(info: &SessionInfo, attached: usize, command: &str) -> String {
+fn guarded_command(info: &SessionInfo, attached: Option<usize>, command: &str) -> String {
     let id = info.id;
+    // A takeover checks the actual clients after joining. On 3.0a an unsized
+    // control client is invisible to session_attached, and may also leave meanwhile.
+    let attached = attached.map_or_else(|| "#{session_attached}".into(), |n| n.to_string());
     let expected = format!(
         "{} ${id} {} {attached} {} {} {}",
         info.server_pid,
@@ -147,8 +156,12 @@ fn guarded_command(info: &SessionInfo, attached: usize, command: &str) -> String
     )
 }
 
-pub(super) fn attach_command(info: &SessionInfo) -> String {
-    guarded_command(info, 0, &format!("attach-session -t \\${}", info.id))
+pub(super) fn attach_command(info: &SessionInfo, takeover: bool) -> String {
+    guarded_command(
+        info,
+        (!takeover).then_some(0),
+        &format!("attach-session -t \\${}", info.id),
+    )
 }
 
 // On 3.0a display-message needs a current target, which may be gone after
@@ -156,7 +169,7 @@ pub(super) fn attach_command(info: &SessionInfo) -> String {
 fn guarded_change(info: &SessionInfo, operation: &str) -> String {
     guarded_command(
         info,
-        info.attached,
+        Some(info.attached),
         &format!("display-message -p matched ; {operation}"),
     )
 }

@@ -47,6 +47,7 @@ pub(in crate::app) struct Port {
 pub(in crate::app) struct Endpoint {
     pub pane: u32,
     pub identity: mux::Identity,
+    pub client: mux::ClientId,
     pub proportions: Proportions,
     actual: GridSize,
     requested: Option<GridSize>,
@@ -68,6 +69,7 @@ impl Endpoint {
     fn new(
         pane: u32,
         identity: mux::Identity,
+        client: mux::ClientId,
         proportions: Proportions,
         actual: GridSize,
         tx: mpsc::UnboundedSender<Action>,
@@ -75,6 +77,7 @@ impl Endpoint {
         Self {
             pane,
             identity,
+            client,
             proportions,
             actual,
             tx,
@@ -139,6 +142,7 @@ impl Endpoint {
 #[derive(Default)]
 struct Router {
     identity: mux::Identity,
+    client: mux::ClientId,
     proportions: Proportions,
     panes: HashMap<u32, Sink>,
     windows: HashMap<u32, Layout>,
@@ -160,6 +164,7 @@ impl Router {
         let endpoint = Endpoint::new(
             pane,
             self.identity,
+            self.client,
             self.proportions.clone(),
             size,
             tx.clone(),
@@ -258,6 +263,7 @@ pub(in crate::app) fn start(
     let (tx, mut actions) = mpsc::unbounded_channel();
     let mut router = Router {
         identity: control.identity,
+        client: control.client,
         ..Router::default()
     };
     let mut parts = Vec::new();

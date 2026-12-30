@@ -5,8 +5,7 @@ use bytes::Bytes;
 use russh::{Channel, client};
 
 use super::{
-    Control, GridSize, INVALID, Lines, MAX_PANES, RemoteWindow, Request, Selection, SessionName,
-    WINDOW,
+    Control, GridSize, INVALID, Lines, RemoteWindow, Request, Selection, SessionName, WINDOW,
 };
 
 const HISTORY: usize = 500;
@@ -28,32 +27,10 @@ pub(super) async fn handshake(
             .await
             .context("此 tmux 会话已更改或正被使用，请刷新列表")?;
     }
-    channel
-        .data_bytes(format!(
-            "display-message -p '#{{session_name}} #{{session_attached}} #{{session_windows}} #{{pid}} #{{session_id}} #{{session_created}}'\n\
-             list-clients -t '={name}' -F '#{{client_pid}}'\n"
-        ))
-        .await?;
-    let info = lines.reply(channel, 1).await?;
-    let mut fields = std::str::from_utf8(&info[0])?.split(' ');
-    ensure!(fields.next() == Some(name.as_str()), "tmux 返回了其他会话");
-    let attached = fields.next().context(INVALID)?.parse::<usize>()?;
-    let clients = lines.variable_reply(channel).await?;
-    ensure!(!clients.is_empty(), INVALID);
-    ensure!(clients.len() == 1, "此 tmux 会话已在使用，请先断开原窗口");
-    let count = fields.next().context(INVALID)?.parse::<usize>()?;
-    let identity = super::Identity {
-        server: fields.next().context(INVALID)?.parse()?,
-        session: super::id(fields.next(), '$')?,
-        created: fields.next().context(INVALID)?.parse()?,
-    };
-    if let Some(target) = target {
-        ensure!(identity == target.identity(), "tmux 会话已更改，请刷新列表");
-    }
-    ensure!(
-        (1..=MAX_PANES).contains(&count),
-        "复用会话最多支持 {MAX_PANES} 个窗格"
-    );
+    let (session, client) = super::clients::claim(&mut lines, channel, name, request).await?;
+    let identity = session.identity();
+    let attached = session.attached;
+    let count = session.windows;
     // tmux 3.0a counts control clients only after they declare a size.
     // Do this after checking exclusivity and before reading any layout.
     if attached == 0 {
@@ -83,10 +60,7 @@ pub(super) async fn handshake(
         windows.push(window);
     }
     ensure!(windows.iter().filter(|w| w.active).count() == 1, INVALID);
-    ensure!(
-        panes.len() <= MAX_PANES,
-        "复用会话最多支持 {MAX_PANES} 个窗格"
-    );
+    ensure!(panes.len() == session.panes, "tmux 窗格已变更，请重新接回");
     ensure!(cells <= 2_000_000, "tmux 窗口总尺寸过大");
 
     // Queue each display and capture together. Fixed row counts prevent terminal text
@@ -112,6 +86,7 @@ pub(super) async fn handshake(
     }
     Ok(Control {
         identity,
+        client,
         windows,
         lines,
         recovery: None,
@@ -125,11 +100,14 @@ fn select(
     windows: &mut [RemoteWindow],
     panes: &mut HashSet<u32>,
 ) -> Result<Option<(u32, u32)>> {
-    let (window_id, pane) = match request {
-        Some(Request::Open(_, Selection::Window(id, focus))) => (Some(*id), *focus),
-        Some(Request::Open(_, Selection::Pane(focus)) | Request::Restore(_, focus, _)) => {
-            (None, *focus)
-        }
+    let (window_id, pane, peers) = match request {
+        Some(Request::Open(_, Selection::Window(id, focus))) => (Some(*id), *focus, None),
+        Some(Request::Open(_, Selection::Pane(focus))) => (None, *focus, None),
+        Some(Request::Restore(_, focus, saved)) => (None, *focus, Some(saved)),
+        Some(Request::TakeOver(super::Occupied {
+            saved: Some((focus, saved)),
+            ..
+        })) => (None, *focus, Some(saved)),
         _ => return Ok(None),
     };
     let index = windows
@@ -141,8 +119,8 @@ fn select(
     }
     let selected = &mut windows[index];
     selected.focused = pane;
-    panes.retain(|id| match request {
-        Some(Request::Restore(_, _, saved)) => *id == pane || saved.contains(id),
+    panes.retain(|id| match peers {
+        Some(saved) => *id == pane || saved.contains(id),
         _ if window_id.is_some() => selected.layout.size(*id).is_some(),
         _ => *id == pane,
     });
@@ -168,6 +146,10 @@ fn partial_attach_keeps_the_remote_tree_but_only_captures_requested_panes() {
         ),
         (
             Request::Restore(info.clone(), 1, vec![1, 2, 8]),
+            HashSet::from([1, 2]),
+        ),
+        (
+            Request::TakeOver(super::Occupied::restore(info.clone(), 1, vec![1, 2, 8])),
             HashSet::from([1, 2]),
         ),
     ] {

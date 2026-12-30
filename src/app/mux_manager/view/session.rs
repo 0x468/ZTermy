@@ -145,11 +145,27 @@ impl Manager {
             .px_2()
             .gap_1();
         if !writable {
-            return body.child(header).child(
-                Label::new(format!("{} 个客户端", info.attached))
-                    .text_xs()
-                    .text_color(muted),
-            );
+            return body
+                .child(header)
+                .child(
+                    Label::new(format!("{} 个客户端", info.attached))
+                        .text_xs()
+                        .text_color(muted),
+                )
+                .when(row.local.is_none(), |body| {
+                    body.child(
+                        Button::new(("mux-takeover", id))
+                            .small()
+                            .track_focus(&row.primary)
+                            .label("接管")
+                            .accessibility_label(format!("接管 {name}"))
+                            .loading(matches!(self.state, State::TakingOver(target) if target == info.id))
+                            .disabled(!self.ready())
+                            .on_click(cx.listener(move |manager, _, window, cx| {
+                                manager.takeover(key, window, cx);
+                            })),
+                    )
+                });
         }
         let body = body.child(subject.context(header, cx)).when(
             row.local

@@ -15,7 +15,7 @@ use gpui_kit::{
     *,
 };
 use tokio::{runtime::Handle, task::AbortHandle};
-use ztermy::ssh::{Connection, HostQuestion, profiles::Login};
+use ztermy::ssh::{Connection, profiles::Login};
 
 use session::Content;
 
@@ -32,10 +32,10 @@ pub(super) struct Pending {
     title: SharedString,
     connection_name: String,
     cancel: FocusHandle,
-    question: Option<HostQuestion>,
+    question: Option<connect::Question>,
     abort: AbortHandle,
     _wait: Task<()>,
-    identity: Option<DialogId>,
+    dialog: Option<DialogId>,
 }
 impl Drop for Pending {
     fn drop(&mut self) {
@@ -272,7 +272,7 @@ impl Pane {
             .then_some((&session.login, &session.connection))
     }
 
-    pub(super) fn awaiting_identity(&self) -> bool {
+    pub(super) fn awaiting_confirmation(&self) -> bool {
         self.pending.as_ref().is_some_and(|p| p.question.is_some())
     }
 
@@ -323,7 +323,7 @@ impl Pane {
                 && !window.has_active_dialog(cx)
                 && let Some(question) = pending.question.take()
             {
-                pending.identity = Some(identity::confirm(question, window, cx));
+                pending.dialog = Some(question.show(window, cx));
                 cx.emit(TabChanged);
             }
         } else if let Some(terminal) = self.session.as_ref().and_then(Session::terminal) {
@@ -380,7 +380,7 @@ impl Pane {
 
     pub(super) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pending) = self.pending.take()
-            && let Some(id) = pending.identity
+            && let Some(id) = pending.dialog
         {
             window.close_dialog_by_id(id, cx);
         }

@@ -1,9 +1,90 @@
-use gpui_kit::component::{button::ButtonVariant, input::Input};
-use ztermy::ssh::mux::validate_window_name;
+use std::rc::Rc;
+
+use gpui_kit::component::{
+    button::{Button, ButtonVariant, ButtonVariants},
+    dialog::DialogId,
+    input::Input,
+    label::Label,
+};
+use ztermy::ssh::mux::{Occupied, validate_window_name};
 
 use super::*;
 
+pub(in crate::app) fn confirm_takeover(
+    name: SessionName,
+    clients: usize,
+    window: &mut Window,
+    cx: &mut App,
+    confirm: impl FnOnce(&mut App) + 'static,
+) -> DialogId {
+    let confirm = Rc::new(Cell::new(Some(confirm)));
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let accept = confirm.clone();
+        let cancel = confirm.clone();
+        dialog
+            .centered()
+            .w(px(388.).min(window.viewport_size().width - px(40.)))
+            .entrance(DialogEntrance::FadeSlide)
+            .title("接管 tmux 会话？")
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        Label::new(name.to_string())
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+                    .child(
+                        Label::new(format!("将断开 {clients} 个客户端，保留远端窗口和进程。"))
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            )
+            .on_close(move |_, _, _| {
+                cancel.take();
+            })
+            .footer(
+                div()
+                    .flex()
+                    .w_full()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("cancel-takeover")
+                            .label("取消")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("confirm-takeover")
+                            .primary()
+                            .label("接管并连接")
+                            .on_click(move |_, window, cx| {
+                                if let Some(confirm) = accept.take() {
+                                    window.close_dialog(cx);
+                                    confirm(cx);
+                                }
+                            }),
+                    ),
+            )
+    })
+}
+
 impl Manager {
+    pub(super) fn takeover(&self, key: Identity, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.iter().find(|r| r.info.identity() == key) else {
+            return;
+        };
+        let info = row.info.clone();
+        let panel = cx.weak_entity();
+        confirm_takeover(info.name.clone(), info.attached, window, cx, move |cx| {
+            let _ = panel.update(cx, |manager, cx| {
+                manager.send(Operation::Open(Request::TakeOver(Occupied::new(info))), cx);
+            });
+        });
+    }
+
     pub(super) fn confirm_end(
         &self,
         info: &SessionInfo,

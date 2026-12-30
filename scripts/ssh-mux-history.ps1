@@ -44,7 +44,7 @@ if ($window.FindFirst($tree::Descendants, $documents) -or (Read-WorkspaceFixture
     throw 'The mixed layout reconnected before the user requested it'
 }
 $launchers = $window.FindAll($tree::Descendants, (Button-Condition '连接 SSH')) | Sort-Object { $_.Current.BoundingRectangle.Left }
-Click-VisibleControl $launchers[1]
+Invoke-OccupiedWorkspace { Click-VisibleControl $launchers[1] }
 $null = Wait-For {
     (Find-Button '连接 SSH') -and $window.FindAll($tree::Descendants, $documents).Count -eq 1 -and
         (Read-Terminal) -match '(?m)^ZT-EDITOR-EDIT-BACK\s*$'

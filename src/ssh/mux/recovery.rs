@@ -122,6 +122,7 @@ impl Batch {
 fn recovery_keeps_other_panes_live_and_drains_a_vanished_pane() {
     let mut control = Control {
         identity: Default::default(),
+        client: Default::default(),
         windows: Vec::new(),
         lines: Default::default(),
         recovery: None,

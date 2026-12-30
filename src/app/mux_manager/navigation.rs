@@ -106,6 +106,7 @@ impl Workspace {
                 source,
                 Request::Open(info.clone(), target),
                 dest == Destination::Window,
+                None,
                 window,
                 cx,
             );

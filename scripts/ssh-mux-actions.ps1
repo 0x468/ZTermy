@@ -1,4 +1,60 @@
 ﻿#Requires -Version 5.1
+function Invoke-OccupiedWorkspace([scriptblock]$Open, [switch]$ReplaceWhileOpen) {
+    # A second SSH process holds the session without touching the pane PTYs.
+    $command = [Diagnostics.ProcessStartInfo]::new('ssh.exe')
+    $command.UseShellExecute = $false
+    $command.CreateNoWindow = $true
+    $command.RedirectStandardInput = $true
+    $command.RedirectStandardOutput = $true
+    $command.Arguments = '-T -F NUL -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes ' +
+        ('-o "UserKnownHostsFile={0}" -i "{1}" -p {2} {3}@{4} ' -f $knownHosts, $fixture.private_key, $fixture.port, $fixture.key_user, $fixture.host) +
+        $muxPath + "exec $tmux -u -C attach-session -t '=$session'"
+    $peer = $null
+    try {
+        $old = $null
+        do {
+            $peer = [Diagnostics.Process]::Start($command)
+            $peer.BeginOutputReadLine()
+            $id = Wait-For {
+                if ($peer.HasExited) { throw 'Could not attach the competing tmux client' }
+                Invoke-FixtureCommand ($muxPath + "$tmux list-clients -t '=$session' -F '#{client_pid}'")
+            } 'competing control client'
+            if ($old) {
+                if ($id -eq $old) { throw 'Expected a new control client' }
+                Invoke-Button '接管并连接'
+                $null = Wait-For {
+                    $window.FindFirst($tree::Descendants, (Named 'tmux 会话的客户端已更换，请重新接回'))
+                } 'stale confirmation left the manager open'
+                Invoke-Button '刷新'
+            }
+            if ($old) { Invoke-Button "接管 $session" } else { & $Open }
+            $null = Wait-For { Find-Button '接管并连接' } 'explicit takeover confirmation'
+            if (!$ReplaceWhileOpen -or $old) { break }
+            $old = $id
+            $peer.StandardInput.Close()
+            if (!$peer.WaitForExit(5000)) { throw 'Original client did not leave' }
+            $peer.Dispose()
+            $peer = $null
+        } while ($true)
+        if ($peer.HasExited) { throw 'Competing client disconnected before confirmation' }
+        if ($old) {
+            $clients = @(Invoke-FixtureCommand ($muxPath + "$tmux list-clients -t '=$session' -F '#{client_pid}'"))
+            if ($clients.Count -ne 1 -or $clients[0] -ne $id -or (Get-WorkspaceTabs)) {
+                throw 'A stale confirmation took over a new client'
+            }
+            Write-Output 'PASS same client count with a different owner invalidated the old confirmation'
+        }
+        Invoke-Button '接管并连接'
+        if (!$peer.WaitForExit(5000) -or $peer.ExitCode -ne 0) { throw 'Old controller did not detach cleanly' }
+    } finally {
+        if ($peer -and !$peer.HasExited) {
+            $peer.StandardInput.Close()
+            if (!$peer.WaitForExit(3000)) { $peer.Kill(); $peer.WaitForExit() }
+        }
+        if ($peer) { $peer.Dispose() }
+    }
+}
+
 function Invoke-WorkspaceAction([string]$Target, [string]$Action) {
     Click-VisibleButton "管理$Target"
     $item = Wait-For {

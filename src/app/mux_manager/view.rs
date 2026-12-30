@@ -23,7 +23,7 @@ impl Workspace {
         title: SharedString,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> DialogId {
         let opening = Cell::new(true);
         self.workspace_dialog(window, cx, move |dialog, window, cx| {
             if opening.replace(false) {
@@ -50,7 +50,7 @@ impl Workspace {
                 .entrance(DialogEntrance::FadeSlide)
                 .w(px(560.).min(window.viewport_size().width - px(40.)))
                 .child(panel.clone())
-        });
+        })
     }
 }
 

@@ -1,7 +1,60 @@
 use super::*;
-use crate::app::Pane;
+use crate::app::{Pane, tab::MuxReady, terminal::mux};
+use ztermy::terminal::GridSize;
 
 impl Workspace {
+    pub(super) fn launch_mux(
+        &self,
+        source: &Entity<Pane>,
+        request: Request,
+        separate: bool,
+        pending: Option<(WeakEntity<Manager>, DialogId)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((login, connection)) = source.read(cx).connection_for(Purpose::Terminal) else {
+            return;
+        };
+        let mut login = login.clone();
+        login.terminal.mux = Some(request.name().clone());
+        let connection = connection.clone();
+        let source = source.entity_id();
+        let worker = self.shared.runtime.spawn(async move {
+            let shell = connection
+                .open_mux(GridSize::new(80, 24), login.terminal.clone(), request)
+                .await?;
+            let parts = mux::start(shell, login.endpoint.host.clone(), &Handle::current());
+            Ok::<_, anyhow::Error>(MuxReady::new(login, connection, parts))
+        });
+        cx.spawn_in(window, async move |workspace, cx| {
+            let result = worker.await.map_err(anyhow::Error::from).and_then(|r| r);
+            let _ = workspace.update_in(cx, |this, window, cx| {
+                let Some(after) = this.task_index(source) else {
+                    if let Some((_, dialog)) = pending {
+                        window.close_dialog_by_id(dialog, cx);
+                    }
+                    return;
+                };
+                match result {
+                    Ok(ready) => {
+                        if let Some((_, dialog)) = pending {
+                            window.close_dialog_by_id(dialog, cx);
+                        }
+                        this.insert_mux_tab(after, ready, separate, window, cx);
+                    }
+                    Err(error) => {
+                        if let Some(panel) = pending.and_then(|(panel, _)| panel.upgrade()) {
+                            panel.update(cx, |manager, cx| manager.loaded(Err(error), cx));
+                        } else {
+                            window.push_notification(error.to_string(), cx);
+                        }
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn submit_mux(
         &self,
         panel: &Entity<Manager>,
